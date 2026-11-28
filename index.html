@@ -130,7 +130,7 @@
           <p class="links" id="menuLinks"><a id="linkDocs" href="./docs/" target="_blank" rel="noopener">Learn more</a><a id="linkFeedback" href="./docs/feedback/?from=menu" target="_blank" rel="noopener">Send feedback</a></p>
           <div class="rec" id="buildStamp"></div>
         </div>
-        <!-- The backdrop under the first page (and a copy under the other menu pages, menu.js): a plain dark floor, and on it the field (public/menu/, tools/menu-art.mjs): og.png's battle as a band at the foot of the screen, one image per size class (upright, a short landscape, 21:9 and wider, else the desktop's); the floor shows while it loads. On the first page the band is what the poster and the buttons leave under the footer line (style.css): a low band on most desktops (860 to 1199 px high: lower, none; higher, the band is tall again), so the short landscape's image there too (the `low` source: the first page's alone, menu.js leaves it out of the copies, whose band is as tall as ever). -->
+        <!-- The landing page's battle band fills the space below the footer when there is room. -->
         <div class="backdrop" aria-hidden="true">
           <picture class="scene">
             <source media="(orientation: portrait)" srcset="menu/menu-portrait.webp">
@@ -142,18 +142,19 @@
         </div>
       </div>
       <div class="page" id="menuBasic" hidden>
+        <div class="brand" aria-hidden="true">Ebbfall</div>
         <h2 id="basicTitle" tabindex="-1">Choose your side</h2>
         <div id="basicChoices">
           <div class="basicSides" role="radiogroup" aria-labelledby="basicTitle">
             <label class="sideCard">
               <input type="radio" name="basicRace" value="vael">
-              <span class="sideArt"><img src="docs/img/shots/hero-expedition-720.webp" alt="" loading="lazy"><span class="sideRole">You</span></span>
-              <span class="sideCopy"><span class="sideName"><b>Expedition</b><span class="sideYear">2047</span></span><span>Travel back 600 years.</span></span>
+              <span class="sideArt"><img src="menu/side-expedition.webp" alt="" loading="lazy"><span class="sideRole">You</span></span>
+              <span class="sideCopy"><span class="sideName"><span class="sideRadio" aria-hidden="true"></span><b>Expedition</b></span><span>Travel back six centuries.</span></span>
             </label>
             <label class="sideCard">
               <input type="radio" name="basicRace" value="humans">
-              <span class="sideArt"><img src="docs/img/shots/hero-kingdom-720.webp" alt="" loading="lazy"><span class="sideRole">Computer</span></span>
-              <span class="sideCopy"><span class="sideName"><b>Kingdom</b><span class="sideYear">1447</span></span><span>Carry out the King's will.</span></span>
+              <span class="sideArt"><img src="menu/side-kingdom.webp" alt="" loading="lazy"><span class="sideRole">Computer</span></span>
+              <span class="sideCopy"><span class="sideName"><span class="sideRadio" aria-hidden="true"></span><b>Kingdom</b></span><span>Carry out the King's will.</span></span>
             </label>
           </div>
           <div class="basicDifficulty"><span id="difficultyLabel">Play against the computer</span>
@@ -168,17 +169,17 @@
         <div class="basicFooter">
           <button class="ib back" id="btnBasicBack">Back</button>
           <button id="btnResetDuel" hidden>Reset to a simple match</button>
-          <button class="ib" id="btnCustomize">Customize</button>
+          <button class="ib" id="btnCustomize">Advanced</button>
           <button id="btnBasicPlay">Play</button>
         </div>
       </div>
       <div class="page" id="menuSolo" hidden>
         <div class="brand" aria-hidden="true">Ebbfall</div>
-        <div class="soloHeading"><h2 tabindex="-1">SINGLE PLAYER</h2><button class="ib" id="btnBasic">Basic</button></div>
+        <div class="soloHeading"><h2 tabindex="-1">SINGLE PLAYER</h2></div>
         <div id="soloBoard" class="board" role="group" aria-label="Players"></div>
         <dialog id="soloSheet" class="scrim" aria-labelledby="sheetTitle"></dialog>
         <div class="opt maprow"><label class="lbl" for="mapSel">MAP</label><span class="sel"><select id="mapSel"></select></span><canvas id="mapPreview" aria-hidden="true"></canvas></div>
-        <div class="row"><button class="ib back" id="btnSoloBack">BACK</button><span class="spacer"></span><span class="note" id="soloNote" role="status"></span><button class="ib big" id="btnStart">START GAME</button></div>
+        <div class="row"><button class="ib back" id="btnSoloBack">Back</button><span class="spacer"></span><span class="note" id="soloNote" role="status"></span><button class="ib" id="btnBasic">Simple</button><button class="ib big" id="btnStart">Play</button></div>
       </div>
     </div>
   </div>

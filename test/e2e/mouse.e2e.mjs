@@ -326,7 +326,7 @@ test('desktop, RIGHT CLICK ONLY: a left click only selects, the ground and an em
     await d.page.locator('#btnOptions').click();
     assert.equal(await d.page.locator('#options [data-k^="mouse:"][aria-checked="true"]').textContent(), 'RIGHT CLICK ONLY', 'remembered');
     await d.page.locator('#btnOptionsClose').click();
-    await d.page.locator('#btnSolo').click(); await d.page.locator('#btnStart').click();
+    await d.page.locator('#btnSolo').click(); await d.page.locator('#btnBasicPlay').click(); // (single player opens the Simple view)
     await d.page.waitForFunction(() => endfall.G.units.length > 0);
     await d.eval(() => { endfall.engine.disableAi(); endfall.cam.zoom = 2; });
     ({ core, guards, workers: [w], mine, spot: [x, y] } = await scene(d));
@@ -359,7 +359,7 @@ test('desktop, RIGHT CLICK ONLY: the right-click hint shows on an empty click wi
     // Reloaded: one more, then never.
     await d.page.reload({ waitUntil: 'networkidle' });
     await d.page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
-    await d.page.locator('#btnSolo').click(); await d.page.locator('#btnStart').click();
+    await d.page.locator('#btnSolo').click(); await d.page.locator('#btnBasicPlay').click(); // (single player opens the Simple view)
     await d.page.waitForFunction(() => endfall.G.units.length > 0);
     await d.eval(() => { endfall.engine.disableAi(); endfall.cam.zoom = 2; });
     ({ spot: [x, y] } = await scene(d));
@@ -374,7 +374,7 @@ test('desktop, RIGHT CLICK ONLY: the right-click hint shows on an empty click wi
 });
 
 test('desktop: where nothing can be stored the default holds, the option still works for the visit, and the hint stops at three', async () => {
-  const d = await newGame(DESKTOP, 1, 4242, { ai: false, init: () => {
+  const d = await newGame(DESKTOP, 1, 4242, { ai: false, race: 'vael', init: () => { // (no side picked: the default must hold)
     const refuse = () => { throw new Error('no storage'); };
     Storage.prototype.setItem = refuse; Storage.prototype.getItem = refuse;
   } });

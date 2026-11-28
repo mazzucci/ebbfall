@@ -152,6 +152,8 @@ test('two players: open a room, join by its link, ready, play in lockstep, and l
     await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const code = await roomOf(a);
+    assert.ok(await a.p.locator('#onlineRoom').isVisible());
+    assert.equal(await a.p.locator('.scene:visible').count(), 0, 'the room has the plain menu background');
     // Alone in the room: the other seat is open (not someone away), and the line says what to do.
     await a.p.waitForFunction(() => document.querySelectorAll('#onlineBoard .tok.open').length === 1);
     await eventually(() => sides(a), [['YOU'], ['OPEN']], 'an open seat on the other side');

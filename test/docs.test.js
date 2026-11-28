@@ -20,6 +20,7 @@ const P = skip ? null : await import('../tools/docs/pages.mjs');
 
 let out = null, pages = null;
 const FEEDBACK = '/docs/feedback/';
+const playHref = (path) => ({ '/docs/expedition/': '/?side=expedition', '/docs/kingdom/': '/?side=kingdom' })[path] || '/';
 const page = (path) => readFileSync(join(out, path, 'index.html'), 'utf8');
 if (!skip) { out = mkdtempSync(join(tmpdir(), 'ebbfall-docs-')); pages = docs.buildDocs(out, 'Version abc (last game update def)'); }
 test.after(() => out && rmSync(out, { recursive: true, force: true }));
@@ -288,7 +289,10 @@ test('each page\'s head: its own title and description, canonical, cards; struct
     // Every page links to every tab's page (the top bar), and to the game; the feedback form is linked from About (and
     // from the game's menu and help sheet: index.html).
     for (const q of pages) if (q.path !== FEEDBACK) assert.ok(html.includes(`href="${q.path}"`), `${p.path} links to ${q.path}`);
-    assert.ok(html.includes('href="/"'), `${p.path}: PLAY`);
+    const play = [...html.matchAll(/<a class="play" href="([^"]+)"/g)].map(m => m[1]);
+    assert.ok(play.length >= 2, `${p.path}: header and footer Play links`);
+    if (playHref(p.path) !== '/') assert.equal(play.length, 3, `${p.path}: also Play below the roster`);
+    for (const href of play) assert.equal(href, playHref(p.path), `${p.path}: Play destination`);
   }
 });
 
@@ -341,6 +345,8 @@ test('the sitemap lists the game and every page with a date; llms.txt links ever
   assert.equal((sm.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, pages.length + 1);
   const llms = readFileSync(join(out, 'llms.txt'), 'utf8');
   assert.match(llms, /^# Ebbfall\n\n> /);
+  assert.match(llms, /> [^\n]*an expedition from 2047[^\n]*a medieval kingdom/);
+  assert.ok(llms.includes('https://ebbfall.com/?side=kingdom&level=2'));
   for (const p of pages) assert.ok(llms.includes(`(https://ebbfall.com${p.path})`), `llms.txt: ${p.path}`);
   for (const n of ['Castle', 'Data center', 'Villager', 'Bot']) assert.ok(llms.includes(n), `llms.txt names the ${n}`);
 });
@@ -358,7 +364,7 @@ test('the copy: American English, no em dashes, the About page names Stelian, th
   assert.doesNotMatch(page('/docs/'), /Made by/, 'no "Made by" in the footer');
   for (const p of pages) {
     const footer = page(p.path).match(/<footer>[\s\S]*<\/footer>/)[0];
-    assert.equal(footer, '<footer><div class="in"><a href="https://github.com/mazzucci/ebbfall">Source on GitHub</a><span class="lic">(<a href="https://github.com/mazzucci/ebbfall/blob/main/LICENSE">MIT</a>)</span><a class="play" href="/">Play</a></div></footer>', `${p.path}: the footer, one quiet line as About's, and PLAY`);
+    assert.equal(footer, `<footer><div class="in"><a href="https://github.com/mazzucci/ebbfall">Source on GitHub</a><span class="lic">(<a href="https://github.com/mazzucci/ebbfall/blob/main/LICENSE">MIT</a>)</span><a class="play" href="${playHref(p.path)}">Play</a></div></footer>`, `${p.path}: the footer, one quiet line as About's, and PLAY`);
   }
 });
 

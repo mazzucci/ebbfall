@@ -58,7 +58,7 @@ const OG = { src: '/og.png', type: 'image/png', w: 1200, h: 630, alt: "Ebbfall: 
  * A whole page. `path`: its URL path (/docs/kingdom/); `title`, `description`: its own; `body`: the main column's HTML;
  * `crumb`: its name in the breadcrumbs (none on the docs home); `ld`: extra structured data (the home's VideoGame).
  */
-export function layout({ path, title, description, body, crumb = null, ld = [] }) {
+export function layout({ path, title, description, body, playHref, crumb = null, ld = [] }) {
   const url = ORIGIN + path;
   const data = [...ld];
   if (crumb) data.push({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [['/docs/', 'Field manual'], [path, crumb]].map(([p, n], i) => ({ '@type': 'ListItem', position: i + 1, name: n, item: ORIGIN + p })) });
@@ -96,11 +96,11 @@ ${data.map(d => `<script type="application/ld+json">${JSON.stringify(d).replace(
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
-<header class="top"><div class="in"><a class="brand" href="/docs/">Ebbfall<small>Field manual</small></a><nav class="tabs" aria-label="Field manual">${tabs}</nav><a class="play" href="/">Play</a></div></header>
+<header class="top"><div class="in"><a class="brand" href="/docs/">Ebbfall<small>Field manual</small></a><nav class="tabs" aria-label="Field manual">${tabs}</nav><a class="play" href="${playHref}">Play</a></div></header>
 <main id="main">
 ${body}
 </main>
-<footer><div class="in"><a href="${REPO}">Source on GitHub</a><span class="lic">(<a href="${REPO}/blob/main/LICENSE">MIT</a>)</span><a class="play" href="/">Play</a></div></footer>
+<footer><div class="in"><a href="${REPO}">Source on GitHub</a><span class="lic">(<a href="${REPO}/blob/main/LICENSE">MIT</a>)</span><a class="play" href="${playHref}">Play</a></div></footer>
 </body>
 </html>
 `;

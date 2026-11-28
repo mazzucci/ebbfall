@@ -44,12 +44,15 @@ export function sitemapXml(list, date) {
 
 /** /llms.txt (llmstxt.org): a short plain-text guide for agents, linking to the pages. */
 export function llmsTxt(list) {
-  const page = (path) => list.find(p => p.path === path);
   const link = (p) => `- [${p.crumb || 'Field manual'}](${ORIGIN}${p.path}): ${p.description}`;
   const people = (p) => `- ${p.name}: ${p.facts.map(([k, v]) => `${k.toLowerCase()} ${v}`).join('; ')}. Buildings: ${p.buildings.map(b => b.units.length ? `${b.name} (trains ${b.units.map(u => u.name).join(', ')})` : b.name).join(', ')}.`;
   return `# Ebbfall
 
-> Ebbfall is a free, open-source real-time strategy game for the browser, on a phone or a desktop: a medieval kingdom against an expedition from 2047. Play against the computer or with friends online through a room link, with no install and no account. Play at ${ORIGIN}/
+> Ebbfall is a free, open-source real-time strategy game for the browser about an expedition from 2047 fighting a medieval kingdom. Play on a phone or desktop against the computer or with friends online, with no install and no account. Play at ${ORIGIN}/
+
+## Single-player setup links
+
+Use \`side=expedition\` or \`side=kingdom\` to choose the player's side and \`level=1\` through \`level=3\` to set the computer level (1 is easiest). Use either parameter alone or combine them, as in ${ORIGIN}/?side=kingdom&level=2. Tap Play to start.
 
 ## How to play, in brief
 
@@ -76,7 +79,7 @@ export function buildDocs(outDir, version = '') {
   for (const p of list) {
     const dir = join(outDir, p.path);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'index.html'), layout({ path: p.path, title: p.title, description: p.description, body: p.body, crumb: p.path === '/docs/' ? null : p.crumb, ld: p.path === '/docs/' ? [videoGame(), clipLd(ORIGIN)] : p.path === '/docs/how-to-play/' ? [controlsLd(ORIGIN, 'controls-loop', CONTROLS_LOOP), controlsLd(ORIGIN, 'desktop-loop', DESKTOP_LOOP)] : [] }));
+    writeFileSync(join(dir, 'index.html'), layout({ ...p, crumb: p.path === '/docs/' ? null : p.crumb, ld: p.path === '/docs/' ? [videoGame(), clipLd(ORIGIN)] : p.path === '/docs/how-to-play/' ? [controlsLd(ORIGIN, 'controls-loop', CONTROLS_LOOP), controlsLd(ORIGIN, 'desktop-loop', DESKTOP_LOOP)] : [] }));
   }
   writeFileSync(join(outDir, 'docs', 'docs.css'), docsCss()); // (after the pages: their `styled` classes)
   copyFileSync(new URL('docs.js', import.meta.url), join(outDir, 'docs', 'docs.js'));

@@ -308,7 +308,7 @@ export function fill(body, ctx) {
       case 'figure': return figure(args, media === 0);
       case 'flow': return flow(args);
       case 'pages': return `<ul class="cards">${ctx.pages.filter(p => p.path !== '/docs/').map(p => `<li><a href="${p.path}"><b>${esc(p.crumb)}</b><span>${esc(p.description)}</span></a></li>`).join('')}</ul>`;
-      case 'play': return '<p class="cta"><a class="play" href="/">Play Ebbfall</a></p>';
+      case 'play': return `<p class="cta"><a class="play" href="${ctx.playHref}">Play Ebbfall</a></p>`;
       case 'feedback': return feedbackForm();
       default: throw new Error(`docs: unknown token ${all}`);
     }
@@ -320,9 +320,10 @@ export function pages(version = '') {
   const list = PAGES.map(([name, path]) => {
     const { meta, body } = readCopy(name);
     const tab = TABS.find(([p]) => p === path);
-    return { name, path, title: meta.title, description: meta.description, crumb: meta.crumb || (tab && path !== '/docs/' ? tab[1] : null), people: PEOPLES.find(p => p.slug === meta.people) || null, raw: body };
+    const people = PEOPLES.find(p => p.slug === meta.people) || null;
+    return { name, path, title: meta.title, description: meta.description, crumb: meta.crumb || (tab && path !== '/docs/' ? tab[1] : null), people, playHref: people ? `/?side=${people.slug}` : '/', raw: body };
   });
-  for (const p of list) p.body = fill(p.raw, { people: p.people, pages: list, version });
+  for (const p of list) p.body = fill(p.raw, { people: p.people, playHref: p.playHref, pages: list, version });
   return list;
 }
 /** The copy files there are (a test checks each is a page). */

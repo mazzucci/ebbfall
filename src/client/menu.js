@@ -4,8 +4,7 @@
 // the genre is not pushed at a tutorial) and the record.
 // Single player remembers which setup view the player chose. Basic offers a duel or plays the saved match.
 // Customize opens the board with eight spots, the races, teams, AI levels and the map. Both start the same game.
-// The menu always opens on its first page (a join link opens the lobby instead; a challenge link, the single-player
-// page).
+// A setup link opens the basic view, a challenge or plan opens Customize, and a room link opens the lobby.
 // The maps (maps.js): fixed ones with made-up names and hidden characters (the default is the standard map at 96x96,
 // the others are surprises to discover in play), and a random map generated each time; the end screen tells the story.
 // The 64x64 maps are hidden: never listed, never a fallback (a saved one opens the default); a challenge link naming
@@ -17,6 +16,7 @@
 // play against Claude: plan.js, claude.js) sets the AI's plan for the games of this visit (its first enemy AI seat
 // plays it, on Hard; `&watch=1`: the person watches it play the built-in Hard), with a line that says so; not saved.
 import { initBasic } from './basic.js';
+import { takeBasicLink } from './basic-link.js';
 import { mapPreview, ready } from '../engine/index.js';
 import { $ } from './ui.js';
 import { sfx, gameSound } from './audio.js';
@@ -191,7 +191,11 @@ export function initMenu({ onStart }) {
   menu.board = validRows(saved, MAX_PLAYERS) || defaultRows(); menu.players = filled(menu.board).length;
   const last = store.get('map') === null ? -1 : +store.get('map');
   choose(fitMap(urlMap ?? (urlSeed !== null ? MAPS.findIndex(m => m.random) : offered(last) ? last : DEFAULT_MAP), menu.players));
-  renderBasic = initBasic(menu, setBoard);
+  const url = new URL(location.href);
+  const linked = takeBasicLink(url);
+  if (url.href !== location.href) history.replaceState(history.state, '', url);
+  renderBasic = initBasic(menu, setBoard, linked);
+  if (linked) page('menuBasic');
   takeChallenge(); renderMaps(); renderSeats();
   $('btnTutorial').addEventListener('click', () => { sfx('select'); enterFullscreen(); menu.tutorial = true; onStart(); });
   const start = (event) => { // each game draws our starting base (a random map, RANDOM races: one per seat)

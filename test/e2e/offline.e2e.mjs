@@ -1,6 +1,6 @@
 // PLAY OFFLINE on the built game (src/client/offline.js, tools/offline/sw.js): the install offer where the browser makes
 // one (a `beforeinstallprompt`, simulated here; the prompt on a tap) or where the Home Screen is the way (the card), on
-// the first page and the pause card, always under that name; otherwise and once installed it hears from the service
+// the landing page, always under that name; otherwise and once installed it hears from the service
 // worker that the whole game is saved (saving it first if need be; or that offline play is not available, where
 // service workers are blocked); the manifest's app icons are served at the sizes they claim.
 import { before, after } from 'node:test';
@@ -89,24 +89,23 @@ test('iPhone and iPad (no install prompt): PLAY OFFLINE opens the Add to Home Sc
   }
 });
 
-test('PLAY OFFLINE in the pause card too while there is an offer, one for all; none in the installed app', { timeout: 180000 }, async () => {
+test('Play offline stays on the landing page when an install is offered and in the installed app', { timeout: 180000 }, async () => {
   const { ctx, page, errors, press } = await open(PHONE);
   try {
-    assert.equal(await page.locator('.install:visible').count(), 0, 'no offer: none in the pause card');
     assert.equal(await offer(page), true);
     await offers(page, true);
     await press('#btnSolo'); await press('#btnBasicPlay');
     await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     await press('#btnPause');
-    assert.ok(await page.locator('#btnPauseInstall').isVisible(), 'in the pause card');
-    assert.equal(await page.locator('#btnPauseInstall').textContent(), 'PLAY OFFLINE');
-    assert.match(await page.locator('#btnPauseInstall').getAttribute('title'), /^Play Ebbfall offline: add it/);
-    await press('#btnPauseInstall');
+    assert.equal(await page.locator('#btnPauseInstall').count(), 0, 'the pause installation button is gone');
+    assert.equal(await page.locator('#pause').getByRole('button', { name: /play offline/i, includeHidden: true }).count(), 0);
+    assert.equal(await page.evaluate(() => window.prompted), 0);
+    await press('#btnQuit'); await press('#btnBasicBack');
+    await press('#btnInstall');
     await page.waitForFunction(() => window.prompted === 1);
     await page.evaluate(() => window.choose({ outcome: 'accepted' }));
     await page.evaluate(() => dispatchEvent(new Event('appinstalled')));
-    await page.locator('#btnPauseInstall').waitFor({ state: 'hidden' });
-    assert.ok(await page.locator('#pause').isVisible(), 'the card stays');
+    await offers(page, false);
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
   // Opened as the installed app: an offer (a browser may still make one) shows nothing.
@@ -119,7 +118,7 @@ test('PLAY OFFLINE in the pause card too while there is an offer, one for all; n
     await offers(p, false);
     const seen = await playOffline(p, (sel) => p.locator(sel).tap(), '#btnInstall', 'homeOfflineMsg');
     assert.equal(seen.at(-1), 'Ready to play offline: everything is saved on this device ✓', `the installed app: ready (${seen.join(' | ')})`);
-    assert.equal(await p.locator('.install:visible').count(), 0, 'installed: none in the pause card');
+    assert.equal(await p.evaluate(() => window.prompted), 0, 'an installed app only checks its offline files');
   } finally { await app.close(); }
 });
 

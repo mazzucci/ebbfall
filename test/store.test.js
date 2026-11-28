@@ -1,5 +1,4 @@
-// What the device remembers (src/client/store.js): the player's name, one sanitizer and one key for the lobby's NAME
-// and OPTIONS' NAME, which takes a name exactly as the relay does (relay/room.js: trimmed, 16 at most).
+// The stored multiplayer name follows the same limits as the relay.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { store, cleanName, playerName, MAX_NAME } from '../src/client/store.js';

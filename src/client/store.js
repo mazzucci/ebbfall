@@ -10,8 +10,7 @@ export const MAX_NAME = 16;
 /** A player's name as the relay takes it: any characters, trimmed, cut to MAX_NAME and trimmed again ('' for none or
  *  anything not a string). */
 export const cleanName = (v) => (typeof v === 'string' ? v.trim().slice(0, MAX_NAME).trim() : '');
-/** The player's name on this device (endfall.name), the one key behind every field that shows it: the lobby's NAME and
- *  OPTIONS' NAME. `set` stores it cleaned ('' too: no name yet) and returns what it stored. */
+/** The multiplayer name on this device. An empty string clears it. */
 export const playerName = {
   get: () => cleanName(store.get('name')),
   set: (v) => { const n = cleanName(v); store.set('name', n); return n; },

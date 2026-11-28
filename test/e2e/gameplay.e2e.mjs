@@ -6,6 +6,8 @@ import { SEAT_COLORS, AIR_PUFF, DUST, HIT_DUST, hitLift, BLDG_DEATH, GRAY_SMOKE,
 import { encode } from '../../src/client/challenge.js';
 import { openBoard, test, start, stop, newGame, until, browserContext, baseUrl, board, DESKTOP, PHONE, CDP_TOUCH, ENGINE, notIn, IPHONE } from './harness.mjs';
 
+import { landingRow, pauseLayout } from './menu-layout.mjs';
+
 before(start);
 after(stop);
 
@@ -326,7 +328,9 @@ test('pause stops the game, BACK TO GAME (or P) goes on, and restart begins a ne
     await d.page.waitForFunction(() => endfall.G.time > 1);
     await d.key('p');
     assert.ok(await d.page.locator('#pause').isVisible());
-    assert.deepEqual([await d.page.locator('#pause h2').textContent(), await d.page.locator('#btnResume').textContent()], ['Paused', 'BACK TO GAME']);
+    assert.deepEqual([await d.page.locator('#pause h2').textContent(), await d.page.locator('#btnResume').textContent()], ['Paused', 'Back to game']);
+    await pauseLayout(d.page, ['btnPauseHelp', 'btnPauseOptions', 'btnRestart', 'btnQuit', 'btnResume']);
+    assert.equal(await d.eval(() => document.activeElement.id), 'btnResume');
     const t0 = await d.eval(() => endfall.G.time);
     await d.page.waitForTimeout(1200);
     assert.equal(await d.eval(() => endfall.G.time), t0, 'no game time passes while paused');
@@ -1304,7 +1308,7 @@ test('the menu opens on two modes (TUTORIAL, OPTIONS and PLAY OFFLINE small unde
       assert.deepEqual(await page.$$eval('#menuHome .mode', bs => bs.map(b => b.textContent)), ['SINGLE PLAYER', 'MULTIPLAYER'], 'two modes');
       assert.ok(await shown('#linkDocs') && !(await shown('#btnStart')) && !(await shown('#soloBoard')), 'Learn more there (the docs home); the game\'s choices are not');
       assert.ok(await shown('#cornerSound'), 'the sound icon on the first page');
-      assert.deepEqual(await page.$$eval('#menuHome .row .ib:not([hidden])', bs => bs.map(b => b.textContent)), ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], 'TUTORIAL (the guided game); OPTIONS (NAME, on every device); PLAY OFFLINE (nothing to install here)');
+      assert.deepEqual(await page.$$eval('#menuHome .row .ib:not([hidden])', bs => bs.map(b => b.textContent)), device.hasTouch ? ['TUTORIAL', 'PLAY OFFLINE'] : ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], 'the actions for this device');
       // Learn more: the docs home, in a new tab (test/e2e/docs.e2e.mjs); the version on the build stamp.
       assert.equal(await page.locator('#linkDocs').getAttribute('href'), './docs/');
       assert.match(await page.locator('#buildStamp').getAttribute('data-build'), /^[0-9a-f]{12}$/, 'the version: the build online play compares');
@@ -1338,8 +1342,8 @@ test('the menu opens on two modes (TUTORIAL, OPTIONS and PLAY OFFLINE small unde
       // MULTIPLAYER: the lobby's join form, the same sound icon in the corner; BACK.
       await press('#btnOnline');
       assert.ok(await shown('#onlineJoin') && await page.locator('#start').isHidden(), 'multiplayer: the join form');
-      assert.equal(await page.locator('#onlineJoin h2').textContent(), 'MULTIPLAYER', 'its title: the button\'s');
-      assert.equal(await page.locator('#onlineHow').textContent(), 'Play friends online. NEW ROOM gives you a link to send. Got a link? Open it. A code? Type it, tap JOIN.', 'how it works, in a line or two');
+      assert.equal(await page.locator('#onlineJoin h2').textContent(), 'Play with friends', 'the join page title');
+      assert.equal(await page.locator('#onlineHow').textContent(), 'Online with friends on any phone or computer, with computer players on either side if you like. Nothing to install.', 'how it works, in a line or two');
       assert.ok(await shown('#onlineHow'));
       const v = page.viewportSize(), b = await page.locator('#cornerSound').boundingBox();
       assert.ok(b.x + b.width > v.width - 70 && b.y < 70 && b.width >= 44 && b.height >= 44, `the sound icon top right, a finger wide: ${JSON.stringify(b)}`);
@@ -1364,7 +1368,7 @@ test('the menu opens on two modes (TUTORIAL, OPTIONS and PLAY OFFLINE small unde
       assert.equal(await page.locator('#cornerSound').getAttribute('aria-pressed'), 'true', 'the top bar\'s setting on the menu');
       // A game played (left: lost): the same first page.
       assert.deepEqual(await page.$$eval('#menuHome .modes .mode.big:not([hidden])', bs => bs.map(b => b.textContent)), ['SINGLE PLAYER', 'MULTIPLAYER'], 'two modes');
-      assert.deepEqual(await page.$$eval('#menuHome .row .ib:not([hidden])', bs => bs.map(b => b.textContent)), ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], 'TUTORIAL still there after a game');
+      assert.deepEqual(await page.$$eval('#menuHome .row .ib:not([hidden])', bs => bs.map(b => b.textContent)), device.hasTouch ? ['TUTORIAL', 'PLAY OFFLINE'] : ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], 'TUTORIAL still there after a game');
       await press('#btnSolo');
       assert.match(await page.locator('#soloBoard [data-k="tok0"]').getAttribute('aria-label'), /^YOU (RND, Random|RANDOM),/, 'RANDOM still chosen');
       assert.equal(await startAs(0.1), 'humans', 'and the next game the Kingdom');
@@ -1385,17 +1389,18 @@ test('one menu for everyone: SINGLE PLAYER and MULTIPLAYER big, TUTORIAL small b
     const box = (sel) => page.locator(sel).boundingBox();
     /** The first page as a player reads it: its big buttons, its small ones, its footer's links (innerText: what shows). */
     const rows = () => page.evaluate(() => ['#menuHome .modes > button', '#menuHome .row > button', '#menuLinks > a'].map(sel => [...document.querySelectorAll(sel)].filter(b => b.offsetParent).map(b => b.innerText)));
-    const MENU = [['SINGLE PLAYER', 'MULTIPLAYER'], ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], ['Learn more', 'Send feedback']];
+    const MENU = [['SINGLE PLAYER', 'MULTIPLAYER'], device.hasTouch ? ['TUTORIAL', 'PLAY OFFLINE'] : ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], ['Learn more', 'Send feedback']];
     /** The page laid out: the two modes big and amber on one line, the small row under them, everything on screen. */
     const laidOut = async (when) => {
       assert.deepEqual(await rows(), MENU, `${what}, ${when}`);
-      const [solo, online, tutorial, options] = [await box('#btnSolo'), await box('#btnOnline'), await box('#btnTutorial'), await box('#btnOptions')], v = page.viewportSize();
-      assert.ok(solo.height >= 60 && tutorial.height >= 44 && tutorial.height < solo.height && tutorial.y >= solo.y + solo.height && Math.abs(tutorial.y - options.y) < 1 && Math.abs(tutorial.height - options.height) < 1,
-        `${what}, ${when}: the modes big, TUTORIAL a small button like OPTIONS under them: ${JSON.stringify([solo, online, tutorial, options])}`);
+      await landingRow(page, device.hasTouch);
+      const [solo, online, tutorial, offline] = [await box('#btnSolo'), await box('#btnOnline'), await box('#btnTutorial'), await box('#btnInstall')], v = page.viewportSize();
+      assert.ok(solo.height >= 60 && tutorial.height >= 44 && tutorial.height < solo.height && tutorial.y >= solo.y + solo.height && Math.abs(tutorial.y - offline.y) < 1 && Math.abs(tutorial.height - offline.height) < 1,
+        `${what}, ${when}: the modes big, TUTORIAL a small button like PLAY OFFLINE under them: ${JSON.stringify([solo, online, tutorial, offline])}`);
       if (!device.hasTouch) await page.mouse.move(1, 1); // (the pointer off the buttons: a hover is not their color)
-      assert.deepEqual(await page.evaluate(() => ['btnSolo', 'btnOnline', 'btnTutorial', 'btnOptions'].map(id => getComputedStyle(document.getElementById(id)).backgroundColor)),
-        ['rgb(245, 165, 36)', 'rgb(245, 165, 36)', 'rgb(24, 35, 51)', 'rgb(24, 35, 51)'], `${what}, ${when}: the modes amber, TUTORIAL quiet`);
-      for (const sel of ['#btnTutorial', '#btnSolo', '#btnOnline', '#btnOptions', '#btnInstall', '#linkDocs', '#linkFeedback']) {
+      assert.deepEqual(await page.evaluate(() => ['btnSolo', 'btnOnline', ...Array.from(document.querySelectorAll('#menuHome .row button:not([hidden])'), b => b.id)].map(id => getComputedStyle(document.getElementById(id)).backgroundColor)),
+        ['rgb(245, 165, 36)', 'rgb(245, 165, 36)', ...MENU[1].map(() => 'rgb(24, 35, 51)')], `${what}, ${when}: the modes amber, TUTORIAL quiet`);
+      for (const sel of ['#btnTutorial', '#btnSolo', '#btnOnline', ...(device.hasTouch ? [] : ['#btnOptions']), '#btnInstall', '#linkDocs', '#linkFeedback']) {
         const b = await box(sel); assert.ok(b && b.x >= 0 && b.y >= 0 && b.x + b.width <= v.width + 0.5 && b.y + b.height <= v.height + 0.5, `${what}, ${when}: ${sel} on screen: ${JSON.stringify(b)}`);
       }
       assert.ok(await page.locator('#start .card.menu').evaluate(c => c.scrollHeight <= c.clientHeight + 1), `${what}, ${when}: the page does not scroll`);
@@ -3118,7 +3123,7 @@ test('phone: SELECT, HOME and ARMY one row of three alike above the minimap; Hom
   } finally { await d.close(); }
 });
 
-test('phone: the pause card has five buttons (BACK TO GAME across, four equal below) and fits a small phone; PAUSE leaves full screen, BACK TO GAME goes back into it; Leave game goes back to the menu and counts as a defeat', { skip: notIn(['webkit'], IPHONE) }, async () => {
+test('phone: the pause card has four buttons (Back to game across the bottom) and fits a small phone; PAUSE leaves full screen, BACK TO GAME goes back into it; Leave game goes back to the menu and counts as a defeat', { skip: notIn(['webkit'], IPHONE) }, async () => {
   const d = await newGame({ ...PHONE, viewport: { width: 667, height: 375 } }, 1, 4242);
   try {
     // Full screen (stood in for: headless browsers have none, or a real one START may have entered).
@@ -3131,10 +3136,9 @@ test('phone: the pause card has five buttons (BACK TO GAME across, four equal be
     const fs = () => d.eval(() => [!!window.fs, window.fsOut || 0, window.fsIn || 0]);
     await d.page.locator('#btnPause').tap();
     assert.deepEqual(await fs(), [false, 1, 0], 'PAUSE leaves full screen');
-    const boxes = await d.page.$$eval('#pause .pausegrid button', bs => bs.filter(b => !b.hidden).map(b => { const r = b.getBoundingClientRect(); return [b.textContent, Math.round(r.width), Math.round(r.height)]; }));
-    assert.deepEqual(boxes.map(b => b[0]), ['BACK TO GAME', 'HOW TO PLAY', 'OPTIONS', 'RESTART', 'LEAVE GAME']);
-    assert.ok(boxes.every(b => b[2] === boxes[0][2] && b[2] >= 44), `one height, big enough: ${JSON.stringify(boxes)}`);
-    assert.ok(boxes.slice(1).every(b => b[1] === boxes[1][1]) && boxes[0][1] > 2 * boxes[1][1], `four of one width, BACK TO GAME across: ${JSON.stringify(boxes)}`);
+    await pauseLayout(d.page, ['btnPauseHelp', 'btnRestart', 'btnQuit', 'btnResume']);
+    assert.deepEqual(await d.page.locator('#pause button:visible').allTextContents(), ['How to play', 'Restart', 'Leave game', 'Back to game']);
+    assert.equal(await d.eval(() => document.activeElement.id), 'btnResume');
     const sc = await d.page.locator('#pause .card').evaluate(e => [e.scrollHeight, e.clientHeight]);
     assert.ok(sc[0] <= sc[1] + 1, `fits without scrolling: ${sc}`);
     assert.equal(await d.page.locator('#btnConcede').count(), 0, 'no Concede (leaving is giving up)');
@@ -4907,7 +4911,7 @@ test('desktop, WASD controls: a held key is let go when the page loses the keybo
   } finally { await d.close(); }
 });
 
-test('desktop, WASD stored: the lobby\'s name field and OPTIONS\' take W A S D as letters', async () => {
+test('desktop, WASD stored: the lobby name takes W A S D as letters and is remembered', async () => {
   const ctx = await browserContext(DESKTOP), page = await ctx.newPage();
   try {
     await ctx.addInitScript(() => localStorage.setItem('endfall.controls', 'wasd'));
@@ -4918,14 +4922,14 @@ test('desktop, WASD stored: the lobby\'s name field and OPTIONS\' take W A S D a
     assert.equal(await page.locator('#onlineName').inputValue(), 'Wasd sad');
     await page.locator('#btnOnlineBack').click();
     await page.locator('#btnOptions').click();
-    const f = page.locator('#options input');
-    assert.equal(await f.inputValue(), 'Wasd sad', 'the lobby\'s name, kept on the way out');
-    await f.fill(''); await f.pressSequentially('Dew saw');
-    assert.equal(await f.inputValue(), 'Dew saw');
+    assert.equal(await page.locator('#options input').count(), 0, 'the name lives in multiplayer');
+    await page.locator('#btnOptionsClose').click();
+    await page.locator('#btnOnline').click();
+    assert.equal(await page.locator('#onlineName').inputValue(), 'Wasd sad');
   } finally { await ctx.close(); }
 });
 
-test('desktop, WASD stored, a game paused under OPTIONS: W A S D and the grid keys typed in its NAME are letters, never a pan or an order', async () => {
+test('desktop, WASD stored, a game paused under OPTIONS: W A S D and the grid keys on its settings never pan or give an order', async () => {
   const d = await newGame(DESKTOP, 1, 4242, { ai: false, init: () => localStorage.setItem('endfall.controls', 'wasd') });
   try {
     const { page } = d;
@@ -4933,12 +4937,10 @@ test('desktop, WASD stored, a game paused under OPTIONS: W A S D and the grid ke
     const id = await selectedTrooper(d);
     const cam = () => d.eval(() => [endfall.cam.x, endfall.cam.y]), c0 = await cam(), task = (await d.state()).units.find(u => u.id === id).task;
     await d.key('p'); await page.locator('#btnPauseOptions').click();
-    const f = page.locator('#options input');
-    assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'opening the card focuses no field');
-    await f.click(); await f.fill('');
-    await f.pressSequentially('Dew saw'); // (E: Attack's key in WASD)
+    const chip = page.locator('#options [data-k="controls:wasd"]');
+    assert.ok(await chip.evaluate(b => b === document.activeElement), 'the selected scheme has focus');
+    await chip.press('e'); // Attack in WASD
     for (const k of ['d', 'w']) { await page.keyboard.down(k); await page.waitForTimeout(400); await page.keyboard.up(k); } // (held, as a pan would be)
-    assert.equal(await f.inputValue(), 'Dew sawdw', 'typed as letters');
     assert.deepEqual(await cam(), c0, 'the camera stayed');
     assert.equal(await d.eval(() => endfall.ui.mode), null, 'no order armed');
     await page.locator('#btnOptionsClose').click(); await page.locator('#btnResume').click();
@@ -4946,7 +4948,6 @@ test('desktop, WASD stored, a game paused under OPTIONS: W A S D and the grid ke
     assert.deepEqual(await cam(), c0, 'nor did it move once the game went on (no key left held)');
     assert.deepEqual((await d.selection()).map(e => e.id), [id], 'the Guard still selected');
     assert.equal((await d.state()).units.find(u => u.id === id).task, task, 'and given no order');
-    assert.equal(await d.eval(() => localStorage.getItem('endfall.name')), 'Dew sawdw', 'the name kept');
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }
 });
@@ -4957,6 +4958,7 @@ test('desktop: OPTIONS on the menu\'s first page; the choice is remembered acros
     await page.goto(baseUrl(), { waitUntil: 'networkidle' });
     await page.locator('#btnOptions').click();
     assert.ok(await page.locator('#options').isVisible() && await page.locator('#cornerSound').isVisible(), 'OPTIONS over the menu, the corner whole');
+    assert.deepEqual(await page.locator('#options .setting .lbl').allTextContents(), ['CONTROLS', 'MOUSE']);
     await page.locator('#options [data-k="controls:wasd"]').click();
     await page.locator('#btnOptionsClose').click();
     assert.ok(await page.locator('#options').isHidden() && await page.locator('#menuHome').isVisible(), 'BACK: the menu again');
@@ -5012,76 +5014,7 @@ test('desktop: the middle button dragged moves the map in both schemes, selectin
   } finally { await d.close(); }
 });
 
-test('phone: OPTIONS on the menu and the pause card, NAME only (no CONTROLS); the keyboard comes only with a tap on the field, whose type is 16 px; the page held still meanwhile does not fight it', async () => {
-  const d = await newGame(PHONE, 1, 4242, { ai: false });
-  try {
-    const { page } = d;
-    assert.equal(await d.eval(() => matchMedia('(pointer: fine)').matches), false);
-    assert.equal(await d.eval(() => document.getElementById('btnOptions').hidden), false, 'OPTIONS on the menu');
-    await page.locator('#btnPause').tap();
-    assert.ok(await page.locator('#pause').isVisible() && await page.locator('#btnPauseOptions').isVisible(), 'OPTIONS on the pause card');
-    assert.ok(await page.$eval('#pause .card', c => c.scrollHeight <= c.clientHeight + 1 && c.getBoundingClientRect().bottom <= innerHeight), 'the pause card fits with it');
-    await page.locator('#btnPauseOptions').tap();
-    assert.deepEqual(await page.$$eval('#options .setting .lbl', ls => ls.map(l => l.textContent)), ['NAME'], 'NAME, no CONTROLS on a touch screen');
-    assert.equal(await page.evaluate(() => document.activeElement?.id), 'btnOptionsClose', 'opened: BACK has the focus, not the field (no keyboard)');
-    const f = page.locator('#options input');
-    assert.equal(await f.evaluate(e => getComputedStyle(e).fontSize), '16px', 'no zoom on iOS');
-    assert.equal(await f.getAttribute('maxlength'), '16');
-    assert.ok(await page.$eval('#options .card', c => c.scrollHeight <= c.clientHeight + 1 && c.getBoundingClientRect().bottom <= innerHeight), 'the card fits');
-    await f.tap();
-    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'a tap: the field');
-    // The keyboard scrolls the page to the field: the page's hold (screen.js `settle`) lets it be while the field has the
-    // focus, and puts the page back once it goes.
-    await page.evaluate(() => { const s = document.createElement('div'); s.id = 'tall'; s.style.cssText = 'position:absolute;top:0;left:0;height:3000px;width:1px'; document.documentElement.appendChild(s); scrollTo(0, 120); visualViewport.dispatchEvent(new Event('resize')); dispatchEvent(new Event('resize')); });
-    await page.waitForTimeout(300);
-    assert.equal(await page.evaluate(() => scrollY), 120, 'left where the keyboard put it');
-    await f.fill('Pip');
-    await f.press('Enter');
-    assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'Enter: the keyboard away');
-    await page.waitForFunction(() => scrollY === 0, null, { timeout: 2000 });
-    await page.evaluate(() => document.getElementById('tall').remove());
-    assert.equal(await d.eval(() => localStorage.getItem('endfall.name')), 'Pip', 'kept');
-    await page.locator('#btnOptionsClose').tap();
-    assert.ok(await page.locator('#options').isHidden() && await page.locator('#pause').isVisible(), 'BACK: the pause card');
-    assert.deepEqual(d.errors, []);
-  } finally { await d.close(); }
-});
-
-for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
-  test(`${label}: the name typed in OPTIONS (from the menu) is the lobby's, and the lobby's is OPTIONS': one name`, async () => {
-    const ctx = await browserContext(device), page = await ctx.newPage();
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
-    const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
-    try {
-      await page.goto(baseUrl(), { waitUntil: 'networkidle' });
-      await page.waitForFunction(() => !!window.endfall);
-      await press('#btnOptions');
-      const f = page.locator('#options input');
-      assert.equal(await f.inputValue(), '', 'no name yet');
-      assert.equal(await page.locator('#options .note, #options [role="alert"]').count(), 0, 'and no nagging for one here');
-      await press('#options input'); await f.fill('  Rook  ');
-      await press('#btnOptionsClose');
-      assert.equal(await page.evaluate(() => localStorage.getItem('endfall.name')), 'Rook', 'kept, trimmed');
-      await press('#btnOnline');
-      assert.equal(await page.locator('#onlineName').inputValue(), 'Rook', 'the lobby shows it');
-      assert.equal(await page.locator('#btnNewRoom').getAttribute('aria-disabled'), null, 'and NEW ROOM is ready');
-      await press('#onlineName'); await page.locator('#onlineName').fill('Bishop');
-      await press('#btnOnlineBack');
-      await press('#btnOptions');
-      assert.equal(await f.inputValue(), 'Bishop', 'OPTIONS shows the lobby\'s');
-      // Emptied in OPTIONS: allowed there; the lobby has no name either and asks for one before NEW ROOM.
-      await press('#options input'); await f.fill('');
-      await page.keyboard.press('Escape');
-      assert.ok(await page.locator('#options').isHidden(), 'Esc closes it');
-      await press('#btnOnline');
-      assert.equal(await page.locator('#onlineName').inputValue(), '');
-      assert.equal(await page.locator('#btnNewRoom').getAttribute('aria-disabled'), 'true', 'NEW ROOM wants a name');
-      assert.deepEqual(errors, []);
-    } finally { await ctx.close(); }
-  });
-}
-
-test('phones: the first page\'s row (TUTORIAL, OPTIONS, PLAY OFFLINE) and its footer line (Learn more, Send feedback, the stamp) fit at 667x375, 844x390, 412x915 and 568x320, on a first visit and after a game: one line each, every word whole, the row centered upright and under the two modes on a phone on its side (beside the clip); no scrolling', async () => {
+test('phones: the first page\'s row (TUTORIAL, PLAY OFFLINE) and its footer line (Learn more, Send feedback, the stamp) fit at 667x375, 844x390, 412x915 and 568x320, on a first visit and after a game: one line each, every word whole, the row centered upright and under the two modes on a phone on its side (beside the clip); no scrolling', async () => {
   for (const [w, h] of [[667, 375], [844, 390], [412, 915], [568, 320]]) for (const first of [true, false]) {
     const ctx = await browserContext({ ...PHONE, viewport: { width: w, height: h } }), page = await ctx.newPage(), what = `${w}x${h}, ${first ? 'a first visit' : 'games played'}`;
     try {
@@ -5094,7 +5027,7 @@ test('phones: the first page\'s row (TUTORIAL, OPTIONS, PLAY OFFLINE) and its fo
         const c = document.querySelector('#start .card.menu'), links = document.getElementById('menuLinks').getBoundingClientRect(), stamp = document.getElementById('buildStamp').getBoundingClientRect(), solo = document.getElementById('btnSolo').getBoundingClientRect();
         return { bs, as, sc: [c.scrollHeight, c.clientHeight], links: [links.left, links.right, links.bottom], stamp: [stamp.left, stamp.right, stamp.bottom], solo: [solo.left, solo.right] };
       });
-      assert.deepEqual(got.bs.map(b => b.t), ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], what);
+      assert.deepEqual(got.bs.map(b => b.t), ['TUTORIAL', 'PLAY OFFLINE'], what);
       assert.deepEqual(got.as.map(b => b.t), ['Learn more', 'Send feedback'], what);
       assert.ok(got.links[0] >= 0 && got.links[1] <= w && got.links[2] <= h && got.stamp[0] >= 0 && got.stamp[1] <= w && got.stamp[2] <= h, `${what}: the footer line and the stamp in view: ${got.links} | ${got.stamp}`);
       assert.ok([...got.bs, ...got.as].every(b => b.l >= 0 && b.r <= w && b.b <= h && b.whole), `${what}: every button and link in view, its words whole: ${JSON.stringify([...got.bs, ...got.as])}`);

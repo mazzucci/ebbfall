@@ -51,7 +51,7 @@ const field = (page) => page.evaluate(() => {
 for (const [label, device, file] of SIZES) {
   test(`the field on a ${label}: ${file ? `${file}, under the buttons, its faded top under the footer line` : 'none (no room under the footer line)'}, the buttons unmoved, the floor without it`, async () => {
     const a = await open(device);
-    const f = await field(a.page), play = await rect(a.page, '#btnSolo'), row = await rect(a.page, '#btnOptions'), foot = await rect(a.page, '#menuFoot');
+    const f = await field(a.page), play = await rect(a.page, '#btnSolo'), row = await rect(a.page, '#btnTutorial'), foot = await rect(a.page, '#menuFoot');
     if (!file) {
       assert.ok(!f.shown, 'no band');
       assert.deepEqual(f.floor, [FLOOR, 'none'], 'the plain dark floor');

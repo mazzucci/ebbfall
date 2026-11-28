@@ -124,7 +124,7 @@
           <div class="frame" id="trailerFrame" data-title="Ebbfall trailer: time travelers from 2047 in a medieval kingdom" data-label="The Ebbfall trailer: time travelers from 2047 arrive in a medieval kingdom in 1447 and build a base by its mines. The King wasn't expecting company, and their armies fight."><button type="button" class="ib x" id="trailerClose" aria-label="Close the trailer">CLOSE</button><p class="note" id="trailerNote" role="status" hidden>The trailer needs a connection.</p><p class="credit" id="trailerCredit">Strength of the Titans Kevin MacLeod (incompetech.com) / Licensed under Creative Commons: By Attribution 4.0 / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener license">https://creativecommons.org/licenses/by/4.0/</a> (edited)</p></div>
         </dialog>
         <div class="modes"><button class="ib big mode" id="btnSolo" title="A game against the computer">SINGLE PLAYER</button><button class="ib big mode" id="btnOnline" title="Play a friend over the Internet" hidden>MULTIPLAYER</button></div>
-        <div class="row"><button class="ib" id="btnTutorial" title="A guided game on Easy: a short checklist shows you the way">TUTORIAL</button><button class="ib" id="btnOptions">OPTIONS</button><button class="ib" id="btnInstall">PLAY OFFLINE</button></div>
+        <div class="row"><button class="ib" id="btnTutorial" title="A guided game on Easy: a short checklist shows you the way">TUTORIAL</button><button class="ib" id="btnOptions" hidden>OPTIONS</button><button class="ib" id="btnInstall">PLAY OFFLINE</button></div>
         <p class="offmsg" id="homeOfflineMsg" role="status"></p>
         <div class="foot" id="menuFoot">
           <p class="links" id="menuLinks"><a id="linkDocs" href="./docs/" target="_blank" rel="noopener">Learn more</a><a id="linkFeedback" href="./docs/feedback/?from=menu" target="_blank" rel="noopener">Send feedback</a></p>
@@ -185,21 +185,38 @@
   </div>
   <div class="screen" id="online" hidden>
     <div class="card menu" role="dialog" aria-modal="true" aria-label="Multiplayer">
-      <div id="onlineJoin">
-        <div class="brand" aria-hidden="true">Ebbfall</div>
-        <h2>MULTIPLAYER</h2>
-        <p class="tag" id="onlineHow">Play friends online. NEW ROOM gives you a link to send. Got a link? Open it. A code? Type it, tap JOIN.</p>
-        <div class="opt"><span class="lbl">NAME</span><input id="onlineName" maxlength="16" placeholder="Your name" autocomplete="nickname"><span class="note" id="onlineNameNote" role="status" hidden>Enter your name</span></div>
-        <div class="row"><button class="ib big" id="btnNewRoom">NEW ROOM</button><span class="spacer"></span><span class="joincode"><input id="roomCode" maxlength="12" placeholder="CODE" autocapitalize="characters" autocomplete="off" aria-label="Room code"><button class="ib" id="btnJoinRoom">JOIN</button></span></div>
+      <div class="onlinePages">
+        <div id="onlineJoin">
+          <div class="brand" aria-hidden="true">Ebbfall</div>
+          <h2>Play with friends</h2>
+          <p id="onlineHow">Online with friends on any phone or computer, with computer players on either side if you like. Nothing to install.</p>
+          <div class="joinName">
+            <label for="onlineName">Your name (others see it)</label>
+            <input id="onlineName" maxlength="16" placeholder="Your name" autocomplete="nickname">
+            <span class="note" id="onlineNameNote" role="status" hidden>Enter your name</span>
+          </div>
+          <div class="joinSections">
+            <section>
+              <h3>Start a room</h3>
+              <p>Get a link to send to friends. You choose the map and sides.</p>
+              <button class="ib big" id="btnNewRoom">Create room</button>
+            </section>
+            <section>
+              <h3>Got a code?</h3>
+              <p>Type the six letters from your friend's link.</p>
+              <div class="joincode"><input id="roomCode" maxlength="12" placeholder="Code" autocapitalize="characters" autocomplete="off" aria-label="Room code"><button class="ib" id="btnJoinRoom">Join</button></div>
+            </section>
+          </div>
+        </div>
+        <div id="onlineRoom" hidden>
+          <div class="brand" aria-hidden="true">Ebbfall</div>
+          <div class="title"><span class="room">ROOM</span><h2 id="roomShow"></h2><button class="ib" id="btnShare" title="The link that opens this room">SHARE LINK</button></div>
+          <div id="onlineBoard" class="board" role="group" aria-label="Players"></div>
+          <dialog id="onlineSheet" class="scrim" aria-labelledby="sheetTitle"></dialog>
+          <div class="opt maprow"><label class="lbl" id="onlineMapLbl" for="onlineMapSel">MAP</label><span class="sel" id="onlineMaps"><select id="onlineMapSel"></select></span><div class="mapline" id="onlineMapLine" hidden><span id="onlineMapName"></span><span class="pick" id="onlineMapNote"></span></div><canvas id="onlinePreview" aria-hidden="true"></canvas></div>
+        </div>
+        <div class="row foot"><button class="ib back" id="btnOnlineBack">Back</button><span class="spacer"></span><span class="note" id="onlineStatus" role="status" aria-live="polite"></span><button class="ib big" id="btnOnlineReload" hidden>Update</button><button class="ib big" id="btnOnlineReady" hidden aria-pressed="false">READY</button></div>
       </div>
-      <div id="onlineRoom" hidden>
-        <div class="brand" aria-hidden="true">Ebbfall</div>
-        <div class="title"><span class="room">ROOM</span><h2 id="roomShow"></h2><button class="ib" id="btnShare" title="The link that opens this room">SHARE LINK</button></div>
-        <div id="onlineBoard" class="board" role="group" aria-label="Players"></div>
-        <dialog id="onlineSheet" class="scrim" aria-labelledby="sheetTitle"></dialog>
-        <div class="opt maprow"><label class="lbl" id="onlineMapLbl" for="onlineMapSel">MAP</label><span class="sel" id="onlineMaps"><select id="onlineMapSel"></select></span><div class="mapline" id="onlineMapLine" hidden><span id="onlineMapName"></span><span class="pick" id="onlineMapNote"></span></div><canvas id="onlinePreview" aria-hidden="true"></canvas></div>
-      </div>
-      <div class="row foot"><button class="ib back" id="btnOnlineBack">BACK</button><span class="spacer"></span><span class="note" id="onlineStatus" role="status" aria-live="polite"></span><button class="ib big" id="btnOnlineReload" hidden>UPDATE</button><button class="ib big" id="btnOnlineReady" hidden aria-pressed="false">READY</button></div>
     </div>
   </div>
   </div>
@@ -207,7 +224,14 @@
     <div class="card small" role="dialog" aria-modal="true" aria-label="Paused">
       <h2>Paused</h2>
       <div class="tag" id="pauseTime">Take your time.</div>
-      <div class="pausegrid"><button class="ib" id="btnResume">BACK TO GAME</button><button class="ib" id="btnPauseHelp">HOW TO PLAY</button><button class="ib" id="btnPauseOptions" hidden>OPTIONS</button><button class="ib" id="btnRestart">RESTART</button><button class="ib" id="btnPauseAll" hidden>PAUSE FOR EVERYONE</button><button class="ib" id="btnQuit" title="Back to the menu: the game counts as lost">LEAVE GAME</button><button class="ib install" id="btnPauseInstall" title="Play Ebbfall offline: add it to this device as an app (its own icon, full screen); there is nothing you must install to play" hidden>PLAY OFFLINE</button></div>
+      <div class="pausegrid">
+        <button class="ib" id="btnPauseHelp">How to play</button>
+        <button class="ib" id="btnPauseOptions" hidden>Options</button>
+        <button class="ib" id="btnPauseAll" hidden>Pause for everyone</button>
+        <button class="ib" id="btnRestart">Restart</button>
+        <button class="ib" id="btnQuit" title="Back to the menu: the game counts as lost">Leave game</button>
+        <button class="ib big" id="btnResume">Back to game</button>
+      </div>
     </div>
   </div>
   <div class="screen" id="options" hidden>

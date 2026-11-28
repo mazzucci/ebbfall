@@ -81,7 +81,7 @@ export function initOnline({ game: g }) {
   $('roomCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnJoinRoom').click(); });
   $('onlineName').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !needName() && $('roomCode').value.trim()) $('btnJoinRoom').click(); });
   $('onlineName').addEventListener('input', nameGate);
-  // (kept as typed, on change or blur, under the key OPTIONS' NAME shows too: store.js `playerName`)
+  // Remember the cleaned name when the player leaves the field.
   for (const t of ['change', 'blur']) $('onlineName').addEventListener(t, saveName);
   addEventListener('popstate', () => roomInUrl(urlRoom)); // (the leave guard's history.back lands on an entry with an address of its own)
   $('btnOnlineBack').addEventListener('click', () => { sfx('select'); if (document.activeElement === $('onlineName')) saveName(); stopOnline(); $('online').hidden = true; showMenu(); });
@@ -117,12 +117,12 @@ function invited(code) {
   status(`You're invited to room ${showCode(code)}: type your name, then JOIN`);
   if (!touchDevice) $('onlineName').focus();
 }
-/** The name typed (trimmed, 16 at most; the relay checks it too); NEW ROOM and JOIN dimmed while there is none, the
+/** The name typed (trimmed, 16 at most; the relay checks it too); Create room and Join dimmed while there is none, the
  *  nudge gone once there is. */
 const typedName = () => cleanName($('onlineName').value);
-/** The field shows the name this device remembers (OPTIONS may have changed it since: in a game's pause card too). */
+/** The field shows the name this device remembers. */
 function loadName() { $('onlineName').value = playerName.get(); nameGate(); }
-/** The name typed, remembered (none too: the field emptied; NEW ROOM and JOIN still ask for one). */
+/** The name typed, remembered (none too: the field emptied; Create room and Join still ask for one). */
 function saveName() { playerName.set($('onlineName').value); }
 function nameGate() {
   const none = !typedName();

@@ -15,7 +15,7 @@
 .sideCard:hover { border-color: var(--quiet); }
 .sideCard:has(:checked) { padding: 0; border: 3px solid var(--ally); }
 .sideArt { position: relative; width: 100%; height: clamp(120px, calc(50vh - 150px), 320px); height: clamp(120px, calc(50svh - 150px), 320px); overflow: hidden; }
-.sideArt img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: center; }
+.sideArt img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: center top; } /* (the headquarters sit near the top of each picture: any trimming comes off the bottom) */
 /* (the pictures' height set by the screen's static height, never by their width: a narrower card is never a shorter
    one, which kept the menu's room for the corner, corner.js `tall`, flipping on Android phones; svh, not dvh, so the
    address bar moving does not resize them; vh first, for a browser that does not know svh) */

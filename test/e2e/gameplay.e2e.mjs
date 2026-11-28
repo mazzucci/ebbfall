@@ -1051,7 +1051,7 @@ test('basic single player fits the screen, swaps both factions, and plays the ch
         await page.keyboard.press('ArrowRight');
         assert.equal(await page.locator(':focus').inputValue(), 'humans');
         await page.locator('[name="basicLevel"]:checked').focus();
-        await page.keyboard.press('ArrowUp'); // wraps from Easy to Hard
+        await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); // Easy, Medium, Hard (no wrap: WebKit stops at the ends)
         assert.equal(await page.locator(':focus').inputValue(), '2');
       }
       assert.deepEqual(await page.locator('.sideRole').allTextContents(), ['Computer', 'You']);

@@ -77,3 +77,6 @@
 
 .soloHeading { display: flex; gap: 12px; align-items: flex-start; }
 #menuSolo .soloHeading h2 { padding-right: 0; }
+/* Customize's bottom row matches the basic view's: Back, then Basic and a Play at least as wide as either. */
+#menuSolo > .row #btnStart { min-width: 150px; }
+@media (max-width: 500px) { #start #menuSolo > .row > .ib:not(.big) { min-width: 0; padding: 0 16px; } #start #menuSolo > .row #btnStart { min-width: 110px; } } /* (all three on one row on a phone) */

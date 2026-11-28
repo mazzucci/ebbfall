@@ -1560,7 +1560,7 @@ test('the menu works before the game has loaded: MULTIPLAYER at first paint, SIN
     assert.ok(await page.locator('#btnSoloBack').isEnabled(), 'and BACK still works (it would call the start off)');
     release();
     await page.waitForFunction(() => window.endfall && endfall.G.units.length > 0 && document.getElementById('start').hidden, null, { timeout: 60000 });
-    assert.equal(await page.locator('#btnStart').textContent(), 'START GAME', 'the button is itself again');
+    assert.equal(await page.locator('#btnStart').textContent(), 'Play', 'the button is itself again');
     const baked = await page.evaluate(() => endfall.online.baked);
     assert.equal(painted, !!baked, baked ? 'the published relay: MULTIPLAYER at first paint' : 'no relay in the build: MULTIPLAYER hidden in the HTML');
     assert.deepEqual(errors, []);

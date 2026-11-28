@@ -6,6 +6,7 @@
 // lobby's READY too: online.js), and RELOAD if it could not load.
 import './style.css';
 import './client/basic.css';
+import './client/online-join.css';
 import { $, toast, LOAD_FAILED } from './client/ui.js';
 import { initCorner } from './client/corner.js';
 import { initMenu, pendingChallenge } from './client/menu.js';

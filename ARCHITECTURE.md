@@ -441,16 +441,14 @@ src/client/           everything that touches the browser
                       sound); one sound setting; on iPad/iPhone the full-screen button opens the Add to Home Screen card
                       (#homeTip)
   store.js            what this device remembers (localStorage, endfall.*; endfall.controls: the keyboard scheme); the
-                      player's name, one key (endfall.name) and one sanitiser (`cleanName`: trimmed, 16 at most, as the
-                      relay takes it) behind `playerName` get/set, shared by the lobby's NAME and OPTIONS' (test/store.test.js)
+                      player's name, one key (endfall.name) and one sanitizer (`cleanName`: trimmed, 16 at most, as the
+                      relay takes it) behind the lobby's name field (`playerName` get/set) (test/store.test.js)
   controls.js         the desktop keyboard scheme: CLASSIC (letters; arrows, edge, minimap, middle drag) or WASD (W A S D
                       always pan; a command's key is its card slot's, GRID: E R T / F G H / C V B by key position),
                       `keyed`; and MOUSE (endfall.mouse): LEFT OR RIGHT CLICK orders, or RIGHT CLICK ONLY; both shown
                       where `(pointer: fine)`
-  options.js          the OPTIONS card: a list of settings drawn by one helper, chips or a text field: NAME (every device,
-                      the lobby's name, store.js `playerName`, kept on change or blur, empty allowed), CONTROLS and MOUSE
-                      (where `(pointer: fine)`); its button shown where any applies, so everywhere; opened from the menu's first
-                      page and the pause card; opening it focuses a lit chip or BACK, never the field (no phone keyboard)
+  options.js          keyboard and mouse settings on devices with a fine primary pointer. Options opens from the
+                      landing page or Pause and focuses the selected keyboard scheme.
   help.js             the in-game help sheet: the ? in the top bar (between the clock and FULL SCREEN) or the pause card's
                       HOW TO PLAY opens it in the stage's top-right corner (over the pause card, below the corner's
                       pair): the controls in a few lines (a mouse's five or touch's four, by the pointer), the goal in the
@@ -615,7 +613,7 @@ src/client/           everything that touches the browser
                       connection; no frame if the poster never comes
   memory.js           enemy buildings as this side last saw them: in fog the field, the minimap and picking show the
                       remembered copy (a building never seen is not shown), forgotten when its ground is seen without it
-  offline.js          PLAY OFFLINE on the first page and in the pause card: the install offer where there is one (the
+  offline.js          PLAY OFFLINE on the landing page: the install offer where there is one (the
                       browser's prompt, else the Home Screen card on iPad/iPhone); on the first page, once installed or where
                       nothing installs, it asks the service worker and says so until everything is saved
   online.js           Multiplayer: the lobby (open/join a room by code or link, a line on how; the room is single
@@ -624,7 +622,7 @@ src/client/           everything that touches the browser
                       share or fill or remove an open seat (SHARE, COMPUTER, OPEN: short words, their meaning in the
                       hover titles; the host's sheet one size whatever the seat); + AI / + SEAT in the lowest empty
                       spot; the map list; a guest's board read-only, SIT HERE; the host's REMOVE in a person's sheet (a stranger who guessed
-                      the code: the relay bars their address from the room); a name first, NEW ROOM and JOIN dimmed
+                      the code: the relay bars their address from the room); a name first, Create room and Join dimmed
                       without one; in a room the address is ?room=CODE, the link a reload or a friend opens) and the glue between
                       src/net and the game (relay URL: ?relay=, VITE_RELAY_URL, or the dev host's port 8788; a build
                       with VITE_RELAY_URL shows MULTIPLAYER in the HTML itself, vite.config.js)

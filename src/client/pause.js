@@ -14,9 +14,8 @@
 import { G } from '../engine/index.js';
 import { $, toast } from './ui.js';
 import { sfx, holdSound } from './audio.js';
-import { online, who, Who, ifYouLeave } from './online.js';
+import { online, Who, ifYouLeave } from './online.js';
 import { isFull, enterFullscreen, exitFullscreen } from './screen.js';
-import { anyOptions } from './options.js';
 import { clock } from './clock.js';
 
 /** mine: the player opened the card (not a room pause); wasFull: full screen was on when they did. */
@@ -85,16 +84,12 @@ function render() {
     : net ? `${clock(G.time)} in. The game goes on while this is open.`
       : `${clock(G.time)} into the game. Leaving or restarting gives it up.`;
   const resume = $('btnResume');
-  resume.textContent = !hold ? 'BACK TO GAME' : mine() ? 'RESUME' : `${who(hold.seat).toUpperCase()}'S PAUSE`;
+  resume.textContent = !hold ? 'Back to game' : mine() ? 'Resume' : `${Who(hold.seat)}'s pause`;
   resume.disabled = !!hold && !mine(); // (theirs to end: no RESUME that does nothing)
   resume.title = !hold ? '' : mine() ? 'End your pause: the game goes on for everyone' : `${Who(hold.seat)} ends the pause, or it runs out`;
   const all = $('btnPauseAll');
   all.hidden = !net || !!hold || left() <= 0;
-  all.innerHTML = `PAUSE FOR EVERYONE<small>${left()} left</small>`; all.setAttribute('aria-label', `Pause for everyone, ${left()} left`);
-  $('btnPauseOptions').hidden = !anyOptions();
+  all.innerHTML = `Pause for everyone<small>${left()} left</small>`; all.setAttribute('aria-label', `Pause for everyone, ${left()} left`);
   $('btnRestart').hidden = net; // (a shared game cannot be restarted by one side)
   $('btnQuit').title = net ? `Back to the menu: ${ifYouLeave()}` : 'Back to the menu: the game counts as lost';
-  // Three buttons: the first across the card, two below (no hole); two or four: a row or two of two.
-  const shown = [...$('pause').querySelectorAll('.pausegrid button')].filter(b => !b.hidden).length;
-  $('pause').querySelector('.pausegrid').classList.toggle('odd', shown % 2 === 1);
 }

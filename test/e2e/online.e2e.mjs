@@ -12,6 +12,8 @@ import { test, start, stop, browserContext, baseUrl, board, DESKTOP, PHONE, notI
 import { startRelay } from '../../relay/server.mjs';
 import { PROTO } from '../../relay/room.js';
 
+import { pauseLayout } from './menu-layout.mjs';
+
 let relay;
 before(async () => { await start(); if (!(await anyHere())) return; relay = startRelay({ port: 0, latency: 40, jitter: 60 }); await relay.ready; }); // (none of its tests in this shard: no relay)
 after(async () => { await relay?.close(); await stop(); });
@@ -598,7 +600,7 @@ test('a room of another version: the friend is told to update, and UPDATE brings
   try {
     await b.p.locator('#btnOnlineReload').waitFor({ state: 'visible', timeout: 10000 });
     assert.equal(await b.p.locator('#onlineStatus').textContent(), "Your Ebbfall and your friend's don't match. Tap UPDATE, then JOIN again");
-    assert.equal(await b.p.locator('#btnOnlineReload').textContent(), 'UPDATE');
+    assert.equal(await b.p.locator('#btnOnlineReload').textContent(), 'Update');
     assert.ok(await b.p.locator('#onlineJoin').isVisible(), 'the code box is back, to try another room');
     for (let i = 0; i < 50 && !told.length; i++) await new Promise(r => setTimeout(r, 100)); // (the host's notice may land a moment after the friend's error)
     assert.deepEqual(told, ['version'], 'the room is told too (its player may be the one behind)');
@@ -688,8 +690,10 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       await a.tap('#btnPause');
       let c = await card(a);
       assert.equal(c.h, 'Menu');
+      await pauseLayout(a.p, ['btnPauseHelp', 'btnPauseOptions', 'btnPauseAll', 'btnQuit', 'btnResume']);
+      assert.equal(await a.p.evaluate(() => document.activeElement.id), 'btnResume');
       assert.match(c.line, /^\d+:\d\d in\. The game goes on while this is open\.$/);
-      assert.deepEqual(c.buttons, ['BACK TO GAME', 'HOW TO PLAY', 'OPTIONS', 'PAUSE FOR EVERYONE3 left', 'LEAVE GAME'], 'no RESTART online; a pause for everyone, with the pauses left; OPTIONS');
+      assert.deepEqual(c.buttons, ['How to play', 'Options', 'Pause for everyone3 left', 'Leave game', 'Back to game'], 'no RESTART online; a pause for everyone, with the pauses left; OPTIONS');
       assert.equal(await a.p.locator('#btnQuit').getAttribute('title'), 'Back to the menu: Bo wins');
       assert.equal((await card(b)).open, false, 'the friend\'s screen is untouched');
       await runs('the game goes on under the menu');
@@ -704,7 +708,7 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       await a.tap('#btnPauseAll');
       await a.p.waitForFunction(() => /^You paused · [45]:\d\d left$/.test(document.getElementById('pauseTime').textContent), null, { timeout: 5000 });
       c = await card(a);
-      assert.deepEqual([c.h, c.buttons], ['Paused', ['RESUME', 'HOW TO PLAY', 'OPTIONS', 'LEAVE GAME']], 'the one who paused: RESUME; no second pause');
+      assert.deepEqual([c.h, c.buttons], ['Paused', ['How to play', 'Options', 'Leave game', 'Resume']], 'the one who paused: RESUME; no second pause');
       await a.p.waitForTimeout(3500); // (the friend is away by now: the pause says it all, nobody is "waited for")
       assert.ok(await a.p.locator('#netWait').isHidden(), 'no "Waiting for" over a pause');
       // Back: the friend is told of the pause, and shown it, with its time running down.
@@ -713,7 +717,8 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       c = await card(b);
       assert.equal(c.h, 'Paused');
       assert.match(c.line, /^Paused by Ann · [45]:\d\d left$/);
-      assert.deepEqual(c.buttons, ["(ANN'S PAUSE)", 'HOW TO PLAY', 'OPTIONS', 'LEAVE GAME'], 'the others: whose pause it is, grayed; no RESUME');
+      assert.deepEqual(c.buttons, ['How to play', 'Leave game', "(Ann's pause)"], 'the others: whose pause it is, grayed; no RESUME');
+      await pauseLayout(b.p, ['btnPauseHelp', 'btnQuit', 'btnResume']);
       const sc = await b.p.locator('#pause .card').evaluate(e => [e.scrollHeight, e.clientHeight]);
       assert.ok(sc[0] <= sc[1] + 1, `fits a small phone: ${sc}`);
       await stands('both games stand still');
@@ -731,10 +736,12 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       await sameWorld(a, b, 20, 'both ran on');
       // One pause fewer for Ann; the friend still has all three.
       await a.tap('#btnPause');
-      assert.ok((await card(a)).buttons.includes('PAUSE FOR EVERYONE2 left'));
+      assert.ok((await card(a)).buttons.includes('Pause for everyone2 left'));
       await a.tap('#btnResume');
       await b.tap('#btnPause');
-      assert.ok((await card(b)).buttons.includes('PAUSE FOR EVERYONE3 left'));
+      assert.ok((await card(b)).buttons.includes('Pause for everyone3 left'));
+      await pauseLayout(b.p, ['btnPauseHelp', 'btnPauseAll', 'btnQuit', 'btnResume']);
+      assert.equal(await b.p.evaluate(() => document.activeElement.id), 'btnResume');
       await b.tap('#btnResume');
       // The back gesture's dialog: the game goes on, and who wins if you leave.
       await a.p.evaluate(() => history.back());
@@ -902,7 +909,7 @@ test('a relay of a newer protocol: UPDATE is offered (not a dead end)', async ()
   try {
     await b.p.locator('#btnOnlineReload').waitFor({ state: 'visible', timeout: 10000 });
     await eventually(() => b.p.locator('#onlineStatus').textContent(), 'Ebbfall has an update. Tap UPDATE to get it');
-    assert.equal(await b.p.locator('#btnOnlineReload').textContent(), 'UPDATE');
+    assert.equal(await b.p.locator('#btnOnlineReload').textContent(), 'Update');
   } finally { await b.ctx.close(); }
   // Opening a room (no code yet): UPDATE comes back to the multiplayer page, not the first page.
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${wss.address().port}/`)}`;
@@ -1021,7 +1028,7 @@ test('a small phone: the room fits without scrolling, its code the title, its so
   const a = await page({ ...PHONE, viewport: { width: 667, height: 375 } }, relayQ);
   try {
     await a.tap('#btnOnline');
-    assert.equal(await a.p.locator('#onlineJoin h2').textContent(), 'MULTIPLAYER', 'one name: the button\'s and the page\'s');
+    assert.equal(await a.p.locator('#onlineJoin h2').textContent(), 'Play with friends', 'the join page title');
     assert.equal(await a.p.locator('#online .card').getAttribute('aria-label'), 'Multiplayer');
     await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
@@ -1065,7 +1072,7 @@ test('online full screen: READY goes in on a touch screen, not with a mouse (the
       await a.tap('#btnPause'); await a.tap('#btnPauseAll');
       await b.p.locator('#pause').waitFor({ state: 'visible', timeout: 10000 });
       assert.equal(await fs(b), 'true,1', 'a friend\'s pause leaves the friend\'s full screen alone');
-      await a.p.waitForFunction(() => document.getElementById('btnResume').textContent === 'RESUME' && !document.getElementById('btnResume').disabled, null, { timeout: 10000 });
+      await a.p.waitForFunction(() => document.getElementById('btnResume').textContent === 'Resume' && !document.getElementById('btnResume').disabled, null, { timeout: 10000 });
       await a.tap('#btnResume');
       await a.p.waitForFunction(() => window.fs === true, null, { timeout: 5000 });
       assert.equal(await fs(a), 'true,3', 'RESUME of one\'s own pause restores it');

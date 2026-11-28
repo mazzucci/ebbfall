@@ -93,14 +93,16 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE], ['portrai
     try {
       // The menu's pages and the lobby.
       await cornerOn(o, 'home', '#menuHome');
-      // OPTIONS: on every device (NAME; CONTROLS too with a mouse and a keyboard).
-      assert.ok(await shown('#btnOptions'), 'OPTIONS on the first page');
-      await press('#btnOptions'); await cornerOn(o, 'options (the menu\'s)', '#options', '#options .card'); await press('#btnOptionsClose');
+      assert.equal(await shown('#btnOptions'), !device.hasTouch, 'Options follows the primary pointer');
+      if (!device.hasTouch) {
+        await press('#btnOptions'); await cornerOn(o, 'menu options', '#options', '#options .card'); await press('#btnOptionsClose');
+      }
       await press('#btnOnline'); await cornerOn(o, 'the lobby', '#online');
-      // The join page says how it works, in two lines at most, and fits.
+      // The join page says how it works, in one short paragraph, and fits.
       const how = await page.locator('#onlineHow').evaluate(e => ({ shown: e.offsetParent !== null, lines: Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)), fits: e.closest('.card').scrollHeight <= e.closest('.card').clientHeight + 1 }));
       assert.deepEqual(how, { shown: true, lines: how.lines, fits: true }, 'how it works: shown, the page fits');
-      assert.ok(how.lines <= 2, `how it works in ${how.lines} lines`);
+      // The longer introduction wraps to a third line on an upright phone at the setup page's type size.
+      assert.ok(how.lines <= (device === PORTRAIT ? 3 : 2), `how it works in ${how.lines} lines`);
       await press('#btnOnlineBack'); await press('#btnSolo'); await cornerOn(o, 'single player', '#menuBasic');
       // In the game: the top bar's own.
       await press('#btnBasicPlay');
@@ -112,9 +114,12 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE], ['portrai
       const bar = await underCorner(page, '#top');
       assert.deepEqual(bar.got.filter(id => /^res/.test(id)), [], 'the top bar\'s figures clear of the corner');
       await press('#btnPauseHelp'); await cornerOn(o, 'how to play (the pause card\'s)', '#helpSheet', '#helpSheet', { sound: false }); // (still paused)
-      assert.ok(await shown('#btnPauseOptions'), 'OPTIONS on the pause card');
-      await press('#btnHelpClose'); await press('#btnPauseOptions'); await cornerOn(o, 'options (the pause card\'s)', '#options', '#options .card', { sound: false }); await press('#btnOptionsClose'); await press('#btnPauseHelp'); // (still paused)
-      await press('#btnHelpClose'); await press('#btnResume'); await topBarOn(o, 'back to the game');
+      await press('#btnHelpClose');
+      assert.equal(await shown('#btnPauseOptions'), !device.hasTouch, 'Pause offers Options with a mouse');
+      if (!device.hasTouch) {
+        await press('#btnPauseOptions'); await cornerOn(o, 'pause options', '#options', '#options .card', { sound: false }); await press('#btnOptionsClose');
+      }
+      await press('#btnResume'); await topBarOn(o, 'back to the game');
       await page.keyboard.press('Backspace'); await page.locator('#leave').waitFor();
       await cornerOn(o, 'the leave card', '#leave', '#leave .card');
       await press('#btnStay'); await topBarOn(o, 'kept playing');

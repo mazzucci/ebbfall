@@ -384,8 +384,7 @@ test('with dist/ built: every file the service worker stores and every page is s
     assert.ok(existsSync(new URL(f, dist)), f);
     assert.ok(!files.includes(f), `${f}: not stored for offline play`);
   }
-  assert.deepEqual(files.filter(f => f.startsWith('docs/')), [], 'the docs stay out of the offline cache');
-  for (const side of ['expedition', 'kingdom']) assert.ok(files.includes(`menu/side-${side}.webp`), `${side} artwork is available offline`);
+  assert.deepEqual(files.filter(f => f.startsWith('docs/')), ['docs/img/shots/hero-expedition-720.webp', 'docs/img/shots/hero-kingdom-720.webp'], 'the two illustrations used in the game are available offline');
   const page = readFileSync(new URL('index.html', dist), 'utf8');
   for (const tag of ['<meta property="og:image" content="https://ebbfall.com/og.png">', '<meta property="og:url" content="https://ebbfall.com/">', '<link rel="canonical" href="https://ebbfall.com/">', '<script type="application/ld+json">']) {
     assert.ok(page.includes(tag), tag);

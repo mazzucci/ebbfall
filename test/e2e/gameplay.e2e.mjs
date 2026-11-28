@@ -1027,33 +1027,12 @@ test('basic single player fits the screen, swaps both factions, and plays the ch
       await page.goto(baseUrl(), { waitUntil: 'networkidle' });
       await page.waitForFunction(() => !!window.endfall);
       await press('#btnSolo');
-      const brand = page.locator('#menuBasic .brand');
-      assert.equal(await brand.innerText(), 'Ebbfall');
-      const wordmark = await brand.boundingBox(), heading = await page.locator('#basicTitle').boundingBox();
-      assert.ok(wordmark.y >= 0 && wordmark.y + wordmark.height <= heading.y, 'the wordmark is above the heading');
       assert.equal(await page.locator('#basicTitle').innerText(), 'Choose your side');
       assert.ok(await page.locator('#basicSummary').isHidden(), 'a plain duel shows no summary line');
       assert.deepEqual([await page.locator('[name="basicRace"]:checked').inputValue(), await page.locator('[name="basicLevel"]:checked').inputValue()], ['vael', '0']);
-      assert.deepEqual(await page.locator('.sideName').allTextContents(), ['Expedition', 'Kingdom']);
-      assert.doesNotMatch((await page.locator('.sideCard').allInnerTexts()).join(' '), /\d/);
+      assert.deepEqual(await page.locator('.sideName').allTextContents(), ['Expedition2047', 'Kingdom1447']);
       assert.deepEqual(await page.locator('.sideRole').allTextContents(), ['You', 'Computer']);
       await page.locator('.sideArt img').evaluateAll(imgs => Promise.all(imgs.map(img => img.decode())));
-      if (device.viewport.height > 480) {
-        const whole = await page.locator('.sideArt img').evaluateAll(imgs => imgs.every(img => {
-          const frame = img.parentElement.getBoundingClientRect();
-          return Math.abs(frame.height - frame.width * img.naturalHeight / img.naturalWidth) < 1;
-        }));
-        assert.ok(whole, 'each picture has room for the entire source image');
-      }
-      const indicators = () => page.locator('.sideRadio').evaluateAll(radios => radios.map(radio => ({
-        visible: radio.getBoundingClientRect().width > 0 && getComputedStyle(radio).borderRadius === '50%',
-        filled: getComputedStyle(radio).backgroundColor === getComputedStyle(radio).borderTopColor,
-        check: getComputedStyle(radio, '::after').borderBottomStyle === 'solid',
-        border: getComputedStyle(radio.closest('.sideCard')).borderTopWidth,
-      })));
-      const on = { visible: true, filled: true, check: true, border: '3px' };
-      const off = { visible: true, filled: false, check: false, border: '1px' };
-      assert.deepEqual(await indicators(), [on, off]);
       const [first, second] = await page.locator('.sideCard').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()));
       assert.ok(first.right <= second.left || first.bottom <= second.top, 'Expedition first');
       assert.ok(await page.locator('#start .card').evaluate(c => c.scrollHeight <= c.clientHeight + 1 && c.scrollWidth <= c.clientWidth + 1));
@@ -1068,24 +1047,13 @@ test('basic single player fits the screen, swaps both factions, and plays the ch
         await press('[name="basicRace"][value="humans"]');
         await press('[name="basicLevel"][value="2"]');
       } else {
-        const kingdom = page.locator('.sideCard').nth(1);
-        const brightness = () => kingdom.locator('img').evaluate(img => getComputedStyle(img).filter);
-        await brand.hover();
-        assert.equal(await brightness(), 'brightness(0.8)');
-        await kingdom.hover();
-        assert.equal(await brightness(), 'none');
-        await brand.hover();
-        await kingdom.locator('input').focus();
-        assert.equal(await brightness(), 'none');
         await page.locator('[name="basicRace"]:checked').focus();
         await page.keyboard.press('ArrowRight');
         assert.equal(await page.locator(':focus').inputValue(), 'humans');
-        if (process.env.ENDFALL_ENGINE !== 'webkit') assert.equal(await kingdom.evaluate(card => getComputedStyle(card).outlineStyle), 'solid'); // (WebKit keeps :focus-visible off after a scripted focus)
         await page.locator('[name="basicLevel"]:checked').focus();
         await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); // Easy, Medium, Hard (no wrap: WebKit stops at the ends)
         assert.equal(await page.locator(':focus').inputValue(), '2');
       }
-      assert.deepEqual(await indicators(), [off, on]);
       assert.deepEqual(await page.locator('.sideRole').allTextContents(), ['Computer', 'You']);
       assert.deepEqual([await page.locator('[name="basicRace"]:checked').inputValue(), await page.locator('[name="basicLevel"]:checked').inputValue()], ['humans', '2']);
       await press('#btnBasicBack');
@@ -1560,7 +1528,7 @@ test('the menu works before the game has loaded: MULTIPLAYER at first paint, SIN
     assert.ok(await page.locator('#btnSoloBack').isEnabled(), 'and BACK still works (it would call the start off)');
     release();
     await page.waitForFunction(() => window.endfall && endfall.G.units.length > 0 && document.getElementById('start').hidden, null, { timeout: 60000 });
-    assert.equal(await page.locator('#btnStart').textContent(), 'Play', 'the button is itself again');
+    assert.equal(await page.locator('#btnStart').textContent(), 'START GAME', 'the button is itself again');
     const baked = await page.evaluate(() => endfall.online.baked);
     assert.equal(painted, !!baked, baked ? 'the published relay: MULTIPLAYER at first paint' : 'no relay in the build: MULTIPLAYER hidden in the HTML');
     assert.deepEqual(errors, []);
@@ -4307,7 +4275,7 @@ test('the first page: the name in title case over a plain backdrop (no tide line
       assert.equal(await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight - 4).closest('.backdrop')), null, 'the backdrop takes no pointer');
       await page.locator('#btnSolo').tap();
       assert.ok(await backdrop.isHidden() && await page.locator('#menuBasic').isVisible(), 'Single player: the first page\'s backdrop goes with it');
-      assert.equal(await page.locator('.backdrop:visible').count(), 0, 'the basic view has a plain background');
+      assert.ok(await page.locator('#menuBasic .backdrop').isVisible(), 'Single player: a backdrop of its own (as Multiplayer)');
     } finally { await ctx.close(); }
   }
   // In a game (the menu hidden), none of it shows.

@@ -710,7 +710,7 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       field.e2e.mjs (the field under the first page: the right image per size class, under the buttons
                       (what the poster and they leave: a low band on most desktops, none where there is no room), the
                       buttons unmoved, the plain floor when the image does not come, no tide line and no drift, the
-                      plain floor on the setup pages and on a screen too short for the band),
+                      band under the other menu pages too, as tall as ever, no band on a screen too short),
                       menutrailer.e2e.mjs (the first page's trailer: its poster beside the buttons on a phone on its
                       side, both big buttons whole on screen and nothing scrolling at 844x390, 667x375, 568x320 and
                       844x340; framed above them upright and on a desktop; nothing of the video asked for before the
@@ -1042,9 +1042,7 @@ tools/menu-art.mjs    public/menu/menu-<wide|desktop|landscape|portrait>.webp, t
                       battle of tools/field.mjs at each class's size (the upright phone's a crop of the desktop's), the night
                       veil and the top fade into the floor's color baked in (opaque: Safari's decoder drew these WebPs' alpha
                       as opaque; test/menu-art.test.js), written as WebP in headless Chromium; output committed
-public/               copied as is into dist/: the icons, the manifest, art/, menu/ (the landing page's field and trailer poster, the side cards).
-                      menu/side-*.webp are 720 x 405 crops of the matching docs/img/shots/hero-*-2000.webp, from
-                      (280, 0) at 1440 x 810 to keep the headquarters' roofs. og.png, robots.txt and sitemap.xml are for
+public/               copied as is into dist/: the icons, the manifest, art/, menu/ (the first page's field and its trailer's poster); og.png, robots.txt and sitemap.xml are for
                       crawlers and link previews (tools/offline/plugin.mjs WEB_ONLY: not stored for offline play)
 scripts/headless.js   scripted bot-vs-AI run for balance checks
 scripts/build-wasm.mjs cargo build for wasm32 + wasm-bindgen into src/engine/pkg/

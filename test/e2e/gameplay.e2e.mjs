@@ -1028,7 +1028,8 @@ test('basic single player fits the screen, swaps both factions, and plays the ch
       await page.waitForFunction(() => !!window.endfall);
       await press('#btnSolo');
       assert.equal(await page.locator('#basicTitle').innerText(), 'Choose your side');
-      assert.equal(await page.locator('#basicSummary').innerText(), 'vs Computer Kingdom · Easy · Dust Quarter');
+      assert.ok(await page.locator('#basicSummary').isHidden(), 'a plain duel shows no summary line');
+      assert.deepEqual([await page.locator('[name="basicRace"]:checked').inputValue(), await page.locator('[name="basicLevel"]:checked').inputValue()], ['vael', '0']);
       assert.deepEqual(await page.locator('.sideName').allTextContents(), ['Expedition2047', 'Kingdom1447']);
       assert.deepEqual(await page.locator('.sideRole').allTextContents(), ['You', 'Computer']);
       await page.locator('.sideArt img').evaluateAll(imgs => Promise.all(imgs.map(img => img.decode())));
@@ -1054,7 +1055,7 @@ test('basic single player fits the screen, swaps both factions, and plays the ch
         assert.equal(await page.locator(':focus').inputValue(), '2');
       }
       assert.deepEqual(await page.locator('.sideRole').allTextContents(), ['Computer', 'You']);
-      assert.equal(await page.locator('#basicSummary').innerText(), 'vs Computer Expedition · Hard · Dust Quarter');
+      assert.deepEqual([await page.locator('[name="basicRace"]:checked').inputValue(), await page.locator('[name="basicLevel"]:checked').inputValue()], ['humans', '2']);
       await press('#btnBasicBack');
       assert.ok(await page.locator('#menuHome').isVisible());
       await press('#btnSolo');
@@ -1118,7 +1119,8 @@ test('basic single player preserves custom seats, remembers the view, and resets
     assert.deepEqual(await saved(), before);
     await press('#btnResetDuel');
     assert.ok(await page.locator('#basicChoices').isVisible());
-    assert.equal(await page.locator('#basicSummary').innerText(), 'vs Computer Expedition · Easy · Gold Crown');
+    assert.ok(await page.locator('#basicSummary').isHidden());
+    assert.deepEqual([await page.locator('[name="basicRace"]:checked').inputValue(), await page.locator('[name="basicLevel"]:checked').inputValue()], ['humans', '0']);
     await press('#btnCustomize');
     assert.deepEqual(await seats.sides(), [['YOU'], ['COMPUTER 1']]);
     assert.match(await page.locator('#soloBoard [data-k="tok0"]').getAttribute('aria-label'), /^YOU KINGDOM/);

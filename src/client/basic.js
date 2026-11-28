@@ -15,6 +15,7 @@ export function initBasic(menu, setBoard) {
     $('btnBasicPlay').disabled = blocked;
     const match = foe ? `vs Computer ${raceTitle(foe.race)} · ${DIFF_NAMES[foe.diff]}` : `Custom match · ${players} seats`;
     $('basicSummary').textContent = `${match} · ${MAPS[menu.map].name}${blocked ? ' · Everyone is on one side' : ''}`;
+    $('basicSummary').hidden = !!foe; // (a plain duel shows its cards and level instead; a custom match keeps its summary)
     if (!foe) return;
     for (const radio of choices.querySelectorAll('[name="basicRace"]')) {
       radio.checked = radio.value === board[0].race;

@@ -1056,16 +1056,19 @@ function showRange(selList, place) {
 /** A machine of ours with no signal (outside the areas with no Uplink standing; everywhere, for a side with no source left: slowed there): a small "no signal"
  *  sign over it, an antenna's two arcs struck through, dark-edged and team-neutral so it reads on any ground at 1x on a
  *  phone (the arc, Nov 13: the one cue; the in-coverage chevron is gone). */
-function noSignal(x, y) {
+function noSignal(x, unitTopY, bar) {
+  const scale = Math.max(1, 1.5 / cam.zoom); // The 12-unit slash spans at least 18 screen px.
+  const y = unitTopY - (bar ? 7 : 0) - 11 * scale;
   for (const [w, c, a] of [[3.6, 0x0b1220, 0.75], [1.7, 0xf2f2f2, 1]]) {
-    bars.moveTo(x, y + 4).lineTo(x, y - 1); // (the mast)
-    bars.arc(x, y - 1, 3.2, -Math.PI * 0.85, -Math.PI * 0.15);
-    bars.moveTo(x + 6.2 * Math.cos(-Math.PI * 0.85), y - 1 + 6.2 * Math.sin(-Math.PI * 0.85)).arc(x, y - 1, 6.2, -Math.PI * 0.85, -Math.PI * 0.15);
-    bars.stroke({ width: w, color: c, alpha: a, cap: 'round', join: 'round' });
+    bars.moveTo(x, y + 4 * scale).lineTo(x, y - scale); // (the mast)
+    bars.arc(x, y - scale, 3.2 * scale, -Math.PI * 0.85, -Math.PI * 0.15);
+    const r = 6.2 * scale;
+    bars.moveTo(x + r * Math.cos(-Math.PI * 0.85), y - scale + r * Math.sin(-Math.PI * 0.85)).arc(x, y - scale, r, -Math.PI * 0.85, -Math.PI * 0.15);
+    bars.stroke({ width: w * scale, color: c, alpha: a, cap: 'round', join: 'round' });
   }
   for (const [w, c, a] of [[3.6, 0x0b1220, 0.75], [1.7, 0xff5a4f, 1]]) {
-    bars.moveTo(x - 6, y + 4).lineTo(x + 6, y - 7); // (struck through)
-    bars.stroke({ width: w, color: c, alpha: a, cap: 'round' });
+    bars.moveTo(x - 6 * scale, y + 4 * scale).lineTo(x + 6 * scale, y - 7 * scale); // (struck through)
+    bars.stroke({ width: w * scale, color: c, alpha: a, cap: 'round' });
   }
 }
 /** Tests: whether the range is drawn, its circles, and which units show the no-signal mark. */
@@ -1201,7 +1204,7 @@ export function render(selList, place) {
     const bar = sel.has(u) || u.hp < u.maxhp || u.sh < u.maxsh;
     if (bar) unitBar(u);
     if (u.team === G.me && RADIO.machines.has(u.type) && !G.signalWide && !inRange(G.radio, u.x, u.y)) { // (the sim's rule: an Uplink, or exact distance from a Data center; no circle, no signal)
-      noSignal(u.x, u.y - unitTop(u.type) - (bar ? 18 : 11)); markedIds.add(u.id);
+      noSignal(u.x, u.y - unitTop(u.type), bar); markedIds.add(u.id);
     }
   });
   showRange(selList, place);

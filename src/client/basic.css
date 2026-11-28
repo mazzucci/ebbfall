@@ -44,24 +44,20 @@
 .basicLevels { display: inline-flex; gap: 3px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; }
 .basicLevels label { display: grid; place-items: center; min-height: 44px; min-width: 58px; padding: 0 13px; color: var(--quiet); border-radius: 3px; }
 .basicLevels label:has(:checked) { color: var(--ally2); box-shadow: inset 0 0 0 1px #906b32; background: #2d251b; }
-#basicSummary { display: flex; align-items: center; min-height: 44px; margin: 0; color: var(--quiet); font: 15px/1.3 var(--mono); }
 #btnBasicPlay {
   min-width: 150px; min-height: 46px; padding: 0 28px; background: var(--ally); color: #161109; border: 1px solid #ffbd52;
   border-radius: 5px; font: 700 18px var(--display); cursor: pointer;
 }
 #btnBasicPlay:hover { background: var(--ally2); }
-#btnBasicPlay:disabled { opacity: .5; cursor: default; }
 .basicFooter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
-.basicFooter .ib, #btnBasic { min-height: 44px; min-width: 44px; font-size: 14px; }
+.basicFooter .ib { min-height: 44px; min-width: 44px; font-size: 14px; }
 #btnCustomize { margin-left: auto; }
-#btnResetDuel { background: none; border: 0; color: var(--ally2); font: 600 14px var(--display); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 @media (orientation: portrait) and (max-width: 500px) {
   .basicSides { grid-template-columns: 1fr; gap: 8px; }
   .sideArt { height: clamp(96px, calc(50vh - 250px), 200px); height: clamp(96px, calc(50svh - 250px), 200px); }
 }
 @media (max-width: 500px) {
   .basicLevels label { min-width: 45px; padding: 0 9px; }
-  #basicSummary { font-size: 14px; }
 }
 @media (orientation: landscape) and (max-height: 480px) {
   :is(#menuBasic, #onlineJoin) h2 { display: flex; align-items: center; min-height: 46px; font-size: 22px; margin-bottom: 4px; }
@@ -73,15 +69,13 @@
   .sideRole { font-size: 11px; top: 3px; right: 4px; }
   .basicDifficulty { padding: 3px 0; }
   .basicLevels { padding: 1px; }
-  #basicSummary { min-height: 30px; font-size: 13px; }
   #btnBasicPlay { min-height: 44px; font-size: 16px; }
 }
 
 .soloHeading { display: flex; gap: 12px; align-items: flex-start; }
 #menuSolo .soloHeading h2 { padding-right: 0; }
-/* Customize's bottom row matches the basic view's: Back, then Basic and a Play at least as wide as either. */
 #menuSolo > .row #btnStart { min-width: 150px; }
-@media (max-width: 500px) { #start #menuSolo > .row > .ib:not(.big) { min-width: 0; padding: 0 16px; } } /* (all three on one row on a phone) */
+@media (max-width: 500px) { #start #menuSolo > .row > .ib:not(.big) { min-width: 0; padding: 0 16px; } }
 /* Simple, Advanced and the join form look alike (owner, Nov 28): they start from the top with the same spacing, plain
    flow, nothing sized to the screen (Chrome on Android resizes it as its address bar moves). */
 #start .card.menu:has(#menuBasic:not([hidden])), #start .card.menu:has(#menuSolo:not([hidden])) { justify-content: flex-start; }

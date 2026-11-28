@@ -126,7 +126,10 @@ test('the battle band stays on the landing page through single-player and multip
         return [style.backgroundColor, style.backgroundImage];
       });
       assert.deepEqual(floor, [FLOOR, 'none'], setup);
-      if (setup === '#menuSolo') await page.locator('#btnSoloBack').click();
+      if (setup === '#menuSolo') {
+        await page.locator('#btnSoloBack').click();
+        await page.locator('#btnBasicBack').click();
+      }
     }
     await page.locator('#btnOnlineBack').click();
     assert.ok(await band.isVisible());

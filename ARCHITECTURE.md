@@ -465,8 +465,10 @@ src/client/           everything that touches the browser
                       feedback; the build stamp at
                       its foot, "Updated <date> · <hash>": the last game update, the newest commit under
                       vite.config.js `SHIPPED`, which also goes in <meta name="build"> for CI's deploy to read back
-                      from the live site; a docs- or CI-only commit ships the same bytes), the single-player page
-                      (the board: eight fixed spots, you and one to
+                      from the live site; a docs- or CI-only commit ships the same bytes). Single player opens Simple
+                      (basic.js), which remembers the player's side and enemy level for a duel on Dust Quarter.
+                      Customize opens a temporary board for that duel. Back discards its edits. New game returns
+                      to the setup that launched the game. The board (eight fixed spots, you and one to
                       seven AIs, a token per seat whose sheet sets its race, RANDOM too, an AI's level, and its side;
                       with no board saved: you the Expedition against the Kingdom on Easy;
                       + AI in the lowest empty spot; the map list, any offered map that seats them, with a preview, on
@@ -477,9 +479,9 @@ src/client/           everything that touches the browser
                       tooltip and `data-build` the Version (the sim's build); the map list and preview the lobby
                       shares (a hidden map listed only while it is the one chosen: a challenge's or an old room's); a
                       challenge link (`?vs=`, challenge.js) opens the single-player page on its setup, its line
-                      in the footer, the parameter dropped from the address, nothing saved until the player changes the
-                      board or the map (then it is theirs: saved, and an ordinary game); a plan link (`?plan=`,
-                      plan.js) sets the AI's plan for this visit's games, its line in the footer, nothing saved
+                      in the footer, the parameter dropped from the address, nothing saved. Changing the board or map turns it
+                      into an ordinary custom game; a plan link (`?plan=`,
+                      plan.js) sets the AI's plan until Back closes the board, its line in the footer, nothing saved
   seats.js            the board's eight fixed spots (a seat keeps its spot, and its spot's color in the game, whatever
                       its side; adding fills the lowest empty spot; single player's REMOVE moves the players after it
                       up a spot and numbers the sides again without a gap, `removeAt`; the lobby's empties the spot): a

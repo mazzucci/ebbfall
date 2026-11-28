@@ -414,10 +414,10 @@ test('the wind bed plays in a game only: none after clicks round the menu (which
   const view = (v) => page.evaluate((v) => { window.tabVisibility = v; document.dispatchEvent(new Event('visibilitychange')); }, v);
   const seats = board(page);
   const roundTheMenu = async () => { // (from either page: a game is left for the single-player one; ends there)
-    if (await page.locator('#btnSoloBack').isVisible()) await press('#btnSoloBack');
+    if (await page.locator('#btnSoloBack').isVisible()) { await press('#btnSoloBack'); await press('#btnBasicBack'); }
     await press('#btnOptions'); await press('#btnOptionsClose');
     await openBoard(page); await seats.open(1); await press('#soloSheet [data-k="done"]');
-    await press('#btnSoloBack'); await press('#btnSolo');
+    await press('#btnSoloBack'); await press('#btnCustomize');
   };
   const play = async () => {
     await press('#btnStart');

@@ -2,8 +2,7 @@
 // offers SHARE after a win against the AI only (not the tutorial) and fits on small screens with it; on a
 // desktop with no share sheet it copies the link (LINK COPIED in the button, then SHARE again), with one it shares the
 // link with a line made from the setup, and a cancelled sheet says nothing; the link opens the single-player page on
-// that setup (board, map, its seed and starts), a line saying so, the address cleaned, nothing saved until the player
-// changes something, and START plays the same game; a link that is not a good one opens the plain menu.
+// that setup (board, map, its seed and starts), a line saying so, the address cleaned, nothing saved, and START plays the same game; a link that is not a good one opens the plain menu.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openBoard, test, start, stop, newGame, board, browserContext, baseUrl, DESKTOP } from './harness.mjs';
@@ -116,13 +115,23 @@ test('SHARE after a victory: the link copied, or shared with its line; it opens 
     assert.deepEqual(await sb2.spots(), ['YOU', 'COMPUTER 1', 'COMPUTER 2', '+', '', '', '', '']);
     const tokens = (p) => p.$$eval('#soloBoard .tok', ts => ts.map(t => t.getAttribute('aria-label').split(':')[0])); // (name, race, level, side)
     assert.deepEqual(await tokens(page2), await tokens(page), 'the same board as the winner\'s');
-    const own = [null, String(MAPS.findIndex(m => m.name === 'Dust Quarter'))]; // (what a first visit saves: no board, the default map)
+    const own = [null, null];
     assert.deepEqual(await page2.evaluate(() => [localStorage.getItem('endfall.seats'), localStorage.getItem('endfall.map')]), own, 'nothing of the challenge saved');
     // START: the same game (the same map, races, sides and starts).
     await page2.locator('#btnStart').click();
     await page2.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     assert.deepEqual(await startOf(page2), first, 'the same start');
     assert.deepEqual(await page2.evaluate(() => [localStorage.getItem('endfall.seats'), localStorage.getItem('endfall.map')]), own, 'a challenge played is not saved over the player\'s own setup');
+    // New game reopens the winning board, including its third seat and random map.
+    await page.locator('#btnAgain').click();
+    await page.locator('#menuSolo').waitFor();
+    assert.deepEqual(await tokens(page), await tokens(page2));
+    assert.equal(await page.locator('#mapSel').inputValue(), String(random96));
+    await page.locator('#btnSoloBack').click();
+    await page.locator('#menuBasic').waitFor();
+    await page.locator('#btnCustomize').click();
+    assert.deepEqual(await sb.sides(), [['YOU'], ['COMPUTER 1']]);
+    assert.equal(await page.locator('#mapSel option:checked').textContent(), 'Dust Quarter · up to 4');
     assert.deepEqual(errors2, []);
   } finally { await a.ctx.close(); await b2.close(); }
 });
@@ -138,12 +147,11 @@ test('a challenge link opens its setup; a change makes it the player\'s; a bad l
     assert.deepEqual(await board(page).spots(), ['YOU', '+', 'COMPUTER 2', 'COMPUTER 3', '', '', '', '']);
     assert.deepEqual(await board(page).sides(), [['YOU'], ['COMPUTER 2', 'COMPUTER 3']]);
     assert.equal(await page.locator('#mapSel').inputValue(), String(MAPS.findIndex(m => m.name === 'Dust Quarter')));
-    // A change: the challenge is over (no line), the setup the player's (saved, its map too).
+    // A change: the challenge is over (no line), the edited board stays in Advanced.
     await board(page).diff(3, 0);
     assert.equal(await page.locator('#soloNote').textContent(), '');
-    const saved = await page.evaluate(() => [JSON.parse(localStorage.getItem('endfall.seats')), localStorage.getItem('endfall.map')]);
-    assert.deepEqual(saved[0].slice(0, 4), [{ race: 'vael', team: 0 }, null, { race: 'humans', team: 1, diff: 2 }, { race: 'vael', team: 1, diff: 0 }]);
-    assert.equal(saved[1], String(MAPS.findIndex(m => m.name === 'Dust Quarter')));
+    assert.match(await page.locator('#soloBoard [data-k="tok3"]').getAttribute('aria-label'), /Easy/);
+    assert.deepEqual(await page.evaluate(() => [localStorage.getItem('endfall.seats'), localStorage.getItem('endfall.map')]), [null, null]);
     assert.deepEqual(g.errors, []);
   } finally { await g.ctx.close(); }
   for (const bad of ['2.4.2.ky.v00xh13v11', `${code}x`, `${code}.`, '%3Cscript%3Ealert(1)%3C%2Fscript%3E', '1.0.0.ky.h00v03']) {

@@ -1320,6 +1320,7 @@ test('one menu for everyone: SINGLE PLAYER and MULTIPLAYER big, TUTORIAL small b
       const [solo, online, tutorial, options] = [await box('#btnSolo'), await box('#btnOnline'), await box('#btnTutorial'), await box('#btnOptions')], v = page.viewportSize();
       assert.ok(solo.height >= 60 && tutorial.height >= 44 && tutorial.height < solo.height && tutorial.y >= solo.y + solo.height && Math.abs(tutorial.y - options.y) < 1 && Math.abs(tutorial.height - options.height) < 1,
         `${what}, ${when}: the modes big, TUTORIAL a small button like OPTIONS under them: ${JSON.stringify([solo, online, tutorial, options])}`);
+      if (!device.hasTouch) await page.mouse.move(1, 1); // (the pointer off the buttons: a hover is not their color)
       assert.deepEqual(await page.evaluate(() => ['btnSolo', 'btnOnline', 'btnTutorial', 'btnOptions'].map(id => getComputedStyle(document.getElementById(id)).backgroundColor)),
         ['rgb(245, 165, 36)', 'rgb(245, 165, 36)', 'rgb(24, 35, 51)', 'rgb(24, 35, 51)'], `${what}, ${when}: the modes amber, TUTORIAL quiet`);
       for (const sel of ['#btnTutorial', '#btnSolo', '#btnOnline', '#btnOptions', '#btnInstall', '#linkDocs', '#linkFeedback']) {

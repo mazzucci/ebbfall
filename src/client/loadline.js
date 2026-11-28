@@ -10,7 +10,7 @@ let wanted = false, alone = false, over = false;
 /** The row of the page on screen the line goes over: single player's, the lobby's, else the first page's. */
 function row() {
   if (!$('online').hidden) return $('online').querySelector('.row.foot');
-  if (!$('menuBasic').hidden) return $('btnBasicPlay');
+  if (!$('menuBasic').hidden) return $('menuBasic').querySelector('.basicFooter'); // (over the row of Back, Customize and Play)
   return document.querySelector('#start .page:not([hidden]) > .row');
 }
 /** Show the line while something waits for the game (`on`), or only if the art failed. */

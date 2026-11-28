@@ -29,3 +29,8 @@
   .joinSections section { padding-block: 1px; gap: 0; }
   #onlineJoin p { line-height: 1.25; }
 }
+/* (the shortest landscape phones, 568x320: the two ways side by side and without their lines, so the page fits) */
+@media (orientation: landscape) and (max-height: 360px) {
+  .joinSections { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .joinSections section p { display: none; }
+}

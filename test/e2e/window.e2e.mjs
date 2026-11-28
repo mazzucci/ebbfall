@@ -5,7 +5,7 @@
 // Run: npm run build && npm run test:e2e
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test, start, stop, newGame, browserContext, baseUrl } from './harness.mjs';
+import { openBoard, test, start, stop, newGame, browserContext, baseUrl } from './harness.mjs';
 
 before(start);
 after(stop);
@@ -71,7 +71,8 @@ for (const [label, device, collapsed] of TABS) {
       await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
       const tap = (sel) => page.locator(sel).tap();
       for (const [open, scope, back] of [[null, '#menuHome'], ['#btnSolo', '#menuSolo', '#btnSoloBack'], ['#btnOnline', '#online', '#btnOnlineBack']]) {
-        if (open) await tap(open);
+        if (open === '#btnSolo') await openBoard(page);
+        else if (open) await tap(open);
         assert.deepEqual(await outside(page, scope), [], `${label}, ${scope}: the buttons inside the screen`);
         assert.deepEqual(await pageStill(page), { x: 0, y: 0, over: 0, wide: 0 }, `${label}, ${scope}: the page does not scroll`);
         if (back) await tap(back);

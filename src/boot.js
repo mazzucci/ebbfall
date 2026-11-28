@@ -2,9 +2,10 @@
 // and the sound and full screen (corner.js: the screen's corner and the top bar's pair) are wired as soon as this small
 // graph is in, so they work before the game has loaded, and if it cannot; nothing here imports the
 // renderer. The game (main.js: the renderer and its art, the loop) loads behind the menu, and the sim's WASM with it
-// (src/engine starts it on import). What starts a game waits for it: START GAME and TUTORIAL read LOADING… (the
+// (src/engine starts it on import). What starts a game waits for it: Play, START GAME and TUTORIAL read LOADING… (the
 // lobby's READY too: online.js), and RELOAD if it could not load.
 import './style.css';
+import './client/basic.css';
 import { $, toast, LOAD_FAILED } from './client/ui.js';
 import { initCorner } from './client/corner.js';
 import { initMenu, pendingChallenge } from './client/menu.js';
@@ -23,7 +24,7 @@ let game = null, failed = false;
 loadArt(new URL('art/', document.baseURI).href); // (the art, at once: the renderer waits for it; its bytes are the loading line's)
 const loading = import('./main.js').then(m => (game = m.game));
 
-const STARTS = ['btnStart', 'btnTutorial'], labels = new Map();
+const STARTS = ['btnStart', 'btnBasicPlay', 'btnTutorial'], labels = new Map();
 /** The start buttons read `text`, disabled if `off`; no text: their own labels, and state, again (START GAME is the
  *  menu's to disable too: everyone on one side). */
 function startButtons(text, off) {
@@ -43,10 +44,15 @@ function play(go) {
 }
 // Any other tap in the menu meanwhile (BACK, another choice; the corner's sound and full screen are not the menu's)
 // calls the waiting start off: a game starts as it was asked for, or not at all.
+function cancelStart() {
+  if (!pending) return;
+  pending = null; startButtons(null, false); loadLine(false);
+}
 $('start').addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (pending && b && !STARTS.includes(b.id) && !b.closest('#loadLine')) { pending = null; startButtons(null, false); loadLine(false); } // (RETRY is for the start that waits)
+  if (b && !STARTS.includes(b.id) && !b.closest('#loadLine')) cancelStart(); // (RETRY is for the start that waits)
 }, true);
+$('basicChoices').addEventListener('change', cancelStart, true); // native radios change by tap or arrow key
 loading.then((g) => { const go = pending; pending = null; startButtons(null, false); loadOver(); go?.(g); }, (e) => {
   failed = true; pending = null; startButtons('RELOAD', false); loadOver(); console.error(e);
   const p = document.createElement('p'); p.className = 'tip'; p.id = 'loadFailed'; p.textContent = LOAD_FAILED; // (on the menu's card: a toast would be under it)

@@ -8,7 +8,11 @@ const mb = (n) => (n / 1e6).toFixed(1);
 const el = document.createElement('div');
 let wanted = false, alone = false, over = false;
 /** The row of the page on screen the line goes over: single player's, the lobby's, else the first page's. */
-const row = () => (!$('online').hidden ? $('online').querySelector('.row.foot') : !$('menuSolo').hidden ? $('menuSolo').querySelector(':scope > .row') : $('menuHome').querySelector(':scope > .row'));
+function row() {
+  if (!$('online').hidden) return $('online').querySelector('.row.foot');
+  if (!$('menuBasic').hidden) return $('btnBasicPlay');
+  return document.querySelector('#start .page:not([hidden]) > .row');
+}
 /** Show the line while something waits for the game (`on`), or only if the art failed. */
 export function loadLine(on) { wanted = on; draw(art); }
 /** The game's load is over (loaded, or it could not): nothing to show any more. */
@@ -33,5 +37,5 @@ export function initLoadLine(page = false) {
   el.innerHTML = '<span role="status"></span><progress></progress><button type="button" class="ib" hidden>RETRY</button>';
   el.querySelector('button').addEventListener('click', (e) => { e.stopPropagation(); retryArt(); });
   onArt(draw);
-  for (const id of ['menuHome', 'menuSolo', 'online', 'start', 'btnOnlineReady']) new MutationObserver(() => draw(art)).observe($(id), { attributes: true, attributeFilter: ['hidden'] }); // (it moves with the pages)
+  for (const id of ['menuHome', 'menuBasic', 'menuSolo', 'online', 'start', 'btnOnlineReady']) new MutationObserver(() => draw(art)).observe($(id), { attributes: true, attributeFilter: ['hidden'] }); // (it moves with the pages)
 }

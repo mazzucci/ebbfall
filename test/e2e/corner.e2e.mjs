@@ -5,7 +5,7 @@
 import { before, after } from 'node:test';
 import { launchChromium, GL_ARGS } from '../../tools/chromium.mjs';
 import assert from 'node:assert/strict';
-import { test, ENGINE, start, stop, browserContext, baseUrl, board, DESKTOP, PHONE, notIn, IPHONE as IPHONE_PROFILE } from './harness.mjs';
+import { openBoard, test, ENGINE, start, stop, browserContext, baseUrl, board, DESKTOP, PHONE, notIn, IPHONE as IPHONE_PROFILE } from './harness.mjs';
 
 before(start);
 after(stop);
@@ -101,9 +101,9 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE], ['portrai
       const how = await page.locator('#onlineHow').evaluate(e => ({ shown: e.offsetParent !== null, lines: Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)), fits: e.closest('.card').scrollHeight <= e.closest('.card').clientHeight + 1 }));
       assert.deepEqual(how, { shown: true, lines: how.lines, fits: true }, 'how it works: shown, the page fits');
       assert.ok(how.lines <= 2, `how it works in ${how.lines} lines`);
-      await press('#btnOnlineBack'); await press('#btnSolo'); await cornerOn(o, 'single player', '#menuSolo');
+      await press('#btnOnlineBack'); await press('#btnSolo'); await cornerOn(o, 'single player', '#menuBasic');
       // In the game: the top bar's own.
-      await press('#btnStart');
+      await press('#btnBasicPlay');
       await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
       await page.evaluate(() => endfall.engine.disableAi());
       await topBarOn(o, 'a game');
@@ -161,7 +161,7 @@ test('desktop and Android: full screen in and out from the corner; START goes in
     const { page, press } = o;
     let asked = 0; // (the asks for full screen so far: each step that asks adds one)
     const fs = async (full, what) => assert.equal(await page.evaluate(() => `${!!window.fs},${window.fsAsked}`), `${full},${asked}`, `${who}: ${what}`);
-    const startGame = async () => { await press('#btnStart'); await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden); };
+    const startGame = async () => { await press('#btnBasicPlay'); await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden); };
     try {
       const btn = page.locator('#cornerFull');
       assert.equal(await btn.getAttribute('aria-label'), 'Full screen');
@@ -226,7 +226,7 @@ test('iPad (Safari and Chrome): the page never goes full screen; the button says
       await press('#btnHomeTipOk');
       assert.ok(await page.locator('#homeTip').isHidden(), 'OK closes it');
       assert.equal(await page.evaluate(() => document.activeElement?.id), 'cornerFull', 'the focus back on the button that opened it');
-      await press('#btnSolo'); await press('#btnStart');
+      await press('#btnSolo'); await press('#btnBasicPlay');
       await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
       assert.equal(await page.evaluate(() => window.fsAsked), 0, 'START does not ask for full screen');
       await topBarOn(o, 'a game');
@@ -245,7 +245,7 @@ test('iPad (Safari and Chrome): the page never goes full screen; the button says
   const o = await open(IPAD, () => { Object.defineProperty(navigator, 'standalone', { configurable: true, get: () => true }); });
   try {
     assert.ok(await o.shown('#cornerSound') && await o.page.locator('#cornerFull').isHidden(), 'the Home Screen app: sound only');
-    await o.press('#btnSolo'); await o.press('#btnStart');
+    await o.press('#btnSolo'); await o.press('#btnBasicPlay');
     await o.page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     assert.ok(await o.shown('#btnSound') && await o.page.locator('#btnFull').isHidden(), 'in the game too');
     assert.deepEqual(o.errors, []);
@@ -261,7 +261,7 @@ test('iPhone (no full-screen API): the button opens the same card; no line of it
     await press('#cornerFull');
     assert.match(await page.locator('#homeTip').textContent(), /Add Ebbfall to your Home Screen: tap Share/);
     await press('#btnHomeTipOk');
-    await press('#btnSolo'); await press('#btnStart');
+    await press('#btnSolo'); await press('#btnBasicPlay');
     await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     await topBarOn(o, 'a game');
     await press('#btnFull');
@@ -285,7 +285,7 @@ test('REMATCH goes full screen as START does, after a system exit on the end car
   const { page, press } = o;
   const fs = () => page.evaluate(() => `${!!window.fs},${window.fsAsked}`);
   try {
-    await press('#btnSolo'); await press('#btnStart');
+    await press('#btnSolo'); await press('#btnBasicPlay');
     await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     assert.equal(await fs(), 'true,1');
     await page.evaluate(() => { endfall.skip(5); endfall.engine.concede(); }); // (a short game)
@@ -317,7 +317,7 @@ test('single player\'s board, from the top of the page, with two and with eight 
     const o = await open(device);
     try {
       const seats = board(o.page);
-      await o.press('#btnSolo');
+      await openBoard(o.page);
       await cornerOn(o, `${device.viewport.width}x${device.viewport.height}, a duel`, '#menuSolo');
       for (let n = 3; n <= 8; n++) await seats.add();
       await cornerOn(o, `${device.viewport.width}x${device.viewport.height}, eight sides`, '#menuSolo');
@@ -342,7 +342,7 @@ test('the pause card pauses the sound: no sound button in its corner (full scree
   };
   const setting = () => page.evaluate(() => [endfall.status().muted, localStorage.getItem('endfall.muted')]);
   try {
-    await press('#btnSolo'); await press('#btnStart');
+    await press('#btnSolo'); await press('#btnBasicPlay');
     await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     if (ENGINE !== 'chromium') device = await page.waitForFunction(() => endfall.status().audio === 'running', null, { timeout: 5000 }).then(() => true, () => false);
     if (!device) t.diagnostic(`no audio device in this ${ENGINE}: the audio's state not checked`);
@@ -376,7 +376,7 @@ test('the pause card pauses the sound: no sound button in its corner (full scree
     await audio('running', 'LEAVE GAME');
     assert.ok(await shown('#cornerSound'), 'the menu\'s corner has its sound button');
     assert.deepEqual(await setting(), [false, '0'], 'the setting untouched by them all');
-    await press('#btnStart'); // (LEAVE GAME goes back to the single-player page)
+    await press('#btnBasicPlay'); // (LEAVE GAME goes back to the single-player page)
     await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     await page.evaluate(() => { endfall.skip(5); endfall.engine.concede(); });
     await page.locator('#end').waitFor({ state: 'visible', timeout: 10000 });
@@ -411,7 +411,7 @@ test('the wind bed plays in a game only: none after clicks round the menu (which
   const roundTheMenu = async () => { // (from either page: a game is left for the single-player one; ends there)
     if (await page.locator('#btnSoloBack').isVisible()) await press('#btnSoloBack');
     await press('#btnOptions'); await press('#btnOptionsClose');
-    await press('#btnSolo'); await seats.open(1); await press('#soloSheet [data-k="done"]');
+    await openBoard(page); await seats.open(1); await press('#soloSheet [data-k="done"]');
     await press('#btnSoloBack'); await press('#btnSolo');
   };
   const play = async () => {
@@ -481,7 +481,7 @@ test('under a strict autoplay policy, nothing opens the sound before the first c
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(`${baseUrl()}?seed=4242`, { waitUntil: 'networkidle' });
     await page.locator('#btnSolo').click(); // (the first thing that touches the page)
-    await page.locator('#btnStart').click();
+    await page.locator('#btnBasicPlay').click();
     await page.locator('#start').waitFor({ state: 'hidden', timeout: 60000 });
     await page.locator('#btnPause').waitFor();
     await page.waitForFunction(() => endfall.status().audio === 'running', null, { timeout: 5000 })

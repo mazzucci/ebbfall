@@ -1,10 +1,9 @@
 // The start menu, a page of its own: first the two modes (single player, multiplayer: online.js's lobby, where a relay
 // is known), How to play, About (a page: who made it, the source, the version), PLAY OFFLINE (offline.js), TUTORIAL (the
 // guided game: always there, a small button beside OPTIONS; one menu for everyone, Stelian, Nov 20: a player who knows
-// the genre is not pushed at a tutorial) and the record;
-// the single-player page holds the game against the AI (the board: eight fixed spots, you and one to seven AIs, each
-// seat's race and side and each AI's level, seats.js; the map, any that seats them, from a list; the guided first game;
-// START GAME goes full screen on a touch screen). The sound and full screen are the screen's corner (corner.js).
+// the genre is not pushed at a tutorial) and the record.
+// Single player remembers which setup view the player chose. Basic offers a duel or plays the saved match.
+// Customize opens the board with eight spots, the races, teams, AI levels and the map. Both start the same game.
 // The menu always opens on its first page (a join link opens the lobby instead; a challenge link, the single-player
 // page).
 // The maps (maps.js): fixed ones with made-up names and hidden characters (the default is the standard map at 96x96,
@@ -17,6 +16,7 @@
 // the map makes the setup theirs (saved, as every change is) and the challenge an ordinary game. A plan link (`?plan=`,
 // play against Claude: plan.js, claude.js) sets the AI's plan for the games of this visit (its first enemy AI seat
 // plays it, on Hard; `&watch=1`: the person watches it play the built-in Hard), with a line that says so; not saved.
+import { initBasic } from './basic.js';
 import { mapPreview, ready } from '../engine/index.js';
 import { $ } from './ui.js';
 import { sfx, gameSound } from './audio.js';
@@ -99,6 +99,10 @@ const defaultRows = () => {
   const other = RACES[race === RACES[1] ? 0 : 1];
   return legacyRows({ race, enemy: store.get('enemy') ?? other, diff: num('diff'), players, teams: teamList(players, store.get('teams')) }, MAX_PLAYERS);
 };
+let renderBasic;
+let soloPage = store.get('soloView') === 'menuSolo' ? 'menuSolo' : 'menuBasic';
+export let launchPage = soloPage;
+
 let editing = -1, sheet = null, mapNote = '', noteTimer = 0; // (the seat whose sheet is open; the dialog it opens in; the map's note)
 function setBoard(board) {
   if (menu.challenge) { menu.challenge = null; store.set('map', String(menu.map)); } // (the setup is the player's now: its map too)
@@ -110,6 +114,7 @@ function setBoard(board) {
 /** The footer's note: the map just picked's line (the Shore's), why START GAME waits, or the challenge it plays. */
 function renderNote() {
   const plan = currentPlan(), lines = [menu.challenge && line(menu.challenge), plan && planLine(plan.watch)].filter(Boolean);
+  $('btnBasic').hidden = !!(menu.challenge || plan);
   $('soloNote').textContent = mapNote || (oneTeam(menu.board) ? 'Everyone is on one side' : lines.join(' · '));
 }
 /** A spot's player as the board shows it (seats.js `tokenEl`'s view). */
@@ -178,7 +183,7 @@ export function initMenu({ onStart }) {
   // so its image is chosen once: a copy changed in the page starts on one image and drops it for another.
   const copy = document.createElement('template');
   copy.innerHTML = $('menuHome').querySelector('.backdrop').outerHTML; copy.content.querySelector('source.low')?.remove();
-  for (const id of ['menuSolo', 'onlineJoin', 'onlineRoom']) $(id).appendChild(copy.content.cloneNode(true));
+  for (const id of ['menuBasic', 'menuSolo', 'onlineJoin', 'onlineRoom']) $(id).appendChild(copy.content.cloneNode(true));
   // The board (remembered on this device; a setup that is not a good one: you and an AI), and the map (the last one
   // chosen, if it seats them; else the smallest offered that does; a hidden one, or none yet: the default; ?map=: that
   // one; ?seed=: a random one).
@@ -186,17 +191,33 @@ export function initMenu({ onStart }) {
   menu.board = validRows(saved, MAX_PLAYERS) || defaultRows(); menu.players = filled(menu.board).length;
   const last = store.get('map') === null ? -1 : +store.get('map');
   choose(fitMap(urlMap ?? (urlSeed !== null ? MAPS.findIndex(m => m.random) : offered(last) ? last : DEFAULT_MAP), menu.players));
+  renderBasic = initBasic(menu, setBoard);
   takeChallenge(); renderMaps(); renderSeats();
   $('btnTutorial').addEventListener('click', () => { sfx('select'); enterFullscreen(); menu.tutorial = true; onStart(); });
-  $('btnStart').addEventListener('click', () => { // each game draws our starting base (a random map, RANDOM races: one per seat)
+  const start = (event) => { // each game draws our starting base (a random map, RANDOM races: one per seat)
     if (oneTeam(menu.board)) return;
+    launchPage = event.currentTarget.closest('.page').id;
     sfx('select'); enterFullscreen(); menu.tutorial = false; if (!menu.challenge) choose(menu.map); // (a challenge: its own seed and starts)
     Object.assign(menu, startSetup(menu.board, draw)); // (the record counts a game at its hardest AI's level: `diff`)
     menu.race = menu.races[0]; menu.enemyRace = menu.races[1]; onStart();
-  });
-  // The pages: single player opens its own, BACK returns to the first (multiplayer: online.js).
-  $('btnSolo').addEventListener('click', () => { sfx('select'); page('menuSolo'); });
-  $('btnSoloBack').addEventListener('click', () => { sfx('select'); page('menuHome'); });
+  };
+  $('btnStart').addEventListener('click', start);
+  $('btnBasicPlay').addEventListener('click', start);
+  const navigate = (id, focus) => {
+    sfx('select'); page(id);
+    $(id).querySelector(focus).focus({ preventScroll: true });
+  };
+  const openSolo = () => {
+    const id = menu.challenge || currentPlan() ? 'menuSolo' : soloPage;
+    navigate(id, 'h2');
+  };
+  for (const [button, id] of [['btnCustomize', 'menuSolo'], ['btnBasic', 'menuBasic']]) {
+    $(button).addEventListener('click', () => {
+      soloPage = id; store.set('soloView', id); openSolo();
+    });
+  }
+  $('btnSolo').addEventListener('click', openSolo);
+  for (const id of ['btnSoloBack', 'btnBasicBack']) $(id).addEventListener('click', () => navigate('menuHome', '#btnSolo'));
   // (Learn more: the docs home, from the first page's footer line, in a new tab: index.html #menuLinks; beside it,
   // Send feedback, and the help sheet's, to the docs' form with this copy's details: feedback.js)
   const build = typeof __SIM_BUILD__ === 'string' ? __SIM_BUILD__ : 'dev';
@@ -251,9 +272,10 @@ export function setup() {
   return { ...menu, diff: 0, seed: m.seed, kind: m.kind, name: m.name, size: m.size, side: 0, race: 'humans', enemyRace: 'humans', players: 2, races: ['humans', 'humans'], ai: [false, true], teams: [], diffs: [], spots: [] };
 }
 
-/** Show one page of the menu: `menuHome` (the first) or `menuSolo`. */
-function page(id) { for (const p of document.querySelectorAll('#start .page')) p.hidden = p.id !== id; }
-/** Back to the menu (after a game, quitting, or the lobby's BACK): its first page, with the last choices. */
+function page(id) {
+  if (id === 'menuBasic') renderBasic();
+  for (const p of document.querySelectorAll('#start .page')) p.hidden = p.id !== id;
+}
 /** Back to the menu: its first page, or `at` (after a game against the AI: the single player page, one tap from the next). */
 export function showMenu(at = 'menuHome') { gameSound(false); renderMaps(); renderSeats(); page(at); $('start').hidden = false; releaseLandscape(); } // (the wind out: a game's only; an installed app: the menu turns with the phone again)
 

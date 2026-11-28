@@ -115,7 +115,8 @@ for (const [label, device] of [['desktop (its low band)', { viewport: { width: 1
 test('the band under the other menu pages too: Single player and Multiplayer, at the foot of the screen, no tide line', async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
   await page.locator('#btnSolo').click();
-  for (const at of ['#menuSolo', '#onlineJoin']) {
+  for (const at of ['#menuBasic', '#menuSolo', '#onlineJoin']) {
+    if (at === '#menuSolo') await page.locator('#btnCustomize').click();
     if (at === '#onlineJoin') { await page.locator('#btnSoloBack').click(); await page.locator('#btnOnline').click(); }
     await page.locator(at).waitFor();
     const f = await field(page, at);

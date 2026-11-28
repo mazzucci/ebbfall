@@ -13,7 +13,7 @@ import { initTools, updateTools, onAttacked, resetTools } from './client/tools.j
 import { resetMemory } from './client/memory.js';
 import { initPause, paused, closePause, roomPaused, roomResumed } from './client/pause.js';
 import { updateClock } from './client/clock.js';
-import { showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
+import { launchPage, showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
 import { initHelp, closeHelp } from './client/help.js';
 import { initShare, showShare } from './client/share.js';
 import { MAP_KINDS, onlineMap } from './client/maps.js';
@@ -102,7 +102,7 @@ function giveUp() {
 function quitToTitle() {
   const solo = !online.playing && !menu.tutorial;
   giveUp(); stopOnline(); // (a leaving Net closes itself once its leave is out)
-  started = false; closePause(); $('end').hidden = true; closeHelp(); $('options').hidden = true; showMenu(solo ? 'menuSolo' : 'menuHome');
+  started = false; closePause(); $('end').hidden = true; closeHelp(); $('options').hidden = true; showMenu(solo ? launchPage : 'menuHome');
 }
 
 /** A shot fired or a blow struck (the shooter stands at the event's spot, a building at its center): a kind with
@@ -227,7 +227,7 @@ function rematchButton(theyWant, iWant) {
 }
 
 // ---- screens ----
-$('btnAgain').addEventListener('click', () => { const solo = !online.playing && !menu.tutorial; $('end').hidden = true; started = false; if (online.playing) online.net?.leave(); stopOnline(); showMenu(solo ? 'menuSolo' : 'menuHome'); }); // back to the menu: a new map, or the same opponent again (online: the room is left, and the friend told)
+$('btnAgain').addEventListener('click', () => { const solo = !online.playing && !menu.tutorial; $('end').hidden = true; started = false; if (online.playing) online.net?.leave(); stopOnline(); showMenu(solo ? launchPage : 'menuHome'); }); // back to the menu: a new map, or the same opponent again (online: the room is left, and the friend told)
 $('btnRematch').addEventListener('click', () => { sfx('select'); if (online.playing) rematchButton(theyWantRematch, wantRematch()); else { enterFullscreen(); newGame(); } }); // (alone: full screen again on a touch screen, as START; online, READY does) the same map, seed, races and difficulty; online, another game in the room
 initLeaveDialog(); initTools(); initShare();
 initPause({ onRestart: () => { giveUp(); newGame(); }, onQuit: () => { disarmLeaveGuard(); quitToTitle(); } });

@@ -4,7 +4,7 @@
 // checked (and one saved before the spots).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arrange, startSetup, legacyRows, oneTeam, freeTeam, firstEmpty, filled, validRows, enemyLevel, newAi, canRemove, removeAt, sideChoices, sideColor, seatName, seatColor, SPOTS, RACES, RACE_KEYS, RACE_SHOWN } from '../src/client/seats.js';
+import { arrange, startSetup, legacyRows, duelOpponent, oneTeam, freeTeam, firstEmpty, filled, validRows, enemyLevel, newAi, canRemove, removeAt, sideChoices, sideColor, seatName, seatColor, SPOTS, RACES, RACE_KEYS, RACE_SHOWN } from '../src/client/seats.js';
 import { teamList } from '../src/client/maps.js';
 
 /** A board: a side number per spot (null: empty), you in spot 0. */
@@ -29,6 +29,21 @@ test('the spots in seat order: your side first, you first in it, then the other 
     assert.ok(t.every((x, s) => (s === 0 ? x === 0 : x === t[s - 1] || x === t[s - 1] + 1)), `consecutive seats, ids in order: ${t}`);
     assert.ok(order.every((i, s) => order.every((j, q) => (b[i].team === b[j].team) === (t[s] === t[q]))), 'allies stay allies');
   }
+});
+
+test('basic setup recognizes two opposing peoples, including an AI in a later saved spot', () => {
+  const spots = board(3, null, null, 6);
+  assert.equal(duelOpponent(spots), -1, 'a mirror match');
+  spots[3].race = 'vael';
+  assert.equal(duelOpponent(spots), 3);
+  spots[0].race = 'random';
+  assert.equal(duelOpponent(spots), -1, 'a random player');
+  spots[0].race = 'vael'; spots[3].race = 'random';
+  assert.equal(duelOpponent(spots), -1, 'a random AI');
+  spots[3].race = 'humans'; spots[3].team = 3;
+  assert.equal(duelOpponent(spots), -1, 'allies');
+  spots[3].team = 6; spots[4] = newAi(spots);
+  assert.equal(duelOpponent(spots), -1, 'a third seat');
 });
 
 test('one side, the lowest empty spot, a new AI on a side of its own', () => {

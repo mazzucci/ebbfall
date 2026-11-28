@@ -12,7 +12,7 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { start, stop, browserContext, baseUrl, board } from '../../../test/e2e/harness.mjs';
+import { openBoard, start, stop, browserContext, baseUrl, board } from '../../../test/e2e/harness.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const has = (k) => process.argv.includes(k);
@@ -40,7 +40,7 @@ async function staged(device, { art = 'new', map = 7, seed = 1291, cap = null } 
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 120000 });
   const loaded = Date.now() - t0;
   const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
-  await press('#btnSolo');
+  await openBoard(page);
   await board(page).race(1, 'vael');
   await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
   await press('#btnStart');
@@ -174,7 +174,7 @@ if (MODE === 'perf') {
       await page.goto(`${baseUrl()}?map=11&seed=5${art === 'new' ? '&art=new' : ''}`, { waitUntil: 'networkidle' }); // (a 128x128 map: the largest)
       await page.waitForFunction(() => !!window.endfall, null, { timeout: 120000 });
       const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
-      await press('#btnSolo'); await press('#btnStart');
+      await press('#btnSolo'); await press('#btnBasicPlay');
       await page.waitForFunction(() => window.endfall && endfall.G.units.length > 0, null, { polling: 100 });
       const r = await page.evaluate(async () => {
         const { engine } = endfall; engine.disableAi(); engine.revealAll(true); endfall.fog(false);

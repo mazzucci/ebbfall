@@ -31,7 +31,7 @@ for (let i = 0; i < 90; i++) {
   if (s.plan && s.plan !== '1') { log(`start plan ${s.plan}`); break; }
   await new Promise(r => setTimeout(r, 1000));
 }
-const start = frame.locator('#btnStart');
+const start = frame.locator('#btnStart:visible, #btnBasicPlay:visible');
 if (!(await start.isVisible().catch(() => false))) await frame.locator('#btnSolo').click().catch(() => {});
 await start.click({ timeout: 30000 });
 log('START GAME pressed');

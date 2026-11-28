@@ -140,9 +140,9 @@ test('the trailer pauses for good when the tab hides and when its credit\'s link
     // CLOSE, Single player, START GAME: the game lets go of the trailer (no source), the dialog shut.
     await press('#trailerClose');
     await press('#btnSolo');
-    const start = await page.locator('#btnStart').boundingBox(), vp = page.viewportSize();
+    const start = await page.locator('#btnBasicPlay').boundingBox(), vp = page.viewportSize();
     assert.ok(start && start.y >= 0 && start.y + start.height <= vp.height, `START GAME on screen: ${JSON.stringify(start)}`);
-    await press('#btnStart');
+    await press('#btnBasicPlay');
     await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     await page.waitForFunction(() => !document.getElementById('trailerVideo').hasAttribute('src'));
     const v = await video(page), n = asked.length;

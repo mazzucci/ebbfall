@@ -5,7 +5,7 @@
 // and a bad message changes nothing.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test, start, stop, browserContext, baseUrl, DESKTOP } from './harness.mjs';
+import { openBoard, test, start, stop, browserContext, baseUrl, DESKTOP } from './harness.mjs';
 
 before(start);
 after(stop);
@@ -53,7 +53,7 @@ test('a plan link plays the AI seat with the plan on Hard; watch plays it agains
     try {
       assert.ok(await b.page.locator('#menuHome').isVisible(), `${bad}: the first page`);
       assert.equal(await b.page.evaluate(() => location.search), '', `${bad}: the address cleaned`);
-      await b.page.locator('#btnSolo').click();
+      await openBoard(b.page);
       assert.equal(await b.page.locator('#soloNote').textContent(), '', `${bad}: no plan`);
       assert.deepEqual(b.errors, []);
     } finally { await b.ctx.close(); }

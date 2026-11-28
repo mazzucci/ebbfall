@@ -13,7 +13,7 @@
 // Run: npm run build && npm run test:e2e
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test, start, stop, browserContext, baseUrl, anyHere, board, DESKTOP, ENGINE } from './harness.mjs';
+import { openBoard, test, start, stop, browserContext, baseUrl, anyHere, board, DESKTOP, ENGINE } from './harness.mjs';
 import { startRelay } from '../../relay/server.mjs';
 
 let relay;
@@ -84,7 +84,7 @@ test('the CSP: no violation on the menu, the service worker installed and the pa
 test('the CSP: no violation in a single-player game of a few minutes, the help sheet opened and closed', { engines: true, timeout: 180000 }, () => journey(async (ctx) => {
   const { p } = await underWorker(ctx);
   step('single-player game');
-  await p.locator('#btnSolo').click();
+  await openBoard(p);
   await board(p).diff(1, 1);
   await p.locator('#btnStart').click();
   await p.waitForFunction(() => window.endfall && endfall.G.units.length > 0, null, { timeout: 60000 });

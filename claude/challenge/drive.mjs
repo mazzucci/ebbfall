@@ -222,7 +222,7 @@ async function waitFor(type, timeoutS, onOther = () => {}, afterRematch = false)
 
 async function pressStart() {
   const f = await gameFrame();
-  const start = f.locator('#btnStart');
+  const start = f.locator('#btnStart:visible, #btnBasicPlay:visible');
   if (!(await start.isVisible().catch(() => false))) await f.locator('#btnSolo').click({ timeout: 20000 }).catch(() => {});
   await start.click({ timeout: 30000 });
 }

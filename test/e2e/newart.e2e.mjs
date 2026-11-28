@@ -26,7 +26,7 @@ for (const [name, device, query] of [['a desktop', DESKTOP, '?seed=4242&map=4'],
     try {
       await go();
       await page.waitForFunction(() => !!window.endfall, null, { timeout: 90000 });
-      await press('#btnSolo'); await press('#btnStart'); await playing(page);
+      await press('#btnSolo'); await press('#btnBasicPlay'); await playing(page);
       await page.evaluate(() => { endfall.skip(20); endfall.draw(); });
       await page.waitForTimeout(300);
       assert.deepEqual(asked.filter(p => /atlas/.test(p)), [], 'no atlas page');
@@ -44,19 +44,19 @@ for (const [name, device] of [['a desktop', DESKTOP], ['a landscape phone', PHON
       await page.route(/unit-3\.webp$/, (r) => { if (!broken) return r.continue(); refused++; return r.abort(); });
       await go();
       await page.locator('#btnSolo').waitFor();
-      await press('#btnSolo'); await page.locator('#menuSolo').waitFor();
+      await press('#btnSolo'); await page.locator('#menuBasic').waitFor();
       assert.ok(await page.locator('#loadLine').isHidden(), 'nothing while nothing waits');
-      await press('#btnStart');
+      await press('#btnBasicPlay');
       const line = page.locator('#loadLine');
       await line.waitFor({ timeout: 5000 });
       await page.waitForFunction(() => /^Loading the game: [\d.]+ of 9\.\d MB$|could not be fetched/.test(document.querySelector('#loadLine span').textContent), null, { timeout: 20000 });
-      const all = () => page.evaluate(() => { const b = document.querySelector('#loadLine').getBoundingClientRect(), s = document.querySelector('#btnStart').getBoundingClientRect(); return { seen: b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth && document.elementFromPoint(b.left + 20, b.top + 10)?.closest('#loadLine') !== null, over: b.bottom <= s.top + 1 }; });
+      const all = () => page.evaluate(() => { const b = document.querySelector('#loadLine').getBoundingClientRect(), s = document.querySelector('#btnBasicPlay').getBoundingClientRect(); return { seen: b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth && document.elementFromPoint(b.left + 20, b.top + 10)?.closest('#loadLine') !== null, over: b.bottom <= s.top + 1 }; });
       assert.deepEqual(await all(), { seen: true, over: true }, 'whole on the screen, over the button');
       await page.waitForFunction(() => /could not be fetched/.test(document.querySelector('#loadLine span').textContent), null, { timeout: 60000 });
       assert.equal(refused, 4, 'tried four times');
       assert.ok(await page.evaluate(() => { const p = document.querySelector('#loadLine progress'); return p.value > p.max * 0.5 && p.value < p.max; }), 'the rest is in, and kept');
       assert.deepEqual(await all(), { seen: true, over: true }, 'RETRY is on the screen');
-      assert.ok(await page.locator('#btnStart').isDisabled(), 'START still waits');
+      assert.ok(await page.locator('#btnBasicPlay').isDisabled(), 'START still waits');
       broken = false;
       await press('#loadLine button');
       await playing(page);
@@ -74,7 +74,7 @@ test('no portrait is cut off at its square\'s edge, at any size the HUD uses', {
   const { ctx, page, errors, press, go } = await open(DESKTOP, '?seed=4242&map=4');
   try {
     await go(); await page.waitForFunction(() => !!window.endfall, null, { timeout: 90000 });
-    await press('#btnSolo'); await press('#btnStart'); await playing(page);
+    await press('#btnSolo'); await press('#btnBasicPlay'); await playing(page);
     const res = await page.evaluate(async ([units, bldgNames, SIZES]) => {
       const bldgs = Object.keys(endfall.engine.BUILDINGS).filter(t => bldgNames.includes(`bldg_${t}`)), bad = [], none = [];
       for (const [kind, types] of [['unit', units], ['bldg', bldgs], ['node', ['gold']]]) for (const type of types) for (const size of SIZES) {

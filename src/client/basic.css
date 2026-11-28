@@ -1,6 +1,5 @@
 /* The side picker uses the menu's floor, typefaces and gold. */
 #start .card.menu:has(#menuBasic:not([hidden])) { justify-content: flex-start; }
-@media (min-width: 901px) and (min-height: 600px) { #start .card.menu:has(#menuBasic:not([hidden])) { justify-content: center; } } /* (a desktop: the page in the middle, not on top of an empty screen) */
 #menuBasic { --quiet: #acbccc; --teal: #4fd1c5; }
 #menuBasic h2 { font-size: 25px; letter-spacing: -.035em; margin: 0 0 9px; }
 .basicSides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -82,12 +81,11 @@
 @media (max-width: 500px) { #start #menuSolo > .row > .ib:not(.big) { min-width: 0; padding: 0 16px; } } /* (all three on one row on a phone) */
 /* Simple and Advanced share one frame (owner, Nov 28): the same height and their bottom rows in the same place, so
    switching between them keeps Back and Play under the finger. On phones the frame is the screen, the row at its foot;
-   on a desktop a box of one height in the middle. */
+   on a desktop a box of one height, its title where every menu page's is. */
 #start .card.menu:has(#menuBasic:not([hidden])), #start .card.menu:has(#menuSolo:not([hidden])) { justify-content: flex-start; }
 #menuBasic, #menuSolo { display: flex; flex-direction: column; flex: 1 0 auto; }
 #menuBasic > .basicFooter, #menuSolo > .row { margin-top: auto; }
 @media (min-width: 901px) and (min-height: 600px) {
-  #start .card.menu:has(#menuBasic:not([hidden])), #start .card.menu:has(#menuSolo:not([hidden])) { justify-content: center; }
   #menuBasic, #menuSolo { flex: 0 0 auto; min-height: var(--setup-h, 660px); }
 }
 /* The same buttons in both rows: Back and the switch as wide as each other's, Play 150 px; on a desktop both pages

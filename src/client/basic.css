@@ -30,7 +30,6 @@
 .sideCopy { padding: 9px 14px 12px; color: var(--quiet); font-size: 14px; }
 .sideName { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
 .sideName b { color: var(--fg); font-size: 25px; line-height: 1.16; letter-spacing: -.04em; }
-.sideYear { margin-left: auto; color: var(--teal); font: 14px var(--mono); }
 .sideRadio { display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--quiet); border-radius: 50%; }
 :checked ~ .sideCopy .sideRadio { background: var(--ally); border-color: var(--ally); }
 :checked ~ .sideCopy .sideRadio::after {

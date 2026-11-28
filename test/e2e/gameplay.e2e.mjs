@@ -1034,7 +1034,7 @@ test('basic single player fits the screen, swaps both factions, and plays the ch
       assert.equal(await page.locator('#basicTitle').innerText(), 'Choose your side');
       assert.ok(await page.locator('#basicSummary').isHidden(), 'a plain duel shows no summary line');
       assert.deepEqual([await page.locator('[name="basicRace"]:checked').inputValue(), await page.locator('[name="basicLevel"]:checked').inputValue()], ['vael', '0']);
-      assert.deepEqual(await page.locator('.sideName').allTextContents(), ['Expedition2047', 'Kingdom1447']);
+      assert.deepEqual(await page.locator('.sideName').allTextContents(), ['Expedition', 'Kingdom']);
       assert.doesNotMatch((await page.locator('.sideCard').allInnerTexts()).join(' '), /\d/);
       assert.deepEqual(await page.locator('.sideRole').allTextContents(), ['You', 'Computer']);
       await page.locator('.sideArt img').evaluateAll(imgs => Promise.all(imgs.map(img => img.decode())));

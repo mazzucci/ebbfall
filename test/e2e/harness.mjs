@@ -169,7 +169,7 @@ export async function openBoard(page) {
   const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
   const press = (id) => touch ? page.locator(id).tap() : page.locator(id).click();
   await press('#btnSolo');
-  if (await page.locator('#menuBasic').isVisible()) await press('#btnCustomize');
+  await press('#btnCustomize');
 }
 
 /** Single player's board through its UI (eight spots): + SEAT (the lowest empty spot, a side of its own), and a seat's
@@ -218,11 +218,6 @@ export function board(page, scope = 'solo') {
  *  function run in the page before the game loads (or [function, argument]). */
 export async function newGame(device = DESKTOP, diff = 1, seed = 4242, { ai = true, race = 'humans', enemy = 'humans', tutorial = false, init = null, query = '' } = {}) {
   const ctx = await browserContext(device);
-  // The board the scenarios play on: you against `enemy`, the Kingdom unless asked (they were written on a mirror),
-  // saved as a player's own board is. With none saved the menu seats you the Expedition against the Kingdom (menu.js
-  // `defaultRows`: the menu's own tests see that default).
-  await ctx.addInitScript((seats) => { try { if (localStorage.getItem('endfall.seats') === null) localStorage.setItem('endfall.seats', seats); } catch { /* no storage */ } },
-    JSON.stringify([{ race: 'humans', team: 0 }, { race: enemy, team: 1, diff: 0 }]));
   if (init) await (Array.isArray(init) ? ctx.addInitScript(...init) : ctx.addInitScript(init)); // (a script run before the page's own, e.g. a stand-in for full screen; [fn, arg] passes it an argument)
   const page = await ctx.newPage();
   const errors = [];
@@ -234,10 +229,14 @@ export async function newGame(device = DESKTOP, diff = 1, seed = 4242, { ai = tr
   const touch = !!device.hasTouch;
   // The menu's first page: TUTORIAL (the guided game) or SINGLE PLAYER.
   if (tutorial) await (touch ? page.locator('#btnTutorial').tap() : page.locator('#btnTutorial').click());
-  else await openBoard(page);
-  if (!tutorial && race !== 'humans') await board(page).race(0, race); // (the sides board: your race, the AI's difficulty)
-  if (!tutorial && diff !== 0) await board(page).diff(1, diff);
-  if (!tutorial) await (touch ? page.locator('#btnStart').tap() : page.locator('#btnStart').click());
+  else {
+    await openBoard(page);
+    const seats = board(page);
+    if (race !== 'vael') await seats.race(0, race);
+    if (enemy !== 'humans') await seats.race(1, enemy);
+    if (diff !== 0) await seats.diff(1, diff);
+    await (touch ? page.locator('#btnStart').tap() : page.locator('#btnStart').click());
+  }
   await page.waitForFunction(() => window.endfall && endfall.G.units.length > 0);
   if (!ai) await page.evaluate(() => endfall.engine.disableAi());
   // The scenarios play close in, at one zoom whatever the window (a desktop's start depends on its width; software

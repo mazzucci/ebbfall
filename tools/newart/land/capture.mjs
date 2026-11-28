@@ -174,7 +174,7 @@ if (MODE === 'perf') {
       await page.goto(`${baseUrl()}?map=11&seed=5${art === 'new' ? '&art=new' : ''}`, { waitUntil: 'networkidle' }); // (a 128x128 map: the largest)
       await page.waitForFunction(() => !!window.endfall, null, { timeout: 120000 });
       const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
-      await press('#btnSolo'); await press('#btnBasicPlay');
+      await press('#btnSolo'); await press('#btnCustomize'); await press('#btnStart');
       await page.waitForFunction(() => window.endfall && endfall.G.units.length > 0, null, { polling: 100 });
       const r = await page.evaluate(async () => {
         const { engine } = endfall; engine.disableAi(); engine.revealAll(true); endfall.fog(false);

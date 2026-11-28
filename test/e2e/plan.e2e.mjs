@@ -46,6 +46,12 @@ test('a plan link plays the AI seat with the plan on Hard; watch plays it agains
     assert.deepEqual(await page.evaluate(() => [endfall.engine.diffOf(0), endfall.engine.diffOf(1)]), [2, 2], 'two Hard AIs');
     await page.evaluate(() => endfall.skip(180));
     assert.ok(await page.evaluate(() => endfall.G.bldgs.filter(b => b.team === 0).length > 3), 'the plan seat plays');
+    await page.locator('#btnPause').click(); await page.locator('#btnQuit').click();
+    await page.locator('#btnSoloBack').click();
+    await page.locator('#menuBasic').waitFor();
+    await page.locator('#btnBasicPlay').click();
+    await page.waitForFunction(() => document.getElementById('start').hidden);
+    assert.deepEqual(await page.evaluate(() => [endfall.engine.planCode(0), endfall.engine.diffOf(1)]), ['', 0]);
     assert.deepEqual(w.errors, []);
   } finally { await w.ctx.close(); }
   for (const bad of ['1.w14.w14', '2.w14', '%3Cscript%3E', '1.xattack']) {

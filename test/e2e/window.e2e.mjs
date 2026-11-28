@@ -76,6 +76,7 @@ for (const [label, device, collapsed] of TABS) {
         assert.deepEqual(await outside(page, scope), [], `${label}, ${scope}: the buttons inside the screen`);
         assert.deepEqual(await pageStill(page), { x: 0, y: 0, over: 0, wide: 0 }, `${label}, ${scope}: the page does not scroll`);
         if (back) await tap(back);
+        if (open === '#btnSolo') await tap('#btnBasicBack');
       }
     } finally { await ctx.close(); }
 

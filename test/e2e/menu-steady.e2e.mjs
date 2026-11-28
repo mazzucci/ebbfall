@@ -28,8 +28,14 @@ test('the menu pages hold still on upright phones near the edge of fitting: no f
     try {
       await page.goto(baseUrl(), { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => !!window.endfall);
-      for (const [taps, at, card] of [[['#btnSolo'], 'Simple', '#start'], [['#btnCustomize'], 'Advanced', '#start'], [['#btnSoloBack', '#btnOnline'], 'Play with friends', '#online']]) {
+      for (const [taps, at, card] of [[['#btnSolo'], 'Simple', '#start'], [['#btnCustomize'], 'Advanced', '#start'], [['#btnSoloBack', '#btnBasicBack', '#btnOnline'], 'Play with friends', '#online']]) {
         for (const sel of taps) await page.locator(sel).tap();
+        if (card === '#start') {
+          const row = page.locator(at === 'Simple' ? '#menuBasic .basicFooter' : '#menuSolo > .row');
+          const boxes = await row.locator('button').evaluateAll(bs => bs.map(b => b.getBoundingClientRect().toJSON()));
+          const center = b => b.y + b.height / 2;
+          assert.ok(boxes.every(b => Math.abs(center(b) - center(boxes[0])) <= 1 && b.left >= 0 && b.right <= w), `${w}x${h}, ${at}: one row on screen`);
+        }
         await page.waitForTimeout(300);
         assert.ok(await flips(page, 1000, card) <= 1, `${w}x${h}, ${at}: the page holds still`);
       }

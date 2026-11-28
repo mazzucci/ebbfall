@@ -1,51 +1,47 @@
-// Basic single-player setup edits the same spots as the board. Spot zero is always the player.
+// Simple remembers a duel. Customize and Play each get a fresh board made from that choice.
 import { $ } from './ui.js';
-import { DIFF_NAMES, duelOpponent, legacyRows, oneTeam, raceTitle } from './seats.js';
-import { MAPS } from './maps.js';
+import { sfx } from './audio.js';
+import { duelOpponent, legacyRows, validRows } from './seats.js';
+import { store } from './store.js';
 
-export function initBasic(menu, setBoard, linked) {
+const opponent = race => race === 'vael' ? 'humans' : 'vael';
+
+function savedBoard(raw) {
+  if (raw !== null) {
+    try { return validRows(JSON.parse(raw)); } catch { return null; }
+  }
+  // Before the board, the menu stored each field separately. Its two-player games were always opponents.
+  const players = store.get('players');
+  if (players !== null && Number(players) !== 2) return null;
+  const race = store.get('race') ?? 'vael';
+  return validRows([{ race, team: 0 }, { race: store.get('enemy') ?? opponent(race), team: 1, diff: Number(store.get('diff')) }]);
+}
+
+export function initBasic(linked) {
+  const raw = store.get('seats');
+  const saved = savedBoard(raw);
+  const enemy = saved ? duelOpponent(saved) : -1;
+  let race = linked?.race ?? (enemy >= 0 ? saved[0].race : 'vael');
+  let diff = linked?.diff ?? (enemy >= 0 ? saved[enemy].diff : 0);
+  const duel = () => legacyRows({ race, enemy: opponent(race), diff, players: 2 });
+  // Keep the existing storage format. Only the canonical two-seat duel is written.
+  const initial = JSON.stringify(duel());
+  if (initial !== raw && (raw !== null || linked?.race || linked?.diff != null)) store.set('seats', initial);
+
   const choices = $('basicChoices');
   function render() {
-    const { board, players } = menu;
-    const foe = board[duelOpponent(board)];
-    const blocked = oneTeam(board);
-    $('basicTitle').textContent = foe ? 'Choose your side' : 'Your saved match';
-    choices.hidden = !foe;
-    $('btnResetDuel').hidden = !!foe;
-    $('btnBasicPlay').disabled = blocked;
-    const match = foe ? `vs Computer ${raceTitle(foe.race)} · ${DIFF_NAMES[foe.diff]}` : `Custom match · ${players} seats`;
-    $('basicSummary').textContent = `${match} · ${MAPS[menu.map].name}${blocked ? ' · Everyone is on one side' : ''}`;
-    $('basicSummary').hidden = !!foe; // (a plain duel shows its cards and level instead; a custom match keeps its summary)
-    if (!foe) return;
     for (const radio of choices.querySelectorAll('[name="basicRace"]')) {
-      radio.checked = radio.value === board[0].race;
+      radio.checked = radio.value === race;
       radio.parentElement.querySelector('.sideRole').textContent = radio.checked ? 'You' : 'Computer';
     }
-    for (const radio of choices.querySelectorAll('[name="basicLevel"]')) radio.checked = +radio.value === foe.diff;
+    for (const radio of choices.querySelectorAll('[name="basicLevel"]')) radio.checked = +radio.value === diff;
   }
-
-  function select({ race, diff }) {
-    const { board } = menu;
-    const enemy = duelOpponent(board);
-    if (enemy < 0 || (race == null && diff == null)) return;
-    const next = board.slice();
-    if (race && race !== board[0].race) {
-      next[0] = { ...board[0], race };
-      next[enemy] = { ...board[enemy], race: board[0].race };
-    }
-    if (diff != null) next[enemy] = { ...next[enemy], diff };
-    setBoard(next);
-  }
-  if (linked) select(linked);
   choices.addEventListener('change', ({ target }) => {
-    select(target.name === 'basicRace' ? { race: target.value } : { diff: Number(target.value) });
-    render();
+    if (target.name === 'basicRace') race = target.value;
+    else diff = Number(target.value);
+    store.set('seats', JSON.stringify(duel()));
+    render(); sfx('select');
   });
-  $('btnResetDuel').addEventListener('click', () => {
-    const race = menu.board[0].race === 'humans' ? 'humans' : 'vael';
-    setBoard(legacyRows({ race, enemy: race === 'vael' ? 'humans' : 'vael', diff: 0, players: 2 }));
-    render();
-    choices.querySelector(':checked').focus();
-  });
-  return render;
+  render();
+  return duel;
 }

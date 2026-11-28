@@ -272,7 +272,7 @@ async function game(device, race, css, query = '') {
   page.on('pageerror', (e) => console.error('page error:', e.message));
   await page.goto(origin + query, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 90000 });
-  await page.locator('#btnSolo').click(); await page.locator('#btnBasicPlay').click();
+  await page.locator('#btnSolo').click(); await page.locator('#btnCustomize').click(); await page.locator('#btnStart').click();
   await page.waitForFunction(() => window.endfall && endfall.G.units.length > 0, null, { timeout: 60000 });
   await page.addStyleTag({ content: css });
   await page.evaluate(helpers);

@@ -68,6 +68,7 @@ function refuse(error) {
 
 /** The plan the next game starts with (`{ code, watch }`), or null. */
 export const currentPlan = () => ch.plan;
+export function clearPlan() { ch.plan = null; }
 
 /** A single-player game has just been set up, before its first step: its plan on `seat` (a refusal told), watching if
  *  so, and check-ins for that seat when a page listens. `info`: the start message's map and peoples. */

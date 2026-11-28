@@ -158,6 +158,8 @@ test('the annotated shots: each note touching its target, inside the shot, on no
 
 test('the home: one media block at the top, the clip with its middle frame as its poster, still under reduced motion', { skip }, () => {
   const html = page('/docs/'), main = html.slice(html.indexOf('<main'));
+  assert.match(main.slice(0, main.indexOf('<h2')), /<a href="https:\/\/youtu\.be\/Zfp7iudO7Bk">Watch the trailer on YouTube<\/a>/);
+  assert.doesNotMatch(main, /<iframe\b/i, 'the trailer is a link only');
   const shots = JSON.parse(readFileSync(P.SHOTS, 'utf8'));
   assert.equal((main.match(/<video\b/g) || []).length, 1, 'one clip');
   assert.ok(main.indexOf('<video') < main.indexOf('<h2'), 'at the top, before the first section');

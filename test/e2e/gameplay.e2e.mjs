@@ -2260,6 +2260,27 @@ test('as the Expedition with no Uplink: a selected machine or Data center shows 
     await d.boxSelect(lo[0], lo[1], hi[0], hi[1]);
     assert.deepEqual((await d.selection()).map(e => e.id).sort(), [out, inside].sort());
     await d.page.waitForFunction(() => endfall.rangeShown().shown, null, { timeout: 5000 }); // machines selected: the range is drawn
+    const camera = await wheelOut(d);
+    assert.equal(camera.zoom, camera.limit);
+    const slashWidth = await d.eval(id => {
+      endfall.draw();
+      const { cam, view, G } = endfall, u = G.units.find(u => u.id === id);
+      const cv = document.getElementById('game'), gl = cv.getContext('webgl2') || cv.getContext('webgl');
+      // Read a square just above the Rover's health bar and measure the red slash in CSS pixels.
+      const size = Math.round(40 * view.dpr);
+      const x = Math.round((u.x - cam.x) * cam.zoom * view.dpr - size / 2);
+      const barTop = (u.y - endfall.unitTop(u.type) - 3 - cam.y) * cam.zoom - 4;
+      const pixels = new Uint8Array(size * size * 4);
+      gl.readPixels(x, gl.drawingBufferHeight - Math.floor(barTop * view.dpr), size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      let left = size, right = -1;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] !== 255 || pixels[i + 1] !== 90 || pixels[i + 2] !== 79) continue;
+        const col = (i / 4) % size;
+        left = Math.min(left, col); right = Math.max(right, col);
+      }
+      return (right - left + 1) / view.dpr;
+    }, out);
+    assert.ok(slashWidth >= 18, `the no-signal slash spans at least 18 screen px above the bar at minimum zoom: ${slashWidth}`);
     // The mark goes by the sim's rule: whatever is marked is out of range (exact distance).
     const marked = await d.eval(() => endfall.rangeShown().marked.map(id => { const u = endfall.G.units.find(u => u.id === id), c = endfall.G.radio[0]; return [id, Math.hypot(u.x - c.x, u.y - c.y) > c.r]; }));
     assert.ok(marked.length && marked.every(([, o]) => o), `only machines out of range are marked: ${JSON.stringify(marked)}`);

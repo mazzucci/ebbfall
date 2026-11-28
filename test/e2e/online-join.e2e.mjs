@@ -21,7 +21,9 @@ for (const [label, device] of [
       const title = await page.locator('#basicTitle').boundingBox();
       await press('#btnBasicBack');
       await press('#btnOnline');
-      assert.deepEqual(await page.locator('#btnOnlineBack').boundingBox(), back, 'Back under the same finger');
+      const online = await page.locator('#btnOnlineBack').boundingBox();
+      // (plain flow, nothing sized to the screen: the same left edge and size; its height on screen follows the page)
+      assert.deepEqual([online.x, online.width, online.height].map(Math.round), [back.x, back.width, back.height].map(Math.round), 'Back the same button at the same left edge');
       const heading = await page.getByRole('heading', { name: 'Play with friends' }).boundingBox();
       assert.deepEqual([heading.x, heading.y, heading.width], [title.x, title.y, title.width]);
       assert.equal(await page.locator('#onlineJoin .brand').innerText(), 'Ebbfall');

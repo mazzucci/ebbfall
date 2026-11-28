@@ -1,11 +1,10 @@
 // The link preview image, public/og.png (1200x630: Open Graph's og:image and X's summary_large_image, index.html): the
-// game's look (its dark ground #0b0f16, the icon, the wordmark in the menu's font) over the battle of tools/scene.mjs (the
-// same scene the menu's first page shows under it, tools/menu-art.mjs) as a picture painted over that composition
-// (PICTURE in the local pictures folder, EBBFALL_PICTURES: never committed; without it this stops), cropped round the
-// meeting (`CROP`), then the card as a page in headless Chromium
-// (tools/chromium.mjs) and written as a PNG. Kept small for the apps that fetch it (WhatsApp skips large images):
-// the screenshot's colors are reduced to a palette (an indexed PNG) when that is what fits. Run after changing the
-// icon, the art or the wording:
+// game's key art, the trailer's YouTube thumbnail (Nov 28): the time portal and the Bots before the Kingdom's Castle,
+// its knights and archers, with the icon, the wordmark and TIME TRAVELERS vs KINGDOM already on it. The picture
+// (PICTURE in the local pictures folder, EBBFALL_PICTURES: never committed; without it this stops) is cropped to the
+// card's aspect (`CROP`, its title kept), drawn as a page in headless Chromium (tools/chromium.mjs) and written as a PNG.
+// Kept small for the apps that fetch it (WhatsApp skips large images): the screenshot's colors are reduced to a palette
+// (an indexed PNG) when that is what fits. Run after changing the key art:
 //   node tools/og.mjs [out.png]     (default public/og.png; output is committed; OG_RAW=raw.png also writes the
 //                                    screenshot before its colors are reduced)
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -16,16 +15,12 @@ import { existsSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const out = process.argv[2] || new URL('public/og.png', root).pathname;
-const W = 1200, H = 630, BUDGET = 300 * 1024, DITHER = 0.8;
+const W = 1200, H = 630, BUDGET = 300 * 1024, DITHER = 0.15;
 
-/** What the card says: the wordmark, and one line under it (index.html's og:title says the same). */
-const TAG = 'A free browser RTS: a kingdom against time travelers';
-const SUB = 'KINGDOM VS EXPEDITION · AI OR FRIENDS ONLINE · PHONE OR DESKTOP';
-
-/** The picture (6336x2688) and the part of it the card shows: the meeting, both bases' edges in, the gap in the
- *  middle (x, y, w, h in its px; the card's aspect). The card's veil (#veil) fades its top under the title. */
-const PICTURE = (process.env.EBBFALL_PICTURES || '/home/mazzucci/projects/ebbfall-article/nano-test') + '/opt/band/a-1.jpg';
-const CROP = [528, 0, 5120, 2688];
+/** The key art (1920x1080) and the part of it the card shows: its whole width, a strip off the top (trees), the title
+ *  at the bottom kept (x, y, w, h in its px; the card's aspect). */
+const PICTURE = (process.env.EBBFALL_PICTURES || '/home/mazzucci/projects/ebbfall-article/nano-test') + '/opt/keyart/keyart-1080.jpg';
+const CROP = [0, 60, 1920, 1008];
 if (!existsSync(PICTURE)) { console.error(`og: the picture is not there: ${PICTURE}\nIt is local, never in the repo: set EBBFALL_PICTURES to the pictures' folder. Nothing was changed.`); process.exit(1); }
 
 const css = readFileSync(new URL('src/style.css', root), 'utf8').match(/:root\s*\{[^}]*\}/)[0];
@@ -36,20 +31,10 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:'Share Tech Mono';font-weight:400;src:url('/src/fonts/share-tech-mono-400.woff2') format('woff2')}
 ${css}
 html,body{margin:0;width:${W}px;height:${H}px;overflow:hidden;background:var(--bg)}
-#card{position:relative;width:${W}px;height:${H}px;background:radial-gradient(90% 80% at 50% 22%,#18222f 0%,var(--bg) 60%)}
+#card{position:relative;width:${W}px;height:${H}px}
 canvas{position:absolute;inset:0}
-/* the night over the field: the card's ground fades out under the title */
-#veil{position:absolute;inset:0;background:linear-gradient(180deg,var(--bg) 0%,rgba(11,15,22,.92) 34%,rgba(11,15,22,.35) 58%,rgba(11,15,22,0) 72%,rgba(11,15,22,0) 88%,rgba(11,15,22,.55) 100%)}
-#side{position:absolute;inset:0;background:linear-gradient(90deg,rgba(11,15,22,.55) 0%,rgba(11,15,22,0) 14%,rgba(11,15,22,0) 86%,rgba(11,15,22,.55) 100%)}
-#title{position:absolute;left:0;right:0;top:52px;display:flex;flex-direction:column;align-items:center;color:var(--fg);font-family:var(--display)}
-#name{display:flex;align-items:center;gap:26px}
-#name img{width:118px;height:118px;filter:drop-shadow(0 0 18px rgba(245,165,36,.18))}
-#name h1{margin:0;font:700 128px/1 var(--display);letter-spacing:.03em;color:#eef3f8;text-shadow:0 4px 24px rgba(0,0,0,.6)}
-#tag{margin-top:16px;font:600 38px/1.1 var(--display);letter-spacing:.02em;color:var(--ally2);text-shadow:0 2px 12px rgba(0,0,0,.9)}
-#sub{margin-top:14px;font:400 21px/1 var(--mono);letter-spacing:.14em;color:var(--fg);opacity:.82;text-shadow:0 2px 10px rgba(0,0,0,1)}
 </style></head><body><div id="card">
-<canvas id="c" width="${W}" height="${H}"></canvas><div id="veil"></div><div id="side"></div>
-<div id="title"><div id="name"><img src="/public/icon.svg" alt=""><h1>Ebbfall</h1></div><div id="tag">${TAG}</div><div id="sub">${SUB}</div></div>
+<canvas id="c" width="${W}" height="${H}"></canvas>
 </div><script>
 const W = ${W}, H = ${H}, CROP = ${JSON.stringify(CROP)};
 const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src.slice(0, 40))); i.src = src; });

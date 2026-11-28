@@ -24,8 +24,10 @@ export function swSource(version, build, list) {
  *  link preview's image, is a fifth of the download the game needs). The docs microsite (docs/, tools/docs) and the
  *  agents' guide (llms.txt) are web pages, not the game's either: `webOnly`. */
 export const WEB_ONLY = ['og.png', 'robots.txt', 'sitemap.xml', 'llms.txt', 'docs/'];
+// Two field manual illustrations also appear in the game's side picker.
+const menuArt = new Set(['docs/img/shots/hero-expedition-720.webp', 'docs/img/shots/hero-kingdom-720.webp']);
 /** Whether a file of dist/ is WEB_ONLY (an entry ending in / is a folder: everything under it). */
-export const webOnly = (f) => WEB_ONLY.some(w => (w.endsWith('/') ? f.startsWith(w) : f === w));
+export const webOnly = (f) => !menuArt.has(f) && WEB_ONLY.some(w => (w.endsWith('/') ? f.startsWith(w) : f === w));
 
 export function offline() {
   let outDir = 'dist', build = 'dev';

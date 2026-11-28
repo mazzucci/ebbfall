@@ -3,7 +3,7 @@
 // DIR (default ../ebbfall-article/new-art/bldg beside the main checkout) gets <still>-today.png and <still>-new.png.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { start, stop, browserContext, baseUrl, board } from '../../../test/e2e/harness.mjs';
+import { openBoard, start, stop, browserContext, baseUrl, board } from '../../../test/e2e/harness.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const out = resolve(arg('--out', '/home/mazzucci/projects/ebbfall-article/new-art/bldg')), only = arg('--only', '').split(',').filter(Boolean);
@@ -22,7 +22,7 @@ async function game(art, device, { race = 'vael', foe = 'humans', fog = false, s
   await page.goto(`${baseUrl()}?seed=${seed}${art === 'new' ? '&art=new' : ''}`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => !!window.endfall);
   const press = (s) => (device.hasTouch ? page.locator(s).tap() : page.locator(s).click());
-  await press('#btnSolo'); await board(page).race(0, race); await board(page).race(1, foe);
+  await openBoard(page); await board(page).race(0, race); await board(page).race(1, foe);
   await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
   await press('#btnStart'); await page.waitForFunction(() => endfall.G.units.length > 0, null, { polling: 100 });
   await page.evaluate(([fog, ai]) => { const { engine: E, G } = endfall; if (!ai) E.disableAi(); endfall.setResources(G.me, 20000, 0); if (!fog) { E.revealAll(true); endfall.fog(false); } }, [fog, ai]);

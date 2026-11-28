@@ -27,7 +27,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { start, stop, browserContext, baseUrl, board, DESKTOP, PHONE } from '../../test/e2e/harness.mjs';
+import { openBoard, start, stop, browserContext, baseUrl, board, DESKTOP, PHONE } from '../../test/e2e/harness.mjs';
 import { MAPS } from '../../src/client/maps.js';
 
 const [outArg, ...only] = process.argv.slice(2);
@@ -65,7 +65,7 @@ async function newGame(device, races, mapName) {
   await page.goto(`${baseUrl()}?seed=4242${map}`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
   const press = (sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
-  await press('#btnSolo');
+  await openBoard(page);
   const b = board(page);
   if (races[0] !== 'humans') await b.race(0, races[0]);
   await b.race(1, races[1]);

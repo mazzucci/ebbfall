@@ -63,6 +63,14 @@ export function legacyRows({ race, enemy, diff, players, teams = [] }, max = SPO
   const n = Number.isInteger(players) && players >= 2 && players <= max ? players : 2;
   return Array.from({ length: SPOTS }, (_, i) => (i >= n ? null : i ? { race: r(enemy), team: teams.length === n ? teams[i] : i, diff: d } : { race: r(race), team: teams.length === n ? teams[0] : 0 }));
 }
+/** The opposing AI spot a basic duel can edit, or -1 for a custom match. Saved boards can have empty spots
+ *  between the player and the computer, and their team numbers can be any two different numbers. */
+export function duelOpponent(spots) {
+  const seats = filled(spots);
+  if (seats.length !== 2) return -1;
+  const you = spots[0], foe = spots[seats[1]];
+  return you.team !== foe.team && you.race !== foe.race && RACES.includes(you.race) && RACES.includes(foe.race) ? seats[1] : -1;
+}
 /** Every player on one side: nobody to fight. */
 export const oneTeam = (spots) => filled(spots).every(i => spots[i].team === spots[0].team);
 /** The lowest side number nobody is on (a new AI's: on its own). */

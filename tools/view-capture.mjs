@@ -43,7 +43,7 @@ import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { start, stop, browserContext, baseUrl, board } from '../test/e2e/harness.mjs';
+import { openBoard, start, stop, browserContext, baseUrl, board } from '../test/e2e/harness.mjs';
 import { FFMPEG } from './trailer/record.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
@@ -74,7 +74,7 @@ async function staged(device) {
   await page.goto(`${baseUrl()}?seed=4242`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 120000 });
   const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
-  await press('#btnSolo');
+  await openBoard(page);
   await board(page).race(1, 'vael');
   await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000); // (from here no frame runs unless drawn)
   await press('#btnStart');
@@ -399,7 +399,7 @@ async function hudSet() {
     await page.goto(`${baseUrl()}?seed=4242`, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => !!window.endfall, null, { timeout: 120000 });
     const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
-    await press('#btnSolo');
+    await openBoard(page);
     await board(page).race(1, 'vael');
     await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000); // (from here no frame runs unless drawn)
     await press('#btnStart');
@@ -514,7 +514,7 @@ async function groundSet() {
     await page.goto(`${baseUrl()}?map=${map}&seed=${seed}${query ? `&${query}` : ''}`, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => !!window.endfall, null, { timeout: 120000 });
     const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
-    await press('#btnSolo');
+    await openBoard(page);
     await board(page).race(1, 'vael');
     await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000); // (from here no frame runs unless drawn)
     await press('#btnStart');

@@ -164,6 +164,14 @@ export const baseUrl = () => base;
 export const DESKTOP = { viewport: { width: 1280, height: 720 } };
 export const PHONE = { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 
+/** Open the customized board from the landing page, including on a return visit. */
+export async function openBoard(page) {
+  const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
+  const press = (id) => touch ? page.locator(id).tap() : page.locator(id).click();
+  await press('#btnSolo');
+  if (await page.locator('#menuBasic').isVisible()) await press('#btnCustomize');
+}
+
 /** Single player's board through its UI (eight spots): + SEAT (the lowest empty spot, a side of its own), and a seat's
  *  sheet (its token, chips, DONE): a race, a level, a side (its number from 0: SIDE 1 is 0), REMOVE. `scope`: the
  *  board's and the sheet's ids (the lobby's: board(page, 'online')). */
@@ -225,7 +233,8 @@ export async function newGame(device = DESKTOP, diff = 1, seed = 4242, { ai = tr
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 }); // set once the game has fully loaded
   const touch = !!device.hasTouch;
   // The menu's first page: TUTORIAL (the guided game) or SINGLE PLAYER.
-  await (touch ? page.locator(tutorial ? '#btnTutorial' : '#btnSolo').tap() : page.locator(tutorial ? '#btnTutorial' : '#btnSolo').click());
+  if (tutorial) await (touch ? page.locator('#btnTutorial').tap() : page.locator('#btnTutorial').click());
+  else await openBoard(page);
   if (!tutorial && race !== 'humans') await board(page).race(0, race); // (the sides board: your race, the AI's difficulty)
   if (!tutorial && diff !== 0) await board(page).diff(1, diff);
   if (!tutorial) await (touch ? page.locator('#btnStart').tap() : page.locator('#btnStart').click());

@@ -95,7 +95,7 @@ test('PLAY OFFLINE in the pause card too while there is an offer, one for all; n
     assert.equal(await page.locator('.install:visible').count(), 0, 'no offer: none in the pause card');
     assert.equal(await offer(page), true);
     await offers(page, true);
-    await press('#btnSolo'); await press('#btnStart');
+    await press('#btnSolo'); await press('#btnBasicPlay');
     await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     await press('#btnPause');
     assert.ok(await page.locator('#btnPauseInstall').isVisible(), 'in the pause card');

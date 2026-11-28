@@ -55,7 +55,7 @@ export async function game(stage, device, { map = 'quarter', as = 'humans', hud 
   page.on('pageerror', (e) => console.error('page error:', e.message));
   await page.goto(`${stage.origin}?map=${MAPS[map]}&seed=1`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 90000 });
-  await page.locator('#btnSolo').click(); await page.locator('#btnStart').click();
+  await page.locator('#btnSolo').click(); await page.locator('#btnBasicPlay').click();
   await page.waitForFunction(() => window.endfall && endfall.G.units.length > 0, null, { timeout: 60000 });
   await page.addStyleTag({ content: css });
   await page.evaluate(() => window.dispatchEvent(new Event('resize')));

@@ -104,9 +104,10 @@ async function smoke(key) {
       await d.eval(CATCH);
       await shot('1-menu');
     });
-    await step('SINGLE PLAYER', () => press(d, '#btnSolo', `!document.getElementById('menuSolo').hidden`, 60000, 'the single-player page'));
+    await step('SINGLE PLAYER', () => press(d, '#btnSolo', `document.getElementById('menuHome').hidden`, 60000, 'the single-player page'));
     await step('START GAME', async () => {
-      const how = await press(d, '#btnStart', `!!(window.endfall && endfall.G && endfall.G.units.length > 0)`, 180000, 'the game');
+      const button = await d.eval("document.getElementById('menuSolo').hidden") ? '#btnBasicPlay' : '#btnStart';
+      const how = await press(d, button, `!!(window.endfall && endfall.G && endfall.G.units.length > 0)`, 180000, 'the game');
       await sleep(3000); // (a few frames drawn)
       await shot('2-game');
       return { ...how, ...(await d.eval(STATUS)) };

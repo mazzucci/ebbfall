@@ -6,7 +6,7 @@
 // changes something, and START plays the same game; a link that is not a good one opens the plain menu.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test, start, stop, newGame, board, browserContext, baseUrl, DESKTOP } from './harness.mjs';
+import { openBoard, test, start, stop, newGame, board, browserContext, baseUrl, DESKTOP } from './harness.mjs';
 import { encode } from '../../src/client/challenge.js';
 import { MAPS } from '../../src/client/maps.js';
 
@@ -58,7 +58,7 @@ test('SHARE after a victory: the link copied, or shared with its line; it opens 
   const b2 = await browserContext(DESKTOP);
   try {
     const { page } = a, sb = board(page);
-    await page.locator('#btnSolo').click();
+    await openBoard(page);
     // You against two AIs (a Hard Expedition, a Medium Kingdom), on a random 96x96 map: a seed and a character of its own.
     await sb.add(); await sb.race(1, 'vael'); await sb.diff(1, 2); await sb.diff(2, 1);
     const random96 = MAPS.findIndex(m => m.random && m.size === 96);
@@ -151,7 +151,7 @@ test('a challenge link opens its setup; a change makes it the player\'s; a bad l
     try {
       assert.ok(await b.page.locator('#menuHome').isVisible(), `${bad}: the first page`);
       assert.equal(await b.page.evaluate(() => location.search), '', `${bad}: the address cleaned`);
-      await b.page.locator('#btnSolo').click();
+      await openBoard(b.page);
       assert.equal(await b.page.locator('#soloNote').textContent(), '', `${bad}: no challenge`);
       assert.deepEqual(await board(b.page).spots(), ['YOU', 'COMPUTER 1', '+', '', '', '', '', ''], `${bad}: the plain board`);
       assert.deepEqual(b.errors, []);

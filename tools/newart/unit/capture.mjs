@@ -18,7 +18,7 @@
 // on Guards and Archers; `carry`, `carry-bot`, `mine` the workers at the mine, loaded and not.
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { start, stop, browserContext, baseUrl, board } from '../../../test/e2e/harness.mjs';
+import { openBoard, start, stop, browserContext, baseUrl, board } from '../../../test/e2e/harness.mjs';
 import { encodePNG } from '../../art/png.js';
 import { readPNG } from './pngs.mjs';
 
@@ -46,7 +46,7 @@ async function staged(device, tag, held = true) {
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 120000 });
   const loadMs = Date.now() - t0; // (the page and its art, to the menu: rough, the machine is shared)
   const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
-  await press('#btnSolo');
+  await openBoard(page);
   await board(page).race(1, 'vael');
   if (held) await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000); // (from here no frame runs unless drawn)
   await press('#btnStart');

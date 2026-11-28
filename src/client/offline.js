@@ -1,10 +1,6 @@
-// Play offline, and installing. The first page has one button, PLAY OFFLINE, always under that name (nobody must install
-// to play). Where the game can be added to the device it opens the browser's own prompt (Chrome and Edge, on Android and
-// desktop: `beforeinstallprompt`), or the Add to Home Screen card where that is the way (iPad and iPhone: corner.js); that
-// offer is in the pause card (alone or online) too, under the same name, every `.install` button, one handler. Once
-// installed, or where nothing can install, the first page's asks the service worker
-// (tools/offline/sw.js) how much of the game it has stored, which also fetches what is missing, and says so until it
-// is all there. Never a prompt or a card the player did not tap for.
+// Play offline on the landing page opens the browser's install prompt or the Add to Home Screen
+// card. Once installed, or where installation is unavailable, it checks the service worker's
+// progress saving the game on this device.
 import { $ } from './ui.js';
 import { standalone, homeScreenOnly } from './screen.js';
 import { showHomeTip } from './corner.js';
@@ -14,7 +10,6 @@ let offer = null, installed = standalone; // the browser's install offer, kept f
 const installWay = () => (installed ? null : offer ? 'prompt' : homeScreenOnly ? 'card' : null);
 function showInstall() {
   const way = installWay();
-  for (const b of document.querySelectorAll('.install')) b.hidden = !way;
   const home = $('btnInstall'); if (!home) return;
   home.title = way ? 'Play Ebbfall offline: add it to this device as an app (its own icon, full screen); there is nothing you must install to play' : 'Is the whole game saved on this device, to play with no connection?';
 }
@@ -81,7 +76,7 @@ async function playOffline(btn, msg, build) {
   } finally { btn.disabled = false; }
 }
 
-/** Wire PLAY OFFLINE, on the first page and in the pause card (`build`: the game's version, the build stamp's). */
+/** Wire PLAY OFFLINE, on the landing page (`build`: the game's version, the build stamp's). */
 export function initOffline(build) {
   showInstall();
   const install = async () => {
@@ -91,7 +86,6 @@ export function initOffline(build) {
     if (offer === e) offer = null; // (an offer prompts once; the browser may make another later)
     showInstall();
   };
-  for (const b of document.querySelectorAll('.install')) b.addEventListener('click', install);
   const home = $('btnInstall');
   home.addEventListener('click', () => (installWay() ? install() : playOffline(home, $('homeOfflineMsg'), build)));
 }

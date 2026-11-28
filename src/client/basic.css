@@ -1,7 +1,7 @@
 /* The side picker uses the menu's floor, typefaces and gold. */
 #start .card.menu:has(#menuBasic:not([hidden])) { justify-content: flex-start; }
 #menuBasic { --quiet: #acbccc; --teal: #4fd1c5; }
-#menuBasic h2 { font-size: 25px; letter-spacing: -.035em; margin: 0 0 9px; }
+:is(#menuBasic, #onlineJoin) h2 { font-size: 25px; letter-spacing: -.035em; margin: 0 0 9px; }
 .basicSides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .sideCard, .basicLevels label { position: relative; cursor: pointer; }
 #basicChoices input {
@@ -64,7 +64,7 @@
   #basicSummary { font-size: 14px; }
 }
 @media (orientation: landscape) and (max-height: 480px) {
-  #menuBasic h2 { display: flex; align-items: center; min-height: 46px; font-size: 22px; margin-bottom: 4px; }
+  :is(#menuBasic, #onlineJoin) h2 { display: flex; align-items: center; min-height: 46px; font-size: 22px; margin-bottom: 4px; }
   .sideArt { height: clamp(44px, calc(100vh - 284px), 132px); height: clamp(44px, calc(100svh - 284px), 132px); aspect-ratio: auto; }
   .sideArt img { object-fit: cover; object-position: center top; }
   .sideCopy { padding: 4px 8px; font-size: 12px; }
@@ -82,14 +82,14 @@
 /* Customize's bottom row matches the basic view's: Back, then Basic and a Play at least as wide as either. */
 #menuSolo > .row #btnStart { min-width: 150px; }
 @media (max-width: 500px) { #start #menuSolo > .row > .ib:not(.big) { min-width: 0; padding: 0 16px; } } /* (all three on one row on a phone) */
-/* Simple and Advanced look alike (owner, Nov 28): both start from the top with the same spacing, plain flow, nothing
-   sized to the screen (Chrome on Android resizes it as its address bar moves). */
+/* Simple, Advanced and the join form look alike (owner, Nov 28): they start from the top with the same spacing, plain
+   flow, nothing sized to the screen (Chrome on Android resizes it as its address bar moves). */
 #start .card.menu:has(#menuBasic:not([hidden])), #start .card.menu:has(#menuSolo:not([hidden])) { justify-content: flex-start; }
-#menuBasic > .basicFooter, #menuSolo > .row { margin-top: 16px; }
+#menuBasic > .basicFooter, #menuSolo > .row, #onlineJoin:not([hidden]) ~ .foot { margin-top: 16px; }
 /* The same buttons in both rows: Back and the switch as wide as each other's, Play 150 px; on a desktop both pages
    in Advanced's 900 px column, so the row's buttons sit in the same places. */
-#menuBasic > .basicFooter .ib { min-width: 120px; }
-@media (max-width: 500px) { #start #menuBasic > .basicFooter .ib { min-width: 0; padding: 0 16px; } }
+#menuBasic > .basicFooter .ib, #onlineJoin:not([hidden]) ~ .foot .back { min-width: 120px; }
+@media (max-width: 500px) { #start #menuBasic > .basicFooter .ib, #online #onlineJoin:not([hidden]) ~ .foot .back { min-width: 0; padding: 0 16px; } }
 @media (min-width: 901px) and (min-height: 501px) { #start .card.menu:has(#menuBasic:not([hidden])):not(.tall) { padding-left: max(24px, calc((100% - 900px) / 2)); padding-right: max(24px, calc((100% - 900px) / 2)); } }
 /* (and the same type: Advanced's row as the basic view's) */
 #start #menuSolo > .row > .ib { font-size: 14px; }

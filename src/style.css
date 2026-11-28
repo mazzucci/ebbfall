@@ -391,14 +391,16 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
   .opt{margin:6px 0} .card.menu .tag{margin-bottom:6px}
 }
 .card.small{max-width:380px}
-.pausegrid{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:8px;margin-top:12px} .pausegrid .ib{min-height:44px;font-size:12px} /* two or four equal buttons; three: the first across */
-.pausegrid.odd #btnResume{grid-column:1/-1} .pausegrid .ib:disabled{opacity:.45;cursor:default;border-style:dashed}
+/* An unpaired last action fills its row. Back to game always has the last row to itself. */
+.pausegrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:8px;margin-top:12px}
+.pausegrid .ib{min-height:44px;font-size:14px}
+.pausegrid #btnQuit:nth-child(odd of :not([hidden])), .pausegrid #btnResume{grid-column:1/-1}
+.pausegrid .ib:disabled{opacity:.45;cursor:default;border-style:dashed}
 .pausegrid small{display:block;font:500 10.5px var(--display);letter-spacing:.06em;color:var(--muted);margin-top:2px}
 /* OPTIONS (options.js): a row a setting, its chips and the chosen choice's line under them. Over the pause card, as How
    to play is. */
 #options{z-index:21} #optionsList{margin:10px 0 14px} .setting{margin:0 0 12px} .setting .opt{margin:0;flex-wrap:nowrap}
 .setting .line{font:11px var(--mono);color:var(--muted);margin-top:6px}
-#options input{flex:1 1 auto;min-width:0;max-width:12em} /* (16 px type, as the lobby's: iOS zooms into a smaller field) */
 .card h2{margin:0 0 4px;font-size:20px;letter-spacing:.08em}
 .tip{font-size:12.5px;color:var(--ally2);border:1px solid var(--line2);border-radius:4px;padding:6px 10px;background:var(--panel2)}
 @media (prefers-reduced-motion:reduce){.toast,.tb.alert,.cb.refused{animation:none} #minimap{transition:none!important}}
@@ -476,11 +478,10 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
 #netWait[hidden]{display:none} #netWait .ib{min-width:44px;min-height:32px}
 @media (max-height:500px){#netWait{top:40px}}
 /* Multiplayer: the join form, then the room (online.js) */
-:is(#online,#options) input{background:var(--panel2);color:var(--fg);border:1px solid var(--line2);border-radius:4px;font:600 16px var(--display);letter-spacing:.08em;padding:6px 8px;min-height:36px;box-sizing:border-box}
+#online input{background:var(--panel2);color:var(--fg);border:1px solid var(--line2);border-radius:4px;font:600 16px var(--display);letter-spacing:.08em;padding:6px 8px;min-height:36px;box-sizing:border-box}
 #roomCode{width:7.5em;text-transform:uppercase;text-align:center} #onlineName{width:12em}
-/* NEW ROOM and JOIN until a name is typed: dimmed as a disabled button, still focusable (a tap or Enter asks for the name) */
+/* Create room and Join until a name is typed: dimmed as a disabled button, still focusable (a tap or Enter asks for the name) */
 #onlineJoin .ib[aria-disabled="true"]{opacity:.45;cursor:default} #onlineJoin .ib[aria-disabled="true"]:hover{border-color:var(--line2)}
-#onlineHow{margin:0 0 6px;max-width:540px;font-size:12px;line-height:1.4} /* (how it works, two lines on a phone) */
 /* The room: its code is the title, SHARE LINK beside it (the big button while the host has a seat open), keeping to
    the left: the top-right corner (sound, full screen) stays clear. */
 #online .title{display:flex;align-items:center;gap:10px;margin:0 0 4px;flex-wrap:wrap;min-height:44px;padding-right:80px} /* (from the top of the page: clear of the corner) */
@@ -497,12 +498,11 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
 /* Menu pass (owner, 2026-11-03): every button on a menu page or card is a finger high (44 px) with one type size, the
    secondary ones one width, BACK the same everywhere (bottom left, under the page's content); the first page's
    secondary row in equal widths; the pages under the first top-aligned, their titles in one place (as Single player's). */
-:is(#start,#online,#options) :is(.row,.joincode)>.ib{min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font-size:12px;padding:0 16px}
+:is(#start,#online,#options) .row>.ib{min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font-size:12px;padding:0 16px}
 :is(#start,#online,#options) .row>.ib.big{font-size:14px}
-:is(#start,#online,#options) :is(.row,.joincode)>.ib:not(.big){min-width:120px}
-#online .joincode{display:flex;gap:8px;align-items:center} /* (the code and its JOIN keep together: one line beside NEW ROOM, or the next on a narrow phone) */
+:is(#start,#online,#options) .row>.ib:not(.big){min-width:120px}
 #menuHome .row{gap:10px} #menuHome .row>.ib:not(.big){flex:1 1 0;max-width:150px;min-width:0;padding:0 8px}
-@media (orientation:portrait){#menuHome .row>.ib:not(.big){flex:0 0 calc((100% - 20px) / 3);max-width:none;font-size:11px;padding:0 4px}} /* (upright: three and two, each line centered) */
+@media (orientation:portrait){#menuHome .row>.ib:not(.big){flex:1 1 0;max-width:none;font-size:11px;padding:0 4px}}
 /* The trailer on the first page (index.html #menuTrailer: its poster, a still with a play button; trailer.js opens the dialog and plays it there). The page from its top, as the other menu pages: the name, the line, the poster in a frame, the buttons. The frame is 2:1 (the poster, 16:9, cut a little at its top and foot: the card's lines are in its middle), whatever has arrived: nothing moves when the poster comes. It gives way to the buttons: never wider than the height left for it (less of it with PLAY OFFLINE's answer under them). The page's padding is the same whether it scrolls or not (corner.js `tall` moves nothing here: a page that got shorter for being tall would fit, lose `tall`, and not fit again); a first page taller than the screen, a rare one, scrolls under the corner. */
 #start .card.menu:has(#menuHome:not([hidden])){justify-content:flex-start}
 #menuTrailer{position:relative;display:block;overflow:hidden;aspect-ratio:2/1;width:min(100%,calc((100dvh - 400px) * 2));margin:2px auto 10px;padding:0;border:1px solid var(--line2);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
@@ -555,7 +555,6 @@ dialog.trailer .note{margin:6px 0 0;font:12px var(--mono);color:var(--fg);text-a
 @media (orientation:portrait) and (min-width:500px) and (max-height:899px){#menuHome .scene{display:none}}
 @media (orientation:portrait) and (min-width:500px) and (min-height:900px){#menuHome .scene{height:min(26%,calc(100dvh - 390px - min(100vw - 48px,720px) / 2))}}
 #online .card.menu{justify-content:flex-start}
-#onlineJoin h2{min-height:46px;display:flex;align-items:center;margin:0 0 4px;padding-right:80px}
 /* The wordmark above each setup page's title. */
 .page .brand,#online .brand{font:700 22px/1.1 var(--display);letter-spacing:.04em;color:var(--ally2);margin:0 0 2px}
 #online .card.menu{background:transparent}
@@ -693,6 +692,6 @@ dialog.trailer .note{margin:6px 0 0;font:12px var(--mono);color:var(--fg);text-a
   #netWait{font-size:var(--t-key)}
   /* the menu's small text on a monitor: the small buttons and the footer's links 14 px, as the big buttons; nothing
      under 12 px (the phone's menu, and a touch screen's, as they were) */
-  :is(#start,#online,#options) :is(.row,.joincode)>.ib:not(.big),#menuLinks{font-size:var(--t-menu-s)}
+  :is(#start,#online,#options) .row>.ib:not(.big),#menuLinks{font-size:var(--t-menu-s)}
   #menuHome .rec,.tok .lw,.tok .stag:not(:empty),.tok .act,.sheet .hd .sub,.sheet .opt .lbl,.setting .line,.pausegrid small,dialog.trailer .credit,dialog.trailer .x{font-size:var(--t-menu-min)}
 }

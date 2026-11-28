@@ -1,0 +1,36 @@
+/* The join form shares the Simple setup frame and footer (basic.css). */
+.onlinePages { display: flex; flex-direction: column; }
+#onlineRoom:not([hidden]) ~ .foot .back { text-transform: uppercase; }
+#onlineJoin p { margin: 0; color: #acbccc; font: 14px/1.4 var(--display); }
+.joinName { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 18px 0; }
+.joinName label { font-weight: 600; }
+#onlineJoin input { min-height: 44px; max-width: 100%; }
+.joinSections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+.joinSections section {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  padding: 14px; border: 1px solid var(--line2); border-radius: 6px;
+}
+.joinSections h3 { margin: 0; font-size: 18px; }
+.joinSections section > :last-child { margin-top: auto; }
+.joincode { display: flex; width: 100%; align-items: center; gap: 8px; }
+#btnJoinRoom { flex: 0 1 120px; }
+#onlineJoin .ib, #onlineJoin:not([hidden]) ~ .foot .ib { min-height: 44px; padding: 0 16px; font-size: 14px; }
+#btnNewRoom { width: 150px; }
+#onlineJoin:not([hidden]) ~ .foot { min-height: 46px; }
+/* Keep the live region available between status messages without reserving an empty line. */
+#onlineJoin:not([hidden]) ~ .foot .note:empty { flex-basis: 0; order: 0; }
+@media (orientation: landscape) and (max-height: 480px) {
+  .joinName { margin: 4px 0; }
+  .joinSections section { padding: 4px 8px; gap: 2px; }
+  #onlineJoin:not([hidden]) ~ .foot { min-height: 44px; }
+}
+@media (orientation: landscape) and (max-height: 340px) {
+  .joinName { margin: 0; }
+  .joinSections section { padding-block: 1px; gap: 0; }
+  #onlineJoin p { line-height: 1.25; }
+}
+/* (the shortest landscape phones, 568x320: the two ways side by side and without their lines, so the page fits) */
+@media (orientation: landscape) and (max-height: 360px) {
+  .joinSections { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .joinSections section p { display: none; }
+}

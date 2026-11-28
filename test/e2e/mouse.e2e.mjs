@@ -491,8 +491,8 @@ test('phone: a tap is as it was, whatever is stored: units walk, a building and 
     await d.clickWorld(x, y);
     assert.deepEqual([await ids(d), await tasks(d, guards)], [guards, ['move', 'move', 'move']], 'the Guards walk there');
     assert.deepEqual([await hints(d), await stored(d, 'groundHint')], [0, null], 'no hint');
-    await d.page.locator('#btnPause').tap(); await d.page.locator('#btnPauseOptions').tap();
-    assert.equal(await d.page.locator('#options [data-k^="mouse:"]').count(), 0, 'no MOUSE option');
+    await d.page.locator('#btnPause').tap();
+    assert.ok(await d.page.locator('#btnPauseOptions').isHidden(), 'no mouse settings on touch');
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }
 });

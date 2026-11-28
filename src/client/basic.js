@@ -3,7 +3,7 @@ import { $ } from './ui.js';
 import { DIFF_NAMES, duelOpponent, legacyRows, oneTeam, raceTitle } from './seats.js';
 import { MAPS } from './maps.js';
 
-export function initBasic(menu, setBoard) {
+export function initBasic(menu, setBoard, linked) {
   const choices = $('basicChoices');
   function render() {
     const { board, players } = menu;
@@ -24,18 +24,21 @@ export function initBasic(menu, setBoard) {
     for (const radio of choices.querySelectorAll('[name="basicLevel"]')) radio.checked = +radio.value === foe.diff;
   }
 
-  choices.addEventListener('change', ({ target }) => {
+  function select({ race, diff }) {
     const { board } = menu;
     const enemy = duelOpponent(board);
-    if (enemy < 0) return;
+    if (enemy < 0 || (race == null && diff == null)) return;
     const next = board.slice();
-    if (target.name === 'basicRace') {
-      next[0] = { ...board[0], race: board[enemy].race };
+    if (race && race !== board[0].race) {
+      next[0] = { ...board[0], race };
       next[enemy] = { ...board[enemy], race: board[0].race };
-    } else {
-      next[enemy] = { ...board[enemy], diff: Number(target.value) };
     }
+    if (diff != null) next[enemy] = { ...next[enemy], diff };
     setBoard(next);
+  }
+  if (linked) select(linked);
+  choices.addEventListener('change', ({ target }) => {
+    select(target.name === 'basicRace' ? { race: target.value } : { diff: Number(target.value) });
     render();
   });
   $('btnResetDuel').addEventListener('click', () => {

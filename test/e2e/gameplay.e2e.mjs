@@ -1074,6 +1074,46 @@ test('basic single player fits the screen, swaps both factions, and plays the ch
   }
 });
 
+test('basic setup links save a duel, yield to challenges, and preserve a custom board', async () => {
+  const ctx = await browserContext(DESKTOP), page = await ctx.newPage();
+  const visit = (query) => page.goto(baseUrl() + query, { waitUntil: 'load' });
+  const saved = () => page.evaluate(() => localStorage.getItem('endfall.seats'));
+  const checkDuel = async () => {
+    await page.locator('#btnBasicPlay').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('[name="basicRace"]:checked').inputValue(), 'humans');
+    assert.equal(await page.locator('[name="basicLevel"]:checked').inputValue(), '1');
+    assert.deepEqual(await page.locator('.sideRole').allTextContents(), ['Computer', 'You']);
+  };
+  try {
+    await visit('?side=Kingdom&level=2&map=4#setup');
+    await page.waitForFunction(() => !!window.endfall);
+    await checkDuel();
+    assert.equal(page.url(), baseUrl() + '?map=4#setup');
+    await page.reload();
+    await page.locator('#btnSolo').click();
+    await checkDuel();
+    const duel = await saved();
+
+    const code = encode({ map: 4, side: 0, secs: 60, spots: [{ race: 'vael', team: 0 }, { race: 'humans', team: 1, diff: 0 }] });
+    await visit(`?vs=${code}&side=kingdom&level=3`);
+    await page.locator('#menuSolo').waitFor({ state: 'visible' });
+    assert.match(await page.locator('#soloNote').innerText(), /CHALLENGE/);
+    assert.match(await page.locator('#soloBoard [data-k="tok0"]').getAttribute('aria-label'), /EXPEDITION/);
+    assert.equal(await saved(), duel, 'the mixed link leaves the saved duel alone');
+    assert.equal(new URL(page.url()).search, '');
+
+    await page.reload();
+    await openBoard(page);
+    await board(page).add();
+    const custom = await saved();
+    await visit('?side=expedition&level=3');
+    await page.locator('#btnResetDuel').waitFor({ state: 'visible' });
+    assert.ok(await page.locator('#basicChoices').isHidden());
+    assert.match(await page.locator('#basicSummary').innerText(), /Custom match · 3 seats/);
+    assert.equal(await saved(), custom);
+  } finally { await ctx.close(); }
+});
+
 test('basic single player preserves custom seats, remembers the view, and resets only on request', async () => {
   const ctx = await browserContext(DESKTOP), page = await ctx.newPage(), seats = board(page);
   const press = (sel) => page.locator(sel).click();

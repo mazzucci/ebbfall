@@ -52,7 +52,7 @@ async function site(path, { headers = {}, method = 'GET', host = ORIGIN, files =
 
 test("the game's page, every link into it, the docs and the other pages: files, served with no Worker, with every security header", async () => {
   const pagesAt = [['/', '/index.html'], ['/?room=WGNJKL', '/index.html'], ['/?vs=1.8.5.ky.h00v12v22v32', '/index.html'], ['/?seed=7&relay=wss://x', '/index.html'],
-    ['/?bench', '/index.html'], ['/docs/', '/docs/index.html'], ['/docs/kingdom/', '/docs/kingdom/index.html'], ['/docs/how-to-play/', '/docs/how-to-play/index.html'],
+    ['/?side=kingdom&level=2', '/index.html'], ['/?bench', '/index.html'], ['/docs/', '/docs/index.html'], ['/docs/kingdom/', '/docs/kingdom/index.html'], ['/docs/how-to-play/', '/docs/how-to-play/index.html'],
     ['/selftest', '/selftest.html'], ['/voice-lab', '/voice-lab.html']];
   for (const [path, file] of pagesAt) {
     const r = await site(path, { headers: NAVIGATE, blocked: true });

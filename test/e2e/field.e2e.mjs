@@ -2,7 +2,7 @@
 // tools/menu-art.mjs): the right image per size class, under the buttons (what the poster and the buttons leave of the
 // screen: a low band on most desktops, none where there is no room, as on a phone on its side), the buttons where they
 // are without it, the plain dark floor when the image never comes, no tide line and no drift anywhere on the menu, the
-// band under the other menu pages too (theirs as tall as ever), and in every engine the band fading into the floor (an
+// plain floor on the setup pages, and in every engine the band fading into the floor (an
 // opaque image: Safari drew the old alpha fade as opaque).
 // Run: npm run build && npm run test:e2e
 import { before, after } from 'node:test';
@@ -42,11 +42,11 @@ const rect = (page, sel) => page.evaluate((s) => { const r = document.querySelec
 const FLOOR = 'rgb(18, 26, 37)';
 /** The field as the page shows it: its image, whether it came and is shown, its box, its animation, what else the
  *  backdrop draws (an svg: a tide line or the stones of old), and its floor (a plain color, no image). */
-const field = (page, at = '#menuHome') => page.evaluate((at) => {
-  const p = document.querySelector(`${at} .scene`), i = p.querySelector('img'), cs = getComputedStyle(p), r = p.getBoundingClientRect(), bd = getComputedStyle(document.querySelector(`${at} .backdrop`));
-  return { src: i.currentSrc.split('/').pop(), loaded: i.complete && i.naturalWidth > 0, shown: cs.display !== 'none', top: r.top, bottom: r.bottom, left: r.left, animation: cs.animationName,
-    height: r.height, svgs: document.querySelectorAll(`${at} .backdrop svg`).length, floor: [bd.backgroundColor, bd.backgroundImage], anims: document.getAnimations().filter((a) => a.effect?.target?.closest?.('.backdrop')).length }; // (anims: of the backdrop)
-}, at);
+const field = (page) => page.evaluate(() => {
+  const p = document.querySelector('#menuHome .scene'), i = p.querySelector('img'), cs = getComputedStyle(p), r = p.getBoundingClientRect(), bd = getComputedStyle(document.querySelector('#menuHome .backdrop'));
+  return { src: i.currentSrc.split('/').pop(), loaded: i.complete && i.naturalWidth > 0, shown: cs.display !== 'none', top: r.top, animation: cs.animationName,
+    height: r.height, svgs: document.querySelectorAll('#menuHome .backdrop svg').length, floor: [bd.backgroundColor, bd.backgroundImage], anims: document.getAnimations().filter((a) => a.effect?.target?.closest?.('.backdrop')).length }; // (anims: of the backdrop)
+});
 
 for (const [label, device, file] of SIZES) {
   test(`the field on a ${label}: ${file ? `${file}, under the buttons, its faded top under the footer line` : 'none (no room under the footer line)'}, the buttons unmoved, the floor without it`, async () => {
@@ -112,22 +112,26 @@ for (const [label, device] of [['desktop (its low band)', { viewport: { width: 1
   });
 }
 
-test('the band under the other menu pages too: Single player and Multiplayer, at the foot of the screen, no tide line', async () => {
+test('the battle band stays on the landing page through single-player and multiplayer setup', async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
-  await page.locator('#btnSolo').click();
-  for (const at of ['#menuBasic', '#menuSolo', '#onlineJoin']) {
-    if (at === '#menuSolo') await page.locator('#btnCustomize').click();
-    if (at === '#onlineJoin') { await page.locator('#btnSoloBack').click(); await page.locator('#btnOnline').click(); }
-    await page.locator(at).waitFor();
-    const f = await field(page, at);
-    assert.ok(f.shown && f.loaded, `${at}: the band is shown`);
-    assert.deepEqual([Math.round(f.left), Math.round(f.bottom)], [-20, 908], `${at}: the band at the foot of the screen`);
-    assert.deepEqual([f.src, Math.round(f.height)], ['menu-desktop.webp', 360], `${at}: its own band, 40% of the screen and the desktop's image (the first page's low one is the first page's alone)`);
-    assert.equal(f.svgs, 0, `${at}: no tide line, no stones`);
-    assert.deepEqual(f.floor, [FLOOR, 'none'], `${at}: the plain dark floor`);
-  }
-  assert.deepEqual(errors, []);
-  await ctx.close();
+  try {
+    const band = page.locator('#menuHome .scene');
+    assert.ok(await band.isVisible());
+    for (const [button, setup] of [['#btnSolo', '#menuBasic'], ['#btnCustomize', '#menuSolo'], ['#btnOnline', '#onlineJoin']]) {
+      await page.locator(button).click();
+      await page.locator(setup).waitFor();
+      assert.equal(await page.locator('.scene:visible').count(), 0, setup);
+      const floor = await page.locator(setup).evaluate(el => {
+        const style = getComputedStyle(el.closest('.screen'));
+        return [style.backgroundColor, style.backgroundImage];
+      });
+      assert.deepEqual(floor, [FLOOR, 'none'], setup);
+      if (setup === '#menuSolo') await page.locator('#btnSoloBack').click();
+    }
+    await page.locator('#btnOnlineBack').click();
+    assert.ok(await band.isVisible());
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
 });
 
 test('a screen too short for the band shows none: the plain floor', async () => {

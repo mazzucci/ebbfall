@@ -1,0 +1,38 @@
+// The menu pages hold still. On upright Android phones near the edge of fitting (360 and 384 px wide), single player's
+// side cards kept flipping the menu's `tall` class (corner.js) a hundred times a second: the room it makes for the
+// corner narrowed the cards, their pictures got shorter, the page fit, `tall` went, and round again (Nov 28).
+import { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { test, start, stop, browserContext, baseUrl, PHONE } from './harness.mjs';
+
+before(start);
+after(stop);
+
+/** How often the page's `tall` changes over `ms`, sampled every frame. */
+const flips = (page, ms) => page.evaluate((ms) => new Promise((done) => {
+  const card = document.querySelector('#start .card.menu');
+  let last = card.classList.contains('tall'), n = 0;
+  const t0 = performance.now();
+  const tick = () => {
+    const now = card.classList.contains('tall');
+    if (now !== last) { n++; last = now; }
+    if (performance.now() - t0 < ms) requestAnimationFrame(tick); else done(n);
+  };
+  requestAnimationFrame(tick);
+}), ms);
+
+test('the menu pages hold still on upright phones near the edge of fitting: no flipping of the room for the corner', { timeout: 240000 }, async () => {
+  for (const [w, h] of [[360, 724], [360, 760], [384, 760], [384, 800], [384, 832]]) {
+    const ctx = await browserContext({ ...PHONE, viewport: { width: w, height: h }, deviceScaleFactor: 2.625, serviceWorkers: 'block' });
+    const page = await ctx.newPage();
+    try {
+      await page.goto(baseUrl(), { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => !!window.endfall);
+      for (const [open, at] of [['#btnSolo', 'Simple'], ['#btnCustomize', 'Advanced']]) {
+        await page.locator(open).tap();
+        await page.waitForTimeout(300);
+        assert.ok(await flips(page, 1000) <= 1, `${w}x${h}, ${at}: the page holds still`);
+      }
+    } finally { await ctx.close(); }
+  }
+});

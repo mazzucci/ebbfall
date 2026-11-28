@@ -1,4 +1,5 @@
-/* The side picker uses the menu's floor, field, typefaces and gold. */
+/* The side picker uses the menu's floor, typefaces and gold. */
+#start .card.menu:has(#menuBasic:not([hidden])) { justify-content: flex-start; }
 #menuBasic { --quiet: #acbccc; --teal: #4fd1c5; }
 #menuBasic h2 { font-size: 25px; letter-spacing: -.035em; margin: 0 0 9px; }
 .basicSides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -9,13 +10,19 @@
 #menuBasic label:has(:focus-visible), #menuBasic button:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
 .sideCard {
   display: flex; flex-direction: column; min-width: 0; overflow: hidden;
-  background: var(--panel); border: 1px solid var(--line2); border-radius: 7px;
+  padding: 2px; background: var(--panel); border: 1px solid var(--line2); border-radius: 7px;
 }
 .sideCard:hover { border-color: var(--quiet); }
-.sideCard:has(:checked) { border: 2px solid var(--ally); box-shadow: 0 0 0 1px #f5a52426; }
-.sideCard:has(:checked) .sideArt { margin: -1px -1px 0; }
-.sideArt { position: relative; height: clamp(82px, 13vh, 132px); overflow: hidden; }
-.sideArt img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: 50% 0; }
+.sideCard:has(:checked) { padding: 0; border: 3px solid var(--ally); }
+.sideArt { position: relative; width: 100%; height: clamp(120px, calc(50vh - 150px), 320px); height: clamp(120px, calc(50svh - 150px), 320px); overflow: hidden; }
+.sideArt img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: center top; } /* (the headquarters sit near the top of each picture: any trimming comes off the bottom) */
+/* (the pictures' height set by the screen's static height, never by their width: a narrower card is never a shorter
+   one, which kept the menu's room for the corner, corner.js `tall`, flipping on Android phones; svh, not dvh, so the
+   address bar moving does not resize them; vh first, for a browser that does not know svh) */
+.sideCard:not(:has(:checked), :focus-within) img { filter: brightness(.8); }
+@media (hover: hover) {
+  .sideCard:hover img { filter: none; }
+}
 .sideArt::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 50%, #0b0f1666); }
 .sideRole {
   position: absolute; z-index: 1; top: 8px; right: 8px; padding: 3px 8px; border: 1px solid #465568;
@@ -23,10 +30,13 @@
 }
 :checked + .sideArt .sideRole { background: var(--ally); color: var(--bg); border-color: var(--ally); }
 .sideCopy { padding: 9px 14px 12px; color: var(--quiet); font-size: 14px; }
-:checked ~ .sideCopy { padding: 9px 13px 11px; }
-.sideName { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; margin-bottom: 3px; }
+.sideName { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
 .sideName b { color: var(--fg); font-size: 25px; line-height: 1.16; letter-spacing: -.04em; }
-.sideYear { color: var(--teal); font: 14px var(--mono); }
+.sideRadio { display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--quiet); border-radius: 50%; }
+:checked ~ .sideCopy .sideRadio { background: var(--ally); border-color: var(--ally); }
+:checked ~ .sideCopy .sideRadio::after {
+  content: ''; width: 5px; height: 9px; border: solid var(--bg); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg);
+}
 .basicDifficulty {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px;
   padding: 9px 0; border-bottom: 1px solid var(--line); font-weight: 600;
@@ -45,16 +55,19 @@
 .basicFooter .ib, #btnBasic { min-height: 44px; min-width: 44px; font-size: 14px; }
 #btnCustomize { margin-left: auto; }
 #btnResetDuel { background: none; border: 0; color: var(--ally2); font: 600 14px var(--display); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
-@media (max-width: 500px) {
+@media (orientation: portrait) and (max-width: 500px) {
   .basicSides { grid-template-columns: 1fr; gap: 8px; }
-  .sideArt { height: 86px; }
+  .sideArt { height: clamp(96px, calc(50vh - 250px), 200px); height: clamp(96px, calc(50svh - 250px), 200px); }
+}
+@media (max-width: 500px) {
   .basicLevels label { min-width: 45px; padding: 0 9px; }
   #basicSummary { font-size: 14px; }
 }
 @media (orientation: landscape) and (max-height: 480px) {
   #menuBasic h2 { display: flex; align-items: center; min-height: 46px; font-size: 22px; margin-bottom: 4px; }
-  .sideArt { height: 50px; }
-  .sideCopy, :checked ~ .sideCopy { padding: 4px 8px; font-size: 12px; }
+  .sideArt { height: clamp(44px, calc(100vh - 284px), 132px); height: clamp(44px, calc(100svh - 284px), 132px); aspect-ratio: auto; }
+  .sideArt img { object-fit: cover; object-position: center top; }
+  .sideCopy { padding: 4px 8px; font-size: 12px; }
   .sideName { margin: 0; }
   .sideName b { font-size: 19px; }
   .sideRole { font-size: 11px; top: 3px; right: 4px; }
@@ -66,3 +79,20 @@
 
 .soloHeading { display: flex; gap: 12px; align-items: flex-start; }
 #menuSolo .soloHeading h2 { padding-right: 0; }
+/* Customize's bottom row matches the basic view's: Back, then Basic and a Play at least as wide as either. */
+#menuSolo > .row #btnStart { min-width: 150px; }
+@media (max-width: 500px) { #start #menuSolo > .row > .ib:not(.big) { min-width: 0; padding: 0 16px; } } /* (all three on one row on a phone) */
+/* Simple and Advanced look alike (owner, Nov 28): both start from the top with the same spacing, plain flow, nothing
+   sized to the screen (Chrome on Android resizes it as its address bar moves). */
+#start .card.menu:has(#menuBasic:not([hidden])), #start .card.menu:has(#menuSolo:not([hidden])) { justify-content: flex-start; }
+#menuBasic > .basicFooter, #menuSolo > .row { margin-top: 16px; }
+/* The same buttons in both rows: Back and the switch as wide as each other's, Play 150 px; on a desktop both pages
+   in Advanced's 900 px column, so the row's buttons sit in the same places. */
+#menuBasic > .basicFooter .ib { min-width: 120px; }
+@media (max-width: 500px) { #start #menuBasic > .basicFooter .ib { min-width: 0; padding: 0 16px; } }
+@media (min-width: 901px) and (min-height: 501px) { #start .card.menu:has(#menuBasic:not([hidden])):not(.tall) { padding-left: max(24px, calc((100% - 900px) / 2)); padding-right: max(24px, calc((100% - 900px) / 2)); } }
+/* (and the same type: Advanced's row as the basic view's) */
+#start #menuSolo > .row > .ib { font-size: 14px; }
+#start #menuSolo > .row > #btnStart { font: 700 18px var(--display); letter-spacing: normal; }
+/* (narrow phones, 360 to 400 px: Back, the switch and Play still on one row) */
+@media (max-width: 400px) { #start #btnBasicPlay, #start #menuSolo > .row > #btnStart { min-width: 104px; padding: 0 18px; } }

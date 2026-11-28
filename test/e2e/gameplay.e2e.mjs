@@ -1039,11 +1039,14 @@ test('basic single player fits the screen, swaps both factions, and plays the ch
       assert.deepEqual(await page.locator('.sideRole').allTextContents(), ['You', 'Computer']);
       await page.locator('.sideArt img').evaluateAll(imgs => Promise.all(imgs.map(img => img.decode())));
       if (device.viewport.height > 480) {
-        const whole = await page.locator('.sideArt img').evaluateAll(imgs => imgs.every(img => {
-          const frame = img.parentElement.getBoundingClientRect();
-          return Math.abs(frame.height - frame.width * img.naturalHeight / img.naturalWidth) < 1;
+        // The pictures have set heights (a width-driven height made the menu flicker on Android, Nov 28) and are
+        // anchored at the top, where each headquarters stands: whatever is trimmed comes off the bottom.
+        const shown = await page.locator('.sideArt img').evaluateAll(imgs => imgs.map(img => {
+          const frame = img.parentElement.getBoundingClientRect(), s = getComputedStyle(img);
+          const scaled = Math.max(frame.width / img.naturalWidth, frame.height / img.naturalHeight) * img.naturalHeight;
+          return { top: s.objectPosition.split(' ')[1] === '0%', share: frame.height / scaled };
         }));
-        assert.ok(whole, 'each picture has room for the entire source image');
+        assert.ok(shown.every(s => s.top && s.share >= 0.55), `each picture shows its top, the headquarters, at least 55% of its height: ${JSON.stringify(shown)}`);
       }
       const indicators = () => page.locator('.sideRadio').evaluateAll(radios => radios.map(radio => ({
         visible: radio.getBoundingClientRect().width > 0 && getComputedStyle(radio).borderRadius === '50%',

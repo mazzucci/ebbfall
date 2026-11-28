@@ -79,4 +79,22 @@
 #menuSolo .soloHeading h2 { padding-right: 0; }
 /* Customize's bottom row matches the basic view's: Back, then Basic and a Play at least as wide as either. */
 #menuSolo > .row #btnStart { min-width: 150px; }
-@media (max-width: 500px) { #start #menuSolo > .row > .ib:not(.big) { min-width: 0; padding: 0 16px; } #start #menuSolo > .row #btnStart { min-width: 110px; } } /* (all three on one row on a phone) */
+@media (max-width: 500px) { #start #menuSolo > .row > .ib:not(.big) { min-width: 0; padding: 0 16px; } } /* (all three on one row on a phone) */
+/* Simple and Advanced share one frame (owner, Nov 28): the same height and their bottom rows in the same place, so
+   switching between them keeps Back and Play under the finger. On phones the frame is the screen, the row at its foot;
+   on a desktop a box of one height in the middle. */
+#start .card.menu:has(#menuBasic:not([hidden])), #start .card.menu:has(#menuSolo:not([hidden])) { justify-content: flex-start; }
+#menuBasic, #menuSolo { display: flex; flex-direction: column; flex: 1 0 auto; }
+#menuBasic > .basicFooter, #menuSolo > .row { margin-top: auto; }
+@media (min-width: 901px) and (min-height: 600px) {
+  #start .card.menu:has(#menuBasic:not([hidden])), #start .card.menu:has(#menuSolo:not([hidden])) { justify-content: center; }
+  #menuBasic, #menuSolo { flex: 0 0 auto; min-height: var(--setup-h, 660px); }
+}
+/* The same buttons in both rows: Back and the switch as wide as each other's, Play 150 px; on a desktop both pages
+   in Advanced's 900 px column, so the row's buttons sit in the same places. */
+#menuBasic > .basicFooter .ib { min-width: 120px; }
+@media (max-width: 500px) { #start #menuBasic > .basicFooter .ib { min-width: 0; padding: 0 16px; } }
+@media (min-width: 901px) and (min-height: 501px) { #start .card.menu:has(#menuBasic:not([hidden])):not(.tall) { padding-left: max(24px, calc((100% - 900px) / 2)); padding-right: max(24px, calc((100% - 900px) / 2)); } }
+/* (and the same type: Advanced's row as the basic view's) */
+#start #menuSolo > .row > .ib { font-size: 14px; }
+#start #menuSolo > .row > #btnStart { font: 700 18px var(--display); letter-spacing: normal; }

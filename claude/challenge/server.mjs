@@ -58,7 +58,9 @@ if (!existsSync(join(root, 'index.html'))) {
   console.error(`${root}/index.html is missing: run npm run build first`);
   process.exit(1);
 }
-const token = randomBytes(18).toString('hex');
+const socket = seat && process.env.EBBFALL_SEAT_SOCKET;
+const token = socket ? process.env.EBBFALL_SPARRING_AUTH : randomBytes(18).toString('hex');
+if (seat && (!socket || !token)) throw new Error('Missing private sparring connection');
 if (opt.log) mkdirSync(opt.log, { recursive: true });
 
 // ---------------------------------------------------------------- the state
@@ -342,8 +344,7 @@ async function api(req, res, name, url) {
 const state = statePath();
 function stop() {
   try {
-    const s = JSON.parse(readFileSync(state, 'utf8'));
-    if (s.pid === process.pid) rmSync(state);
+    if (!socket && JSON.parse(readFileSync(state, 'utf8')).pid === process.pid) rmSync(state);
   } catch { /* gone already */ }
   for (const res of S.pages) res.end();
   server.close();
@@ -355,12 +356,35 @@ process.on('SIGTERM', stop);
 process.stdin.on('end', () => { if (process.env.EBBFALL_CHALLENGE_STDIN_EXIT === '1') stop(); });
 process.stdin.resume();
 
-server.listen(opt.port, '127.0.0.1', () => {
+// The MCP process gets a seat-only socket inside a private directory. It needs no HTTP credential.
+if (socket) {
+  const seatServer = createServer(async (req, res) => {
+    if (req.method !== 'POST' || req.url !== '/tool') return json(res, 404, { ok: false });
+    try {
+      const body = await readBody(req);
+      delete body.actor;
+      json(res, 200, await tool(body, res));
+    } catch {
+      json(res, 400, { ok: false, error: 'Invalid seat request' });
+    }
+  });
+  seatServer.listen(socket, listen);
+} else listen();
+
+function listen() {
+  server.listen(opt.port, '127.0.0.1', ready);
+}
+
+function ready() {
   const port = server.address().port;
-  const url = `http://127.0.0.1:${port}/claude/#t=${token}`;
+  const base = `http://127.0.0.1:${port}/claude/`;
+  if (socket) {
+    process.stdout.write(JSON.stringify({ ready: true, port, url: base }) + '\n');
+    return;
+  }
+  const url = base + '#t=' + token;
   mkdirSync(dirname(state), { recursive: true, mode: 0o700 });
   writeFileSync(state, JSON.stringify({ port, token, pid: process.pid, mode: opt.mode, url }), { mode: 0o600 });
   const notes = notesView(false);
   process.stdout.write(JSON.stringify({ ready: true, port, token, url, mode: opt.mode, state, player: opt.player, notes_path: notes.path, notes_chars: notes.chars }) + '\n');
-});
-
+}

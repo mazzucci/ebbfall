@@ -7,7 +7,7 @@ const nanos = ms => String(BigInt(ms) * 1_000_000n);
 export class MatchTrace {
   constructor(config) {
     this.match = { name: 'ebbfall.match', trace_id: id(16), span_id: id(8), match_id: config.match_id,
-      start_time_unix_nano: nanos(Date.now()), settings: config, build_id: null, map: null, map_seed: null,
+      start_time_unix_nano: nanos(Date.now()), settings: { ...config }, build_id: null, map: null, map_seed: null,
       game_seed: config.seed, factions: null, levels: null, opening_plan: null, terminal_tick: null, state_hash: null };
     this.decisions = [];
   }
@@ -21,7 +21,7 @@ export class MatchTrace {
     }
     if (kind !== 'game') return;
     switch (data.type) {
-      case 'ebbfall:ready': match.build_id = data.build; break;
+      case 'ebbfall:ready': match.build_id = data.build; match.commit = data.commit ?? null; break;
       case 'ebbfall:start':
         Object.assign(match, { map: { ...data.map, kind: data.map_kind, side: 0 }, map_seed: data.map_seed,
           game_seed: data.seed, factions: data.peoples, levels: data.levels, opening_plan: data.plan, opening_adjustments: data.adjusted });
@@ -29,7 +29,7 @@ export class MatchTrace {
       case 'ebbfall:decision':
         this.decisions.push({ name: 'ebbfall.decision', trace_id: match.trace_id, span_id: id(8),
           parent_span_id: match.span_id, match_id: match.match_id, start_time_unix_nano: nanos(at),
-          round: data.round, observed_tick: data.tick, digest: data.digest, attempts: [], request_id: null,
+          round: data.round, trigger: data.trigger, observed_tick: data.tick, digest: data.digest, attempts: [], request_id: null,
           order: null, reason: null, status: 'open', applied_tick: null, adjusted: [], plan: data.digest.plan,
           latency_ms: null, usage: null });
         break;
@@ -73,7 +73,7 @@ export class MatchTrace {
     if (m.failure) lines.push('', m.failure);
     for (const [i,d] of this.decisions.entries()) {
       const next = this.decisions[i+1]?.digest ?? m.terminal_digest;
-      lines.push('', `- **${d.digest.at} · tick ${d.observed_tick}** — ${d.digest.you.bank} ${d.digest.you.money_name}, army worth ${d.digest.you.army.value}, enemy army in sight worth ${d.digest.enemy.in_sight.army_value}.`,
+      lines.push('', `- **${d.digest.at} · tick ${d.observed_tick}** (${d.trigger?.join(', ') ?? 'scheduled'}) — ${d.digest.you.bank} ${d.digest.you.money_name}, army worth ${d.digest.you.army.value}, enemy army in sight worth ${d.digest.enemy.in_sight.army_value}.`,
         `  ${d.actor === 'budget' ? 'Budget pass' : d.status}: ${d.order ? [d.order.fields, ...d.order.intents].filter(Boolean).join(' ') || 'pass' : 'no order'}. ${d.reason ?? ''}${d.applied_tick !== null ? ' Applied at tick ' + d.applied_tick + '.' : ''}${d.adjusted.length ? ' Adjusted: ' + d.adjusted.join(', ') + '.' : ''}`);
       if (next) lines.push(`  By ${next.at}: ${next.why.join(', ') || 'no key event'}. Trained ${JSON.stringify(next.since_last.trained)}, lost ${next.since_last.lost.value}, killed ${next.since_last.killed.value} in value.`);
     }
@@ -91,4 +91,8 @@ export function batchSummary(traces) {
   return { wins: count('won'), losses: count('lost'), timeouts: count('timeout'),
     failures: traces.filter(t => t.match.failure).length, missed_decisions: traces.flatMap(t => t.decisions).filter(d => d.status === 'missed').length,
     mean_length_seconds: finished.length ? finished.reduce((n,t) => n+t.match.terminal_tick,0)/finished.length/30 : null };
+}
+
+export function receipt(d) {
+  return { trigger: d.trigger, status: d.status, request_id: d.request_id, applied_tick: d.applied_tick, adjusted: d.adjusted, plan: d.plan };
 }

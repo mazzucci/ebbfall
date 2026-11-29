@@ -291,12 +291,31 @@ impl Game {
 
     /// Advance a local watched duel in bounded chunks, stopping on the tick that decided the game.
     #[wasm_bindgen(js_name = advanceWatch)]
-    pub fn advance_watch(&mut self, target: u32) {
+    pub fn advance_watch(
+        &mut self,
+        target: u32,
+        event_from: Option<u32>,
+        discard_effects: bool,
+    ) -> bool {
+        let mut event = false;
         if self.watching && self.lock.is_none() {
             while self.w.tick < target && !self.w.over {
                 self.step();
+                if event_from.is_some_and(|min| self.w.tick >= min)
+                    && self
+                        .summary
+                        .as_ref()
+                        .is_some_and(summary::Summary::decision_event)
+                {
+                    event = true;
+                    break;
+                }
+            }
+            if discard_effects {
+                self.w.events.clear();
             }
         }
+        event
     }
 
     /// Watch the game played so far again from its first tick: the same setup, the logged orders on their ticks
@@ -358,6 +377,10 @@ impl Game {
     #[wasm_bindgen(js_name = replayEnd)]
     pub fn replay_end(&self) -> u32 {
         self.replay.as_ref().map_or(0, |r| r.end)
+    }
+
+    pub fn over(&self) -> bool {
+        self.w.over
     }
 
     pub fn tick(&self) -> u32 {

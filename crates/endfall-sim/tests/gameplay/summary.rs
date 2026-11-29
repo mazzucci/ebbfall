@@ -363,3 +363,66 @@ fn headquarters_status_changes_only_on_observation() {
     assert!(look(&mut w, &mut s, 0).contains("\"last_seen_tick\":3,\"status\":\"finished\""));
     assert!(look(&mut w, &mut s, 1).contains("\"last_seen_tick\":5,\"status\":\"gone\""));
 }
+
+#[test]
+fn sparring_collects_visible_contact_losses_and_expansion_until_frozen() {
+    let mut w = quiet();
+    let (x, y) = middle(&w);
+    let mut s = Summary::new(&w);
+    s.check_in_for(Some(0));
+    s.decision_digest(&w);
+    let (tx, ty) = w.map.bases[0];
+    let us: Vec<_> = w
+        .units
+        .iter()
+        .filter(|u| u.team == 0)
+        .map(|u| u.id)
+        .collect();
+    let enemy = w.make_unit(UnitKind::Trooper, 1, tx as f64 * TILE, ty as f64 * TILE);
+    let hq = w.make_building(VAEL.hq, 1, x, y, true);
+    w.tick += 1;
+    let index = w.ui(enemy).unwrap();
+    w.units[index].cd = 0.5; // the visible attacker has fired on a worker
+    w.units[index].task = Task::Attack {
+        target: us[0],
+        back: None,
+    };
+    s.observe(&w);
+    assert!(s.decision_event());
+    let first = s.decision_digest(&w).unwrap();
+    for why in [
+        "first enemy army seen",
+        "an enemy attack reached",
+        "enemy raid on your workers seen",
+    ] {
+        assert!(first.contains(why), "{first}");
+    }
+    assert!(!first.contains("new enemy base seen"));
+    assert!(!s.decision_event());
+
+    let survivor = *us.last().unwrap();
+    for id in us.into_iter().filter(|id| *id != survivor).take(3) {
+        w.damage(id, 99999., None);
+    }
+    let site = w.make_building(HUMANS.supply, 0, x + 8, y, false);
+    w.make_building(HUMANS.hq, 0, x + 12, y, true);
+    w.tick += 1;
+    let tile = w.map.idx(x, y);
+    w.vis[0][tile] = 1;
+    s.observe(&w);
+    w.damage(site, 99999., None);
+    w.tick += 1;
+    s.observe(&w);
+    let second = s.decision_digest(&w).unwrap();
+    assert!(w.bldg(hq).is_some());
+    for why in [
+        "new enemy base seen",
+        "your expansion finished",
+        "heavy losses",
+        "fell at",
+    ] {
+        assert!(second.contains(why), "{why}: {second}");
+    }
+    assert!(!second.contains("first enemy army seen"));
+    assert!(!s.decision_event());
+}

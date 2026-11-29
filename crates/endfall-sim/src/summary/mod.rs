@@ -555,6 +555,12 @@ impl Summary {
         self.check_ins = seat.map(|s| CheckIns::new(s, self.tick));
     }
 
+    pub fn decision_event(&self) -> bool {
+        self.check_ins
+            .as_ref()
+            .is_some_and(CheckIns::decision_event)
+    }
+
     /// Freeze a decision digest and start the next interval. Ordinary check-ins continue using their own cadence.
     pub fn decision_digest(&mut self, w: &World) -> Option<String> {
         let mut c = self.check_ins.take()?;

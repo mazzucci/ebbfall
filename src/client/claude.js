@@ -3,8 +3,9 @@
 // check-ins out every 2 game-minutes and on key events, deltas, intents and one short line for the player in, the
 // summary out at the end. Single player only: the sim refuses plans in an online game, and nothing here goes to the
 // relay. The game never waits for the page.
+import { sparSetup } from './sparring.js';
 import { watchDecisions } from './spar-watch.js';
-import { decisionDigest, stateHash, setPlan, setGameSeed, planDelta, planNotes, planCode, watch, recordCheckIns, takeCheckIn, summary, G } from '../engine/index.js';
+import { resetGameSeats, FACTIONS, decisionDigest, stateHash, setPlan, setGameSeed, planDelta, planNotes, planCode, watch, recordCheckIns, takeCheckIn, summary, G } from '../engine/index.js';
 import { toast } from './ui.js';
 import { canonical } from './plan.js';
 import { allowedOrigin, readMessage } from './embed.js';
@@ -44,7 +45,7 @@ export function initClaude({ plan, build }) {
     if (!m) return;
     if (m.type === 'hello') {
       ch.origin = e.origin;
-      post('ready', { build: ch.build, mode: ch.plan?.watch ? 'watch' : 'play', plan: ch.plan?.code ?? null, seed: ch.plan?.seed ?? null });
+      post('ready', { build: ch.build, ...(ch.plan?.spar && { commit: typeof __COMMIT__ === 'string' ? __COMMIT__ : 'dev' }), mode: ch.plan?.watch ? 'watch' : 'play', plan: ch.plan?.code ?? null, seed: ch.plan?.seed ?? null });
     } else if (!ch.origin || e.origin !== ch.origin) {
       return; // (hello first, and then only from that origin)
     } else if (m.type === 'order') {
@@ -93,6 +94,15 @@ export function startPlan(seat, info, use = true) {
     post('start', { ...(ch.plan.spar && { map_seed: info.mapSeed, map_kind: info.mapKind, levels: info.levels }), seat, me: ch.plan.watch ? null : 0, peoples: info.peoples, map: info.map, plan: planCode(seat), seed: ch.seed, adjusted });
   }
   if (ch.plan.spar) clock = watchDecisions(ch.plan.spar, seat, post);
+}
+
+/** Both sparring drivers start exactly the same world and observer. */
+export function startSparGame(map) {
+  const { seed, kind, side, name, size, races, diffs } = sparSetup(ch.plan, map);
+  resetGameSeats(seed, 2, kind, side, races, [], [true, true], 0, size, diffs);
+  startPlan(0, { map: { name, size }, mapSeed: seed, mapKind: kind, levels: diffs,
+    peoples: races.map(r => FACTIONS[r].name) });
+  return clock;
 }
 
 export function sparFrame() {

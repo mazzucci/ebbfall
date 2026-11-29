@@ -34,11 +34,12 @@ export class SparSeat {
 
   state() {
     return { match_id: this.id, phase: this.phase, round: this.round ?? null, tick: this.tick ?? null,
-      digest: this.digest ?? null, plan: this.plan };
+      trigger: this.trigger, digest: this.digest ?? null, plan: this.plan };
   }
 
   game(m) {
     if (m.type === 'ebbfall:decision') {
+      this.trigger = m.trigger;
       this.phase = 'decision'; this.round = m.round; this.tick = m.tick; this.digest = m.digest; this.plan = m.digest.plan;
       this.updates.push({ kind: 'decision', ...this.state(), expires: m.expires });
     } else if (m.type === 'ebbfall:end') {
@@ -47,7 +48,7 @@ export class SparSeat {
     } else if (m.type === 'ebbfall:receipt') {
       if (m.missed && this.pending?.round === m.round) {
         const pending = this.pending;
-        pending.resolve({ ...this.reply(false, 'Decision expired'), round: m.round, request_id: pending.request_id });
+        pending.resolve({ ...this.reply(false, 'Decision expired'), trigger: m.trigger, round: m.round, request_id: pending.request_id });
         delete pending.resolve;
         this.pending = null;
       }
@@ -56,7 +57,7 @@ export class SparSeat {
       const entry = this.requests.get(m.request_id);
       if (entry?.resolve && entry.round === m.round) {
         const result = { ...this.reply(m.ok, m.error), round: m.round, request_id: m.request_id, tick: m.tick,
-          applied_tick: m.ok ? m.tick : null, adjusted: m.adjusted };
+          applied_tick: m.ok ? m.tick : null, trigger: m.trigger, adjusted: m.adjusted };
         entry.resolve(result);
         delete entry.resolve;
         this.pending = null;
@@ -64,8 +65,8 @@ export class SparSeat {
     }
   }
 
-  reply(ok, error) {
-    return { ok, status: ok ? 'accepted' : 'refused', applied_tick: null, plan: this.plan, adjusted: [], ...(error && { error }) };
+  reply(ok, error, round) {
+    return { ok, trigger: this.updates[round - 1]?.trigger, status: ok ? 'accepted' : 'refused', applied_tick: null, plan: this.plan, adjusted: [], ...(error && { error }) };
   }
 
   submit(body) {
@@ -80,7 +81,7 @@ export class SparSeat {
       if (key === prior.key) return prior.receipt;
       const error = 'Request ID already used for another order';
       this.record('spar_order', { ...order, error });
-      return { ...this.reply(false, error), round, request_id };
+      return { ...this.reply(false, error, round), round, request_id };
     }
     let error = orderError(order);
     if (body.assigned_round !== undefined && body.assigned_round !== round) error = 'This call belongs to another round';
@@ -88,14 +89,14 @@ export class SparSeat {
     else if (this.pending) error = 'Another order is in flight';
     this.record('spar_order', { ...order, ...(error && { error }) });
     const entry = { round, request_id, key };
-    if (error) entry.receipt = { ...this.reply(false, error), round, request_id };
+    if (error) entry.receipt = { ...this.reply(false, error, round), round, request_id };
     else {
       entry.receipt = new Promise(resolve => { entry.resolve = resolve; });
       this.pending = entry;
     }
     if (typeof request_id === 'string') this.requests.set(request_id, entry);
     if (!error && !this.send({ send: { type: 'ebbfall:order', round, request_id, code: orderCode(order) } })) {
-      entry.resolve({ ...this.reply(false, 'Game page disconnected'), round, request_id });
+      entry.resolve({ ...this.reply(false, 'Game page disconnected', round), round, request_id });
       delete entry.resolve;
       this.pending = null;
     }

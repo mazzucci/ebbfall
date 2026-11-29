@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { agent, budgetPass, newTokens } from './agent.mjs';
 
-function start(config, state, trace) {
+function start(config, socket, token, trace) {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs',import.meta.url))], {
-    env: { ...process.env, EBBFALL_CHALLENGE_STATE: state, EBBFALL_SPARRING: JSON.stringify(config), EBBFALL_CHALLENGE_STDIN_EXIT: '1' },
+    env: { ...process.env, EBBFALL_SEAT_SOCKET: socket, EBBFALL_SPARRING_AUTH: token, EBBFALL_SPARRING: JSON.stringify(config), EBBFALL_CHALLENGE_STDIN_EXIT: '1' },
     stdio: ['pipe','pipe','inherit'],
   });
   let ended;
@@ -31,12 +32,15 @@ function start(config, state, trace) {
 }
 
 export async function play(browser, config, trace, dir) {
-  const cwd = mkdtempSync(join(tmpdir(),'ebbfall-seat-')), state = join(cwd,'connection.json');
-  const { child, ready, terminal } = start(config,state,trace);
+  const temp = mkdtempSync(join(tmpdir(), 'ebbfall-seat-'));
+  const cwd = join(temp, 'work'), socket = join(temp, 'seat.sock');
+  mkdirSync(cwd);
+  const token = randomBytes(24).toString('hex');
+  const { child, ready, terminal } = start(config, socket, token, trace);
   let page;
   const usageByRound = new Map();
   try {
-    const { port, token, url } = await ready;
+    const { port, url } = await ready;
     const api = async (name, body) => {
       const res = await fetch(`http://127.0.0.1:${port}/claude/api/${name}`, { method: body ? 'POST' : 'GET',
         headers: { 'x-challenge-token': token, 'content-type':'application/json' }, body: JSON.stringify(body),
@@ -45,12 +49,18 @@ export async function play(browser, config, trace, dir) {
       if (!result.ok) throw new Error(result.error ?? 'Challenge API failed');
       return result;
     };
-    const model = config.stub ? null : agent(config,cwd,state);
+    const model = config.stub ? null : agent(config,cwd,socket);
     trace.match.session_id = model?.session ?? null;
-    trace.match.preflight_usage = await model?.check() ?? null;
+    trace.match.preflight_usage = await model?.check?.() ?? null;
+    if (model?.model) trace.match.settings.model = model.model;
+    if (model?.effort) trace.match.settings.effort = model.effort;
     trace.match.new_tokens = newTokens(trace.match.preflight_usage);
-    let budgetReason = budgetPass(trace.match.preflight_usage, trace.match.new_tokens, config.ceiling);
+    let budgetReason = model?.check ? budgetPass(trace.match.preflight_usage, trace.match.new_tokens, config.ceiling) : null;
     page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    // The browser never navigates to a credential-bearing URL.
+    await page.route(new URL('/claude/api/**', url).href, route => route.continue({
+      headers: { ...route.request().headers(), 'x-challenge-token': token },
+    }));
     await page.goto(url);
     // Wait for the authenticated parent/iframe handshake before pressing the ordinary Start button.
     let seq = 0;
@@ -86,6 +96,7 @@ export async function play(browser, config, trace, dir) {
             usage = error.usage;
             throw error;
           } finally {
+            trace.match.session_id = model.session;
             usageByRound.set(u.round, usage ?? null);
             const decision = trace.decisions.find(d => d.round === u.round);
             if (decision) decision.usage = usage ?? null;
@@ -111,6 +122,6 @@ export async function play(browser, config, trace, dir) {
     child.kill('SIGTERM');
     await closed;
     for (const d of trace.decisions) d.usage = usageByRound.get(d.round) ?? null;
-    rmSync(cwd,{ recursive:true, force:true });
+    rmSync(temp,{ recursive:true, force:true });
   }
 }

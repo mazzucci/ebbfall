@@ -278,10 +278,11 @@ export const planCode = (seat) => game.planCode(seat);
 export const watch = () => game.watch();
 /** Finish the current observation interval and collect events for the next one. */
 export const decisionDigest = () => JSON.parse(game.decisionDigest()).digest;
-export function advanceWatch(target) {
+export function advanceWatch(target, eventFrom, discardEffects = false) {
   if (game.tick() >= target) return;
-  game.advanceWatch(target);
+  const event = game.advanceWatch(target, eventFrom, discardEffects);
   dirty = true;
+  return event;
 }
 /** Check-ins for planned seat `seat` (every 2 game-minutes and on key events; the summary recorded too). */
 export const recordCheckIns = (seat) => game.recordCheckIns(seat);

@@ -10,7 +10,7 @@ use super::landmarks;
 use super::{Death, NB, NU, Summary, Thing};
 use crate::TICK_RATE;
 use crate::data::{Obj, array, quote, *};
-use crate::world::{WaveEnd, World};
+use crate::world::{Task, WaveEnd, World};
 use std::collections::VecDeque;
 
 /// A check-in every 2 game-minutes.
@@ -23,9 +23,16 @@ pub const EVENT_GAP: u32 = 20 * TICK_RATE;
 #[derive(Clone, Debug)]
 pub(super) struct CheckIns {
     pub seat: u8,
-    /// The tick the next check-in is due, and the last digest's.
+    /// Manual intervals freeze only when the sparring clock asks.
     manual: bool,
+    losses_since_decision: usize,
+    saw_army: bool,
+    seen_bases: usize,
+    wave_fighting: bool,
+    raided: bool,
+    triggers: Vec<String>,
     contact: super::contact::Contact,
+    /// The tick the next automatic check-in is due, and the last digest's.
     next: u32,
     last: Option<u32>,
     /// Events not yet told.
@@ -73,6 +80,12 @@ impl CheckIns {
         CheckIns {
             seat,
             manual: false,
+            losses_since_decision: 0,
+            saw_army: false,
+            seen_bases: 0,
+            wave_fighting: false,
+            raided: false,
+            triggers: Vec::new(),
             contact: Default::default(),
             next: (tick / EVERY + 1) * EVERY,
             last: None,
@@ -119,22 +132,19 @@ impl CheckIns {
                 .push(format!("your wave reached {}", place(x, y)));
         }
         if let Some((x, y)) = incoming {
-            self.reasons
-                .push(format!("an enemy attack reached {}", place(x, y)));
+            self.key_event(format!("an enemy attack reached {}", place(x, y)));
         }
         for a in news.ended.iter().filter(|a| a.seat == me && a.wave) {
             if a.end_why == Some(WaveEnd::AllFell) {
-                self.reasons.push("your wave was wiped out".into());
+                self.key_event("your wave was wiped out".into());
             }
         }
         for d in deaths.iter().filter(|d| d.team == me) {
             let Thing::Bldg(k) = d.thing else { continue };
             if s.seats[me as usize].expansions.iter().any(|e| e.id == d.id) {
-                self.reasons
-                    .push(format!("your expansion at {} fell", place(d.x, d.y)));
+                self.key_event(format!("your expansion at {} fell", place(d.x, d.y)));
             } else {
-                self.reasons
-                    .push(format!("your {} fell at {}", k.def().name, place(d.x, d.y)));
+                self.key_event(format!("your {} fell at {}", k.def().name, place(d.x, d.y)));
             }
         }
         // (its fighters at home all gone, three or more at once since it last had none: the last of them fell this tick)
@@ -143,7 +153,7 @@ impl CheckIns {
             .iter()
             .any(|d| d.team == me && matches!(d.thing, Thing::Unit(k) if !k.def().worker));
         if self.home_army >= 3 && home == 0 && lost_one {
-            self.reasons.push("your army was wiped out at home".into());
+            self.key_event("your army was wiped out at home".into());
         }
         self.home_army = if home == 0 {
             0
@@ -157,6 +167,7 @@ impl CheckIns {
             }
         }
         if self.manual {
+            self.observe_decision(s, w, deaths);
             return;
         }
         let t = w.tick;
@@ -179,8 +190,72 @@ impl CheckIns {
         }
     }
 
+    fn key_event(&mut self, reason: String) {
+        if self.manual {
+            self.triggers.push(reason.clone());
+        }
+        self.reasons.push(reason);
+    }
+
+    fn observe_decision(&mut self, s: &Summary, w: &World, deaths: &[Death]) {
+        let me = self.seat;
+        let seat = &s.seats[me as usize];
+        if !self.saw_army
+            && seat
+                .saw
+                .iter()
+                .any(|enemy| enemy.units.iter().any(|(k, _)| k.def().threat()))
+        {
+            self.saw_army = true;
+            self.key_event("first enemy army seen".into());
+        }
+        let bases = seat.saw.iter().map(|e| e.headquarters.len()).sum();
+        if bases > self.seen_bases {
+            self.key_event("new enemy base seen".into());
+            self.seen_bases = bases;
+        }
+        if seat.expansions.last().is_some_and(|e| e.done == w.tick) {
+            self.key_event("your expansion finished".into());
+        }
+        // Wake once per outgoing wave, on its first exchange of fire.
+        if let Some(wave) = w.ai_wave_of(me) {
+            if !self.wave_fighting
+                && wave
+                    .iter()
+                    .any(|&id| w.unit(id).is_some_and(|u| u.cd > 0.0 || u.struck == w.time))
+            {
+                self.wave_fighting = true;
+                self.key_event("your wave is fighting".into());
+            }
+        } else {
+            self.wave_fighting = false;
+        }
+        let lost = deaths
+            .iter()
+            .filter(|d| d.team == me && matches!(d.thing, Thing::Unit(_)))
+            .count();
+        if self.losses_since_decision < 3 && self.losses_since_decision + lost >= 3 {
+            self.key_event("heavy losses: three or more units lost".into());
+        }
+        self.losses_since_decision += lost;
+        // A raid on harvesters away from home also matters, once the attacker is in sight.
+        let raided = w.units.iter().any(|u| {
+            w.enemies(me, u.team) && (self.raided || u.cd > 0.0) && w.sees_unit(me, u) && matches!(u.task,
+                Task::Attack { target, .. } if w.unit(target).is_some_and(|v| v.team == me && v.kind.def().worker))
+        });
+        if raided && !self.raided {
+            self.key_event("enemy raid on your workers seen".into());
+        }
+        self.raided = raided;
+    }
+
+    pub(super) fn decision_event(&self) -> bool {
+        !self.triggers.is_empty()
+    }
+
     pub(super) fn freeze(&mut self, s: &Summary, w: &World) -> String {
         self.manual = true;
+        self.losses_since_decision = 0;
         let why = gather(std::mem::take(&mut self.reasons));
         self.digest(s, w, &[], "decision", why)
     }
@@ -418,7 +493,12 @@ impl CheckIns {
             )
             .raw("attacks_ended", attacks)
             .done();
-        let digest = Obj::new()
+        let mut digest = Obj::new();
+        if self.manual {
+            let triggers = gather(std::mem::take(&mut self.triggers));
+            digest = digest.raw("key_events", array(triggers.iter().map(|x| quote(x))));
+        }
+        let digest = digest
             .num("n", self.made)
             .raw("at", time(w.tick))
             .raw("why", array(why.iter().map(|x| quote(x))))

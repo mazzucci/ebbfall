@@ -193,18 +193,24 @@ node claude/challenge/spar.mjs --games 1 --as expedition --vs easy --map "Dust Q
 node claude/challenge/spar.mjs --games 1 --as expedition --vs hard --map "Dust Quarter" --seed 42
 ```
 
-Each game gets its own local server, browser context and fresh Claude session. Seat 0 uses the Hard executor.
+Each game gets its own local server, browser context and fresh player session. Seat 0 uses the Hard executor.
 Choose a map by name or menu index. Fixed maps keep their layout seed. A random map slot uses the game seed
 for layout too. Batch seeds start at `--seed` and increase by one per game. The starting position is fixed.
-`--parallel` defaults to 2.
+By default four matches run in parallel. Each advances its fixed-tick simulation in yielding chunks with the game renderer
+unloaded. Use `--watch` (alias `--headed`) for rendered playback in a visible browser. Watched batches default to two
+workers. Set `--parallel` to override either default.
 
-The opening decision is at tick zero. Every `--decision` game seconds (default 30), play pauses for a reasoned order
-or pass. After `--deadline` wall seconds (default 120), the runner records a missed decision and the game continues
+Both decision modes pause at tick zero. The default `--decide events` pauses for a visible attack or worker raid,
+a wave fighting, heavy losses (three units since the last decision or an army wipeout), a lost building, first contact
+with the enemy army, a newly sighted enemy headquarters, or a completed expansion. Events accumulate until
+`--decision` game seconds have elapsed (default 15). Quiet periods get a check-in after `--checkin` game seconds
+(default 60, subject to the same minimum). Use `--decide every` for a fixed `--decision` interval. Each receipt and
+decision log includes its trigger. At each pause the player submits a reasoned order or pass. After `--deadline` wall seconds (default 120), the runner records a missed decision and the game continues
 with the current plan. A victory or the game cap ends the last interval without another decision.
-`--cap` is in game seconds and defaults to 1800. To exercise the browser and relay without Claude:
+`--cap` is in game seconds and defaults to 1800. To exercise the browser and relay with a scripted seat:
 
 ```sh
-node claude/challenge/spar.mjs --stub --as kingdom --vs medium --decision 2 --cap 5 --seed 42
+node claude/challenge/spar.mjs --stub --as kingdom --vs medium --decide every --decision 2 --cap 5 --seed 42
 ```
 
 The runner checks Claude's available tools before starting. It counts new input, cache writes and output from
@@ -216,3 +222,58 @@ Under `target/sparring/<batch>/`, each match has a Markdown transcript and a JSO
 the match span. The following decision spans link to it by trace and parent span IDs. Read the next digest's
 `since_last` and `why` for the outcome of an order. The final interval is in the match's `terminal_digest`.
 The batch's `summary.json` counts game results, missed decisions, failures and mean game seconds for finished games.
+
+### Codex players, strategies and coaching
+
+Claude is the default player. Both backends accept `--model NAME`. Codex also accepts `--effort low|medium|high`.
+With the game built, Chromium installed and the chosen CLI signed in, run a batch from the checkout root.
+
+```sh
+node claude/challenge/spar.mjs --agent codex --model gpt-6.2-sol --effort medium \
+  --games 6 --braintrust --as expedition --vs hard --seed 42 --strategies rush,expand-wide,tech-first
+```
+
+Choose one directive with `--strategy`, or cycle a comma-separated list with `--strategies` in game-number order.
+The choices are `rush`, `expand-wide`, `tech-first`, `mass-one-unit`, `balanced` and `free` (the default).
+Each match records the assigned directive under `settings.strategy`. The scripted seat still follows its fixed test orders.
+
+The Codex launcher targets CLI 0.172.0. It runs `codex exec --json` in an empty temporary directory and resumes
+only that game's thread ID. It ignores user config, disables approvals, plugins and web search, and selects the
+read-only sandbox. A temporary model catalog disables the shell, file-edit and Node REPL tools. The launcher checks the MCP server
+inventory before making a model call. The player's stdio server allows only `read_state`, `submit_order` and
+`wait_for_update`. The game connection uses a private Unix socket on Linux or macOS. The read-only sandbox alone would still allow filesystem reads by an enabled shell.
+Codex usage is recorded from completed turns. The ceiling counts uncached input and output.
+
+Pass the directory printed after **Sparring logs** to the coach, or pass a single match JSONL file.
+
+```sh
+node claude/challenge/coach.mjs "target/sparring/<batch>" --agent codex --model gpt-6.2-astra --braintrust
+```
+
+The coach receives the log over stdin in a fresh session with no configured MCP servers or game access.
+It saves `coach-<match>.md` next to each log. A directory run also writes `coach-batch.md`. The runner counts
+outcomes from the logs and ranks designer leads by distinct supporting matches. Older logs show an
+`unassigned` directive. Their apparent strategy can still be inferred from the decisions.
+
+### Braintrust export
+
+Add `--braintrust` to the sparring and coach commands. Set `BRAINTRUST_API_KEY` and `BRAINTRUST_PROJECT_ID` in
+the environment or in `~/.config/ebbfall/braintrust.env` (dotenv format). Environment values take precedence.
+If either is missing, the runner gives one notice and continues locally.
+
+Each match exports one trace with a root and one child per decision. The coach looks up that root using the
+trace and span IDs in the JSONL and merges its findings and three scores into the existing row through the REST
+project logs API. Running only the coach with export enabled also works: it uploads the reviewed match if absent.
+Batch reviews have a separate trace with `metadata.type = batch_summary`, the batch directory ID, covered match
+trace IDs, counts and summary. All exports use the configured project ID. To configure another data plane, set
+`BRAINTRUST_API_URL` to its base URL or `BRAINTRUST_OTLP_URL` to its full traces URL (the same origin serves
+REST by default).
+
+To compare rendered and fast stepping with a scripted seat on the same machine, build the game and run:
+
+```sh
+node --test --test-name-pattern='rendered and fast sparring' test/e2e/plan.e2e.mjs
+```
+
+The test prints wall seconds between the opening receipt and the next decision, then compares both runs' ticks,
+digests, receipts, result and terminal state hash.

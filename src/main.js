@@ -23,8 +23,7 @@ import { startTutorial, tutorialCombat, updateTutorial } from './client/tutorial
 import { groupHintGame } from './client/grouphint.js';
 import { initLeaveDialog, armLeaveGuard, disarmLeaveGuard, enterFullscreen, isFull, pageFullscreenWorks } from './client/screen.js';
 import { online, stopOnline, wantRematch, theyWant, wantLine, ifYouLeave } from './client/online.js';
-import { sparSetup } from './client/sparring.js';
-import { sparFrame, currentPlan, startPlan, pumpClaude, endClaude, watching, watchCapped } from './client/claude.js';
+import { startSparGame, sparFrame, currentPlan, startPlan, pumpClaude, endClaude, watching, watchCapped } from './client/claude.js';
 
 await engine.ready; // (the WASM: loading since src/boot.js imported the engine, alongside the art)
 
@@ -52,10 +51,13 @@ function newGame() {
   // A plan (play against Claude, claude.js): on the first AI seat against ours; watching, a duel of two AIs, the plan on
   // seat 0 (our people) against Hard (the first AI's people), nobody's orders taken.
   const plan = menu.tutorial ? null : currentPlan();
-  if (plan?.spar) Object.assign(g, sparSetup(plan, g.map));
+  if (plan?.spar) {
+    begin(() => startSparGame(g.map));
+    return;
+  }
   const races = plan?.watch ? g.races.slice(0, 2) : g.races;
   const foe = g.players > 2 ? g.ai.findIndex((a, s) => s > 0 && a && (!g.teams.length || g.teams[s] !== g.teams[0])) : 1;
-  const levels = plan?.spar ? g.diffs : [2, 2];
+  const levels = [2, 2];
   const info = { map: { name: g.name, size: g.size }, mapSeed: g.seed, mapKind: g.kind, levels,
     peoples: races.map(r => FACTIONS[r]?.name ?? r) };
   const planned = () => startPlan(plan ? (plan.watch ? 0 : foe) : null, info, !!plan);

@@ -6,6 +6,7 @@
 //! to it only through the `#[wasm_bindgen]` surface below; `src/engine/` wraps that in the shape the client uses.
 
 mod ai;
+mod bot_game;
 pub mod data;
 pub mod jsmath;
 mod lockstep;
@@ -33,6 +34,7 @@ pub const NODE_STRIDE: usize = snapshot::NODE_FIELDS.len();
 #[wasm_bindgen]
 pub struct Game {
     w: World,
+    bot: Option<world::bot::View>,
     /// The team whose orders this Game accepts (the local player). Orders for anything else are ignored.
     me: u8,
     /// Watching the game just played again: its log, the next entry to apply, and the tick it ended on.
@@ -68,6 +70,7 @@ impl Game {
     fn wrap(mut w: World) -> Game {
         w.record(true); // every game can be watched again
         Game {
+            bot: None,
             summary: None,
             plans: Vec::new(),
             deltas: Vec::new(),
@@ -284,6 +287,9 @@ impl Game {
             }
         }
         self.w.step();
+        if let Some(view) = &mut self.bot {
+            view.observe(&self.w);
+        }
         if let Some(s) = &mut self.summary {
             s.observe(&self.w);
         }
@@ -343,6 +349,7 @@ impl Game {
             fresh.check_in_for(s.check_in_seat());
             self.summary = Some(fresh);
         }
+        self.bot = None;
         self.w = w;
         self.replay = Some(Replay {
             log,

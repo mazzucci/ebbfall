@@ -10,7 +10,9 @@
 
 mod attacks;
 mod checkin;
+mod contact;
 mod json;
+mod landmarks;
 mod plan;
 
 use crate::TICK_RATE;
@@ -109,6 +111,7 @@ struct Expansion {
 /// What a seat saw of one enemy seat.
 #[derive(Clone, Debug, Default)]
 struct Saw {
+    headquarters: Vec<landmarks::Sighting>,
     units: Vec<(UnitKind, u32)>,
     bldgs: Vec<(BldgKind, u32)>,
     /// Its expansions (headquarters away from its start), when first seen: (id, tick, tile x, tile y, finished then).
@@ -449,7 +452,10 @@ impl Summary {
                 let expansion = b.kind.def().hq
                     && w.map.bases.get(b.team as usize) != Some(&(b.tx, b.ty))
                     && !e.expansions.iter().any(|x| x.0 == b.id);
-                if (new || expansion) && w.sees_bldg(me, b) {
+                if (new || b.kind.def().hq) && w.sees_bldg(me, b) {
+                    if b.kind.def().hq {
+                        landmarks::observe(&mut e.headquarters, w, b);
+                    }
                     if new {
                         e.bldgs.push((b.kind, w.tick));
                     }
@@ -459,6 +465,7 @@ impl Summary {
                 }
             }
             for (e, (c, kinds)) in army.into_iter().enumerate() {
+                landmarks::revisit(&mut saw[e].headquarters, w, me);
                 if c > 0 && saw[e].peak.is_none_or(|p| c > p.0) {
                     saw[e].peak = Some((c, w.tick, kinds));
                 }
@@ -546,6 +553,14 @@ impl Summary {
     /// Check-ins for seat `seat` from now on (None: none), claude/PROTOCOL.md: every 2 game-minutes and on key events.
     pub fn check_in_for(&mut self, seat: Option<u8>) {
         self.check_ins = seat.map(|s| CheckIns::new(s, self.tick));
+    }
+
+    /// Freeze a decision digest and start the next interval. Ordinary check-ins continue using their own cadence.
+    pub fn decision_digest(&mut self, w: &World) -> Option<String> {
+        let mut c = self.check_ins.take()?;
+        let digest = c.freeze(self, w);
+        self.check_ins = Some(c);
+        Some(digest)
     }
 
     /// The seat check-ins are for, if any.

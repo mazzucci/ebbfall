@@ -40,6 +40,7 @@ pub(super) struct Attack {
     pub arrived: Option<(u32, u8, f64, f64)>,
     pub ended: Option<u32>,
     pub destroyed_value: i32,
+    pub seen_destroyed_value: i32,
     pub destroyed_bldgs: [u16; NB],
     pub killed_units: u32,
     pub lost_value: i32,
@@ -51,11 +52,9 @@ pub(super) struct Attack {
     pub end_why: Option<WaveEnd>,
 }
 
-/// What happened to the attacks this tick (the check-ins' events): arrivals (the attack's seat, where it arrived and
-/// the seat it reached), and attacks that ended.
+/// Attacks that ended this tick (for the check-ins).
 #[derive(Default)]
 pub(super) struct News {
-    pub arrived: Vec<(u8, u8, f64, f64)>,
     pub ended: Vec<Attack>,
 }
 
@@ -81,12 +80,15 @@ fn edge2(b: &Bldg, x: f64, y: f64) -> f64 {
     dx * dx + dy * dy
 }
 
+pub(super) fn near(b: &Bldg, x: f64, y: f64) -> bool {
+    edge2(b, x, y) < (REACH * TILE) * (REACH * TILE)
+}
+
 /// An enemy building of `seat`'s within `REACH` of (x, y), if any.
 fn near_enemy(w: &World, seat: u8, x: f64, y: f64) -> Option<&Bldg> {
-    let r2 = (REACH * TILE) * (REACH * TILE);
     w.bldgs
         .iter()
-        .find(|b| w.enemies(seat, b.team) && edge2(b, x, y) < r2)
+        .find(|b| w.enemies(seat, b.team) && near(b, x, y))
 }
 
 impl Attacks {
@@ -128,9 +130,6 @@ impl Attacks {
                     let near = near_units(w, seat);
                     if near.len() >= MIN_UNITS {
                         let o = start(w, seat, false, &near);
-                        if let Some((_, to, x, y)) = o.rec.arrived {
-                            news.arrived.push((seat, to, x, y));
-                        }
                         self.out[s] = Some(o);
                     }
                 }
@@ -153,6 +152,10 @@ impl Attacks {
                     })
                 {
                     o.rec.destroyed_value += d.thing.value();
+                    let (tx, ty) = w.map.tile_of(d.x, d.y);
+                    if w.vis[s][w.map.idx(tx, ty)] != 0 {
+                        o.rec.seen_destroyed_value += d.thing.value();
+                    }
                     match d.thing {
                         Thing::Bldg(k) => o.rec.destroyed_bldgs[k.index()] += 1,
                         Thing::Unit(_) => o.rec.killed_units += 1,
@@ -189,9 +192,8 @@ impl Attacks {
                 o.rec.arrived = o.members.iter().find_map(|m| {
                     near_enemy(w, seat, m.1, m.2).map(|b| (w.tick, b.team, m.1, m.2))
                 });
-                if let Some((_, to, x, y)) = o.rec.arrived {
+                if let Some((_, _, x, y)) = o.rec.arrived {
                     o.rec.contact = Some(contact(w, seat, &o.members, x, y));
-                    news.arrived.push((seat, to, x, y));
                 }
             }
             let over = if o.rec.wave {
@@ -233,6 +235,7 @@ fn start(w: &World, seat: u8, wave: bool, ids: &[Id]) -> Out {
         arrived: None,
         ended: None,
         destroyed_value: 0,
+        seen_destroyed_value: 0,
         destroyed_bldgs: [0; NB],
         killed_units: 0,
         lost_value: 0,

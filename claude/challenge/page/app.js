@@ -26,6 +26,11 @@ function gameUrl() {
   if (cfg.mode === 'watch') q.set('watch', '1');
   if (cfg.vs) q.set('vs', cfg.vs);
   if (seed !== null) q.set('seed', String(seed));
+  if (cfg.spar) {
+    const s = cfg.spar;
+    for (const [k,v] of Object.entries({ spar: 1, sparAs: s.as, sparVs: s.vs, sparEvery: s.decision,
+      sparDeadline: s.deadline, sparCap: s.cap, seed: s.seed, map: s.map })) q.set(k,v);
+  }
   return `/?${q}`;
 }
 
@@ -59,6 +64,20 @@ function facts(d) {
   if (you.army?.value !== undefined) $('army').textContent = String(you.army.value);
 }
 
+let relay = Promise.resolve(), sequence = 0;
+async function relayGame(msg, sequence) {
+  // A lost HTTP response must not duplicate a decision or leave the next receipt ahead of it.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const reply = await api('game', { msg, sequence });
+      if (!reply.ok) throw new Error(reply.error);
+      return;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      await new Promise(resolve => setTimeout(resolve, 100 * 2 ** attempt));
+    }
+  }
+}
 addEventListener('message', (e) => {
   if (e.source !== frame.contentWindow || e.origin !== location.origin) return;
   const m = e.data;
@@ -68,10 +87,14 @@ addEventListener('message', (e) => {
     ready = true; clearInterval(helloTimer);
   }
   if (m.type === 'ebbfall:start') { addLine(`Game on: ${(m.peoples || []).join(' vs ')}, ${m.map?.name ?? ''} ${m.map?.size ?? ''}`, 'game'); $('result').textContent = ''; if (m.plan) $('plan').textContent = m.plan; }
-  if (m.type === 'ebbfall:checkin' || m.type === 'ebbfall:event') facts(m.digest);
+  if (['ebbfall:checkin','ebbfall:event','ebbfall:decision'].includes(m.type)) facts(m.digest);
   if (m.type === 'ebbfall:applied' && m.plan) $('plan').textContent = m.plan;
   if (m.type === 'ebbfall:end') $('result').textContent = `Claude's seat: ${m.result}`;
-  api('game', { msg: m }).catch(() => {});
+  if (cfg.spar) {
+    const number = ++sequence;
+    relay = relay.then(() => relayGame(m, number));
+    relay.catch(e => { $('status').textContent = 'Relay failed'; console.error(e); });
+  } else api('game', { msg: m }).catch(() => {});
 });
 
 function listen() {
@@ -88,7 +111,7 @@ function listen() {
 
 (async () => {
   cfg = await api('config');
-  $('mode').textContent = cfg.mode === 'watch' ? 'watch: Claude vs Hard' : 'play: you vs Claude';
+  $('mode').textContent = cfg.spar ? `sparring: ${cfg.spar.as} vs ${cfg.spar.vs}` : cfg.mode === 'watch' ? 'watch: Claude vs Hard' : 'play: you vs Claude';
   for (const l of cfg.lines || []) addLine(l.text, '', l.at || '');
   listen();
   load();

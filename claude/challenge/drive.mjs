@@ -28,6 +28,7 @@ import { mkdirSync, writeFileSync, appendFileSync, existsSync, statSync } from '
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
+import { claudeFlags } from './lib/claude-flags.mjs';
 import { SYSTEM, preGame, moment, postGame } from './lib/prompt.mjs';
 import { NOTES_MAX, playerError } from './lib/notes.mjs';
 
@@ -75,17 +76,7 @@ writeFileSync(MCP_CONFIG, JSON.stringify({
 }, null, 2));
 
 /** The limits, verbatim: only our MCP server, no built-in tool, only our four tools, anything else denied unasked. */
-export const CLAUDE_FLAGS = [
-  '--mcp-config', MCP_CONFIG,
-  '--strict-mcp-config',
-  '--tools', '',
-  '--allowedTools', TOOLS.join(','),
-  '--permission-mode', 'dontAsk',
-  '--permission-prompts', 'none',
-  '--setting-sources', 'project',
-  '--disable-slash-commands',
-  '--no-chrome',
-];
+export const CLAUDE_FLAGS = claudeFlags(MCP_CONFIG, TOOLS);
 
 const log = (kind, data) => appendFileSync(join(LOG, 'driver.jsonl'), JSON.stringify({ t: Date.now(), kind, ...data }) + '\n');
 const md = (s) => appendFileSync(join(LOG, 'transcript.md'), s + '\n');

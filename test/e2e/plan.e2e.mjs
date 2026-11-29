@@ -66,12 +66,11 @@ test('a plan link plays the AI seat with the plan on Hard; watch plays it agains
   }
 });
 
-test('an embedding page gets check-ins and steers the plan seat with deltas; a bad message changes nothing', async () => {
-  const ctx = await browserContext(DESKTOP);
+async function embed(ctx, query) {
   // (the host page at the game's own loopback origin, served by the route below: the plugin's page is on loopback too;
   // a host on another port is blocked here by Chromium's local network access checks, a test browser's own limit)
   const host = `${baseUrl()}claude-host.html`;
-  const game = `${baseUrl()}?embed=1&plan=1.w14&watch=1&seed=4242`;
+  const game = `${baseUrl()}?embed=1&${query}`;
   await ctx.route(host, (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><body style="margin:0">
     <iframe id="f" src="${game}" style="width:1200px;height:700px;border:0"></iframe>
     <script>
@@ -81,6 +80,12 @@ test('an embedding page gets check-ins and steers the plan seat with deltas; a b
       window.send = (m) => f.contentWindow.postMessage(m, to);
       const hi = setInterval(() => { if (got.some(m => m.type === 'ebbfall:ready')) clearInterval(hi); else send({ type: 'ebbfall:hello', v: 1 }); }, 300);
     </script></body>` }));
+  return host;
+}
+
+test('an embedding page gets check-ins and steers the plan seat with deltas; a bad message changes nothing', async () => {
+  const ctx = await browserContext(DESKTOP);
+  const host = await embed(ctx, 'plan=1.w14&watch=1&seed=4242');
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   try {
@@ -140,5 +145,32 @@ test('an embedding page gets check-ins and steers the plan seat with deltas; a b
     assert.equal(end.summary.result.how, 'unfinished');
     assert.equal(await frame.locator('#result').textContent(), 'TIME');
     assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('a sparring link seats the requested duel and takes exactly one order at each boundary', async () => {
+  const ctx = await browserContext(DESKTOP);
+  try {
+    const host = await embed(ctx, 'spar=1&sparAs=kingdom&sparVs=medium&map=5&seed=0&sparEvery=2&sparCap=3');
+    const page = await ctx.newPage();
+    await page.goto(host);
+    await page.waitForFunction(() => got.some(m => m.type === 'ebbfall:ready'));
+    await page.frameLocator('#f').locator('#btnStart').click();
+    for (const [round, code] of [[1, '1.w99'], [2, '']]) {
+      await page.waitForFunction(r => got.some(m => m.type === 'ebbfall:decision' && m.round === r), round);
+      await page.evaluate(({ round, code }) => send({ type:'ebbfall:order', v:1, request_id:'r'+round, round, code }), { round, code });
+    }
+    await page.waitForFunction(() => got.some(m => m.type === 'ebbfall:end'));
+    const messages = await page.evaluate(() => got);
+    const start = messages.find(m => m.type === 'ebbfall:start');
+    assert.deepEqual(start.peoples, ['Kingdom','Expedition']);
+    assert.deepEqual(start.levels, [2,1]);
+    assert.deepEqual([start.seed,start.map.name,start.map_seed], [0,'Gold Crown',2940]);
+    const receipts = messages.filter(m => m.type === 'ebbfall:receipt');
+    assert.deepEqual(receipts.map(r => [r.ok,r.tick,r.plan]), [[true,0,'1.w20'],[true,60,'1.w20']]);
+    assert.ok(receipts[0].adjusted.length);
+    const end = messages.find(m => m.type === 'ebbfall:end');
+    assert.deepEqual([end.result,end.tick,end.digest.since_last.from], ['timeout',90,'0:02']);
+    assert.ok(Number.isInteger(end.state_hash));
   } finally { await ctx.close(); }
 });

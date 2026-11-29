@@ -276,6 +276,13 @@ export const planNotes = () => JSON.parse(game.planNotes());
 export const planCode = (seat) => game.planCode(seat);
 /** Watch the game (an AI-only game: no orders taken, every seat's sight). */
 export const watch = () => game.watch();
+/** Finish the current observation interval and collect events for the next one. */
+export const decisionDigest = () => JSON.parse(game.decisionDigest()).digest;
+export function advanceWatch(target) {
+  if (game.tick() >= target) return;
+  game.advanceWatch(target);
+  dirty = true;
+}
 /** Check-ins for planned seat `seat` (every 2 game-minutes and on key events; the summary recorded too). */
 export const recordCheckIns = (seat) => game.recordCheckIns(seat);
 /** The next check-in due (`{ kind, tick, digest }`), or null. */

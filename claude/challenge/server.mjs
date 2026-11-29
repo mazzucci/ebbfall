@@ -14,6 +14,8 @@
 // The address is written to the state file (lib/common.mjs statePath) for the MCP server to find.
 // Claude's notes on the player (--player, lib/notes.mjs: ~/.ebbfall-challenge/notes/<player>.md) are saved by the
 // save_notes tool and ride on each game's `ready` event (`challenge.notes`), so the next game's first message carries them.
+import { SparSeat } from './spar/orders.mjs';
+import { longPoll } from './lib/long-poll.mjs';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
@@ -49,6 +51,8 @@ function args(argv) {
 
 const opt = args(process.argv.slice(2));
 if (process.env.EBBFALL_CHALLENGE_MOCK === '1') opt.mock = true; // (the mod check's stand-in game)
+const sparConfig = process.env.EBBFALL_SPARRING ? JSON.parse(process.env.EBBFALL_SPARRING) : null;
+const seat = sparConfig && new SparSeat(sparConfig.match_id, toPage, record);
 const root = opt.mock ? join(HERE, 'test/mock-game') : opt.dist;
 if (!existsSync(join(root, 'index.html'))) {
   console.error(`${root}/index.html is missing: run npm run build first`);
@@ -61,6 +65,7 @@ if (opt.log) mkdirSync(opt.log, { recursive: true });
 
 const S = {
   seq: 0,
+  gameSequence: 0,
   /** The last 2000 things that happened: `{ seq, at, kind, data }` (kind: game, tool, line, control). */
   events: [],
   ready: null,
@@ -100,7 +105,8 @@ function toPage(m) {
 function fromGame(m) {
   if (!m || typeof m.type !== 'string' || !m.type.startsWith('ebbfall:')) return;
   const type = m.type.slice('ebbfall:'.length);
-  if (type === 'ready') {
+  seat?.game(m);
+  if (type === 'ready' && !seat) {
     // The game's hello, with the player's notes for the moment that sets the start plan (read now: a file deleted
     // between games is a reset).
     m = { ...m, challenge: notesView(true) };
@@ -160,7 +166,8 @@ function saveNotes(text) {
   return { ok: true, player: opt.player, chars: n.text.length, path, note: 'Saved. The next game against this player starts with these notes, also after /clear or in a new session.' };
 }
 
-async function tool(body) {
+async function tool(body, connection) {
+  if (seat) return seat.tool(body, S.polls, connection);
   const name = body?.tool;
   if (name === 'read_state') return { ok: true, state: stateView(body.summary === true) };
   if (name === 'save_notes') return saveNotes(body.text);
@@ -275,7 +282,7 @@ const server = createServer(async (req, res) => {
 
 async function api(req, res, name, url) {
   if (name === 'config' && req.method === 'GET') {
-    return json(res, 200, { mode: opt.mode, vs: opt.vs, plan: S.plan, mock: opt.mock, player: opt.player, lines: S.lines.filter(l => l.game === S.game), status: S.status });
+    return json(res, 200, { mode: opt.mode, spar: sparConfig, vs: opt.vs, plan: S.plan, mock: opt.mock, player: opt.player, lines: S.lines.filter(l => l.game === S.game), status: S.status });
   }
   if (name === 'stream' && req.method === 'GET') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -293,16 +300,20 @@ async function api(req, res, name, url) {
     const wait = Math.min(60, Number(url.searchParams.get('wait') || 0)) * 1000;
     const pick = () => S.events.filter(e => e.seq > after);
     if (pick().length || !wait) return json(res, 200, { ok: true, seq: S.seq, events: pick() });
-    let finish;
-    const timer = setTimeout(() => finish(), wait);
-    finish = () => { clearTimeout(timer); S.polls.delete(finish); json(res, 200, { ok: true, seq: S.seq, events: pick() }); };
-    S.polls.add(finish);
-    req.on('close', () => { clearTimeout(timer); S.polls.delete(finish); });
-    return;
+    const events = await longPoll(S.polls, () => { const rows = pick(); return rows.length ? rows : null; }, wait, res);
+    return json(res, 200, { ok: true, seq: S.seq, events: events ?? [] });
   }
   const body = await readBody(req);
-  if (name === 'game') { fromGame(body.msg); return json(res, 200, { ok: true }); }
-  if (name === 'tool') return json(res, 200, await tool(body));
+  if (name === 'game') {
+    if (seat) {
+      if (body.sequence === S.gameSequence) return json(res, 200, { ok: true });
+      if (body.sequence !== S.gameSequence + 1) return json(res, 409, { ok: false, error: 'Missing preceding game message' });
+      S.gameSequence++;
+    }
+    fromGame(body.msg);
+    return json(res, 200, { ok: true });
+  }
+  if (name === 'tool') return json(res, 200, await tool(body, res));
   if (name === 'control') {
     if (body.action === 'rematch') {
       S.status = 'menu'; S.start = null; S.digest = null;

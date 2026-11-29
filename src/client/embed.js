@@ -32,6 +32,12 @@ export function readMessage(m) {
   const codeWhy = (c, delta) => (typeof c !== 'string' ? 'the code is not a string' : c.length > MAX_LEN ? `the code is longer than ${MAX_LEN}`
     : decode(c, { delta }) ? null : `'${c.slice(0, 40)}' is not a ${delta ? 'delta' : 'plan'} code (claude/PLAN_VOCAB.md)`);
   switch (m.type) {
+    case 'ebbfall:order': {
+      if (keys !== 'code,request_id,round,type,v' || !Number.isSafeInteger(m.round) || m.round < 1 ||
+          typeof m.request_id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(m.request_id) ||
+          typeof m.code !== 'string' || m.code.length > MAX_LEN || !/^[a-z0-9.]*$/.test(m.code)) return null;
+      return { type: 'order', code: m.code, round: m.round, request_id: m.request_id };
+    }
     case 'ebbfall:hello': return keys === 'type,v' ? { type: 'hello' } : null;
     case 'ebbfall:plan': {
       if (keys !== 'code,type,v' && keys !== 'code,seed,type,v') return null;

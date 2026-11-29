@@ -5,6 +5,7 @@
 // Single player opens a remembered Simple duel. Customize edits a temporary board for this visit.
 // A setup link opens Simple, a challenge or plan opens its board, and a room link opens the lobby.
 // Back from the board discards its setup. New game returns to the setup that launched the game.
+import { clearSparParams, sparParams, sparSetup } from './sparring.js';
 import { initBasic } from './basic.js';
 import { takeBasicLink } from './basic-link.js';
 import { mapPreview, ready } from '../engine/index.js';
@@ -19,7 +20,7 @@ import { MAPS, DEFAULT_MAP, RANDOM_KINDS, mapName, mapNoteOf, fits, fitMap, offe
 import { PARAM, decode, encode, fromSetup, mapOf, line } from './challenge.js';
 import { PARAM as PLAN, WATCH, SEED, fromSearch, line as planLine } from './plan.js';
 import { initClaude, currentPlan, clearPlan } from './claude.js';
-import { RACES, startSetup, oneTeam, seatColor, seatName, newAi, canRemove, removeAt, sideChoices, sideColor, filled, firstEmpty, tokenEl, emptySpot, seatSheet, sheetDialog, narrow } from './seats.js';
+import { RACES, legacyRows, startSetup, oneTeam, seatColor, seatName, newAi, canRemove, removeAt, sideChoices, sideColor, filled, firstEmpty, tokenEl, emptySpot, seatSheet, sheetDialog, narrow } from './seats.js';
 
 
 /** `board`: the eight spots, null when empty, you in spot 0, the AIs in others ({ race ('random' too), side number
@@ -32,7 +33,7 @@ export const menu = { challenge: null, tutorial: false, diff: 0, seed: MAPS[DEFA
 const draw = (k) => (k === 'random' ? RACES[Math.random() < 0.5 ? 0 : 1] : k);
 /** ?seed=N in the URL plays a random-slot map of that seed, standard character: the first random slot, the hidden
  *  64x64 one, unless ?map= names another (tests use both). */
-const urlSeed = ((q) => (q.has('plan') ? null : q.get('seed')))(new URLSearchParams(location.search)); // (with a plan, the game's own seed: plan.js)
+const urlSeed = ((q) => (q.has('plan') || q.get('spar') === '1' ? null : q.get('seed')))(new URLSearchParams(location.search)); // (with a plan, the game's own seed: plan.js)
 /** ?map=N in the URL opens on map N, a hidden one too (tests use it: the 64x64 maps and the Lake are in no list). */
 const urlMap = ((q) => (/^\d{1,3}$/.test(q ?? '') && MAPS[+q] ? +q : null))(new URLSearchParams(location.search).get('map'));
 
@@ -92,7 +93,7 @@ function setBoard(board) {
 }
 /** The footer's note: the map just picked's line (the Shore's), why START GAME waits, or the challenge it plays. */
 function renderNote() {
-  const plan = currentPlan(), lines = [menu.challenge && line(menu.challenge), plan && planLine(plan.watch)].filter(Boolean);
+  const plan = currentPlan(), lines = [menu.challenge && line(menu.challenge), plan && (plan.spar ? `SPARRING · ${plan.spar.faction} vs ${plan.spar.opponent}` : planLine(plan.watch))].filter(Boolean);
   $('soloNote').textContent = mapNote || (oneTeam(menu.board) ? 'Everyone is on one side' : lines.join(' · '));
 }
 /** A spot's player as the board shows it (seats.js `tokenEl`'s view). */
@@ -208,6 +209,10 @@ export function initMenu({ onStart }) {
   initFeedbackLinks(build);
   const plan = takePlan();
   if (plan && !menu.challenge) choose(urlBoardMap);
+  if (plan?.spar) {
+    const { races, diffs } = sparSetup(plan, menu.map);
+    menu.board = legacyRows({ race: races[0], enemy: races[1], diff: diffs[1], players: 2 });
+  }
   initClaude({ plan, build }); // (a plan link, and an embedding page's channel: claude.js)
   renderMaps(); renderSeats();
   initOffline(build); // PLAY OFFLINE (offline.js)
@@ -230,8 +235,9 @@ function takeChallenge() {
  *  the parameters leave the address once read (good or not). */
 function takePlan() {
   const q = new URLSearchParams(location.search);
-  if (!q.has(PLAN)) return null;
+  if (!q.has(PLAN) && !q.has('spar')) return null;
   const p = fromSearch(location.search);
+  clearSparParams(q);
   q.delete(PLAN); q.delete(WATCH); q.delete(SEED); history.replaceState(history.state, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`);
   if (p) page('menuSolo');
   return p;
@@ -245,6 +251,7 @@ export function pendingChallenge() {
   if (!menu.challenge && !plan) return '';
   const q = new URLSearchParams(location.search); // (the address's other parameters kept: ?seed=, ?relay=)
   if (menu.challenge) q.set(PARAM, encode(menu.challenge));
+  if (plan?.spar) for (const [key,value] of Object.entries(sparParams(plan.spar))) q.set(key,value);
   if (plan) { q.set(PLAN, plan.code); if (plan.watch) q.set(WATCH, '1'); if (plan.seed !== null && plan.seed !== undefined) q.set(SEED, String(plan.seed)); }
   return `${location.origin}${location.pathname}?${q}${location.hash}`;
 }

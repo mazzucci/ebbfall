@@ -23,7 +23,8 @@ import { startTutorial, tutorialCombat, updateTutorial } from './client/tutorial
 import { groupHintGame } from './client/grouphint.js';
 import { initLeaveDialog, armLeaveGuard, disarmLeaveGuard, enterFullscreen, isFull, pageFullscreenWorks } from './client/screen.js';
 import { online, stopOnline, wantRematch, theyWant, wantLine, ifYouLeave } from './client/online.js';
-import { currentPlan, startPlan, pumpClaude, endClaude, watching, watchCapped } from './client/claude.js';
+import { sparSetup } from './client/sparring.js';
+import { sparFrame, currentPlan, startPlan, pumpClaude, endClaude, watching, watchCapped } from './client/claude.js';
 
 await engine.ready; // (the WASM: loading since src/boot.js imported the engine, alongside the art)
 
@@ -51,11 +52,14 @@ function newGame() {
   // A plan (play against Claude, claude.js): on the first AI seat against ours; watching, a duel of two AIs, the plan on
   // seat 0 (our people) against Hard (the first AI's people), nobody's orders taken.
   const plan = menu.tutorial ? null : currentPlan();
+  if (plan?.spar) Object.assign(g, sparSetup(plan, g.map));
   const races = plan?.watch ? g.races.slice(0, 2) : g.races;
   const foe = g.players > 2 ? g.ai.findIndex((a, s) => s > 0 && a && (!g.teams.length || g.teams[s] !== g.teams[0])) : 1;
-  const info = { map: { name: g.name, size: g.size }, peoples: races.map(r => FACTIONS[r]?.name ?? r) };
+  const levels = plan?.spar ? g.diffs : [2, 2];
+  const info = { map: { name: g.name, size: g.size }, mapSeed: g.seed, mapKind: g.kind, levels,
+    peoples: races.map(r => FACTIONS[r]?.name ?? r) };
   const planned = () => startPlan(plan ? (plan.watch ? 0 : foe) : null, info, !!plan);
-  if (plan?.watch) begin(() => { resetGameSeats(g.seed, 2, g.kind, g.side, races, [], [true, true], 0, g.size, [2, 2]); planned(); });
+  if (plan?.watch) begin(() => { resetGameSeats(g.seed, 2, g.kind, g.side, races, [], [true, true], 0, g.size, levels); planned(); });
   else if (g.players > 2) begin(() => { resetGameSeats(g.seed, g.diff, g.kind, g.side, g.races, g.teams, g.ai, 0, g.size, g.diffs); planned(); });
   else begin(() => { resetGame(g.seed, g.diff, g.kind, g.side, g.race, g.enemyRace, g.size); planned(); });
 }
@@ -246,7 +250,15 @@ export const game = {
 // Online, a hidden desktop tab gets no frames, so its turns run from a slow timer instead (online.js wakes the socket of
 // a page that comes back into view).
 setInterval(() => {
-  if (!document.hidden || !online.playing || !started) return;
+  if (!document.hidden || !started) return;
+  // Chromium may suspend animation frames on another batch worker's page.
+  if (!online.playing) {
+    if (running() && sparFrame()) {
+      drainEvents();
+      finishGameIfDue();
+    }
+    return;
+  }
   const waiting = online.net.pump(); // (also after the game: heartbeats, for a rematch)
   if (G.over) return;
   for (let i = 0; i < waiting && advance(); i++) online.net.ticked(); // (mirrored once, below)
@@ -256,11 +268,17 @@ initHelp(() => !!myFaction().grid); // the ? and the pause card's HOW TO PLAY (h
 
 // ---- loop ----
 let last = performance.now(), acc = 0, hudTimer = 0, ended = false, outSaid = false, drawn = -Infinity;
+function finishGameIfDue() {
+  if (started && !ended && (myGameOver() || watchCapped())) { ended = true; drainEvents(); endGame(); } // (a watched game ends at its cap too) // (once a game: `ended` resets in newGame)
+  else if (started && !ended && G.out[G.me] && !outSaid) { outSaid = true; toast('You are out: your team fights on', true, true); } // (an ally still in: watch it)
+}
 function loop(now) {
   if (probe.on) probe.lap('start', now);
   const el = Math.min(0.1, (now - last) / 1000); last = now;
   if (input.enabled()) camKeys(el);
-  if (running()) {
+  if (running() && sparFrame()) {
+    acc = 0; drainEvents();
+  } else if (running()) {
     acc += el; let n = 0;
     // Online: the relay's turns in, our orders out; behind by more than a few ticks, run faster to catch up.
     const waiting = online.playing ? online.net.pump() : 0, max = waiting > 9 ? 30 : 5;
@@ -276,8 +294,7 @@ function loop(now) {
   pumpClaude(); // (a planned game's check-ins to an embedding page: claude.js)
   // Checked every frame, not only while running: the game can end between frames too.
   if (online.playing && G.over) online.net?.pump(); // (the game is over, the room is not: still here, for a rematch)
-  if (started && !ended && (myGameOver() || watchCapped())) { ended = true; drainEvents(); endGame(); } // (a watched game ends at its cap too) // (once a game: `ended` resets in newGame)
-  else if (started && !ended && G.out[G.me] && !outSaid) { outSaid = true; toast('You are out: your team fights on', true, true); } // (an ally still in: watch it)
+  finishGameIfDue();
   updateFx(el);
   if (probe.on) probe.lap('events');
   // At most 60 frames a second (a 120 Hz phone would draw every frame twice as often for nothing: the world moves 30

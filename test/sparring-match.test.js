@@ -1,0 +1,75 @@
+// A scripted seat through the real WASM, watch scheduler, strict embed messages, receipt cache and coach log.
+// The same flow through Chromium and loopback is available with spar.mjs --stub.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import * as wasm from '../src/engine/pkg/endfall_sim.js';
+import * as E from '../src/engine/core.js';
+import { watchDecisions } from '../src/client/spar-watch.js';
+import { readMessage } from '../src/client/embed.js';
+import { SparSeat } from '../claude/challenge/spar/orders.mjs';
+import { MatchTrace, batchSummary } from '../claude/challenge/spar/trace.mjs';
+
+test('scripted seat completes a capped match, writes coach evidence and replays to the recorded hash', async t => {
+  wasm.initSync({ module:readFileSync(new URL('../src/engine/pkg/endfall_sim_bg.wasm',import.meta.url)) });
+  const dir = mkdtempSync(join(tmpdir(),'spar-trace-'));
+  t.after(() => rmSync(dir,{ recursive:true }));
+  const config = { match_id:'script', as:'expedition', vs:'easy', decision:2, deadline:10, cap:5, seed:12 };
+  const trace = new MatchTrace(config);
+  const polls = new Set();
+  let cursor = 0;
+  const seat = new SparSeat(config.match_id, ({ send }) => { clock.order(readMessage({ ...send,v:1 })); return 1; }, (k,m) => trace.event(k,m));
+  const post = (type,m) => {
+    const msg = { ...m,type:'ebbfall:'+type };
+    seat.game(msg);
+    for (const wake of polls) wake();
+    trace.event('game',msg);
+  };
+  E.resetGameSeats(1291,2,0,0,['vael','humans'],[],[true,true],0,96,[2,0]);
+  assert.equal(E.setGameSeed(config.seed),null);
+  assert.equal(E.setPlan(0,'1'),null);
+  E.watch();
+  E.recordCheckIns(0);
+  post('ready',{ build:'local-test' });
+  post('start',{ map:{ name:'Dust Quarter',size:96 }, map_seed:1291,map_kind:0,seed:config.seed,peoples:E.G.factions,
+    levels:[E.diffOf(0),E.diffOf(1)],plan:E.planCode(0),adjusted:[] });
+  const clock = watchDecisions(config,0,post);
+  for (let frame=0;E.G.tick < 150;frame++) {
+    assert.ok(frame < 100);
+    clock.frame();
+    if (seat.phase !== 'decision') continue;
+    const update = await seat.tool({ tool:'wait_for_update', after_cursor:cursor, timeout_s:0 },polls);
+    cursor = update.cursor;
+    assert.equal(update.kind,'decision');
+    const { round,digest } = await seat.tool({ tool:'read_state',match_id:'script' },polls);
+    assert.deepEqual(digest,update.digest);
+    const order = { match_id:'script',round,request_id:'r'+round,fields:round === 1 ? '1.w99' : '',intents:round === 2 ? ['mass'] : [],reason:'Build a larger force.' };
+    const receipt = await seat.tool({ tool:'submit_order',...order },polls);
+    assert.equal(receipt.applied_tick,E.G.tick);
+    assert.deepEqual(await seat.tool({ tool:'submit_order',...order },polls),receipt);
+  }
+  post('end',{ result:'timeout',tick:E.G.tick,state_hash:E.stateHash(),digest:E.decisionDigest() });
+  const end = await seat.tool({ tool:'wait_for_update',after_cursor:cursor,timeout_s:0 },polls);
+  assert.deepEqual(end, { ok:true,cursor:4,kind:'end',match_id:'script',tick:150,result:'timeout' });
+  trace.save(dir);
+  const [match,...rounds] = readFileSync(join(dir,'script.jsonl'),'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.deepEqual(match.levels,[2,0]);
+  assert.equal(match.opening_plan,'1.w20');
+  assert.equal(match.terminal_tick,150);
+  assert.deepEqual(rounds.map(d => d.observed_tick),[0,60,120]);
+  assert.deepEqual(rounds.map(d => d.digest.since_last.from),['0:00','0:00','0:02']);
+  assert.equal(match.terminal_digest.since_last.from,'0:04');
+  assert.ok(rounds[0].adjusted.length);
+  for (const d of rounds) {
+    assert.equal(d.attempts.length,1); assert.equal(d.status,'accepted');
+    assert.equal(d.trace_id,match.trace_id); assert.equal(d.parent_span_id,match.span_id);
+    assert.match(d.span_id,/^[a-f0-9]{16}$/); assert.ok(d.latency_ms >= 0);
+  }
+  assert.match(readFileSync(join(dir,'script.md'),'utf8'),/Build a larger force/);
+  assert.deepEqual(batchSummary([trace]),{ wins:0,losses:0,timeouts:1,failures:0,missed_decisions:0,mean_length_seconds:5 });
+  assert.equal(E.startReplay(),true);
+  while (E.G.tick < match.terminal_tick) E.step();
+  assert.equal(E.stateHash(),match.state_hash);
+});

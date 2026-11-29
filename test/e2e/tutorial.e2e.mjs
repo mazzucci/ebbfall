@@ -1,0 +1,127 @@
+// Both devices play from the landing page with the normal camera, starting bank and Easy opponent.
+import { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { DESKTOP, PHONE, newGame, start, stop, test } from './harness.mjs';
+
+before(start);
+after(stop);
+
+for (const [name, device] of [['desktop', DESKTOP], ['landscape phone', PHONE]]) {
+  test(`${name}: play all six Expedition tutorial steps through the UI`, async () => {
+    const d = await newGame(device, 0, 999, { tutorial: true, nativeView: true });
+    try {
+      const { page } = d;
+      const press = (button) => button[d.touch ? 'tap' : 'click']();
+      const point = (x, y) => d.touch ? d.tapAt(x, y) : page.mouse.click(x, y);
+      const step = (n, words) => page.locator('#tut').filter({ hasText: words })
+        .filter({ hasText: `${n}/6` }).waitFor();
+      const pulse = (id) => page.locator(`#cmd button.pulse[data-id="${id}"]`);
+      const clickMap = async (x, y) => point(...await d.screen(x, y, false));
+      const clickMinimap = async (x, y) => {
+        const mm = await page.locator('#minimap').boundingBox();
+        await point(mm.x + x / (64 * 32) * mm.width, mm.y + y / (64 * 32) * mm.height);
+      };
+      const selectBot = async () => {
+        for (let i = 0; i < 8; i++) {
+          await d.skipUntil(() => endfall.G.units.some(u => u.team === 0 && u.d.worker && !u.inside &&
+            (u.task.t === 'idle' || u.task.phase === 'return')), null, { seconds: 20, step: 0.25 });
+          const bot = await d.eval(() => {
+            const bots = endfall.G.units.filter(u => u.team === 0 && u.d.worker && !u.inside);
+            const u = bots.find(u => u.task.t === 'idle') ?? bots.find(u => u.task.phase === 'return') ?? bots[0];
+            return u && [u.x, u.y - Math.min(14, endfall.unitTop(u.type) / 2)];
+          });
+          if (bot) await clickMap(...bot);
+          if ((await d.selection()).some(u => u.type === 'lumen')) return;
+          await d.skip(0.3);
+        }
+        assert.fail('Could not select a Bot by the home mine');
+      };
+      const building = async (kind) => {
+        await clickMinimap((hq.x + node.x) / 2, (hq.y + node.y) / 2);
+        await selectBot();
+        await press(pulse('build'));
+        await press(pulse('b_' + kind));
+        const spot = await d.findSpot(kind, { tx: hq.tx - 2, ty: hq.ty + 1 });
+        assert.ok(spot, `space for ${kind}`);
+        const { w, h } = await d.eval(k => endfall.engine.BUILDINGS[k], kind);
+        const x = (spot.tx + w / 2) * 32, y = (spot.ty + h / 2) * 32;
+        await clickMinimap(x, y);
+        await clickMap(x, y);
+        assert.ok(await d.skipUntil(k => endfall.G.bldgs.some(b => b.team === 0 && b.type === k && b.done), kind), `${kind} completed`);
+        return { x, y };
+      };
+
+      await step(1, 'train a Bot');
+      assert.deepEqual(await d.eval(() => [endfall.G.factions, endfall.engine.diffOf(1), endfall.G.seed, endfall.G.mapKind, endfall.engine.MW]), [['vael', 'humans'], 0, 4242, 0, 64]);
+      const s = await d.state(), hq = s.bldgs.find(b => b.type === 'conflux');
+      const node = s.nodes.sort((a, b) => Math.hypot(a.x - hq.x, a.y - hq.y) - Math.hypot(b.x - hq.x, b.y - hq.y))[0];
+      await clickMap(hq.x, hq.y - 24);
+      await press(pulse('t_lumen'));
+      await d.skip(22);
+      await step(2, 'collect energy');
+
+      // The rally and the starting miners earn energy on their own. This step needs a player's order.
+      const before = Number(await page.locator('#rShard').innerText());
+      await d.skip(20);
+      await page.waitForFunction(n => Number(document.getElementById('rShard').textContent) > n, before);
+      await step(2, 'collect energy');
+      await clickMinimap((hq.x + node.x) / 2, (hq.y + node.y) / 2);
+      await selectBot();
+      await pulse('gather').waitFor();
+      if (d.touch) await press(pulse('gather'));
+      await page.locator('#resShard.pulse').waitFor();
+      const bank = Number(await page.locator('#rShard').innerText());
+      const minePoint = await d.screen(node.x - 18, node.y - 25, false);
+      if (d.touch) await point(...minePoint);
+      else await page.mouse.click(...minePoint, { button: 'right' });
+      await d.skip(15);
+      await step(3, 'build a Recruiting post');
+      assert.ok(Number(await page.locator('#rShard').innerText()) > bank);
+      assert.ok(await d.skipUntil(() => endfall.G.res[0][0] >= 150));
+
+      const post = await building('siphon');
+      await step(4, 'Train a Sellsword');
+      assert.ok(await d.skipUntil(() => endfall.G.res[0][0] >= 100));
+      await clickMinimap(post.x, post.y); // (the camera onto the post first: a phone's view may have left it)
+      await clickMap(post.x + 26, post.y + 4); // (its lower right: a Bot may stand on its middle, and a phone's finger picks the Bot)
+      await press(pulse('t_prism'));
+      await d.skip(28);
+      await step(5, 'Build a Substation');
+      await page.locator('#resSup.pulse').waitFor();
+      const [used, cap] = (await page.locator('#rSupply').innerText()).split('/').map(Number);
+      assert.ok(used < cap, 'the lesson starts with grid places still free');
+      assert.ok(await d.skipUntil(() => endfall.G.res[0][0] >= 100));
+      await building('substation');
+      await step(6, 'Attack the Kingdom');
+      assert.equal(await page.locator('#rSupply').innerText(), `${used}/${cap + 10}`);
+
+      const castle = s.bldgs.find(b => b.team === 1 && b.type === 'core');
+      await press(page.locator('#btnArmy.pulse'));
+      await press(pulse('attack'));
+      await clickMinimap(castle.x, castle.y);
+      assert.ok(await d.eval(() => endfall.G.units.some(u =>
+        u.team === 0 && u.type === 'prism' && u.task.t === 'amove')), 'the Sellsword received the attack-move');
+      await d.skip(3);
+      await step(6, 'Attack the Kingdom');
+
+      // On this walk the Sellsword is our only attacker. Stop on the first tick an enemy takes damage.
+      assert.ok(await d.skipUntil(() => {
+        const { units, bldgs, stats } = endfall.G;
+        return stats[0].killed + stats[0].razed > 0 ||
+          [...units, ...bldgs].some(e => e.team === 1 && e.flash > 0 && e.hp < e.maxhp);
+      }, null, { seconds: 45, step: 1 / 30 }), 'the Sellsword landed a hit on the way into the Kingdom base');
+      await page.locator('#tut').waitFor({ state: 'hidden' });
+      assert.ok(await page.locator('#end').isHidden(), 'play continues after the skirmish');
+      assert.equal(await page.locator('.pulse').count(), 0);
+      const replayMatches = await d.eval(() => {
+        const { engine, G } = endfall;
+        const tick = G.tick, hash = engine.stateHash();
+        if (!engine.startReplay() || engine.replayEnd() !== tick) return false;
+        for (let i = 0; i < tick; i++) engine.advance();
+        return engine.stateHash() === hash;
+      });
+      assert.ok(replayMatches, 'the tutorial replay reproduces the full game through the fight');
+      assert.deepEqual(d.errors, []);
+    } finally { await d.close(); }
+  });
+}

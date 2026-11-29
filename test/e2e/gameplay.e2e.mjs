@@ -32,22 +32,6 @@ async function buildAndFinish(d, hotkey, type, harvesterIndex = 0, { hq = 'core'
   return b;
 }
 
-/** Send every idle worker of ours to the home mine through the UI (a new worker, or a builder by what it built, waits
- *  for an order: Stelian, Nov 12): each selected by a tap or click, then the mine tapped (phone) or right-clicked. */
-async function sendIdleToMine(d) {
-  const s = await d.state(), core = coreOf(s);
-  const node = s.nodes.filter(n => n.type === 'mine').sort((a, b) => Math.hypot(a.x - core.x, a.y - core.y) - Math.hypot(b.x - core.x, b.y - core.y))[0];
-  for (let i = 0; i < 12; i++) {
-    const id = await d.eval(() => endfall.G.units.find(u => u.team === endfall.G.me && u.d.worker && u.task.t === 'idle')?.id);
-    if (id == null) return;
-    await d.clickEntity(id);
-    if (!(await d.selection()).some(e => e.id === id)) continue; // (slipped from under the tap: tried again)
-    if (d.touch) await d.clickWorld(node.x, node.y); else await d.rightClickWorld(node.x, node.y);
-    await d.key('Escape');
-  }
-  assert.equal(await d.eval(() => endfall.G.units.filter(u => u.team === endfall.G.me && u.d.worker && u.task.t === 'idle').length), 0, 'no worker left idle');
-}
-
 /** The 128x128 maps the menus offer (src/client/maps.js), as their buttons read. */
 
 test('a depot built through the UI finishes and raises supply', { engines: true }, async () => {
@@ -767,7 +751,7 @@ for (const [w, h, insets] of [[1180, 820, { bottom: 20 }], [820, 1180, { top: 24
         }, [cx, cy]);
         assert.equal(b.on, 'game', `${where}: the Balloon is not under a bar or a panel: ${JSON.stringify(b)}`);
         // (a tap the slow software-rendered page takes late can read as a finger held on the map, a box that takes
-        // nothing: tapped again, up to three times, as sendIdleToMine does)
+        // nothing: tapped again, up to three times)
         for (let k = 0; k < 3 && (await d.selection()).map(e => e.id).join() !== String(b.id); k++) await d.tapAt(b.sx, b.sy);
         assert.deepEqual((await d.selection()).map(e => e.id), [b.id], `${where}: the Balloon selected with a tap`);
       }
@@ -1423,7 +1407,7 @@ test('one menu for everyone: SINGLE PLAYER and MULTIPLAYER big, TUTORIAL small b
       // A first visit: nothing stored.
       assert.deepEqual(await page.evaluate(() => [localStorage.getItem('endfall.games'), localStorage.getItem('endfall.record')]), [null, null], 'a first visit');
       await laidOut('a first visit');
-      assert.equal(await page.locator('#btnTutorial').getAttribute('title'), 'A guided game on Easy: a short checklist shows you the way');
+      assert.equal(await page.locator('#btnTutorial').getAttribute('title'), 'Learn the Expedition in six steps against the Kingdom on Easy');
       // The footer's words read over the field: a backing behind them.
       assert.notEqual(await page.locator('#menuFoot').evaluate(e => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)', `${what}: the footer has a backing`);
       // TUTORIAL is on the first page only.
@@ -1433,7 +1417,7 @@ test('one menu for everyone: SINGLE PLAYER and MULTIPLAYER big, TUTORIAL small b
       // It starts the guided game, on Easy.
       await press('#btnTutorial');
       await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
-      assert.match(await page.locator('#tut').textContent(), /1\/[78]/, `${what}: the guided game`);
+      assert.match(await page.locator('#tut').textContent(), /1\/6/, `${what}: the guided game`);
       assert.equal(await page.evaluate(() => endfall.G.diff), 0, 'on Easy');
       // Left unfinished (the page closed and opened again): the same menu.
       await page.reload({ waitUntil: 'networkidle' }); await page.waitForFunction(() => !!window.endfall);
@@ -3256,154 +3240,7 @@ test('phone: six types fit whole in the console (the words line gives its room t
   } finally { await d.close(); }
 });
 
-test('phone: the tutorial guides step by step, pulsing the button it wants (the army selected as one: SELECT and ARMY), and holds the first wave', { chromium: CDP_TOUCH }, async () => {
-  const d = await newGame(PHONE, 0, 4242, { tutorial: true });
-  try {
-    assert.equal(await d.eval(() => endfall.G.diff), 0, 'Easy');
-    await d.hudText('#tut', /1\/8/);
-    assert.match(await d.page.locator('#tut').textContent(), /train a Villager, and another once you have 50 gold again: they go to the gold mine by themselves/);
-    // Step 1: the Core, then Villager twice (the button pulses).
-    await d.grant(1000, 0);
-    const s = await d.state(), core = coreOf(s);
-    await d.clickEntity(core.id);
-    await d.page.waitForTimeout(300);
-    assert.equal(await d.page.locator('#cmd button.pulse').getAttribute('data-id'), 't_harvester', 'the Villager button pulses');
-    await d.pressCard('Villager'); await d.pressCard('Villager');
-    await d.skip(30); // (two Villagers, 13.5 s each)
-    await d.hudText('#tut', /2\/8/);
-    // The new Villagers went mining by themselves (the Castle's rally point is on its nearest mine): none waits.
-    assert.equal(await d.eval(() => endfall.G.units.filter(u => u.team === 0 && u.d.worker && u.task.t === 'idle').length), 0, 'no Villager idle');
-    // Step 2: a Villager, Build: the Build button pulses; a Barracks, then its builder back on the mine, end the step.
-    // A Villager (one on the move can slip from under the tap: tried again; one inside the mine is waited for).
-    for (let i = 0; i < 8 && !(await d.selection()).some(e => e.type === 'harvester'); i++) {
-      const id = await d.eval(() => endfall.G.units.find(u => u.team === 0 && u.d.worker).id);
-      await d.clickEntity(id);
-    }
-    assert.ok((await d.selection()).some(e => e.type === 'harvester'), 'a Villager selected');
-    const h = (await d.selection()).find(e => e.type === 'harvester');
-    await d.page.waitForTimeout(300);
-    assert.equal(await d.page.locator('#cmd button.pulse').first().getAttribute('data-id'), 'build');
-    const spot = await d.findSpot('barracks', { tx: core.tx + 5, ty: core.ty });
-    await d.buildWithUI('c', 'barracks', spot.tx, spot.ty, h.id);
-    await until(d, async () => (await d.state()).bldgs.some(b => b.team === 0 && b.type === 'barracks' && b.done), { seconds: 90, what: 'the Barracks' });
-    await d.page.waitForTimeout(1000);
-    assert.match(await d.page.locator('#tut').textContent(), /Your Villager waits by the Barracks: select it, tap Mine, then the gold mine.*2\/8/, 'its builder waits by it: the step goes on, saying how to send it back');
-    const idle = await d.eval(() => endfall.G.units.find(u => u.team === 0 && u.d.worker && u.task.t === 'idle').id);
-    await d.clickEntity(idle);
-    await d.page.waitForTimeout(300);
-    assert.equal(await d.page.locator('#cmd button.pulse').getAttribute('data-id'), 'gather', 'the Mine button pulses');
-    await d.key('Escape');
-    await sendIdleToMine(d);
-    await d.hudText('#tut', /3\/8/);
-    assert.match(await d.page.locator('#tut').textContent(), /Train 6 Guards and 2 Archers at the Barracks/, 'then the army');
-    // Step 3: the army (spawned: the training is another test's), out of the way mid-map.
-    await d.eval(() => { const c = 32 * 32; for (let i = 0; i < 6; i++) endfall.engine.debugSpawn(0, 'trooper', c, c); for (let i = 0; i < 2; i++) endfall.engine.debugSpawn(0, 'lancer', c, c); });
-    // Step 4 (a touch screen's): the army selected as one, SELECT and ARMY pulsing; ARMY ends it.
-    await d.hudText('#tut', /4\/8/);
-    assert.match(await d.page.locator('#tut').textContent(), /Select your army at once: hold a finger on the ground, then drag a box over it, or tap ARMY/, 'then the army as one');
-    await d.page.waitForTimeout(300);
-    for (const id of ['#btnBox', '#btnArmy']) assert.match(await d.page.locator(id).getAttribute('class'), /\bpulse\b/, `${id} pulses`);
-    await d.page.locator('#btnArmy').tap();
-    assert.equal((await d.selection()).length, 8, 'ARMY selects the eight');
-    await d.hudText('#tut', /5\/8/);
-    assert.match(await d.page.locator('#tut').textContent(), /Build a Market in your base: it earns gold by itself/, 'then a Market (it needs the Barracks)');
-    // The opponent waits: by 5:30, with the Market not built, none of its fighters has crossed to our half.
-    await d.skip(Math.max(0, 330 - await d.eval(() => endfall.G.time)));
-    assert.equal(await d.eval(() => { const me = endfall.G.bldgs.find(b => b.team === 0 && b.d.hq), foe = endfall.G.bldgs.find(b => b.team === 1 && b.d.hq); return endfall.G.units.filter(u => u.team === 1 && !u.d.worker && Math.hypot(u.x - me.x, u.y - me.y) < Math.hypot(u.x - foe.x, u.y - foe.y)).length; }), 0, 'no attack yet');
-    assert.deepEqual(d.errors, []);
-  } finally { await d.close(); }
-});
-
-/** The guided game on a desktop at its army step, the opponent off: two Villagers spawned and sent to the mine, the
- *  Barracks through the UI, its builder back on the mine. `step(n)`: wait for step n of 7. */
-async function guidedToArmyStep() {
-  const d = await newGame(DESKTOP, 0, 4242, { tutorial: true, ai: false });
-  // (the checklist moves on in the HUD's tick, in real time: a slow software-WebGL frame may hold it a while)
-  const step = (n) => d.page.locator('#tut').filter({ hasText: new RegExp(`${n}/7`) }).waitFor({ timeout: 30000 });
-  await step(1);
-  await d.grant(3000, 0);
-  const core = coreOf(await d.state());
-  await d.eval(([x, y]) => { endfall.engine.debugSpawn(0, 'harvester', x, y); endfall.engine.debugSpawn(0, 'harvester', x, y); }, [core.x, core.y + 80]);
-  await d.skip(1);
-  await step(2);
-  await sendIdleToMine(d); // (spawned, not trained: they wait)
-  const rax = await buildAndFinish(d, 'c', 'barracks', 2);
-  await sendIdleToMine(d); // (its builder, waiting by it)
-  await step(3);
-  return { d, step, rax };
-}
-/** The command card's pulsing buttons, by id, once the checklist has looked (its tick is the HUD's, in real time). */
-async function pulsing(d, want) {
-  const read = () => d.page.$$eval('#cmd button.pulse', bs => bs.map(b => b.dataset.id));
-  for (let i = 0; i < 40 && JSON.stringify(await read()) !== JSON.stringify(want); i++) await d.page.waitForTimeout(250);
-  return read();
-}
-
-test('the tutorial\'s army step: the Guard button pulses until the sixth Guard is ordered, then the Archer button, then neither; trained, the step is done', async () => {
-  const { d, step, rax } = await guidedToArmyStep();
-  try {
-    assert.match(await d.page.locator('#tut').textContent(), /Train 6 Guards and 2 Archers at the Barracks/);
-    await d.clickEntity(rax.id);
-    assert.deepEqual(await pulsing(d, ['t_trooper']), ['t_trooper'], 'Guards first: the Guard button alone');
-    // Five Guards fill the Barracks' queue: still the Guard button. One trained, the sixth ordered: the Archer button.
-    for (let i = 0; i < 5; i++) await d.pressCard('Guard');
-    assert.deepEqual((await d.state()).bldgs.find(b => b.id === rax.id).queue, Array(5).fill('trooper'), 'five ordered');
-    await d.page.waitForTimeout(600);
-    assert.deepEqual(await pulsing(d, ['t_trooper']), ['t_trooper'], 'five of six: still Guards');
-    assert.ok(await d.skipUntil(() => endfall.G.units.filter(u => u.team === 0 && u.type === 'trooper').length >= 1, null, { seconds: 40 }), 'the first Guard out');
-    await d.pressCard('Guard');
-    assert.deepEqual(await pulsing(d, ['t_lancer']), ['t_lancer'], 'the sixth Guard ordered (one out, five in training): the pulse moves to Archers');
-    assert.match(await d.page.locator('#tut').textContent(), /3\/7/, 'the step goes on until they stand');
-    // Both Archers ordered (the queue takes one more with each Guard out): nothing left to order, nothing pulses.
-    for (let n = 1; n <= 2; n++) {
-      assert.ok(await d.skipUntil((id) => endfall.G.bldgs.find(b => b.id === id).queue.length < 5, rax.id, { seconds: 40 }), 'room in the queue');
-      await d.pressCard('Archer');
-      assert.equal((await d.state()).bldgs.find(b => b.id === rax.id).queue.filter(k => k === 'lancer').length + mine(await d.state(), 'lancer').length, n, `Archer ${n} ordered`);
-    }
-    assert.deepEqual(await pulsing(d, []), [], 'all ordered: no button pulses');
-    // Trained: six Guards and two Archers, and the step is done (the Market next, on a desktop).
-    assert.ok(await d.skipUntil(() => endfall.G.units.filter(u => u.team === 0 && u.type === 'trooper').length >= 6 && endfall.G.units.filter(u => u.team === 0 && u.type === 'lancer').length >= 2, null, { seconds: 200 }), 'the army trained');
-    await step(4);
-    assert.deepEqual([mine(await d.state(), 'trooper').length, mine(await d.state(), 'lancer').length], [6, 2], 'exactly what the step asked for');
-    assert.deepEqual(d.errors, []);
-  } finally { await d.close(); }
-});
-
-test('the tutorial\'s army step with no population left: too few fighters, it asks for a Cottage (Build pulses) and goes back to the army once there is room; fighters enough without the Archers, it moves on', async () => {
-  const { d, step, rax } = await guidedToArmyStep();
-  try {
-    // The population full of Villagers (trained on and on): 20 of 20, no fighter yet.
-    const core = coreOf(await d.state());
-    const free = await d.eval(() => endfall.G.sup[0][1] - endfall.G.sup[0][0]);
-    await d.eval(([x, y, n]) => { for (let i = 0; i < n; i++) endfall.engine.debugSpawn(0, 'harvester', x, y); }, [core.x, core.y + 110, free]);
-    await d.skip(0.5);
-    assert.deepEqual(await d.eval(() => endfall.G.sup[0].slice()), [20, 20], 'the Castle\'s population, full');
-    await d.page.locator('#tut').filter({ hasText: 'Your population is full: select a Villager and Build a Cottage, then train 6 Guards and 2 Archers' }).waitFor({ timeout: 30000 });
-    assert.match(await d.page.locator('#tut').textContent(), /3\/7/, 'the same step, its other line');
-    await d.clickEntity(rax.id);
-    await d.page.waitForTimeout(800);
-    assert.deepEqual(await pulsing(d, []), [], 'the Barracks: no button pulses (nothing can be trained)');
-    // A Villager: Build pulses; the Cottage built, the step asks for the army again and Guard pulses.
-    const worker = await d.eval(() => endfall.G.units.find(u => u.team === 0 && u.d.worker && u.task.t === 'idle').id);
-    await d.clickEntity(worker);
-    assert.deepEqual(await pulsing(d, ['build']), ['build'], 'a Villager selected: Build pulses');
-    await d.key('Escape');
-    await buildAndFinish(d, 'w', 'depot', 0);
-    await d.page.locator('#tut').filter({ hasText: 'Train 6 Guards and 2 Archers at the Barracks' }).waitFor({ timeout: 30000 });
-    await d.clickEntity(rax.id);
-    assert.deepEqual(await pulsing(d, ['t_trooper']), ['t_trooper'], 'room again: the Guard button');
-    // Guards trained on past the six until the population is full again, no Archer: an army already (eight fighters
-    // and more), the step does not wait for Archers that cannot be trained.
-    const room = await d.eval(() => endfall.G.sup[0][1] - endfall.G.sup[0][0]);
-    assert.ok(room >= 8, `room for eight (${room})`);
-    await d.eval(([n]) => { const c = 32 * 32; for (let i = 0; i < n; i++) endfall.engine.debugSpawn(0, 'trooper', c, c); }, [room]);
-    await step(4);
-    assert.equal(mine(await d.state(), 'lancer').length, 0, 'no Archer, and the guide moved on');
-    assert.deepEqual(d.errors, []);
-  } finally { await d.close(); }
-});
-
-test('phone on its side: the tutorial\'s step card is a narrow column in the corner, clear of the Castle the game starts over; no ground past the map\'s edge on the first screen', async () => {
+test('phone on its side: the tutorial\'s step card is a narrow column in the corner, clear of the Data center the game starts over; no ground past the map\'s edge on the first screen', async () => {
   for (const device of [PHONE, { ...PHONE, viewport: { width: 667, height: 375 } }]) {
     const ctx = await browserContext(device), page = await ctx.newPage(), errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -3412,93 +3249,24 @@ test('phone on its side: the tutorial\'s step card is a narrow column in the cor
       await page.waitForFunction(() => !!window.endfall);
       await page.locator('#btnTutorial').tap();
       await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
-      await page.locator('#tut').filter({ hasText: /1\/[78]/ }).waitFor({ timeout: 30000 });
-      // The view the game starts on, once the Castle is drawn.
+      await page.locator('#tut').filter({ hasText: /1\/6/ }).waitFor({ timeout: 30000 });
+      // The view the game starts on, once the Data center is drawn.
       await page.waitForFunction(() => endfall.bldgArtTop(endfall.G.bldgs.find(b => b.team === endfall.G.me && b.d.hq).id) !== null, null, { timeout: 30000 });
       const got = await page.evaluate(() => {
         const b = endfall.G.bldgs.find(x => x.team === endfall.G.me && x.d.hq), c = endfall.cam, v = endfall.view, cv = document.getElementById('game').getBoundingClientRect(), t = document.getElementById('tut').getBoundingClientRect();
         const sx = (x) => cv.left + (x - c.x) * c.zoom, sy = (y) => cv.top + (y - c.y) * c.zoom;
-        return { card: [t.left, t.top, t.right, t.bottom].map(Math.round), castle: [sx(b.x - b.w * 16 - 8), sy(endfall.bldgArtTop(b.id)), sx(b.x + b.w * 16 + 8), sy(b.y + b.h * 16)].map(Math.round), vw: innerWidth, cam: [c.x, c.y, c.zoom], seen: [v.w / c.zoom, v.h / c.zoom], map: endfall.engine.MW * 32 };
+        return { card: [t.left, t.top, t.right, t.bottom].map(Math.round), hq: [sx(b.x - b.w * 16 - 8), sy(endfall.bldgArtTop(b.id)), sx(b.x + b.w * 16 + 8), sy(b.y + b.h * 16)].map(Math.round), vw: innerWidth, cam: [c.x, c.y, c.zoom], seen: [v.w / c.zoom, v.h / c.zoom], map: endfall.engine.MW * 32 };
       });
-      const { card, castle } = got, what = `${device.viewport.width}x${device.viewport.height}: ${JSON.stringify(got)}`;
-      assert.ok(card[2] <= castle[0] || card[3] <= castle[1], `the card is left of the Castle or above its top: ${what}`);
+      const { card, hq } = got, what = `${device.viewport.width}x${device.viewport.height}: ${JSON.stringify(got)}`;
+      assert.ok(card[2] <= hq[0] || card[3] <= hq[1], `the card is left of the Data center or above its top: ${what}`);
       assert.ok(card[2] - card[0] <= got.vw * 0.31 + 1 && card[2] - card[0] <= 270, `a narrow column: ${what}`);
       assert.ok(await page.locator('#tut .t').evaluate(e => e.scrollWidth <= e.clientWidth + 1 && parseFloat(getComputedStyle(e).fontSize) >= 12), 'its line whole, 12 px');
       // The first screen is the map: the base sits by its right edge, and the view stops there (no dark strip past it).
       assert.ok(got.cam[2] === 1 && got.cam[0] >= 0 && got.cam[0] + got.seen[0] <= got.map + 0.5 && got.cam[1] >= 0, `nothing past the map's edges at the sides or the top: ${what}`);
-      assert.ok(castle[0] > 0 && castle[2] < got.vw && castle[1] > 0, `the Castle whole on screen: ${what}`);
+      assert.ok(hq[0] > 0 && hq[2] < got.vw && hq[1] > 0, `the Data center whole on screen: ${what}`);
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   }
-});
-
-test('the tutorial\'s "hold your base" lasts while an enemy army is at the base, past its 150 s, and ends once it is gone; then train more and attack', async () => {
-  const d = await newGame(DESKTOP, 0, 4242, { tutorial: true, ai: false });
-  // (the checklist moves on in the HUD's tick, in real time: a slow software-WebGL frame may hold it a while)
-  const step = (n) => d.page.locator('#tut').filter({ hasText: new RegExp(`${n}/7`) }).waitFor({ timeout: 30000 });
-  try {
-    await step(1);
-    await d.grant(3000, 0);
-    let s = await d.state();
-    const core = coreOf(s);
-    // The scene up to the step: two workers spawned, the Barracks through the UI, the army spawned, the Market
-    // through the UI.
-    await d.eval(([x, y]) => { endfall.engine.debugSpawn(0, 'harvester', x, y); endfall.engine.debugSpawn(0, 'harvester', x, y); }, [core.x, core.y + 80]);
-    await d.skip(1);
-    await step(2);
-    await sendIdleToMine(d); // (spawned, not trained: they wait)
-    await buildAndFinish(d, 'c', 'barracks', 2);
-    await sendIdleToMine(d); // (its builder, waiting by it)
-    await step(3);
-    // The guide's army, spawned out of the way (mid-map: it must not meet the enemy below), makes the step.
-    await d.eval(() => { const c = 32 * 32; for (let i = 0; i < 6; i++) endfall.engine.debugSpawn(0, 'trooper', c, c); for (let i = 0; i < 2; i++) endfall.engine.debugSpawn(0, 'lancer', c, c); });
-    await step(4);
-    await buildAndFinish(d, 'x', 'extractor', 1);
-    await step(5);
-    assert.match(await d.page.locator('#tut').textContent(), /hold your base.*5\/7/);
-    // Three enemy Guards at the base (within 12 tiles of a building of ours) but beyond what they or we would pick a
-    // fight with (nearer 12 tiles of a building's middle, past 8.2 of its footprint's edge: an idle Guard looks 7.65 out
-    // from its own spot to a building's edge): they stand there.
-    const at = await d.eval(() => {
-      const G = endfall.G, mineB = G.bldgs.filter(b => b.team === 0), core = mineB.find(b => b.d.hq);
-      const near = (x, y, xs) => Math.min(...xs.map(e => Math.hypot(e.x - x, e.y - y))) / 32;
-      const others = [...G.units.filter(u => u.team === 0 && u.d.worker), ...endfall.map.nodes];
-      let best = null;
-      for (let r = 6; r <= 14; r += 0.5) for (let a = 0; a < 48; a++) {
-        const x = core.x + Math.cos(a / 48 * 6.283) * r * 32, y = core.y + Math.sin(a / 48 * 6.283) * r * 32;
-        const tx = Math.floor(x / 32), ty = Math.floor(y / 32), b = near(x, y, mineB), o = near(x, y, others);
-        const edge = Math.min(...mineB.map(e => Math.hypot(Math.max(e.tx * 32 - x, 0, x - (e.tx + e.w) * 32), Math.max(e.ty * 32 - y, 0, y - (e.ty + e.h) * 32)))) / 32;
-        // (on the map: off it, a spawn is clamped back onto it, nearer the base than chosen)
-        const inMap = tx >= 2 && ty >= 2 && tx < endfall.engine.MW - 2 && ty < endfall.engine.MH - 2;
-        const open = inMap && [-1, 0, 1].every(dy => [-1, 0, 1].every(dx => { const i = (ty + dy) * endfall.engine.MW + tx + dx; return !endfall.map.rock[i] && !endfall.map.occ[i]; }));
-        if (b > 11.5 || edge < 8.2 || !open) continue;
-        if (!best || o > best.o) best = { x, y, o };
-      }
-      for (let i = 0; i < 3; i++) endfall.engine.debugSpawn(1, 'trooper', best.x, best.y);
-      return best;
-    });
-    assert.ok(at && at.o > 9, `a spot at the base out of everyone's way (${JSON.stringify(at)})`);
-    const foesAtBase = () => endfall.G.units.filter(u => u.team === 1 && !u.d.worker && endfall.G.bldgs.some(b => b.team === 0 && Math.hypot(u.x - b.x, u.y - b.y) < 12 * 32)).length;
-    await d.skip(160);
-    await d.page.waitForTimeout(1500); // (a few of the HUD's ticks: the checklist has looked)
-    assert.equal(await d.eval(foesAtBase), 3, 'they are still at the base');
-    assert.match(await d.page.locator('#tut').textContent(), /5\/7/, 'the step goes on past its 150 s while they are there');
-    // Gone (a strike force spawned on them), the step ends.
-    await d.eval(([x, y]) => { for (let i = 0; i < 10; i++) endfall.engine.debugSpawn(0, 'trooper', x, y); }, [at.x, at.y]);
-    assert.ok(await d.skipUntil(() => endfall.G.units.filter(u => u.team === 1 && !u.d.worker && endfall.G.bldgs.some(b => b.team === 0 && Math.hypot(u.x - b.x, u.y - b.y) < 12 * 32)).length === 0, null, { seconds: 60 }), 'the enemy at the base destroyed'); // (foesAtBase, inline: no eval in the page under the site's CSP)
-    await d.skip(1);
-    // Then population, where it runs out: the Castle's 20 hold the guide's six workers and eight soldiers, not the
-    // army of 15 the last step asks for.
-    await step(6);
-    assert.match(await d.page.locator('#tut').textContent(), /The army of 15 needs more population: select a Villager and Build a Cottage/);
-    await buildAndFinish(d, 'w', 'depot');
-    await step(7);
-    assert.match(await d.page.locator('#tut').textContent(), /Spend your gold on Guards \(an army of 15\), then select it \(ARMY or Q\) and Attack their base/);
-    // Eighteen strong already (the guide's eight and the strike force): with the army selected, Attack pulses.
-    await d.key('q');
-    await d.page.locator('#cmd button.pulse[data-id="attack"]').waitFor({ timeout: 10000 });
-    assert.deepEqual(d.errors, []);
-  } finally { await d.close(); }
 });
 
 test('the HUD tells the first enemy flyer seen, and an army wiped out', async () => {

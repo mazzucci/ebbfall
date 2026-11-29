@@ -51,8 +51,12 @@ code must keep and the commands; ARCHITECTURE.md maps the code. Keep this file t
   building's south side (`exit_tile`), the free southern spot nearest the centre, or nearest the rally point when one
   is set, so a new unit is seen leaving; with no southern spot open, the nearest free spot. The AI's rules for several
   enemies (a wave called home to a raid by another) apply only with more than one enemy still in.
-- Builders and workers: a builder of either people stays at its site until the building stands, then waits idle
-  beside it; a headquarters' rally point starts on its nearest gold mine (by distance, ties on the mine's id; a Castle
+- Builders and workers: when a building stands, its builders are available for their next order. A builder still
+  idle after one worker-assignment cycle (16 ticks, for every seat) walks to the nearest free tile it can reach on
+  the front (south) edge and waits there. If the front is blocked, it tries the sides, then the back. If the whole
+  ring is blocked, it waits where it is. Builders choose in id order, with ties between equally near tiles by map
+  index.
+  A headquarters' rally point starts on its nearest gold mine (by distance, ties on the mine's id; a Castle
   or Data center built later too), and a new worker from it goes mining there by itself (Nov 27). A worker idle after
   any other order waits for the next (a repairer goes back to its last mine, as before), a rally set on the building
   itself clears it, and the AI orders its own workers.

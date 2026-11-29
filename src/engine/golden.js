@@ -16,6 +16,7 @@ export const GOLDEN = [
   { name: 'vael-ai-vs-human-ai', seed: 77, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [1191897366, 132395899, 4102302942] }, // (re-pinned Nov 18: the unit changes)
   { name: 'vael-ai-vs-human-ai-shore', seed: 1, diff: 1, map: 6, side: 0, factions: [1, 0], ai: [1, 1], want: [807831211, 241795199, 3294743327] }, // (re-pinned Nov 18)
   { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [1387331421, 3903805656, 451609593] }, // (re-pinned Nov 18)
+  { name: 'builder-steps-off', seed: 4242, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 0], build: ['depot', 49, 55, 46], want: [2117559876, 739718215, 869873832] },
 ];
 
 /** Play golden game `g` on `sim` (the WASM module's exports) and return its hashes at CHECKS. `slice(ticks)` is
@@ -24,6 +25,11 @@ export async function playGolden(sim, g, slice) {
   const game = sim.Game.withSeats(g.seed, g.diff, g.map, g.side, Uint32Array.from(g.factions), Uint8Array.from(g.teams || []), Uint8Array.from(g.ai), 0, g.size);
   const got = [];
   try {
+    if (g.build) {
+      game.setResources(0, 100, 0);
+      const error = game.placeBuilding(0, ...g.build);
+      if (error) throw new Error(error);
+    }
     for (let t = 1; t <= CHECKS.at(-1); t++) {
       game.step();
       if (CHECKS.includes(t)) got.push(game.stateHash() >>> 0);

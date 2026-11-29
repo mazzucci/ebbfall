@@ -2,6 +2,156 @@
 
 use super::common::*;
 
+/// The worker starts at the back, aligned with the rightmost tile of the site.
+fn builder_at_back(people: &'static Faction) -> (World, Id, Id) {
+    let mut w = World::with_setup(5, 1, MapKind::Standard, false, [people, people]);
+    w.disable_ai();
+    flatten(&mut w, 20..40, 20..40);
+    let site = w.make_building(people.supply, PLAYER, 30, 30, false);
+    let b = w.bldg(site).unwrap();
+    let x = (b.tx as f64 + b.w as f64 - 0.5) * TILE;
+    let worker = w.make_unit(people.worker, PLAYER, x, 29.5 * TILE);
+    assert!(w.start_build(worker, site));
+    (w, site, worker)
+}
+
+#[test]
+fn builders_walk_from_the_back_to_the_nearest_free_front_tile_then_wait() {
+    for people in [&HUMANS, &VAEL] {
+        let (mut w, site, worker) = builder_at_back(people);
+        let b = w.bldg(site).unwrap();
+        let expected = (b.tx + b.w - 1, b.ty + b.h);
+        run(&mut w, people.supply.def().build as u32 + 10);
+        assert!(w.bldg(site).unwrap().done);
+        let u = w.unit(worker).unwrap();
+        assert_eq!(w.map.tile_of(u.x, u.y), expected, "{}", people.name);
+        assert_eq!(u.task, Task::Idle);
+    }
+}
+
+#[test]
+fn builders_take_the_nearest_side_when_a_building_blocks_the_front() {
+    for people in [&HUMANS, &VAEL] {
+        let (mut w, site, worker) = builder_at_back(people);
+        let b = w.bldg(site).unwrap();
+        let expected = (b.tx + b.w, b.ty);
+        w.make_building(people.supply, PLAYER, b.tx, b.ty + b.h, true);
+        run(&mut w, people.supply.def().build as u32 + 10);
+        assert!(w.bldg(site).unwrap().done);
+        let u = w.unit(worker).unwrap();
+        assert_eq!(w.map.tile_of(u.x, u.y), expected, "{}", people.name);
+        assert_eq!(u.task, Task::Idle);
+    }
+}
+
+#[test]
+fn a_second_build_queued_for_the_next_turn_takes_the_builder_straight_to_work() {
+    for race in [0, 1] {
+        let mut g = Game::with_setup(5, 1, 0, 0, race, race);
+        g.disable_ai();
+        g.set_resources(PLAYER, 1000, 0);
+        let worker = harvesters(g.world(), PLAYER)[0];
+        let kind = g.world().factions[PLAYER as usize].supply;
+        let mut place = |builder| {
+            let (x, y) = spot(g.world(), kind);
+            assert!(
+                g.place_building(PLAYER, kind.def().key, x, y, builder)
+                    .is_empty()
+            );
+            g.world().bldgs.last().unwrap().id
+        };
+        let first = place(worker);
+        let second = place(0);
+
+        // Queue the real order in the lockstep outbox while the first site is going up.
+        // Deliver it on the first network turn after completion.
+        g.start_lockstep();
+        g.start_build(worker, second);
+        let mut order = g.take_orders();
+        assert!(!order.is_empty());
+        let mut finished_at = None;
+        for turn in 0..1500 {
+            let due = if let Some(at) = finished_at.take() {
+                let u = g.world().unit(worker).unwrap();
+                assert_eq!((u.x, u.y), at, "no step towards the front between orders");
+                std::mem::take(&mut order)
+            } else {
+                Vec::new()
+            };
+            assert!(g.receive_turn(turn, &[PLAYER], &[due.len() as u32], &due));
+            while g.can_step() {
+                g.step();
+                if g.world().bldg(first).unwrap().done && !order.is_empty() && finished_at.is_none()
+                {
+                    let u = g.world().unit(worker).unwrap();
+                    finished_at = Some((u.x, u.y));
+                }
+                if !due.is_empty() {
+                    assert_eq!(
+                        g.world().unit(worker).unwrap().task,
+                        Task::Build { b: second }
+                    );
+                }
+            }
+            if g.world().bldg(second).unwrap().done {
+                break;
+            }
+        }
+        assert!(
+            g.world().bldg(second).unwrap().done,
+            "the queued site stands"
+        );
+    }
+}
+
+#[test]
+fn a_crew_avoids_deep_water_and_gives_each_builder_a_free_spot() {
+    let (mut w, site, first) = builder_at_back(&HUMANS);
+    let second = w.make_unit(HUMANS.worker, PLAYER, 30.5 * TILE, 29.5 * TILE);
+    assert!(w.start_build(second, site));
+    let b = w.bldg(site).unwrap();
+    let front = b.ty + b.h;
+    let deep = w.map.idx(b.tx + b.w - 1, front);
+    w.map.height[deep] = w.water - 2;
+    for _ in 0..TPS * HUMANS.supply.def().build as u32 {
+        w.step();
+        if w.bldg(site).unwrap().done {
+            break;
+        }
+    }
+    assert!(w.bldg(site).unwrap().done);
+    run(&mut w, 8);
+    for uid in [first, second] {
+        let u = w.unit(uid).unwrap();
+        assert_eq!(u.task, Task::Idle);
+        let (x, y) = w.map.tile_of(u.x, u.y);
+        assert!(w.map.passable(w.foot(u.kind), x, y));
+        // The two pass each other on the left and can nudge each other down that flank.
+        if uid == first {
+            assert_eq!((x, y), (30, front));
+        } else {
+            assert_eq!(x, 29);
+        }
+    }
+}
+
+#[test]
+fn an_ai_mining_order_can_interrupt_the_walk_off_a_finished_site() {
+    for people in [&HUMANS, &VAEL] {
+        let (mut w, site, worker) = builder_at_back(people);
+        w.res[PLAYER as usize] = [0, 0];
+        assert!(w.set_ai_seats([true, false]));
+        w.bldgs.iter_mut().find(|b| b.id == site).unwrap().progress = 1.0 - f64::EPSILON;
+        w.step();
+        assert!(w.bldg(site).unwrap().done);
+        assert_eq!(w.unit(worker).unwrap().task, Task::Idle);
+        run(&mut w, 1);
+        let u = w.unit(worker).unwrap();
+        assert!(matches!(u.task, Task::Gather { .. }), "{}", people.name);
+        assert!(u.y < 32.0 * TILE, "the AI assigned its mine before arrival");
+    }
+}
+
 #[test]
 fn construction_stops_without_a_builder_and_resumes_with_one() {
     let mut w = rich(5);

@@ -165,7 +165,7 @@ impl World {
         if reached {
             self.um(uid).stuck = 0.0;
             if self.advance_construction(b, dt) {
-                self.finish_construction(b, Some(uid));
+                self.finish_construction(b);
             }
         }
     }
@@ -202,23 +202,92 @@ impl World {
         }
     }
 
-    /// A building just finished: supply, the news, and its crew idle beside it (`builder`: the one who finished it):
-    /// a builder does not go back to mining by itself (Stelian, Nov 12); the AI sends its own back.
-    pub(crate) fn finish_construction(&mut self, b: Id, builder: Option<Id>) {
+    /// A released builder's place on the adjacent ring. Rank the front edge first, then the
+    /// flanks, then the back. Within a side take the nearest tile center, ties by map index.
+    fn builder_exit(&self, uid: Id, b: &Bldg) -> Option<Pt> {
+        let u = self.u(uid);
+        let foot = self.foot(u.kind);
+        let (sx, sy) = self.map.tile_of(u.x, u.y);
+        let start = self.map.nearest_passable(foot, sx, sy, 3)?;
+        let reachable = self.map.reach_from(start, foot);
+        let mut occupied = Vec::new();
+        for other in &self.units {
+            if other.id == uid || other.kind.def().air || other.inside() {
+                continue;
+            }
+            occupied.push(self.map.tile_of(other.x, other.y));
+            if let Task::Move { x, y } = other.task {
+                occupied.push(self.map.tile_of(x, y));
+            }
+        }
+        let mut spots = Vec::new();
+        let (right, front) = (b.tx + b.w, b.ty + b.h);
+        for y in b.ty - 1..=front {
+            for x in b.tx - 1..=right {
+                let flank = x < b.tx || x == right;
+                if !flank && (b.ty..front).contains(&y) {
+                    continue;
+                }
+                if !self.map.passable(foot, x, y)
+                    || !reachable[self.map.idx(x, y)]
+                    || occupied.contains(&(x, y))
+                {
+                    continue;
+                }
+                let side = if y == front && !flank {
+                    0
+                } else if y < b.ty {
+                    2
+                } else {
+                    1
+                };
+                let p = Pt {
+                    x: (x as f64 + 0.5) * TILE,
+                    y: (y as f64 + 0.5) * TILE,
+                };
+                spots.push((side, dist(u.x, u.y, p.x, p.y), self.map.idx(x, y), p));
+            }
+        }
+        spots
+            .into_iter()
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))
+            .map(|s| s.3)
+    }
+
+    /// Give the normal order cycle first pick of a released worker. An idle builder
+    /// still waiting after that cycle walks off with the usual move order.
+    pub(crate) fn step_off_site(&mut self, uid: Id, b: Id) {
+        self.um(uid).finished_site = None;
+        let Some(p) = self.bldg(b).and_then(|site| self.builder_exit(uid, site)) else {
+            return;
+        };
+        let u = self.u(uid);
+        if (u.x, u.y) == (p.x, p.y) {
+            return;
+        }
+        let same_tile = self.map.tile_of(u.x, u.y) == self.map.tile_of(p.x, p.y);
+        self.move_to(uid, p.x, p.y);
+        // A* returns an empty path within a tile. Walk to its center to clear the art.
+        if same_tile {
+            self.um(uid).path = Some(vec![p]);
+        }
+    }
+
+    fn finish_construction(&mut self, b: Id) {
         let bd = self.bldg(b).unwrap();
         let (bteam, bx, by) = (bd.team, bd.x, bd.y);
         self.recalc_supply(bteam);
-        // (no toast: the minimap ping and the chime say it; nothing pops up over a fight)
         self.ping(bteam, bx, by);
         self.sfx(bteam, "done");
-        let others: Vec<Id> = self
+        let crew: Vec<Id> = self
             .units
             .iter()
-            .filter(|o| Some(o.id) != builder && o.task == (Task::Build { b }))
-            .map(|o| o.id)
+            .filter(|u| u.task == (Task::Build { b }))
+            .map(|u| u.id)
             .collect();
-        for o in others.into_iter().chain(builder) {
-            self.set_idle(o);
+        for uid in crew {
+            self.set_idle(uid);
+            self.um(uid).finished_site = Some((b, self.tick));
         }
     }
 }

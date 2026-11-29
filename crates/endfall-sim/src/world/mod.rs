@@ -689,7 +689,15 @@ impl World {
         }
         match task {
             Task::Flee { node, x, y, calm } => self.update_flee(uid, node, x, y, calm, dt),
-            Task::Idle => self.update_idle(uid, false, c, dt),
+            Task::Idle => {
+                if let Some((site, tick)) = self.u(uid).finished_site
+                    && self.tick.wrapping_sub(tick) >= crate::ai::AI_TURN
+                {
+                    self.step_off_site(uid, site);
+                } else {
+                    self.update_idle(uid, false, c, dt);
+                }
+            }
             Task::Hold => self.update_idle(uid, true, c, dt),
             Task::Move { x, y } => self.update_move(uid, x, y, dt),
             Task::AMove { x, y, rejoin } => self.update_amove(uid, (x, y), rejoin, c, dt),
@@ -780,6 +788,10 @@ impl World {
             mix(jsmath::to_i32(u.y * 16.0));
             mix(jsmath::to_i32(u.hp * 16.0));
             mix(u.task.code());
+            if let Some((site, tick)) = u.finished_site {
+                mix(site as i32);
+                mix(tick as i32);
+            }
             if u.maxsh > 0.0 {
                 mix(jsmath::to_i32(u.sh * 16.0));
             }

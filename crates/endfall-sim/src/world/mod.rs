@@ -6,6 +6,7 @@
 //! and removal preserves order), so lookups are binary searches and "not found" means "dead".
 
 mod abilities;
+pub mod bot;
 mod combat;
 mod command;
 mod construction;

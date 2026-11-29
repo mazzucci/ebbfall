@@ -2,7 +2,7 @@
 // in the fog in its place, on the field and the minimap, and picked there, instead of the live one. A building never
 // seen is not drawn at all; a remembered one that fell out of sight stays until its ground is seen again. Our own and
 // our allies' buildings are always live (shared vision).
-import { G, enemies, visibleEnt, idx } from '../engine/core.js'; // (core.js, not index.js: no WASM loading of its own, so Node tests use it too)
+import { G, enemies, visibleEnt, allRevealed, idx } from '../engine/core.js'; // (core.js, not index.js: no WASM loading of its own, so Node tests use it too)
 
 /** Building id -> its last-seen state (a copy, `ghost: true`). */
 const ghosts = new Map();
@@ -23,17 +23,18 @@ export function noteBuildings() {
   for (const b of G.bldgs) {
     if (b.team === G.me || !enemies(G.me, b.team)) continue;
     live.set(b.id, b);
-    if (visibleEnt(b)) ghosts.set(b.id, keep(b));
+    if (inSight(b)) ghosts.set(b.id, keep(b));
   }
   for (const [id, g] of ghosts) {
     const b = live.get(id);
-    if (!(b && visibleEnt(b)) && inSight(g)) ghosts.delete(id);
+    if (!b && inSight(g)) ghosts.delete(id);
   }
 }
 
 /** The buildings this side may draw, map and pick: its own and its allies' live, an enemy's live while in sight, and
  *  in the fog the remembered ones. */
 export function shownBldgs() {
+  if (allRevealed()) return G.bldgs;
   const out = [], ids = new Set();
   for (const b of G.bldgs) if (b.team === G.me || !enemies(G.me, b.team) || visibleEnt(b)) { out.push(b); ids.add(b.id); }
   for (const [id, g] of ghosts) if (!ids.has(id)) out.push(g);

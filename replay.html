@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#10181c">
+  <title>Match replay · Ebbfall</title>
+  <link rel="icon" href="./icon.svg">
+  <link rel="stylesheet" href="./src/client/replay/viewer.css">
+</head>
+<body>
+  <main>
+    <header><img src="./icon.svg" width="38" height="38" alt="Ebbfall"><h1>Match replay</h1></header>
+    <label id="drop" for="logFile">
+      <strong>Open a sparring log</strong>
+      <span>Drop a JSONL file here or choose one below. It stays on your device.</span>
+      <input id="logFile" type="file" accept=".jsonl,application/jsonl,application/x-ndjson">
+    </label>
+    <p id="message" role="status"></p>
+    <button id="retry" type="button" hidden>Retry battlefield download</button>
+    <p id="version" class="warning" hidden>This game was recorded on another version; the replay may differ</p>
+    <section id="viewer" aria-labelledby="matchTitle" hidden>
+      <div class="battle">
+        <h2 id="matchTitle"></h2>
+        <p id="matchDetail"></p>
+        <div id="stage">
+          <canvas id="game" tabindex="0" aria-label="Battlefield. Drag or use the arrow keys to pan."></canvas>
+          <canvas id="minimap" width="140" height="140" aria-label="Battlefield overview. Select a location to move the camera."></canvas>
+        </div>
+        <div class="controls">
+          <button id="play" type="button">Play</button>
+          <label>Speed <select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+          <label><input type="checkbox" id="fog"> Agent’s view</label>
+          <span id="clock" aria-label="Game time"></span>
+        </div>
+        <p id="orderWarning" class="warning" role="status"></p>
+        <p id="result" role="status"></p>
+      </div>
+      <aside aria-labelledby="decisionsTitle">
+        <h2 id="decisionsTitle">Decision timeline</h2>
+        <ol id="timeline"></ol>
+      </aside>
+    </section>
+  </main>
+  <script type="module" src="./src/client/replay/viewer.js"></script>
+</body>
+</html>

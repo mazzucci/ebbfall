@@ -6,7 +6,7 @@ import { G, DT, TILE, BUILDINGS, idx, resetGame, resetGameForSeat, resetGameSeat
 import { resize, render, renderTerrain, centerOn, ping, boom, deathY, hitY, healFx, castFx, muzzleFx, muzzleFlash, meleeHit, tierHit, tierMuzzle, cam, view, toWorld, nearView, ALLY, FOE, zoomLimit, startZoom, startOn, showFog, teamLayers, drawOrder, effectsShown, dyingShown, sitesShown, groundShown, shakeNow, rangeShown, targetsMarked, ghostHeadShown, rallyShown, unitTop, bldgArtTop, seatTint, spotTint, showBars, portrait } from './client/gl/render.js';
 import { updateHud, invalidateCard, cardItems, myFaction, aName } from './client/hud.js';
 import { $, ui, toast, setHint, setSelection } from './client/ui.js';
-import { bindInput, camKeys, input, stopGlide } from './client/input.js';
+import { bindInput, camKeys, drag, input, stopGlide } from './client/input.js';
 import { sfx, audio, audioState, renderSfx, gameSound } from './client/audio.js';
 import { fx, burst, updateFx } from './client/fx.js';
 import { initTools, updateTools, onAttacked, resetTools } from './client/tools.js';
@@ -300,7 +300,7 @@ function loop(now) {
   // At most 60 frames a second (a 120 Hz phone would draw every frame twice as often for nothing: the world moves 30
   // times a second), and 20 under a card that stops the game (pause, leave, help, end).
   const draw = started && now - drawn >= (running() ? 12 : 50);
-  if (draw) { drawn = now; render(ui.sel, ui.place); }
+  if (draw) { drawn = now; render(ui.sel, ui.place, drag); }
   if (probe.on) probe.lap('render', draw);
   hudTimer += el; if (hudTimer > 0.12) { hudTimer = 0; if (started) { updateHud(); updateClock(); updateTools(); updateTutorial(); } }
   if (probe.on) probe.lap('end');
@@ -313,7 +313,7 @@ window.endfall = { G, map: engine.map, ui, cam, view, get zoomMin() { return zoo
   // Tools only (the trailer, tools/trailer): each seat's color by board spot (look.js setSpots: [1, 0] paints our seat
   // in seat 1's color and seat 1 in ours), the pieces drawn again in them.
   paint: (spots) => { setSpots(spots); renderTerrain(); },
-  draw: () => { updateHud(); updateClock(); updateTools(); render(ui.sel, ui.place); },
+  draw: () => { updateHud(); updateClock(); updateTools(); render(ui.sel, ui.place, drag); },
   hud: () => updateHud(), // (the console and the card for the selection now, nothing drawn on the map: the tests' reads of the HUD, which queue no GPU work) // (tools/view-capture.mjs: one frame now; under a held clock the same instant again)
   skip: (seconds) => { for (let i = 0; i < seconds * 30 && !G.over; i++) step(DT); },
   // What a device check reads back (tools/devices, the cross-engine e2e): sound, full screen, the page's errors.

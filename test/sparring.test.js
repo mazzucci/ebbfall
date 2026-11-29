@@ -10,10 +10,12 @@ import { longPoll } from '../claude/challenge/lib/long-poll.mjs';
 test('sparring parameters are isolated from Simple and challenge links', () => {
   assert.equal(fromSearch('?side=kingdom&level=1&vs=hard'), null);
   const p = fromSearch('?spar=1&sparAs=kingdom&sparVs=easy&seed=0');
-  assert.deepEqual(p, { watch:true, code:'1', seed:0, spar: { faction:'kingdom', opponent:'easy', decision:30, cap:1800, deadline:120 } });
+  assert.deepEqual(p, { watch:true, code:'1', seed:0, spar: { faction:'kingdom', opponent:'easy', decide:'events', checkin:60, render:true, decision:15, cap:1800, deadline:120 } });
   assert.equal(fromSearch('?spar=1&sparEvery=3.5'), null);
   assert.equal(options(['--map','Gold Crown']).map,5);
-  assert.throws(() => options(['--parallel','0']));
+  assert.deepEqual([options([]).parallel, options(['--headed']).watch, options(['--watch']).parallel], [4,true,2]);
+  assert.equal(options(['--watch','--parallel','3']).parallel,3);
+  for (const args of [['--parallel','0'], ['--decide','sometimes'], ['--checkin','0']]) assert.throws(() => options(args));
   const message = { type:'ebbfall:order', v:1, request_id:'a', round:2, code:'1.xpull.xmass' };
   assert.equal(readMessage(message).code, message.code);
   for (const extra of [{ surprise:1 },{ round:-1 },{ request_id:[] },{ code:'💥' }]) assert.equal(readMessage({ ...message,...extra }),null);
@@ -23,7 +25,7 @@ test('the decision clock freezes exactly, expires late orders, and stops at the 
   for (const end of [Infinity, 1087]) {
     let tick = 0, time = 100, applied = 0;
     const observed = [], receipts = [];
-    const clock = decisionClock({ decision:30, deadline:10, cap:46 }, {
+    const clock = decisionClock({ decide:'every', decision:30, deadline:10, cap:46 }, {
       tick:() => tick, now:() => time, over:() => tick === end,
       advanceTo:t => { tick = Math.min(end,t); }, observe:r => observed.push([r,tick]),
       apply:() => { applied++; return { ok:true }; }, receipt:r => receipts.push(r),
@@ -125,4 +127,31 @@ test('token accounting excludes cache reads and passes when the remaining budget
   assert.equal(budgetPass(usage,17,18),null);
   assert.match(budgetPass(usage,17,17),/ceiling/);
   assert.match(budgetPass(null,0,17),/No token count/);
+});
+
+test('events accumulated during cooldown wake at the first eligible tick, before a check-in or cap', () => {
+  for (const checkin of [1, 8]) {
+    let tick = 0, pending = false;
+    const seen = [];
+    const clock = decisionClock({ decide:'events', decision:3, checkin, deadline:60, cap:22 }, {
+      tick: () => tick, over: () => false,
+      advanceTo(target, earliest) {
+        while (tick < target) {
+          tick++;
+          if ([19, 58, 204].includes(tick)) pending = true;
+          if (pending && tick >= earliest) return true;
+        }
+        return false;
+      },
+      observe(round, expires, cause) { seen.push([tick, cause]); pending = false; },
+      receipt() {}, apply: () => ({ ok:true }),
+    });
+    while (tick < 660) {
+      clock.frame();
+      if (clock.waiting) clock.order({ round:seen.length, code:'' });
+    }
+    const expected = checkin === 8 ? [[0,'opening'],[90,'events'],[204,'events'],[444,'check-in']]
+      : [[0,'opening'],[90,'events'],[180,'check-in'],[270,'events'],[360,'check-in'],[450,'check-in'],[540,'check-in'],[630,'check-in']];
+    assert.deepEqual(seen,expected);
+  }
 });

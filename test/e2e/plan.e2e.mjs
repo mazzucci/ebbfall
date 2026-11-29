@@ -148,29 +148,58 @@ test('an embedding page gets check-ins and steers the plan seat with deltas; a b
   } finally { await ctx.close(); }
 });
 
-test('a sparring link seats the requested duel and takes exactly one order at each boundary', async () => {
-  const ctx = await browserContext(DESKTOP);
-  try {
-    const host = await embed(ctx, 'spar=1&sparAs=kingdom&sparVs=medium&map=5&seed=0&sparEvery=2&sparCap=3');
-    const page = await ctx.newPage();
-    await page.goto(host);
-    await page.waitForFunction(() => got.some(m => m.type === 'ebbfall:ready'));
-    await page.frameLocator('#f').locator('#btnStart').click();
-    for (const [round, code] of [[1, '1.w99'], [2, '']]) {
-      await page.waitForFunction(r => got.some(m => m.type === 'ebbfall:decision' && m.round === r), round);
-      await page.evaluate(({ round, code }) => send({ type:'ebbfall:order', v:1, request_id:'r'+round, round, code }), { round, code });
-    }
-    await page.waitForFunction(() => got.some(m => m.type === 'ebbfall:end'));
-    const messages = await page.evaluate(() => got);
-    const start = messages.find(m => m.type === 'ebbfall:start');
-    assert.deepEqual(start.peoples, ['Kingdom','Expedition']);
-    assert.deepEqual(start.levels, [2,1]);
-    assert.deepEqual([start.seed,start.map.name,start.map_seed], [0,'Gold Crown',2940]);
-    const receipts = messages.filter(m => m.type === 'ebbfall:receipt');
-    assert.deepEqual(receipts.map(r => [r.ok,r.tick,r.plan]), [[true,0,'1.w20'],[true,60,'1.w20']]);
-    assert.ok(receipts[0].adjusted.length);
-    const end = messages.find(m => m.type === 'ebbfall:end');
-    assert.deepEqual([end.result,end.tick,end.digest.since_last.from], ['timeout',90,'0:02']);
-    assert.ok(Number.isInteger(end.state_hash));
-  } finally { await ctx.close(); }
+test('rendered and fast sparring give the scripted seat identical ticks, receipts and state hashes', async t => {
+  const rendered = await scriptedMatch(1);
+  const fast = await scriptedMatch(0);
+  assert.deepEqual(fast, rendered);
+
+  async function scriptedMatch(render) {
+    const ctx = await browserContext(DESKTOP);
+    try {
+      await ctx.addInitScript(() => {
+        window.webglContexts = 0;
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+          const context = getContext.call(this, type, ...args);
+          if (context && type.includes('webgl')) window.webglContexts++;
+          return context;
+        };
+      });
+      const host = await embed(ctx, `spar=1&sparAs=kingdom&sparVs=medium&map=5&seed=0&sparRender=${render}&sparDecide=every&sparEvery=30&sparCap=31`);
+      const page = await ctx.newPage();
+      await page.goto(host);
+      await page.waitForFunction(() => got.some(m => m.type === 'ebbfall:ready'));
+      await page.evaluate(() => {
+        window.times = {};
+        addEventListener('message', e => {
+          const m = e.data;
+          if (e.source === document.getElementById('f').contentWindow && m.type?.startsWith('ebbfall:')) {
+            times[m.type + '/' + m.round] = performance.now();
+          }
+        });
+      });
+      await page.frameLocator('#f').locator('#btnStart').click();
+      for (const [round, code] of [[1, '1.w99'], [2, '']]) {
+        await page.waitForFunction(r => got.some(m => m.type === 'ebbfall:decision' && m.round === r), round, { timeout: 120000 });
+        await page.evaluate(({ round, code }) => send({ type:'ebbfall:order', v:1, request_id:'r'+round, round, code }), { round, code });
+      }
+      await page.waitForFunction(() => got.some(m => m.type === 'ebbfall:end'));
+      const frame = page.frames().find(f => f !== page.mainFrame());
+      assert.equal(await frame.evaluate(() => webglContexts > 0), Boolean(render));
+      const messages = await page.evaluate(() => got);
+      const start = messages.find(m => m.type === 'ebbfall:start');
+      assert.deepEqual(start.peoples, ['Kingdom','Expedition']);
+      assert.deepEqual(start.levels, [2,1]);
+      assert.deepEqual([start.seed,start.map.name,start.map_seed], [0,'Gold Crown',2940]);
+      const receipts = messages.filter(m => m.type === 'ebbfall:receipt');
+      assert.deepEqual(receipts.map(r => [r.ok,r.tick,r.plan]), [[true,0,'1.w20'],[true,900,'1.w20']]);
+      assert.ok(receipts[0].adjusted.length);
+      const end = messages.find(m => m.type === 'ebbfall:end');
+      assert.deepEqual([end.result,end.tick,end.digest.since_last.from], ['timeout',930,'0:30']);
+      assert.ok(Number.isInteger(end.state_hash));
+      const ms = await page.evaluate(() => times['ebbfall:decision/2'] - times['ebbfall:receipt/1']);
+      t.diagnostic(`${render ? 'Rendered' : 'Fast'}: ${(ms / 1000).toFixed(3)} wall seconds per 30 game-seconds`);
+      return { end, receipts, decisions: messages.filter(m => m.type === 'ebbfall:decision').map(({ expires, ...d }) => d) };
+    } finally { await ctx.close(); }
+  }
 });

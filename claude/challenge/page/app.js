@@ -29,6 +29,7 @@ function gameUrl() {
   if (cfg.spar) {
     const s = cfg.spar;
     for (const [k,v] of Object.entries({ spar: 1, sparAs: s.as, sparVs: s.vs, sparEvery: s.decision,
+      sparDecide: s.decide, sparCheckin: s.checkin, sparRender: s.watch ? 1 : 0,
       sparDeadline: s.deadline, sparCap: s.cap, seed: s.seed, map: s.map })) q.set(k,v);
   }
   return `/?${q}`;

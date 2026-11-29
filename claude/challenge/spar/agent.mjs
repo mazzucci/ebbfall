@@ -37,17 +37,17 @@ export function agent(config, cwd, socket) {
     return [...modelArgs, ...claudeFlags(JSON.stringify({ mcpServers: { ebbfall: transport(round) } }), names)];
   }
   const system = `You play seat 0 as ${config.as} against the built-in ${config.vs} computer of the other faction.
-Your executor uses Hard AI. You see only your frozen seat digest. The game pauses every ${config.decision} game seconds for up to ${config.deadline} wall seconds.
+Your executor uses Hard AI. You see only your frozen seat digest. The game pauses ${config.decide === 'events' ? `on key events, at least ${config.decision}s apart, or after ${Math.max(config.checkin, config.decision)}s without a decision` : `every ${config.decision} game seconds`} for up to ${config.deadline} wall seconds.
 Submit exactly one order for the given round. Every order, including a pass, needs a short honest reason stating your intent.
 Use fields="" and intents=[] to pass. At tick zero use opening fields only. On refusal correct it using a fresh request_id before the deadline.
 Intents during play: attack sends the wave now, hold delays waves two minutes, pull recalls a wave, mass gathers a larger wave.
 Use only read_state, submit_order and wait_for_update. End your turn after acceptance.\n${vocabulary}\n${directives[config.strategy ?? 'free']}`;
-  const decisionText = u => `Match ${config.match_id}, round ${u.round}, tick ${u.tick}. Digest: ${JSON.stringify(u.digest)}`;
+  const decisionText = u => `Match ${config.match_id}, round ${u.round}, tick ${u.tick} (${u.trigger?.join(', ')}). Digest: ${JSON.stringify(u.digest)}`;
   if (config.agent === 'codex') {
     const backend = prepareCodex(cwd, config.model, transport(0));
     let thread;
     return {
-      model: backend.model,
+      model: backend.model, effort: config.effort ?? backend.defaultEffort,
       get session() { return thread ?? null; },
       async decide(u) {
         const server = transport(u.round);
@@ -70,6 +70,7 @@ Use only read_state, submit_order and wait_for_update. End your turn after accep
       const init = rows.find(m => m.subtype === 'init'), servers = init?.mcp_servers ?? [];
       if (r.code || !init || JSON.stringify([...init.tools].sort()) !== JSON.stringify([...names].sort()) ||
           servers.length !== 1 || servers[0].name !== 'ebbfall' || servers[0].status !== 'connected') throw new Error('Claude seat tool isolation check failed');
+      this.model = init.model ?? config.model;
       return rows.find(m => m.type === 'result')?.usage;
     },
     async decide(update) {

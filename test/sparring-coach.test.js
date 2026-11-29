@@ -6,8 +6,8 @@ import { strategyAt } from '../claude/challenge/spar/strategy.mjs';
 import { seatTools } from '../claude/challenge/spar/tools.mjs';
 import { codexArgs, codexResult, seatModel } from '../claude/challenge/spar/codex.mjs';
 import { newTokens } from '../claude/challenge/spar/agent.mjs';
-import { parseMatch, matchInput, batchInput, batchReport } from '../claude/challenge/spar/review.mjs';
-import { braintrustExporter, otlpPayload } from '../claude/challenge/spar/braintrust.mjs';
+import { parseMatch, matchReview, matchInput, batchInput, batchReport } from '../claude/challenge/spar/review.mjs';
+import { braintrustConfig, braintrustExporter, batchPayload, otlpPayload } from '../claude/challenge/spar/braintrust.mjs';
 
 // Original match record and rounds 1, 2 and 20 of milestone 1's real Expedition–Hard match.
 const log = readFileSync(new URL('./fixtures/sparring/hard-excerpt.jsonl', import.meta.url), 'utf8');
@@ -105,18 +105,49 @@ test('batch counts actual outcomes and ranks leads by distinct supporting games'
   assert.throws(() => batchReport(reviews, JSON.stringify(groups)));
 });
 
-test('OTLP/HTTP payload preserves raw IDs, wall times, typed metrics, receipt, usage and coach text', () => {
-  const scope = otlpPayload(trace, 'review').resourceSpans[0];
+const findings = { apparent_strategy:'Rush', turning_point:'Round 20', what_went_well:'Mining',
+  what_went_badly:'Lost production', balance_leads:'Check timing', fun_leads:'Early fights' };
+const scores = { intent_matched_outcome:0.25, strategy_coherence:0.75 };
+const review = matchReview(trace.match, JSON.stringify({ ...findings, scores }));
+test('coach findings and scores are validated and victory comes directly from the game', () => {
+  assert.deepEqual(review.metadata, findings);
+  assert.deepEqual(review.scores, { agent_won:0, ...scores });
+  assert.equal(matchReview({ result:'won' }, JSON.stringify({ ...findings, scores })).scores.agent_won,1);
+  for (const bad of [null, 1.1, '0.5', -1]) {
+    assert.throws(() => matchReview(trace.match, JSON.stringify({ ...findings, scores:{ ...scores, strategy_coherence:bad } })));
+  }
+  assert.throws(() => matchReview(trace.match, JSON.stringify({ ...findings, balance_leads:'', scores })));
+});
+
+const spans = payload => payload.resourceSpans[0].scopeSpans[0].spans;
+const attrs = span => Object.fromEntries(span.attributes.map(a => [a.key, a.value]));
+test('OTLP preserves parentage, frozen input, game and model metadata, receipts, times and usage', () => {
+  const updated = structuredClone(trace);
+  Object.assign(updated.match.settings, { agent:'codex', model:'test', effort:'medium', strategy:'rush',
+    decide:'events', decision:15, checkin:60 });
+  updated.decisions[1].trigger = ['your wave is fighting'];
+  updated.match.commit = 'built-commit';
+  const scope = otlpPayload(updated, review).resourceSpans[0];
   assert.deepEqual(scope.resource.attributes, [{ key: 'service.name', value: { stringValue: 'ebbfall-sparring' } }]);
   const [root, ...children] = scope.scopeSpans[0].spans;
-  const attrs = s => Object.fromEntries(s.attributes.map(a => [a.key, a.value]));
   assert.equal(root.spanId, trace.match.span_id);
   assert.equal(root.traceId.length, 32);
   assert.equal(root.parentSpanId, undefined);
-  assert.equal(attrs(root)['ebbfall.coach'].stringValue, 'review');
+  const meta = JSON.parse(attrs(root)['braintrust.metadata'].stringValue);
+  const m = trace.match;
+  assert.deepEqual(meta, { type:'match', match_id:m.match_id, agent:'codex', model:'test', effort:'medium',
+    strategy:'rush', side:m.settings.as, opponent_level:m.settings.vs, map:m.map, map_seed:m.map_seed, game_seed:m.game_seed,
+    decide:'events', decision:15, checkin:60, deadline:m.settings.deadline, build_id:m.build_id, commit:'built-commit',
+    result:m.result, terminal_tick:m.terminal_tick, game_length_seconds:m.terminal_tick/30, decisions:3, missed_decisions:0,
+    tokens_in:[m.preflight_usage,...trace.decisions.map(d=>d.usage)].filter(Boolean).reduce((n,u)=>n+u.input_tokens+(u.cache_creation_input_tokens??0)+(u.cache_read_input_tokens??0),0),
+    tokens_out:[m.preflight_usage,...trace.decisions.map(d=>d.usage)].filter(Boolean).reduce((n,u)=>n+u.output_tokens,0),
+    new_tokens:m.new_tokens, ...findings });
+  assert.deepEqual(JSON.parse(attrs(root)['braintrust.scores'].stringValue), review.scores);
+  assert.deepEqual(JSON.parse(attrs(children[1])['ebbfall.trigger'].stringValue), updated.decisions[1].trigger);
   assert.equal(children.length, trace.decisions.length);
   for (const [i, child] of children.entries()) {
     const d = trace.decisions[i], a = attrs(child);
+    assert.deepEqual(JSON.parse(a['braintrust.input_json'].stringValue), d.digest);
     assert.equal(child.traceId, root.traceId);
     assert.equal(child.parentSpanId, root.spanId);
     assert.equal(child.spanId, d.span_id);
@@ -130,22 +161,51 @@ test('OTLP/HTTP payload preserves raw IDs, wall times, typed metrics, receipt, u
   }
 });
 
-test('export defaults to off, and missing credentials produce one notice per invocation', async () => {
+test('export configuration reads only when needed, preserves environment precedence and stays private', async () => {
+  const nope = () => assert.fail('unexpected file or network access');
+  await braintrustExporter(false, {}, nope, nope, nope).match(trace);
   const notices = [];
-  const send = () => assert.fail('unexpected network call');
-  for (const enabled of [false, true]) {
-    const exportMatch = braintrustExporter(enabled, {}, send, m => notices.push(m));
-    await exportMatch(trace);
-    await exportMatch(trace);
-  }
-  assert.equal(notices.length, 1);
-  await braintrustExporter(false, { BRAINTRUST_API_KEY: 'fixture' }, send)(trace);
-  await braintrustExporter(true, { BRAINTRUST_API_KEY: 'fixture' }, async (url, request) => {
-    assert.equal(url, 'https://api.braintrust.dev/otel/v1/traces');
-    assert.equal(request.headers['x-bt-parent'], 'project_name:ebbfall-sparring');
-    assert.ok(request.headers.Authorization === 'Bearer fixture');
-    assert.equal(request.headers['content-type'], 'application/json');
-    assert.ok(!request.body.includes('fixture'));
-    return new Response('{}');
-  })(trace);
+  const disabled = braintrustExporter(true, {}, nope, m => notices.push(m), () => '');
+  await disabled.match(trace);
+  await disabled.coach(trace, review);
+  assert.equal(notices.length,1);
+  const file = () => '# local settings\nexport BRAINTRUST_PROJECT_ID="from-file"\nBRAINTRUST_API_KEY=placeholder';
+  assert.equal(braintrustConfig({ BRAINTRUST_API_KEY:'in-memory' },file).project,'from-file');
+  assert.ok(braintrustConfig({ BRAINTRUST_API_KEY:'in-memory' },file).key === 'in-memory');
+  assert.ok(braintrustConfig({ BRAINTRUST_PROJECT_ID:'env-project' },file).key === 'placeholder');
+});
+
+test('exports route to one project, merge the existing root, and give the batch its own trace', async () => {
+  const calls = [];
+  let existing = true;
+  const send = async (url, request) => {
+    calls.push({ url, body:JSON.parse(request.body) });
+    assert.equal(request.headers['x-bt-parent'], 'project_id:project');
+    assert.ok(request.headers.Authorization === 'Bearer placeholder');
+    assert.ok(!request.body.includes('placeholder'));
+    return Response.json(url.endsWith('/btql') ? { data:existing ? [{ id:'stored-row' }] : [] } : {});
+  };
+  const exporter = braintrustExporter(true, { BRAINTRUST_PROJECT_ID:'project', BRAINTRUST_API_KEY:'placeholder' },send);
+  await exporter.match(trace);
+  await exporter.coach(trace,review);
+  assert.equal(calls[0].url,'https://api.braintrust.dev/otel/v1/traces');
+  assert.ok(calls[1].body.query.includes(trace.match.span_id) && calls[1].body.query.includes(trace.match.trace_id));
+  assert.equal(calls[2].url,'https://api.braintrust.dev/v1/project_logs/project/insert');
+  assert.deepEqual(calls[2].body.events,[{ id:'stored-row', _is_merge:true, root_span_id:trace.match.trace_id,
+    span_id:trace.match.span_id, metadata:findings, scores:review.scores }]);
+  existing = false;
+  await exporter.coach(trace,review);
+  const [root,...children] = spans(calls[4].body);
+  assert.equal(children.length,trace.decisions.length);
+  assert.equal(root.spanId,trace.match.span_id);
+  assert.deepEqual(JSON.parse(attrs(root)['braintrust.scores'].stringValue),review.scores);
+  const args = ['my-batch',[trace.match],'Coach summary',{ matches:1, losses:1 },10,20];
+  await exporter.batch(...args);
+  const [summary] = spans(calls.at(-1).body);
+  assert.equal(summary.parentSpanId,undefined);
+  assert.notEqual(summary.traceId,root.traceId);
+  assert.equal(attrs(summary)['braintrust.output'].stringValue,'Coach summary');
+  assert.deepEqual(JSON.parse(attrs(summary)['braintrust.metadata'].stringValue),{
+    type:'batch_summary', batch_id:'my-batch', match_trace_ids:[root.traceId], counts:{ matches:1, losses:1 } });
+  assert.deepEqual(spans(batchPayload(...args)),[summary]);
 });

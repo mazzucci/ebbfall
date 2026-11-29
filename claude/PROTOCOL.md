@@ -113,10 +113,12 @@ frame.addEventListener('load', () => send({ type: 'ebbfall:hello' }));
 A single-player link such as `?spar=1&sparAs=expedition&sparVs=easy&map=4&seed=42` opens a watched duel
 with a planned Hard executor at seat 0. The other faction plays at the requested level. `sparEvery`,
 `sparDeadline` and `sparCap` select decision seconds, wall seconds per decision and game seconds to the cap.
-The defaults are 30, 120 and 1800. The normal embedded hello and origin checks apply.
+The defaults are 15, 120 and 1800. `sparDecide=events` (default) uses `sparEvery` as the minimum gap and
+`sparCheckin` (default 60) as the quiet interval. `sparDecide=every` uses a fixed interval.
+An embedded runner sets `sparRender=0` for fast simulation. Ordinary sparring links render. The normal embedded hello and origin checks apply.
 
 The game posts `ebbfall:decision` with `round` (from 1), `tick`, `expires` (Unix milliseconds) and one frozen seat
-`digest`. Each observation includes the whole preceding interval. The parent sends `ebbfall:order` with `round`,
+`digest`. The decision and its receipt carry a `trigger` array containing `opening`, `check-in`, or the triggering events. Each observation includes the whole preceding interval. The parent sends `ebbfall:order` with `round`,
 `request_id` and `code` (empty for a pass). The game answers `ebbfall:receipt` with the same IDs, `ok`, `tick`,
 canonical `plan`, `adjusted` and an error on refusal. Expiry posts a receipt with `missed: true`. Terminal
 messages include `tick`, `state_hash` and the last interval's digest. The parent's server associates reasons

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { options } from './spar/options.mjs';
 import { strategyAt } from './spar/strategy.mjs';
 import { braintrustExporter } from './spar/braintrust.mjs';
@@ -12,7 +12,7 @@ import { play } from './spar/match.mjs';
 import { MatchTrace, batchSummary } from './spar/trace.mjs';
 
 const opt = options(process.argv.slice(2));
-const exportMatch = braintrustExporter(opt.braintrust);
+const exporter = braintrustExporter(opt.braintrust);
 const { strategies, ...settings } = opt;
 const root = fileURLToPath(new URL('../../target/sparring/', import.meta.url));
 mkdirSync(root, { recursive: true });
@@ -22,7 +22,7 @@ console.log('Sparring logs', dir);
 
 const traces = [];
 const launch = chromium.launch({
-  headless: true,
+  headless: !opt.watch,
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--disable-renderer-backgrounding',
     '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows'],
 });
@@ -30,7 +30,7 @@ let next = 0;
 async function worker() {
   while (next < opt.games) {
     const n = next++;
-    const config = { ...settings, strategy: strategyAt(strategies, n), seed: (opt.seed + n) >>> 0, match_id: `match-${String(n + 1).padStart(4, '0')}-${randomUUID()}` };
+    const config = { ...settings, batch_id: basename(dir), strategy: strategyAt(strategies, n), seed: (opt.seed + n) >>> 0, match_id: `match-${String(n + 1).padStart(4, '0')}-${randomUUID()}` };
     const trace = new MatchTrace(config);
     traces.push(trace);
     trace.write(dir);
@@ -43,7 +43,7 @@ async function worker() {
       console.error(config.match_id, e.message);
     }
     trace.save(dir, failure);
-    try { await exportMatch(trace); }
+    try { await exporter.match(trace); }
     catch (error) { console.error(config.match_id, error.message); process.exitCode = 1; }
   }
 }

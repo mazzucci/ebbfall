@@ -9,7 +9,9 @@ import { runCli } from './spar/cli.mjs';
 import { codexArgs, codexResult, prepareCodex } from './spar/codex.mjs';
 import { validateAgent } from './spar/options.mjs';
 import { braintrustExporter } from './spar/braintrust.mjs';
-import { parseMatch, matchInput, batchInput, batchReport } from './spar/review.mjs';
+import { parseMatch, matchReview, matchInput, batchInput, batchReport } from './spar/review.mjs';
+
+import { batchSummary } from './spar/trace.mjs';
 
 async function ask(config, cwd, prompt) {
   let text;
@@ -49,7 +51,7 @@ async function main() {
   const path = resolve(positionals[0]), batch = statSync(path).isDirectory();
   const files = batch ? readdirSync(path).filter(f => f.endsWith('.jsonl')).sort().map(f => join(path, f)) : [path];
   if (!files.length) throw new Error('Batch contains no match logs');
-  const exportMatch = braintrustExporter(values.braintrust);
+  const exporter = braintrustExporter(values.braintrust);
   const reviews = [];
   const temp = mkdtempSync(join(tmpdir(), 'ebbfall-coach-'));
   const cwd = join(temp, 'work');
@@ -58,13 +60,20 @@ async function main() {
     if (values.agent === 'codex') Object.assign(values, prepareCodex(cwd, values.model));
     for (const file of files) {
       const trace = parseMatch(readFileSync(file, 'utf8'));
-      const report = await ask(values, cwd, matchInput(trace));
+      const review = matchReview(trace.match, await ask(values, cwd, matchInput(trace)));
+      const { report } = review;
       save(join(dirname(file), 'coach-' + basename(file, '.jsonl') + '.md'), report);
-      reviews.push({ match: trace.match, report });
-      try { await exportMatch(trace, report); }
+      reviews.push({ ...trace, report });
+      try { await exporter.coach(trace, review); }
       catch (error) { console.error(trace.match.match_id, error.message); process.exitCode = 1; }
     }
-    if (batch) save(join(path, 'coach-batch.md'), batchReport(reviews, await ask(values, cwd, batchInput(reviews))));
+    if (batch) {
+      const start = Date.now();
+      const report = batchReport(reviews, await ask(values, cwd, batchInput(reviews)));
+      save(join(path, 'coach-batch.md'), report);
+      await exporter.batch(reviews[0].match.settings.batch_id ?? basename(path), reviews.map(r => r.match),
+        report, { matches: reviews.length, ...batchSummary(reviews) }, start, Date.now());
+    }
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

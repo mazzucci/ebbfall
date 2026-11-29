@@ -36,7 +36,7 @@ export function prepareCodex(cwd, requestedModel, transport) {
         JSON.stringify(server.transport.args) !== JSON.stringify(transport.args)))) throw new Error();
   } catch { throw new Error('Codex MCP configuration isolation check failed'); }
   finally { rmSync(home, { recursive: true, force: true }); }
-  return { model: restricted.slug, catalog };
+  return { model: restricted.slug, defaultEffort: models.find(m => m.slug === restricted.slug)?.default_reasoning_level, catalog };
 }
 
 export function seatModel(models, requestedModel) {

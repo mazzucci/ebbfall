@@ -50,9 +50,10 @@ export async function play(browser, config, trace, dir) {
       return result;
     };
     const model = config.stub ? null : agent(config,cwd,socket);
-    if (model?.model) trace.match.settings.model = model.model;
     trace.match.session_id = model?.session ?? null;
     trace.match.preflight_usage = await model?.check?.() ?? null;
+    if (model?.model) trace.match.settings.model = model.model;
+    if (model?.effort) trace.match.settings.effort = model.effort;
     trace.match.new_tokens = newTokens(trace.match.preflight_usage);
     let budgetReason = model?.check ? budgetPass(trace.match.preflight_usage, trace.match.new_tokens, config.ceiling) : null;
     page = await browser.newPage({ viewport: { width: 1200, height: 800 } });

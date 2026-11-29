@@ -9,6 +9,7 @@ import './client/basic.css';
 import './client/online-join.css';
 import { $, toast, LOAD_FAILED } from './client/ui.js';
 import { initCorner } from './client/corner.js';
+import { sparSettings } from './client/sparring.js';
 import { initMenu, pendingChallenge } from './client/menu.js';
 import { initOnline, reloadUrl } from './client/online.js';
 import { registered } from './client/offline.js';
@@ -22,8 +23,9 @@ if (BENCH) $('start').hidden = true;
 
 /** main.js's `game` once it has loaded (null before); `failed` once it could not. */
 let game = null, failed = false;
-loadArt(new URL('art/', document.baseURI).href); // (the art, at once: the renderer waits for it; its bytes are the loading line's)
-const loading = import('./main.js').then(m => (game = m.game));
+const fastSpar = window.parent !== window && sparSettings(new URLSearchParams(location.search))?.render === false;
+if (!fastSpar) loadArt(new URL('art/', document.baseURI).href); // (the art, at once: the renderer waits for it; its bytes are the loading line's)
+const loading = (fastSpar ? import('./client/spar-headless.js') : import('./main.js')).then(m => (game = m.game));
 
 const STARTS = ['btnStart', 'btnBasicPlay', 'btnTutorial'], labels = new Map();
 /** The start buttons read `text`, disabled if `off`; no text: their own labels, and state, again (START GAME is the
@@ -63,7 +65,7 @@ loading.then((g) => { const go = pending; pending = null; startButtons(null, fal
 initLoadLine(BENCH); if (BENCH) loadLine(true);
 initCorner();
 initMenu({ onStart: BENCH ? () => {} : () => play(g => g.newGame()) });
-initOnline({ game: loading });
+if (!fastSpar) initOnline({ game: loading });
 initTrailer(); // (the first page's trailer: its poster, the video only on a tap)
 
 /** Where a reload lands: online.js's answer (a room's link, the lobby's), else a challenge still to play (menu.js:
@@ -73,7 +75,7 @@ const here = () => { const url = reloadUrl(); return url === location.href ? pen
 // Offline: the built game registers its service worker (dist/sw.js, see tools/offline), which keeps every file so
 // Ebbfall opens and plays without a connection once it has been loaded. Registered once the game's load is over (its
 // install asks for every file again: not while the game's own load still needs the connection), loaded or not.
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (!fastSpar && import.meta.env.PROD && 'serviceWorker' in navigator) {
   const register = () => registered(navigator.serviceWorker.register('./sw.js').catch(() => null)); // (null: not available, file:// or private mode; PLAY OFFLINE says so)
   loading.catch(() => {}).then(() => { if (document.readyState === 'complete') register(); else addEventListener('load', register); });
   // A new version installed while the game is open: out of a game (the menu, the lobby: back into its room), switch to

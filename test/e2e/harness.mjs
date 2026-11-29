@@ -216,7 +216,7 @@ export function board(page, scope = 'solo') {
 /** A fresh game in a new page. Returns a driver with helpers bound to it. */
 /** `ai: false` switches the opponent off, for tests of what the player can do that must not race its attacks; `init`, a
  *  function run in the page before the game loads (or [function, argument]). */
-export async function newGame(device = DESKTOP, diff = 1, seed = 4242, { ai = true, race = 'humans', enemy = 'humans', tutorial = false, init = null, query = '' } = {}) {
+export async function newGame(device = DESKTOP, diff = 1, seed = 4242, { ai = true, race = 'humans', enemy = 'humans', tutorial = false, nativeView = false, init = null, query = '' } = {}) {
   const ctx = await browserContext(device);
   if (init) await (Array.isArray(init) ? ctx.addInitScript(...init) : ctx.addInitScript(init)); // (a script run before the page's own, e.g. a stand-in for full screen; [fn, arg] passes it an argument)
   const page = await ctx.newPage();
@@ -242,7 +242,7 @@ export async function newGame(device = DESKTOP, diff = 1, seed = 4242, { ai = tr
   // The scenarios play close in, at one zoom whatever the window (a desktop's start depends on its width; software
   // WebGL draws a wide view slowly enough to stretch a double-click past its window).
   const startZoom = await page.evaluate(() => endfall.cam.zoom);
-  await page.evaluate((z) => { const c = endfall.G.bldgs.find(b => b.team === 0); endfall.cam.zoom = z; endfall.centerOn(c.x + 40, c.y); }, touch ? 1.75 : 2);
+  if (!nativeView) await page.evaluate((z) => { const c = endfall.G.bldgs.find(b => b.team === 0); endfall.cam.zoom = z; endfall.centerOn(c.x + 40, c.y); }, touch ? 1.75 : 2);
   // Touch: CDP in Chromium (taps and gestures); elsewhere Playwright's touchscreen, which can only tap.
   const cdp = touch && ENGINE === 'chromium' ? await ctx.newCDPSession(page) : null;
   const gesture = () => { if (!cdp) throw new Error(`a touch gesture in ${ENGINE_NAME}: ${CDP_TOUCH} (mark the test { chromium: CDP_TOUCH })`); };

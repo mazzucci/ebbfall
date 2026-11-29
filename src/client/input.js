@@ -14,6 +14,7 @@ import { goHome, selectIdleFactory, selectArmy, selectSameType, jumpToAlert, sav
 import { togglePause, paused } from './pause.js';
 import { wasd, leftOrders } from './controls.js';
 import { notePick } from './grouphint.js';
+import { tutorialMineOrder } from './tutorial.js';
 import { groundHint } from './groundhint.js';
 
 /** The radio voice for an order or selection: the first unit's type. */
@@ -214,7 +215,10 @@ function commandAt(wx, wy, hit = pick(wx, wy), left = false) {
     if (hit.amount <= 0 && units.some(u => u.d.worker)) toast('This mine is empty', true);
     for (const u of units) if (u.d.worker) startGather(u, hit); else moveTo(u, wx, wy);
     marker(wx, wy, '#4fd1c5'); sfx('move', voice(units));
-    if (units.some(u => u.d.worker)) { flashTarget(hit); job = true; }
+    if (units.some(u => u.d.worker)) {
+      if (hit.amount > 0) tutorialMineOrder();
+      flashTarget(hit); job = true;
+    }
   }
   else if (hit && hit.kind === 'bldg' && hit.team === G.me && !hit.done && units.some(u => u.d.worker)) { for (const u of units) if (u.d.worker) startBuild(u, hit); marker(wx, wy, ALLY); flashTarget(hit); sfx('move', voice(units)); job = true; }
   else if (damaged(hit) && units.some(u => u.d.worker)) { for (const u of units) if (u.d.worker) repair(u, hit); else moveTo(u, wx, wy); marker(wx, wy, ALLY); flashTarget(hit); sfx('move', voice(units)); job = true; }

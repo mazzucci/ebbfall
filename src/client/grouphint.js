@@ -12,13 +12,12 @@ export const AGAIN = 3;
 const SHOW_MS = 8000;
 export const GROUP_HINT = 'Many units? Hold a finger on the ground, then drag a box · or tap SELECT · ARMY selects every fighter';
 
-/** Recent single picks this game: [{ id, at }]; `off` in the guided first game (its own step teaches the same). */
+/** Recent single picks this game: [{ id, at }]; `off` in the guided first game. */
 let picks = [], off = false;
 const num = (k) => { const s = store.get(k), v = Number(s); return s !== null && s !== '' && Number.isFinite(v) ? v : null; }; // (none stored: null, not Number(null)'s 0)
 
 /** A game starts: one more on this device's count (endfall.games), and no picks carried over. `guided`: the guided
- *  first game, where the hint stays quiet (its checklist has a step for SELECT and ARMY; the hint's one showing is
- *  kept for a later game). */
+ *  first game, where the hint stays quiet so its checklist can guide the player. */
 export function groupHintGame(guided = false) {
   picks = []; off = guided;
   store.set('games', String((num('games') ?? 0) + 1));

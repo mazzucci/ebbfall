@@ -249,12 +249,15 @@ export function pendingChallenge() {
   return `${location.origin}${location.pathname}?${q}${location.hash}`;
 }
 
-/** The game to start: the menu's choices, or the guided first game's own (Easy, the first map, Ashen Basin: a hidden
- *  64x64 map, the guided game's own; the Kingdom against the Kingdom). */
+/** The menu's choices, or the tutorial's fixed Easy duel on Ashen Basin. */
 export function setup() {
   if (!menu.tutorial) return { ...menu };
   const m = MAPS[0];
-  return { ...menu, diff: 0, seed: m.seed, kind: m.kind, name: m.name, size: m.size, side: 0, race: 'humans', enemyRace: 'humans', players: 2, races: ['humans', 'humans'], ai: [false, true], teams: [], diffs: [], spots: [] };
+  return {
+    ...menu, map: 0, diff: 0, seed: m.seed, kind: m.kind, name: m.name, size: m.size, side: 0,
+    players: 2, race: 'vael', enemyRace: 'humans', races: ['vael', 'humans'],
+    ai: [false, true], teams: [], diffs: [], spots: [],
+  };
 }
 
 function page(id) {

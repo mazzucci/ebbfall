@@ -229,11 +229,11 @@ test('phone: the minimap, enlarged under the finger, is drawn in front of the se
   } finally { await d.close(); }
 });
 
-/** Three Guards by the Castle (set up), their ids. */
-const threeGuards = (d) => d.eval(() => {
+/** Three starting-tier fighters by their headquarters (set up), their ids. */
+const threeFighters = (d) => d.eval(() => {
   const c = endfall.G.bldgs.find(b => b.team === 0 && b.d.hq);
-  for (let i = 0; i < 3; i++) endfall.engine.debugSpawn(0, 'trooper', c.x - 120 + i * 80, c.y + 140);
-  return endfall.G.units.filter(u => u.team === 0 && u.type === 'trooper').map(u => u.id);
+  const type = c.type === 'conflux' ? 'prism' : 'trooper';
+  return Array.from({ length: 3 }, (_, i) => endfall.engine.debugSpawn(0, type, c.x - 120 + i * 80, c.y + 140));
 });
 /** Tap each unit on its own, quickly, as a player who does not know the group gestures (the view centered on them
  *  once, then each tapped on its body's middle: a slow software-rendered frame must not stretch three taps past the
@@ -259,7 +259,7 @@ test('phone: fighters tapped one by one bring the group hint once, clear of SELE
   const d = await newGame(PHONE, 1, 4242, { ai: false });
   const press = (sel) => d.page.locator(sel).tap();
   try {
-    let ids = await threeGuards(d);
+    let ids = await threeFighters(d);
     assert.equal(ids.length, 3);
     await tapEach(d, ids.slice(0, 2));
     assert.ok(!(await hinted(d)), 'two single taps: no hint yet');
@@ -284,7 +284,7 @@ test('phone: fighters tapped one by one bring the group hint once, clear of SELE
       await press('#btnPause'); await press('#btnRestart');
       await d.page.waitForFunction(() => endfall.G.time < 1 && document.getElementById('pause').hidden, null, { timeout: 5000 });
       await d.eval(() => endfall.engine.disableAi());
-      ids = await threeGuards(d);
+      ids = await threeFighters(d);
       await tapEach(d, ids);
       await d.page.waitForTimeout(300);
       assert.equal(await hinted(d), game === 4, `game ${game}: ${game === 4 ? 'the hint again' : 'no hint'}`);
@@ -293,11 +293,11 @@ test('phone: fighters tapped one by one bring the group hint once, clear of SELE
   } finally { await d.close(); }
 });
 
-test('phone: in the tutorial, fighters tapped one by one bring no hint (its own step teaches SELECT and ARMY)', async () => {
+test('phone: in the tutorial, fighters tapped one by one bring no hint', async () => {
   const d = await newGame(PHONE, 0, 4242, { tutorial: true });
   try {
-    assert.match(await d.page.locator('#tut').textContent(), /1\/8/, 'the guided game');
-    const ids = await threeGuards(d);
+    assert.match(await d.page.locator('#tut').textContent(), /1\/6/, 'the guided game');
+    const ids = await threeFighters(d);
     await tapEach(d, ids); await tapEach(d, ids);
     await d.page.waitForTimeout(300);
     assert.ok(!(await hinted(d)), 'no group hint in the guided game');
@@ -309,7 +309,7 @@ test('phone: in the tutorial, fighters tapped one by one bring no hint (its own 
 test('a desktop: units clicked one by one bring no hint', async () => {
   const d = await newGame(DESKTOP, 1, 4242, { ai: false });
   try {
-    const ids = await threeGuards(d);
+    const ids = await threeFighters(d);
     await tapEach(d, ids); await tapEach(d, ids);
     await d.page.waitForTimeout(300);
     assert.ok(!(await hinted(d)), 'no group hint with a mouse');

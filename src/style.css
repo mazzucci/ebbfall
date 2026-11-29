@@ -412,6 +412,7 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
 /* A phone on its side: a narrow column in the stage's corner, clear of the base the game starts over (two lines across most of the screen covered the top of the Castle). */
 @media (orientation:landscape) and (max-height:500px){#tut{max-width:min(270px,31%);gap:6px;padding:4px 8px 4px 5px;font-size:12px;line-height:1.25}}
 .pulse,.nudge{animation:pulse-warn .8s infinite alternate;border-color:var(--warn)!important} /* (.nudge: the group hint's, grouphint.js; the checklist clears only .pulse) */
+.res.pulse b{color:var(--warn)}
 @media (prefers-reduced-motion:reduce){.pulse,.nudge{animation:none}}
 #info.empty{display:none} /* nothing selected: no console (like no command card), on any screen */
 .rec{font:12px var(--mono);color:var(--muted);text-align:center;align-self:center}

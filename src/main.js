@@ -19,7 +19,7 @@ import { initShare, showShare } from './client/share.js';
 import { MAP_KINDS, onlineMap } from './client/maps.js';
 import { levelOf } from './engine/util.js';
 import { setSpots, MUZZLE_SMOKE, MUZZLE_FLASH, MELEE_PUFF, inReach, impactOf, hitTier, HIT_LOOK, towerOf } from './client/look.js';
-import { startTutorial, updateTutorial } from './client/tutorial.js';
+import { startTutorial, tutorialCombat, updateTutorial } from './client/tutorial.js';
 import { groupHintGame } from './client/grouphint.js';
 import { initLeaveDialog, armLeaveGuard, disarmLeaveGuard, enterFullscreen, isFull, pageFullscreenWorks } from './client/screen.js';
 import { online, stopOnline, wantRematch, theyWant, wantLine, ifYouLeave } from './client/online.js';
@@ -158,6 +158,7 @@ function meleeTarget(u) {
 }
 /** Turn sim events into client effects. */
 function drainEvents() {
+  tutorialCombat(G.events);
   for (const e of G.events) {
     if (e.t === 'sfx') sfx(e.name);
     else if (e.t === 'toast') toast(e.msg, e.bad);

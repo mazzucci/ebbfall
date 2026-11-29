@@ -519,9 +519,12 @@ src/client/           everything that touches the browser
   share.js            the end card's SHARE after a victory against the AI (not online, not the guided game): the
                       challenge link through the share sheet, else copied (LINK COPIED in the button a moment); a
                       cancelled sheet says nothing
+  tutorial.js         the Expedition's six-step checklist on Ashen Basin. A player's mine order starts the energy
+                      step's check for income. The final step sends the army at the Easy Kingdom's base and completes
+                      on the first melee blow or projectile hit from a player's unit.
   grouphint.js        on touch, fighters tapped one by one (3 within 8 s) bring a hint, once: a finger held on the
                       ground then a box, SELECT, ARMY (the two buttons pulse); back after 3 more games (endfall.games, endfall.groupHint);
-                      never in the guided first game (its checklist's step teaches it)
+                      never over the Expedition tutorial's checklist
   groundhint.js       with a mouse set to RIGHT CLICK ONLY, the ground left-clicked while units are selected brings "Right-click to move or
                       attack", three times a device at most (endfall.groundHint), not again while it shows
   ui.js               client UI state (ui.sel, ui.mode, ui.place), the armed-order table, hint (while placing over a red
@@ -682,6 +685,7 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       color), construct.e2e.mjs (construction you can read: the unfinished looks, the cards' percentages, the
                       paused toast once a minute, the done moment),
                       pick.e2e.mjs (a click or a tap where a unit stands over a building),
+                      tutorial.e2e.mjs (the six Expedition steps on desktop and a landscape phone),
                       mouse.e2e.mjs (the MOUSE setting: what a left click orders, selects and keeps, the right-click hint),
                       touch.e2e.mjs (phone gestures: one-finger pan and glide, hold-then-drag box, SELECT box, minimap nudge),
                       online.e2e.mjs (two browsers through a local relay: room, join link, lockstep, leaving concedes,

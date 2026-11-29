@@ -92,3 +92,7 @@ export function batchSummary(traces) {
     failures: traces.filter(t => t.match.failure).length, missed_decisions: traces.flatMap(t => t.decisions).filter(d => d.status === 'missed').length,
     mean_length_seconds: finished.length ? finished.reduce((n,t) => n+t.match.terminal_tick,0)/finished.length/30 : null };
 }
+
+export function receipt(d) {
+  return { status: d.status, request_id: d.request_id, applied_tick: d.applied_tick, adjusted: d.adjusted, plan: d.plan };
+}

@@ -7,6 +7,7 @@
 //   say         one line to the player (140 characters at most)
 //   read_state  the latest check-in digest and the game's state
 //   save_notes  Claude's notes for its next game against this player (lib/notes.mjs: NOTES_MAX characters at most)
+import { request } from 'node:http';
 import { createInterface } from 'node:readline';
 import { readState, INTENTS, LINE_MAX, CODE_MAX } from './lib/common.mjs';
 import { NOTES_MAX } from './lib/notes.mjs';
@@ -74,6 +75,21 @@ async function call(body) {
   delete body.actor;
   const round = process.env.EBBFALL_SEAT_ROUND;
   if (spar && body.tool === 'submit_order') body.assigned_round = round ? Number(round) : body.round;
+  const socketPath = process.env.EBBFALL_SEAT_SOCKET;
+  if (spar && socketPath) {
+    return new Promise(resolve => {
+      const req = request({ socketPath, method: 'POST', path: '/tool', signal: AbortSignal.timeout(65000) }, res => {
+        let data = '';
+        res.setEncoding('utf8').on('data', chunk => { data += chunk; });
+        res.on('error', () => resolve({ ok: false, error: 'Seat reply interrupted' }));
+        res.on('end', () => {
+          try { resolve(JSON.parse(data)); } catch { resolve({ ok: false, error: 'Invalid seat reply' }); }
+        });
+      });
+      req.on('error', () => resolve({ ok: false, error: 'Seat unavailable' }));
+      req.end(JSON.stringify(body));
+    });
+  }
   const s = readState();
   if (!s) return { ok: false, error: 'The Ebbfall challenge server is not running (start it with /ebbfall, or claude/challenge/server.mjs).' };
   try {

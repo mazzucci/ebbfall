@@ -193,7 +193,7 @@ node claude/challenge/spar.mjs --games 1 --as expedition --vs easy --map "Dust Q
 node claude/challenge/spar.mjs --games 1 --as expedition --vs hard --map "Dust Quarter" --seed 42
 ```
 
-Each game gets its own local server, browser context and fresh Claude session. Seat 0 uses the Hard executor.
+Each game gets its own local server, browser context and fresh player session. Seat 0 uses the Hard executor.
 Choose a map by name or menu index. Fixed maps keep their layout seed. A random map slot uses the game seed
 for layout too. Batch seeds start at `--seed` and increase by one per game. The starting position is fixed.
 `--parallel` defaults to 2.
@@ -201,7 +201,7 @@ for layout too. Batch seeds start at `--seed` and increase by one per game. The 
 The opening decision is at tick zero. Every `--decision` game seconds (default 30), play pauses for a reasoned order
 or pass. After `--deadline` wall seconds (default 120), the runner records a missed decision and the game continues
 with the current plan. A victory or the game cap ends the last interval without another decision.
-`--cap` is in game seconds and defaults to 1800. To exercise the browser and relay without Claude:
+`--cap` is in game seconds and defaults to 1800. To exercise the browser and relay with a scripted seat:
 
 ```sh
 node claude/challenge/spar.mjs --stub --as kingdom --vs medium --decision 2 --cap 5 --seed 42
@@ -216,3 +216,44 @@ Under `target/sparring/<batch>/`, each match has a Markdown transcript and a JSO
 the match span. The following decision spans link to it by trace and parent span IDs. Read the next digest's
 `since_last` and `why` for the outcome of an order. The final interval is in the match's `terminal_digest`.
 The batch's `summary.json` counts game results, missed decisions, failures and mean game seconds for finished games.
+
+### Codex players, strategies and coaching
+
+Claude is the default player. Both backends accept `--model NAME`. Codex also accepts `--effort low|medium|high`.
+With the game built, Chromium installed and the chosen CLI signed in, run a batch from the checkout root.
+
+```sh
+node claude/challenge/spar.mjs --agent codex --model gpt-6.2-sol --effort medium \
+  --games 6 --parallel 2 --as expedition --vs hard --seed 42 --strategies rush,expand-wide,tech-first
+```
+
+Choose one directive with `--strategy`, or cycle a comma-separated list with `--strategies` in game-number order.
+The choices are `rush`, `expand-wide`, `tech-first`, `mass-one-unit`, `balanced` and `free` (the default).
+Each match records the assigned directive under `settings.strategy`. The scripted seat still follows its fixed test orders.
+
+The Codex launcher targets CLI 0.172.0. It runs `codex exec --json` in an empty temporary directory and resumes
+only that game's thread ID. It ignores user config, disables approvals, plugins and web search, and selects the
+read-only sandbox. A temporary model catalog disables the shell, file-edit and Node REPL tools. The launcher checks the MCP server
+inventory before making a model call. The player's stdio server allows only `read_state`, `submit_order` and
+`wait_for_update`. The game connection uses a private Unix socket on Linux or macOS. The read-only sandbox alone would still allow filesystem reads by an enabled shell.
+Codex usage is recorded from completed turns. The ceiling counts uncached input and output.
+
+Pass the directory printed after **Sparring logs** to the coach, or pass a single match JSONL file.
+
+```sh
+node claude/challenge/coach.mjs "target/sparring/<batch>" --agent codex --model gpt-6.2-astra
+```
+
+The coach receives the log over stdin in a fresh session with no configured MCP servers or game access.
+It saves `coach-<match>.md` next to each log. A directory run also writes `coach-batch.md`. The runner counts
+outcomes from the logs and ranks designer leads by distinct supporting matches. Older logs show an
+`unassigned` directive. Their apparent strategy can still be inferred from the decisions.
+
+### Braintrust export
+
+Supply `BRAINTRUST_API_KEY` through the environment and add `--braintrust` to either command.
+Export on the coach command alone to send completed traces with the report attached. Both commands use the
+trace and span IDs in the JSONL. `BRAINTRUST_PROJECT` defaults to `ebbfall-sparring`. To use another data plane,
+set `BRAINTRUST_OTLP_URL` to its complete OTLP/HTTP traces URL. The default is
+`https://api.braintrust.dev/otel/v1/traces` with bearer authentication and the `x-bt-parent` project-name header.
+Without a key, an export-enabled run prints one notice and continues locally.

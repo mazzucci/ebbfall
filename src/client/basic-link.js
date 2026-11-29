@@ -6,7 +6,7 @@ export function takeBasicLink(url) {
   const side = q.get('side')?.toLowerCase(), level = q.get('level');
   q.delete('side');
   q.delete('level');
-  if (['vs', 'plan', 'room', 'join', 'online', 'tutorial', 'bench'].some(key => q.has(key))
+  if (['vs', 'plan', 'spar', 'room', 'join', 'online', 'tutorial', 'bench'].some(key => q.has(key))
       || url.pathname.startsWith('/r/') || url.pathname.startsWith('/vs/')) return null;
   const race = side === 'expedition' ? 'vael' : side === 'kingdom' ? 'humans' : null;
   const diff = ['1', '2', '3'].includes(level) ? Number(level) - 1 : null;

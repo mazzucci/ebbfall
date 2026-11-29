@@ -181,3 +181,38 @@ A series stops at once on a Claude call that errors or returns no JSON, and at t
 - `server.jsonl`;
 - `series.json`: results and tokens per game;
 - `notes.md`: a copy of Claude's notes after each game (the live ones are in `~/.ebbfall-challenge/notes/`).
+
+## Agent sparring
+
+Build the game and install Playwright Chromium. Run these separately for a matched pair on Dust Quarter.
+
+```sh
+npm run build
+npx playwright-core install chromium
+node claude/challenge/spar.mjs --games 1 --as expedition --vs easy --map "Dust Quarter" --seed 42
+node claude/challenge/spar.mjs --games 1 --as expedition --vs hard --map "Dust Quarter" --seed 42
+```
+
+Each game gets its own local server, browser context and fresh Claude session. Seat 0 uses the Hard executor.
+Choose a map by name or menu index. Fixed maps keep their layout seed. A random map slot uses the game seed
+for layout too. Batch seeds start at `--seed` and increase by one per game. The starting position is fixed.
+`--parallel` defaults to 2.
+
+The opening decision is at tick zero. Every `--decision` game seconds (default 30), play pauses for a reasoned order
+or pass. After `--deadline` wall seconds (default 120), the runner records a missed decision and the game continues
+with the current plan. A victory or the game cap ends the last interval without another decision.
+`--cap` is in game seconds and defaults to 1800. To exercise the browser and relay without Claude:
+
+```sh
+node claude/challenge/spar.mjs --stub --as kingdom --vs medium --decision 2 --cap 5 --seed 42
+```
+
+The runner checks Claude's available tools before starting. It counts new input, cache writes and output from
+completed CLI calls, including the isolation check, toward `--ceiling` (150000 per game by default). A completed
+call can cross the ceiling. Remaining turns get explicit runner passes labeled `budget` and play to the result.
+If a killed call returns no usage, the remaining budget is unknown and the runner also passes on subsequent turns. The JSONL preserves raw usage when available.
+
+Under `target/sparring/<batch>/`, each match has a Markdown transcript and a JSONL trace. The first record is
+the match span. The following decision spans link to it by trace and parent span IDs. Read the next digest's
+`since_last` and `why` for the outcome of an order. The final interval is in the match's `terminal_digest`.
+The batch's `summary.json` counts game results, missed decisions, failures and mean game seconds for finished games.

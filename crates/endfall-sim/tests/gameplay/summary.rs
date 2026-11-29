@@ -299,3 +299,67 @@ fn summary_cost_probe() {
         json.len()
     );
 }
+
+#[test]
+fn live_digests_cannot_identify_an_unseen_expansion() {
+    // A remote site of ours falls at the edge of a hidden HQ's landmark radius. Even the
+    // wording of this event must be identical until our scout sees the HQ.
+    fn run(expansion: bool) -> Vec<String> {
+        let mut w = quiet();
+        let (x, y) = middle(&w);
+        let site = w.make_building(HUMANS.supply, 0, x - 12, y, false);
+        let mut s = Summary::new(&w);
+        s.check_in_for(Some(0));
+        let mut result = vec![s.decision_digest(&w).unwrap()];
+        if expansion {
+            w.make_building(VAEL.hq, 1, x, y, true);
+        }
+        for tick in 1..=90 {
+            if tick == 10 {
+                w.damage(site, 99999., None);
+            }
+            if tick == 61 {
+                w.make_unit(UnitKind::Trooper, 0, (x + 4) as f64 * TILE, y as f64 * TILE);
+            }
+            w.step();
+            s.observe(&w);
+            if tick % 30 == 0 {
+                assert!(s.take_check_in().is_none(), "no intermediate event flush");
+                result.push(s.decision_digest(&w).unwrap());
+            }
+        }
+        result
+    }
+    let plain = run(false);
+    let hidden = run(true);
+    assert_eq!(plain[..3], hidden[..3]);
+    assert!(hidden[1].contains("fell at open ground"), "{}", hidden[1]);
+    assert!(
+        hidden[3].contains("\"kind\":\"expansion\"") && hidden[3].contains("\"last_seen_tick\":90")
+    );
+    assert_ne!(plain[3], hidden[3]);
+}
+
+#[test]
+fn headquarters_status_changes_only_on_observation() {
+    let mut w = quiet();
+    let (x, y) = middle(&w);
+    let hq = w.make_building(VAEL.hq, 1, x, y, false);
+    let mut s = Summary::new(&w);
+    s.check_in_for(Some(0));
+    let look = |w: &mut World, s: &mut Summary, visible| {
+        w.tick += 1;
+        let tile = w.map.idx(x, y);
+        w.vis[0][tile] = visible;
+        s.observe(w);
+        s.decision_digest(w).unwrap()
+    };
+    assert!(look(&mut w, &mut s, 1).contains("\"last_seen_tick\":1,\"status\":\"site\""));
+    let i = w.bi(hq).unwrap();
+    w.bldgs[i].done = true;
+    assert!(look(&mut w, &mut s, 0).contains("\"last_seen_tick\":1,\"status\":\"site\""));
+    assert!(look(&mut w, &mut s, 1).contains("\"last_seen_tick\":3,\"status\":\"finished\""));
+    w.damage(hq, 99999., None);
+    assert!(look(&mut w, &mut s, 0).contains("\"last_seen_tick\":3,\"status\":\"finished\""));
+    assert!(look(&mut w, &mut s, 1).contains("\"last_seen_tick\":5,\"status\":\"gone\""));
+}

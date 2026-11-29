@@ -5,7 +5,8 @@
 //! Read-only like the rest of the summary: no hash moves, no randomness drawn.
 
 use super::attacks::News;
-use super::json::{Base, bases, counts, end_words, place, place_words, time, unit_counts};
+use super::json::{counts, end_words, place_words, time, unit_counts};
+use super::landmarks;
 use super::{Death, NB, NU, Summary, Thing};
 use crate::TICK_RATE;
 use crate::data::{Obj, array, quote, *};
@@ -23,6 +24,8 @@ pub const EVENT_GAP: u32 = 20 * TICK_RATE;
 pub(super) struct CheckIns {
     pub seat: u8,
     /// The tick the next check-in is due, and the last digest's.
+    manual: bool,
+    contact: super::contact::Contact,
     next: u32,
     last: Option<u32>,
     /// Events not yet told.
@@ -69,6 +72,8 @@ impl CheckIns {
     pub fn new(seat: u8, tick: u32) -> CheckIns {
         CheckIns {
             seat,
+            manual: false,
+            contact: Default::default(),
             next: (tick / EVERY + 1) * EVERY,
             last: None,
             reasons: Vec::new(),
@@ -98,23 +103,24 @@ impl CheckIns {
         first_top: &[(usize, UnitKind)],
     ) {
         let me = self.seat;
-        if w.out.get(me as usize).is_none_or(|&o| o) {
+        if w.out.get(me as usize).is_none_or(|&o| o && !self.manual) {
             return;
         }
-        let b = bases(s, w);
-        let place = |b: &[Base], t: u32, x: f64, y: f64| as_seen(&place(b, t, x, y), me, w);
-        for &(seat, to, x, y) in &news.arrived {
-            if seat == me {
-                self.reasons.push(format!(
-                    "your wave reached {}",
-                    unq(&place(&b, w.tick, x, y))
-                ));
-            } else if to == me {
-                self.reasons.push(format!(
-                    "an enemy attack reached {}",
-                    unq(&place(&b, w.tick, x, y))
-                ));
-            }
+        let place = |x, y| {
+            as_seen(
+                &landmarks::words(&landmarks::known(s, w, me), w.tick, x, y),
+                me,
+                w,
+            )
+        };
+        let [arrival, incoming] = self.contact.observe(w, me);
+        if let Some((x, y)) = arrival {
+            self.reasons
+                .push(format!("your wave reached {}", place(x, y)));
+        }
+        if let Some((x, y)) = incoming {
+            self.reasons
+                .push(format!("an enemy attack reached {}", place(x, y)));
         }
         for a in news.ended.iter().filter(|a| a.seat == me && a.wave) {
             if a.end_why == Some(WaveEnd::AllFell) {
@@ -124,16 +130,11 @@ impl CheckIns {
         for d in deaths.iter().filter(|d| d.team == me) {
             let Thing::Bldg(k) = d.thing else { continue };
             if s.seats[me as usize].expansions.iter().any(|e| e.id == d.id) {
-                self.reasons.push(format!(
-                    "your expansion at {} fell",
-                    unq(&place(&b, w.tick, d.x, d.y))
-                ));
+                self.reasons
+                    .push(format!("your expansion at {} fell", place(d.x, d.y)));
             } else {
-                self.reasons.push(format!(
-                    "your {} fell at {}",
-                    k.def().name,
-                    unq(&place(&b, w.tick, d.x, d.y))
-                ));
+                self.reasons
+                    .push(format!("your {} fell at {}", k.def().name, place(d.x, d.y)));
             }
         }
         // (its fighters at home all gone, three or more at once since it last had none: the last of them fell this tick)
@@ -155,6 +156,9 @@ impl CheckIns {
                     .push(format!("first enemy {} seen", k.def().name));
             }
         }
+        if self.manual {
+            return;
+        }
         let t = w.tick;
         let spaced = self.last.is_none_or(|l| t >= l + EVENT_GAP);
         if t >= self.next {
@@ -166,19 +170,34 @@ impl CheckIns {
         if !self.reasons.is_empty() && spaced {
             let why = gather(std::mem::take(&mut self.reasons));
             self.postponed = false; // (the check-in due goes out with the event)
-            self.digest(s, w, deaths, "event", why);
+            let digest = self.digest(s, w, deaths, "event", why);
+            self.queue.push_back(digest);
         } else if self.postponed && spaced {
             self.postponed = false;
-            self.digest(s, w, deaths, "checkin", vec!["every 2 minutes".into()]);
+            let digest = self.digest(s, w, deaths, "checkin", vec!["every 2 minutes".into()]);
+            self.queue.push_back(digest);
         }
     }
 
-    fn digest(&mut self, s: &Summary, w: &World, deaths: &[Death], kind: &str, why: Vec<String>) {
+    pub(super) fn freeze(&mut self, s: &Summary, w: &World) -> String {
+        self.manual = true;
+        let why = gather(std::mem::take(&mut self.reasons));
+        self.digest(s, w, &[], "decision", why)
+    }
+
+    fn digest(
+        &mut self,
+        s: &Summary,
+        w: &World,
+        deaths: &[Death],
+        kind: &str,
+        why: Vec<String>,
+    ) -> String {
         let me = self.seat;
         let seat = me as usize;
         let r = &s.seats[seat];
         let f = w.factions[seat];
-        let b = bases(s, w);
+        let b = landmarks::known(s, w, me);
         let since = self.last.unwrap_or(0);
         self.made += 1;
         // its own state
@@ -229,7 +248,10 @@ impl CheckIns {
                     o = o.num("went_with", units);
                 }
                 if !left.is_empty() {
-                    o = o.str("where", &unq(&as_seen(&place(&b, w.tick, cx, cy), me, w)));
+                    o = o.str(
+                        "where",
+                        &as_seen(&landmarks::words(&b, w.tick, cx, cy), me, w),
+                    );
                 }
                 o.done()
             }
@@ -289,7 +311,7 @@ impl CheckIns {
                 let peak = v.peak.map_or("null".into(), |(n, t, _)| {
                     Obj::new().num("units", n).raw("at", time(t)).done()
                 });
-                let mains: Vec<Base> = b.iter().filter(|x| x.3 == "main base").copied().collect();
+                let mains = &b[..1];
                 let d = w.factions[e].hq.def();
                 Obj::new()
                     .num("seat", e)
@@ -303,12 +325,13 @@ impl CheckIns {
                         array(v.bldgs.iter().map(|(k, _)| quote(k.def().name))),
                     )
                     .raw("largest_army", peak)
+                    .raw("headquarters", landmarks::report(&v.headquarters, &b, me))
                     .raw(
                         "expansions",
                         array(v.expansions.iter().map(|x| {
                             quote(&as_seen(
                                 &place_words(
-                                    &mains,
+                                    mains,
                                     x.1,
                                     x.2 as f64 + d.w as f64 / 2.0,
                                     x.3 as f64 + d.h as f64 / 2.0,
@@ -359,7 +382,7 @@ impl CheckIns {
                 .raw("went", time(a.started))
                 .num("units", a.kinds.iter().map(|&n| n as u32).sum::<u32>())
                 .num("lost", a.lost_value)
-                .num("killed", a.destroyed_value);
+                .num("killed", a.seen_destroyed_value);
             if let Some(e) = a.end_why {
                 o = o.str("ended", end_words(e));
             }
@@ -404,13 +427,6 @@ impl CheckIns {
             .raw("enemy", enemy)
             .raw("since_last", since_last)
             .done();
-        self.queue.push_back(
-            Obj::new()
-                .str("kind", kind)
-                .num("tick", w.tick)
-                .raw("digest", digest)
-                .done(),
-        );
         // the marks for the next one
         self.last = Some(w.tick);
         self.trained = r.trained;
@@ -418,6 +434,11 @@ impl CheckIns {
         self.killed = st.killed;
         self.razed = st.razed;
         self.attacks = done_attacks.len();
+        Obj::new()
+            .str("kind", kind)
+            .num("tick", w.tick)
+            .raw("digest", digest)
+            .done()
     }
 }
 
@@ -433,9 +454,4 @@ fn gather(reasons: Vec<String>) -> Vec<String> {
     out.into_iter()
         .map(|(r, n)| if n > 1 { format!("{r} (x{n})") } else { r })
         .collect()
-}
-
-/// A quoted place's words, without the quotes.
-fn unq(s: &str) -> String {
-    s.trim_matches('"').to_string()
 }

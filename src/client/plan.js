@@ -9,6 +9,8 @@
 // canonical code (`encode`) puts the fields in the vocabulary's order; decode(encode(p)) is p.
 // Pure: no DOM, no WASM (test/plan.test.js).
 
+import { sparSettings } from './sparring.js';
+
 /** The link's parameters. */
 export const PARAM = 'plan';
 export const WATCH = 'watch';
@@ -91,6 +93,8 @@ export function gameSeed(v) {
 /** The plan a page's address names: `{ code, watch, seed }` (seed null: a fresh one each game), or null. */
 export function fromSearch(search) {
   const q = new URLSearchParams(search);
+  const spar = sparSettings(q);
+  if (spar) return { code: '1', watch: true, seed: gameSeed(q.get(SEED)) ?? 0, spar };
   const code = q.has(PARAM) ? canonical(q.get(PARAM)) : null;
   return code ? { code, watch: q.get(WATCH) === '1', seed: gameSeed(q.get(SEED)) } : null;
 }

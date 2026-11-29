@@ -11,7 +11,10 @@ import { createInterface } from 'node:readline';
 import { readState, INTENTS, LINE_MAX, CODE_MAX } from './lib/common.mjs';
 import { NOTES_MAX } from './lib/notes.mjs';
 
-const TOOLS = [
+import { seatTools } from './spar/tools.mjs';
+
+const spar = process.env.EBBFALL_SEAT_TOOLS === '1';
+const TOOLS = spar ? seatTools : [
   {
     name: 'set_plan',
     description:
@@ -68,6 +71,9 @@ const TOOLS = [
 ];
 
 async function call(body) {
+  delete body.actor;
+  const round = process.env.EBBFALL_SEAT_ROUND;
+  if (spar && body.tool === 'submit_order') body.assigned_round = round ? Number(round) : body.round;
   const s = readState();
   if (!s) return { ok: false, error: 'The Ebbfall challenge server is not running (start it with /ebbfall, or claude/challenge/server.mjs).' };
   try {
@@ -75,7 +81,7 @@ async function call(body) {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-challenge-token': s.token },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(body.tool === 'wait_for_update' ? 65000 : 15000),
     });
     return await res.json();
   } catch (e) {
@@ -94,7 +100,7 @@ async function handle(m) {
       protocolVersion: params?.protocolVersion || '2025-06-18',
       capabilities: { tools: {} },
       serverInfo: { name: 'ebbfall', version: '0.1.0' },
-      instructions: 'Tools for playing an Ebbfall seat: set_plan steers it, say talks to the player, read_state reads the latest digest, save_notes keeps your notes for the next game.',
+      instructions: spar ? 'Read your frozen digest and submit one reasoned order per decision.' : 'Tools for playing an Ebbfall seat: set_plan steers it, say talks to the player, read_state reads the latest digest, save_notes keeps your notes for the next game.',
     });
   }
   if (method === 'ping') return reply(id, {});
@@ -103,7 +109,7 @@ async function handle(m) {
     const name = params?.name;
     const a = params?.arguments || {};
     if (!TOOLS.some(t => t.name === name)) return fail(id, -32602, `unknown tool ${name}`);
-    const r = await call({ tool: name, ...a });
+    const r = await call({ ...a, tool: name });
     return reply(id, { content: [{ type: 'text', text: JSON.stringify(r) }], isError: !r.ok });
   }
   if (id !== undefined) return fail(id, -32601, `no method ${method}`);

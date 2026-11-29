@@ -3,7 +3,8 @@
 // check-ins out every 2 game-minutes and on key events, deltas, intents and one short line for the player in, the
 // summary out at the end. Single player only: the sim refuses plans in an online game, and nothing here goes to the
 // relay. The game never waits for the page.
-import { setPlan, setGameSeed, planDelta, planNotes, planCode, watch, recordCheckIns, takeCheckIn, summary, G } from '../engine/index.js';
+import { watchDecisions } from './spar-watch.js';
+import { decisionDigest, stateHash, setPlan, setGameSeed, planDelta, planNotes, planCode, watch, recordCheckIns, takeCheckIn, summary, G } from '../engine/index.js';
 import { toast } from './ui.js';
 import { canonical } from './plan.js';
 import { allowedOrigin, readMessage } from './embed.js';
@@ -12,6 +13,7 @@ import { allowedOrigin, readMessage } from './embed.js';
 export const WATCH_CAP = 30 * 60 * 30;
 /** The least time between two lines for the player (ms). */
 const SAY_EVERY = 5000;
+let clock = null;
 
 /** The channel's state: the page's origin once it said hello, the plan seat of the game running (null: none), the
  *  plan set from the address or the page, and when the last line was shown. */
@@ -45,6 +47,10 @@ export function initClaude({ plan, build }) {
       post('ready', { build: ch.build, mode: ch.plan?.watch ? 'watch' : 'play', plan: ch.plan?.code ?? null, seed: ch.plan?.seed ?? null });
     } else if (!ch.origin || e.origin !== ch.origin) {
       return; // (hello first, and then only from that origin)
+    } else if (m.type === 'order') {
+      clock?.order(m);
+    } else if (ch.plan?.spar) {
+      refuse('Use a numbered sparring order');
     } else if (m.bad) {
       refuse(m.bad); // (a plan or a delta whose code or line does not pass: answered, not applied)
     } else if (m.type === 'plan') {
@@ -82,15 +88,22 @@ export function startPlan(seat, info, use = true) {
   const adjusted = planNotes();
   if (ch.plan.watch) watch();
   ch.seat = seat; ch.live = true;
-  if (ch.origin) {
+  if (ch.origin || ch.plan.spar) {
     recordCheckIns(seat);
-    post('start', { seat, me: ch.plan.watch ? null : 0, peoples: info.peoples, map: info.map, plan: planCode(seat), seed: ch.seed, adjusted });
+    post('start', { ...(ch.plan.spar && { map_seed: info.mapSeed, map_kind: info.mapKind, levels: info.levels }), seat, me: ch.plan.watch ? null : 0, peoples: info.peoples, map: info.map, plan: planCode(seat), seed: ch.seed, adjusted });
   }
+  if (ch.plan.spar) clock = watchDecisions(ch.plan.spar, seat, post);
+}
+
+export function sparFrame() {
+  if (!clock) return false;
+  clock.frame();
+  return true;
 }
 
 /** Each frame: the check-ins made since, to the page. */
 export function pumpClaude() {
-  if (!ch.live || !ch.origin) return;
+  if (clock || !ch.live || !ch.origin) return;
   for (let c = takeCheckIn(); c; c = takeCheckIn()) post(c.kind, { tick: c.tick, digest: c.digest });
 }
 
@@ -98,15 +111,18 @@ export function pumpClaude() {
 export function endClaude() {
   if (!ch.live) return;
   pumpClaude();
+  const terminal = clock ? { tick: G.tick, state_hash: stateHash(), digest: decisionDigest() } : {};
+  clock = null;
   ch.live = false;
   if (!ch.origin) return;
   const team = G.teams[ch.seat];
-  const result = !G.over ? 'timeout' : G.winner === team ? 'won' : 'lost';
-  post('end', { result, summary: summary() });
+  let result = G.winner === team ? 'won' : 'lost';
+  if (!G.over) result = ch.plan.spar && G.tick < ch.plan.spar.cap * 30 ? 'interrupted' : 'timeout';
+  post('end', { ...terminal, result, summary: summary() });
 }
 
 /** Whether a watched game has reached its cap (`WATCH_CAP`): it ends there, a timeout. */
-export const watchCapped = () => watching() && !G.over && G.tick >= WATCH_CAP;
+export const watchCapped = () => watching() && !G.over && G.tick >= (ch.plan.spar ? ch.plan.spar.cap * 30 : WATCH_CAP);
 
 /** Whether the game running is watched (an AI-only game: no record, no share). */
 export const watching = () => ch.live && !!ch.plan?.watch;

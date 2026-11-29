@@ -289,6 +289,16 @@ impl Game {
         }
     }
 
+    /// Advance a local watched duel in bounded chunks, stopping on the tick that decided the game.
+    #[wasm_bindgen(js_name = advanceWatch)]
+    pub fn advance_watch(&mut self, target: u32) {
+        if self.watching && self.lock.is_none() {
+            while self.w.tick < target && !self.w.over {
+                self.step();
+            }
+        }
+    }
+
     /// Watch the game played so far again from its first tick: the same setup, the logged orders on their ticks
     /// (the scripted opponent replays itself: it draws only from the world's RNG). Both sides' vision; no orders
     /// taken. False if this game cannot be replayed (nothing logged, or a knob outside the log was used).
@@ -449,6 +459,11 @@ impl Game {
         self.summary
             .get_or_insert_with(|| summary::Summary::new(&self.w))
             .check_in_for(seat);
+    }
+
+    #[wasm_bindgen(js_name = decisionDigest)]
+    pub fn decision_digest(&mut self) -> Option<String> {
+        self.summary.as_mut()?.decision_digest(&self.w)
     }
 
     /// The next check-in due, oldest first, as JSON (`{kind: "checkin"|"event", tick, digest}`), or None (null).

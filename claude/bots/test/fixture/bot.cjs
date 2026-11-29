@@ -8,7 +8,7 @@ readline.createInterface({input:process.stdin}).on('line',line => {
   if (mode === 'crash') process.exit(7);
   if (mode === 'oversize') return console.log(JSON.stringify({orders:[],state:{x:'x'.repeat(65536)}}));
   if (mode === 'timeout' && m.tick === 16) {
-    setTimeout(() => console.log(JSON.stringify({orders:[{op:'concede'}],state:{}})),1000);
+    setTimeout(() => console.log(JSON.stringify({orders:[{op:'concede'}],state:{}})),10000);
     return;
   }
   let orders = [];

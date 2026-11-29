@@ -1,6 +1,6 @@
 // Exactly one request in flight. Bounded framing happens before decoding or JSON parsing.
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, constants, mkdtempSync, openSync, rmdirSync, unlinkSync } from 'node:fs';
+import { closeSync, constants, mkdtempSync, openSync, rmdirSync, rmSync, unlinkSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,39 +13,56 @@ export const isObject = x => x !== null && typeof x === 'object' && !Array.isArr
 
 // libuv's spawn pipes on Linux are Unix sockets. Across network namespaces Node cannot
 // identify those as stdin/stdout streams. Pass real kernel pipes (unlinked FIFOs) instead.
-function fifo(root, name, toBot) {
+function fifo(root, name, toBot, raw) {
   const path = join(root, name);
   execFileSync('/usr/bin/mkfifo', ['-m','600',path], {stdio:'ignore'});
-  const reader = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
-  const writer = openSync(path, constants.O_WRONLY);
+  function open(flags) {
+    const fd = openSync(path, flags);
+    raw.add(fd);
+    return fd;
+  }
+  const reader = open(constants.O_RDONLY | constants.O_NONBLOCK);
+  const writer = open(constants.O_WRONLY);
   // A guest reader must block until the host writes its next request.
-  const child = toBot ? openSync(path, constants.O_RDONLY) : writer;
-  if (toBot) closeSync(reader);
+  const child = toBot ? open(constants.O_RDONLY) : writer;
   unlinkSync(path);
-  const host = new Socket({fd:toBot ? writer : reader, readable:!toBot, writable:toBot});
+  const fd = toBot ? writer : reader;
+  const host = new Socket({fd, readable:!toBot, writable:toBot});
+  raw.delete(fd); // The socket now owns this end. The other FDs close after spawn.
   return {child,host};
 }
 
 export class BotPipe {
   constructor(source) {
     const root = mkdtempSync(join(tmpdir(), 'ebbfall-jail-'));
-    const fds = ['in','out','err'].map((name,i) => fifo(root,name,i === 0));
+    const fds = [], raw = new Set();
+    try {
+      for (const name of ['in','out','err']) fds.push(fifo(root,name,name === 'in',raw));
+      this.child = spawn('/usr/bin/setpriv', ['--pdeathsig','KILL','--','/usr/bin/unshare','-Urnmpi','--kill-child','/usr/bin/python3','-I',launcher,
+        root, source.snapshot, JSON.stringify(limits), source.executable, ...source.args], {
+        env: { PATH: '/usr/bin:/bin' }, stdio: [...fds.map(p => p.child),'pipe']
+      });
+    } catch (error) {
+      for (const fd of fds) fd.host.destroy();
+      rmSync(root,{recursive:true,force:true});
+      throw error;
+    } finally {
+      for (const fd of raw) closeSync(fd);
+    }
     this.input = fds[0].host;
-    this.child = spawn('/usr/bin/setpriv', ['--pdeathsig','KILL','--','/usr/bin/unshare','-Urnmpi','--kill-child','/usr/bin/python3','-I',launcher,
-      root, source.snapshot, JSON.stringify(limits), source.executable, ...source.args], {
-      env: { PATH: '/usr/bin:/bin' }, stdio: [...fds.map(p => p.child),'pipe']
-    });
-    for (const fd of fds) closeSync(fd.child);
+    const streamsClosed = Promise.all(fds.map(({host}) => {
+      host.on('error', e => this.fail(e));
+      return new Promise(resolve => host.once('close', resolve));
+    }));
     let diagnostic = '';
     fds[2].host.on('data', b => { diagnostic = (diagnostic + b.toString()).slice(-1024); });
-    this.closed = new Promise(resolve => this.child.once('close', (code, sig) => {
+    const childClosed = new Promise(resolve => this.child.once('close', (code, sig) => {
       this.fail(new Error('Bot exited (' + (sig ?? code) + '): ' + diagnostic));
       for (const fd of fds) fd.host.destroy();
-      rmdirSync(root);
       resolve();
     }));
+    this.closed = Promise.all([childClosed, streamsClosed]).then(() => rmdirSync(root));
     this.child.on('error', e => this.fail(e));
-    this.input.on('error', e => this.fail(e));
     this.ready = new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.fail(Error('Sandbox startup timed out')), limits.sandboxStartupMs);
       this.startFailed = e => { clearTimeout(timer); reject(e); };
@@ -91,6 +108,9 @@ export class BotPipe {
   async request(message, deadline) {
     await this.ready;
     if (this.error) throw this.error;
+    if (!this.input.writable || this.child.exitCode !== null || this.child.signalCode !== null) {
+      throw Error('Bot input is closed');
+    }
     const line = JSON.stringify(message) + '\n';
     return new Promise((resolve, reject) => {
       const end = performance.now() + deadline;
@@ -109,6 +129,7 @@ export class BotPipe {
   }
 
   async close() {
+    this.input.destroy();
     this.child.kill('SIGKILL'); // unshare --kill-child also tears down the PID namespace
     await this.closed;
   }

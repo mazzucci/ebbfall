@@ -152,6 +152,8 @@ pub struct Unit {
     pub told: f64,
     pub r: f64,
     pub task: Task,
+    /// The site this idle builder finished and the tick it finished. Cleared by any new order.
+    pub(crate) finished_site: Option<(Id, u32)>,
     pub path: Option<Vec<Pt>>,
     pub cd: f64,
     pub face: f64,

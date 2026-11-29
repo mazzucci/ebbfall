@@ -360,3 +360,20 @@ fn golden_hashes_pin_two_against_two_ais() {
         "the 2v2 AI game changed: update EXPECTED_TEAMS_AI (and golden.js) only for an intended rule change"
     );
 }
+
+/// "builder-steps-off" in golden.js. The existing AI games give their builders other work.
+/// This Villager has no next order and walks round its Cottage from the back to the front.
+#[test]
+fn golden_hashes_pin_an_idle_builder_stepping_off() {
+    let mut g = Game::with_seats(4242, 0, 0, 0, &[0, 0], &[], &[0, 0], 0, Some(64)).unwrap();
+    g.set_resources(PLAYER, 100, 0);
+    assert!(g.place_building(PLAYER, "depot", 49, 55, 46).is_empty());
+    let got = CHECKS.map(|tick| {
+        while g.tick() < tick {
+            g.step();
+        }
+        g.state_hash()
+    });
+    // Re-pinned Nov 29. Before the walk the last two were 2762330494 and 1624142185.
+    assert_eq!(got, [2117559876, 739718215, 869873832]);
+}

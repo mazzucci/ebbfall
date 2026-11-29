@@ -47,6 +47,7 @@ impl World {
             told: f64::NEG_INFINITY,
             r: d.r,
             task: Task::Idle,
+            finished_site: None,
             path: None,
             cd: 0.0,
             face: self.home_face(team),

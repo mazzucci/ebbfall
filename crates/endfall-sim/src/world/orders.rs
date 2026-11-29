@@ -313,6 +313,7 @@ impl World {
     pub(crate) fn set_task(&mut self, uid: Id, task: Task) {
         let u = self.um(uid);
         u.task = task;
+        u.finished_site = None;
         u.pace = None; // (a group order sets it again after)
         u.path = None;
         u.repath = 0.0;

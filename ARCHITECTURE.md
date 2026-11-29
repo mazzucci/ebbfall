@@ -131,6 +131,10 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
 ## Layout
 
 ```
+replay.html           the unlisted /replay page for local agent sparring logs. Under src/client/replay/, log.js reads
+                      the JSONL and playback.js applies the seed, opening plan and accepted changes at their ticks.
+                      viewer.js handles files and the replay clock, battle.js uses the game's renderer and camera,
+                      timeline.js lists and seeks decisions, and viewer.css lays them out beside or below the field.
 voice-lab.html        a page apart from the game for judging the announcer's voices (a second Vite entry;
                       src/client/voice-lab.js): each race's synth styles A, B, C and the device's voice D, one tap a phrase
 selftest.html         the device check (a third entry): plays the golden games, says whether this device computes them
@@ -727,6 +731,8 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       over 1.1, no HUD text under 12 px and three sizes in all, the minimap, the portraits, the hint
                       over the minimap and the camera's room past the foot over a three-row card; a landscape phone's
                       HUD piece by piece as it was),
+                      replay.e2e.mjs (test/fixtures/sparring-hard.jsonl through the file picker to its final hash at 8×,
+                      and a dropped trace with another build ID and a different final hash),
                       bench.e2e.mjs (?bench: a short run measured, its report sent through a local relay, read back by code;
                       no keys while it measures, a swapped game stops it, a relay that does not answer),
                       corner.e2e.mjs (sound and full screen on every screen and card, clear of their content; the wind

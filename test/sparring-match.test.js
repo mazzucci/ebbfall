@@ -8,6 +8,9 @@ import { join } from 'node:path';
 import * as wasm from '../src/engine/pkg/endfall_sim.js';
 import * as E from '../src/engine/core.js';
 import { watchDecisions } from '../src/client/spar-watch.js';
+import { noteBuildings, resetMemory, shownBldgs } from '../src/client/memory.js';
+import { parseTrace } from '../src/client/replay/log.js';
+import { startTrace } from '../src/client/replay/playback.js';
 import { readMessage } from '../src/client/embed.js';
 import { SparSeat } from '../claude/challenge/spar/orders.mjs';
 import { MatchTrace, batchSummary } from '../claude/challenge/spar/trace.mjs';
@@ -72,4 +75,28 @@ test('scripted seat completes a capped match, writes coach evidence and replays 
   assert.equal(E.startReplay(),true);
   while (E.G.tick < match.terminal_tick) E.step();
   assert.equal(E.stateHash(),match.state_hash);
+  const replay = parseTrace(readFileSync(join(dir, 'script.jsonl'), 'utf8'));
+  const advanceTo = startTrace(replay, assert.fail);
+  advanceTo(match.terminal_tick + 1);
+  assert.equal(E.G.tick, match.terminal_tick);
+  assert.equal(E.stateHash(), match.state_hash);
+});
+
+test('the exported Dust Quarter defeat replays from disk with its own sight and terminal hash', () => {
+  wasm.initSync({ module: readFileSync(new URL('../src/engine/pkg/endfall_sim_bg.wasm', import.meta.url)) });
+  const log = parseTrace(readFileSync(new URL('./fixtures/sparring-hard.jsonl', import.meta.url), 'utf8'));
+  const go = startTrace(log, assert.fail);
+  const enemy = E.G.bldgs.find(b => b.team === 1);
+  assert.equal(E.visibleEnt(enemy), false);
+  resetMemory();
+  E.revealAll(true);
+  noteBuildings();
+  assert.ok(shownBldgs().includes(enemy));
+  E.revealAll(false);
+  assert.ok(!shownBldgs().some(b => b.id === enemy.id), 'full-map playback did not give the agent a memory of the enemy base');
+  for (let tick = 0; tick < log.match.terminal_tick; tick += 240) go(tick);
+  go(log.match.terminal_tick);
+  assert.equal(E.stateHash(), log.match.state_hash);
+  assert.equal(E.G.over, true);
+  assert.equal(E.G.winner, 1);
 });

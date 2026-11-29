@@ -15,6 +15,7 @@
 export const CACHE = [
   ['/assets/*', 'public, max-age=31536000, immutable'],
   ['/', 'no-cache'],
+  ['/replay', 'no-cache'],
   ['/selftest', 'no-cache'],
   ['/voice-lab', 'no-cache'],
   ['/sw.js', 'no-cache'],

@@ -29,7 +29,7 @@
 //! foe within 10 tiles of a building it guards (defended: every building; undefended: those nearer its main than its
 //! expansions, so an attack on an expansion is left to it): its army at home attack-moves there. It **pushes** when
 //! 20 fighters stand at home, or at 12:00 with 10: every fighter attack-moves on the foe's building nearest them
-//! (a person knows the foe's start on a two-start map; the script knows its other buildings too, its one shortcut).
+//! (the script knows where all the foe's buildings are).
 //! After that each 12 at home go together, and a fighter that falls idle out there goes on to the nearest.
 //!
 //! What a game records: the first expansion's placing, finishing and fall, when an armed foe first came within 12 tiles of
@@ -1281,10 +1281,10 @@ mod tests {
 
     #[test]
     fn the_owner_expands_early_builds_turbines_and_masses_against_a_passive_foe() {
-        // Against the Kingdom on Easy, 64x64, thirteen minutes: the opening as written.
+        // Against the Kingdom on Easy, 96x96, thirteen minutes: the opening as written.
         for guard in Guard::ALL {
             let r = play(&Setup {
-                size: 64,
+                size: 96,
                 seed: 1,
                 swap: false,
                 foe_race: 0,
@@ -1310,7 +1310,7 @@ mod tests {
     #[test]
     fn the_same_setup_plays_the_same_game() {
         let s = Setup {
-            size: 64,
+            size: 96,
             seed: 3,
             swap: true,
             foe_race: 0,

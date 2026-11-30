@@ -42,7 +42,6 @@ pub fn run_report(
         batch.seed_start,
         batch.seeds,
         batch.cap_min,
-        batch.shore_field,
         batch.tide,
         threads,
         progress,
@@ -63,16 +62,15 @@ mod tests {
 
     #[test]
     fn a_report_is_the_same_bytes_whatever_the_threads() {
-        // A tiny batch: one cell (Kingdom vs Expedition, Easy, 64x64), two seeds, a three-minute cap.
+        // A tiny batch: one cell (Kingdom vs Expedition, Easy, 96x96), two seeds, a three-minute cap.
         let batch = Batch {
-            sizes: vec![64],
+            sizes: vec![96],
             maps: vec![MapKind::Standard],
             levels: vec![0],
             ladder: false,
             seeds: 2,
             seed_start: 1,
             cap_min: 3,
-            shore_field: endfall_sim::map::ShoreField::BACK,
             tide: false,
             mirrors: true,
             cross: false,
@@ -122,18 +120,17 @@ mod tests {
     #[test]
     fn without_mirrors_a_level_plays_the_two_peoples_alone_and_the_length_bins_hold_every_decided_game()
      {
-        // One level on 64x64, no mirrors: the Kingdom against the Expedition in either seat, two cells, the same games
+        // One level on 96x96, no mirrors: the Kingdom against the Expedition in either seat, two cells, the same games
         // as those cells of a batch with the mirrors (each game seeded by its cell and seed). Twelve minutes: some games
         // end, the rest time out.
         let mut batch = Batch {
-            sizes: vec![64],
+            sizes: vec![96],
             maps: vec![MapKind::Standard],
             levels: vec![2],
             ladder: false,
             seeds: 2,
             seed_start: 1,
             cap_min: 12,
-            shore_field: endfall_sim::map::ShoreField::BACK,
             tide: false,
             mirrors: false,
             cross: false,
@@ -172,7 +169,7 @@ mod tests {
             &json[..300]
         );
         let md = r.markdown("");
-        // (the length section only with a decided game: Medium on 64 may run past twelve minutes in all four)
+        // (the length section only with a decided game: Medium on 96 may run past twelve minutes in all four)
         assert_eq!(md.contains("## The Kingdom by game length"), decided > 0);
         assert!(md.contains("## The top tier"));
         // (each seat's firsts: its first trained unit's tick no later than the game's end, and some trained by 12:00)

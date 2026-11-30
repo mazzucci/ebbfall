@@ -4,19 +4,25 @@
 // selftest.html. A rule change updates golden.rs and this table together (test/engine.test.js checks they agree).
 
 export const CHECKS = [300, 2700, 9000];
+// The tide switch is native-only. golden.rs runs this companion to vael-ai-vs-human-ai
+// with the tide enabled, re-pinned on Dust Quarter on Nov 29.
+export const NATIVE_TIDE_HASHES = [338165424, 3967179477, 2268016554];
 
 /** Each: golden.rs's label, the setup (map: index into MapKind::ALL; factions: index into FACTIONS; ai: the seats
  *  the scripted opponent plays; teams and size, when not a duel's) and the hashes at CHECKS. */
+// Nov 29: all retired-map fixtures now play Dust Quarter (1291, Standard, 96 tiles).
 export const GOLDEN = [
-  { name: 'ashen-easy', seed: 4242, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [4112675731, 4013585347, 569778601] },
-  { name: 'glass-medium-swapped', seed: 1998, diff: 1, map: 1, side: 1, factions: [0, 0], ai: [0, 1], want: [4217339268, 1331958476, 2986757400] },
-  { name: 'cinder-hard', seed: 2077, diff: 2, map: 4, side: 0, factions: [0, 0], ai: [0, 1], want: [1393780712, 123863356, 208180500] },
-  { name: 'storm-medium', seed: 77, diff: 1, map: 2, side: 0, factions: [0, 0], ai: [0, 1], want: [2097618426, 3689798585, 3410080778] },
-  { name: 'vael-player', seed: 4242, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [1933140853, 1104591569, 3432297592] },
-  { name: 'vael-ai-vs-human-ai', seed: 77, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [1191897366, 132395899, 4102302942] }, // (re-pinned Nov 18: the unit changes)
-  { name: 'vael-ai-vs-human-ai-shore', seed: 1, diff: 1, map: 6, side: 0, factions: [1, 0], ai: [1, 1], want: [807831211, 241795199, 3294743327] }, // (re-pinned Nov 18)
+  { name: 'dust-easy', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [228875092, 3618237097, 1970303037] },
+  { name: 'dust-medium-rotated', seed: 1291, diff: 1, map: 0, side: 1, factions: [0, 0], ai: [0, 1], want: [3527949186, 1515560126, 3935180031] },
+  { name: 'dust-hard', seed: 1291, diff: 2, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3460586233, 3481631699, 343413446] },
+  { name: 'dust-medium', seed: 1291, diff: 1, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [228875092, 2427349387, 3355816174] },
+  { name: 'dust-hard-scripted', seed: 1291, diff: 2, map: 0, side: 1, factions: [0, 0], ai: [0, 1], scripted: true, want: [3889296445, 3148347837, 2532714995] },
+  { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [2893236796, 2060451759, 2289766997] },
+  { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [4119708168, 3502360379, 1094687040] },
+  { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [209819783, 2915181352, 4067743114] },
+  { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [1551445057, 2648773962, 553950717] },
   { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [1387331421, 3903805656, 451609593] }, // (re-pinned Nov 18)
-  { name: 'builder-steps-off', seed: 4242, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 0], build: ['depot', 49, 55, 46], want: [2117559876, 739718215, 869873832] },
+  { name: 'builder-steps-off', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 0], build: ['depot', 84, 13, 110], want: [2494479886, 1865040041, 430314886] },
 ];
 
 /** Play golden game `g` on `sim` (the WASM module's exports) and return its hashes at CHECKS. `slice(ticks)` is
@@ -31,6 +37,12 @@ export async function playGolden(sim, g, slice) {
       if (error) throw new Error(error);
     }
     for (let t = 1; t <= CHECKS.at(-1); t++) {
+      if (g.scripted) {
+        // Orders issued by golden.rs's scripted player on these two fixed starts through tick 9000.
+        if (t === 30) game.queueUnit(109, 'harvester');
+        if (t === 900) game.placeBuilding(0, 'depot', 89, g.side ? 86 : 10, 110);
+        if (t === 1500) game.placeBuilding(0, 'barracks', 89, g.side ? 86 : 10, 111);
+      }
       game.step();
       if (CHECKS.includes(t)) got.push(game.stateHash() >>> 0);
       if (slice && t % 300 === 0) await slice(t);

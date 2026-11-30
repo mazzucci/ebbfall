@@ -40,8 +40,7 @@
 // in a game a seat's number is its game seat (`this.seats` in that order), and a rematch's lobby puts them back on
 // their spots (a connection whose number changes told its spot first). The room's map always seats the room: a map
 // that does not is refused, and a seat added past the map's starts takes the smallest that does (maps.js fitMap). A
-// new room opens on maps.js DEFAULT_MAP (96x96); a hidden map (64x64) a host picks is still taken: no menu lists one,
-// but a client from before they were hidden may.
+// new room opens on DEFAULT_MAP (Dust Quarter); a retired map ID falls back through fitMap.
 //
 // The lobby holds a seat whose connection is gone (a phone that switched apps to send the code, a reload): the seat
 // stays its player's (name, race, token, the host's role), away (`here: false`) and not ready, for LOBBY_HOLD_MS; its
@@ -63,7 +62,7 @@
 // (the sim's `ai_seats`: deterministic, from the setup's `ai` list), so the relay never waits for it (no load, no acks,
 // never away), it sends nothing, and it needs no ready; it has no say in a rematch or a hash check.
 
-import { MAPS, DEFAULT_MAP, fits, fitMap } from '../src/client/maps.js';
+import { retiredMap, DEFAULT_MAP, fits, fitMap } from '../src/client/maps.js';
 
 export const PROTO = 7; // (2: hello carries the sim build; 3: seat counts, AI seats, teams; 4: the sides board: side, add, drop, a level per AI seat; 5: fixed spots, arranged at the start; 6: the Shore maps, map indices 12 and 13, which a client of 5 does not know; 7: six-letter codes (src/net/roomcode.js), the limits' error `limit`, the host's remove) // the protocol's version: a client of another version is told to update
 export const TURN_MS = 100;
@@ -178,7 +177,7 @@ export class Room {
     if (this.phase === 'lobby') {
       const host = s.spot === 0; // (the seats a lobby message names are spots)
       if (msg.t === 'race' && RACES.includes(msg.race)) { s.race = msg.race; s.ready = false; this.lobby(); }
-      else if (msg.t === 'map' && host && fits(msg.map, this.seats.length)) { this.map = msg.map; this.unready(); } // (a map without a start for every seat: refused)
+      else if (msg.t === 'map' && host && (retiredMap(msg.map) || fits(msg.map, this.seats.length))) { this.map = fitMap(msg.map, this.seats.length); this.unready(); } // (a map without a start for every seat: refused)
       else if (msg.t === 'ai' && host) this.aiSeat(msg);
       else if (msg.t === 'side' && host) this.side(msg.seat, msg.team);
       else if (msg.t === 'add' && host) this.add(msg);
@@ -303,14 +302,14 @@ export class Room {
     if (!k || k.v !== 1 || !Array.isArray(k.seats) || k.seats.length < 2 || k.seats.length > MAX_SEATS || !k.seats.every(x => x && typeof x === 'object')) return false;
     if (!k.setup || typeof k.setup !== 'object' || !Number.isInteger(k.turn) || k.turn < 0 || !k.seats.every(x => validSpot(x.spot) && validSpot(x.team))) return false;
     const str = (a, n) => (typeof a === 'string' ? a.slice(0, n) : '');
-    Object.assign(this, { now, phase: 'over', setup: k.setup, turn: k.turn, log: [], inbox: [], running: true, hold: null, paused: false, lost: true });
+    Object.assign(this, { now, phase: 'over', setup: { ...k.setup, map: fitMap(k.setup.map, k.seats.length) }, turn: k.turn, log: [], inbox: [], running: true, hold: null, paused: false, lost: true });
     this.seats = k.seats.map(x => {
       const s = Object.assign(this.empty(x.team, x.spot), { name: str(x.name, MAX_NAME), race: RACES.includes(x.race) ? x.race : 'humans', ai: !!x.ai, diff: validDiff(x.diff) ? x.diff : 1,
         token: str(x.token, 64) || null, from: str(x.from, 64), build: str(x.build, 64), left: !!x.left, over: !!x.over, rematch: !!x.rematch, pauses: Math.min(PAUSES, Math.max(0, Number(x.pauses) | 0)), loaded: true });
       if (s.token && !s.ai && !s.left) s.goneSince = Math.min(Number(x.goneSince) || now, now);
       return s;
     });
-    if (validMap(k.map)) this.map = k.map;
+    this.map = fitMap(k.map, this.seats.length);
     if (Array.isArray(k.barred)) this.barred = new Set(k.barred.filter(a => typeof a === 'string' && a.length <= 64).slice(0, MAX_BARRED));
     return true;
   }
@@ -373,9 +372,8 @@ export class Room {
     const addr = (a) => (typeof a === 'string' && a.length <= 64 ? a : '');
     this.seats.forEach((s, i) => { if (s.token) { s.goneSince = Math.min(Number(k.seats[i].goneSince) || now, now); s.from = addr(k.seats[i].from); } }); // (never later than now: a hold runs out; its address, for a REMOVE)
     this.sortBySpot();
-    if (validMap(k.map)) this.map = k.map;
+    this.map = fitMap(k.map, this.seats.length);
     if (Array.isArray(k.barred)) this.barred = new Set(k.barred.filter(addr).slice(0, MAX_BARRED));
-    this.fitRoom();
     return true;
   }
   /** A change to the game's setup: everyone ready again (they agree to the new one). */
@@ -527,8 +525,6 @@ export class Room {
   }
 }
 
-/** A map's index (maps.js MAPS). */
-const validMap = (m) => Number.isInteger(m) && m >= 0 && m < MAPS.length;
 /** A spot, or a lobby's team number: 0 to MAX_SEATS-1. */
 const validSpot = (k) => Number.isInteger(k) && k >= 0 && k < MAX_SEATS;
 /** A team per seat, each below the number of seats (a record of PROTO 3 or 4; one team is a lobby's, not a game's:

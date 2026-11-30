@@ -141,12 +141,11 @@ test('the ground\'s mix: forest floor and scree exactly on the blocked cells, no
   for (const o of planLand({ w, h, rock, kindAt: kinds.kindAt, seed: 7, apron: A, wet }).pieces) if (o.low) assert.ok(!wet(Math.floor(o.x / TILE), Math.floor((o.y - 1) / TILE)) || rock[Math.floor((o.y - 1) / TILE) * w + Math.floor(o.x / TILE)], 'no fern or stone laid on a tile under water');
 });
 
-// Many seeds and every map kind (0-5 at 96 and 128 tiles, the Shore at 64), at the cap the game uses; the other two
+// Many seeds and every map kind (0-5 at 96 and 128 tiles), at the cap the game uses; the other two
 // caps of the stills on a few. The numbers it prints are the ones reported (new-art/land/README.md).
 const MAPS = [];
 for (const kind of [0, 1, 2, 3, 4, 5]) for (const seed of [1291, 2026, 77]) MAPS.push([seed, kind, 96]);
 for (const [seed, kind] of [[5, 0], [9, 3], [2, 4], [31, 1], [8, 5]]) MAPS.push([seed, kind, 128]);
-for (const seed of [1, 12, 400]) MAPS.push([seed, 6, 64]);
 
 test('every map kind, many seeds: bases on blocked cells, no walkable center in a base, the cap kept', { skip }, () => {
   const tot = { maps: 0, standing: 0, live: 0, walk: 0, under: 0, sum: 0, max: 0, centers: 0, deepest: 0, rim: 0, rimWide: 0, rimLeast: Infinity };
@@ -167,7 +166,7 @@ test('every map kind, many seeds: bases on blocked cells, no walkable center in 
 test('the caps of the stills (half a tile, one, two): each kept; at half a tile no walkable center under a crown', { skip }, () => {
   for (const cap of [0.5, 1, 2]) {
     const tot = { walk: 0, under: 0, sum: 0, max: 0, centers: 0, deepest: 0, standing: 0 };
-    for (const [seed, kind, size] of [[1291, 0, 96], [2026, 4, 96], [5, 0, 128], [9, 3, 128], [1, 6, 64]]) {
+    for (const [seed, kind, size] of [[1291, 0, 96], [2026, 4, 96], [5, 0, 128], [9, 3, 128]]) {
       E.resetGameSeats(seed, 1, kind, 0, ['humans', 'vael'], [], [false, true], 0, size);
       const { MW, MH, map, G } = E, n = check(MW, MH, map.rock, landOf(MW, MH, map.rock, G.seed, cap), cap, `cap ${cap}, map ${size} kind ${kind} seed ${seed}`);
       tot.walk += n.walk; tot.under += n.under; tot.sum += n.mean * n.under; tot.max = Math.max(tot.max, n.max); tot.centers += n.centers; tot.deepest = Math.max(tot.deepest, n.deepest); tot.standing += n.standing;

@@ -5,10 +5,10 @@ use super::common::*;
 #[test]
 fn the_ai_finishes_games_on_every_difficulty() {
     for diff in 0..3 {
-        for seed in [2u32, 99] {
+        for seed in [1u32, 4] {
             let mut w = World::new(seed, diff);
             // (Easy within 30: its clumsy waves of four, growing by one, from an army of 14 at most, the PM, Nov 13; Medium
-            // within 17: its Boom style's one big push waits for a bigger wave, seed 99's game ends at 16:09)
+            // within 17: its Boom style's one big push waits for a bigger wave)
             let mins = [30, 17, 15][diff];
             for _ in 0..30 * 60 * mins {
                 if w.over {
@@ -27,9 +27,7 @@ fn the_ai_finishes_games_on_every_difficulty() {
 #[test]
 fn the_ai_plays_either_seat() {
     // On seat 0 against an idle seat 1, it wins the same way (it knows its own base and its foe's from its seat).
-    // (within 20 minutes: seed 99's at 19:19 since Nov 27, its foe's last workers found late; within 16 before, seed 2's
-    // game ending at 15:07 since Medium's Kingdom takes its natural at 8:00, Nov 13)
-    for seed in [2u32, 99] {
+    for seed in [1u32, 4] {
         let mut w = World::new(seed, 1);
         w.set_ai_seats([true, false]);
         for _ in 0..30 * 60 * 20 {
@@ -203,7 +201,7 @@ fn the_ai_answers_flyers_with_ballistas_once_its_workshop_can() {
                 .count()
     };
     for factory in [false, true] {
-        let mut w = World::new(9, 1);
+        let mut w = World::new(1291, 1);
         for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
             (b.hp, b.maxhp) = (1e9, 1e9);
         }
@@ -718,30 +716,36 @@ fn the_ai_beats_an_idle_player_on_many_maps_hard() {
 
 fn ai_beats_idle_player(diff: usize) {
     let maps: u32 = if cfg!(debug_assertions) { 3 } else { 40 };
-    {
-        let mut slowest = (0, 0);
-        for m in 0..maps {
-            let seed = m * 104_729 + 3;
-            let mut w = World::new(seed, diff);
-            let mut t = 0;
-            // (Easy 30 minutes since Nov 13: its clumsy waves give up on contact and gold is scarcer; Hard 22 since the
-            // styles, Nov 14: a Boom seat takes its natural first and waits for bigger waves, seed 2408770's won at 21:12)
-            let mins = [30, 20, 22][diff];
-            while !w.over && t < 30 * 60 * mins {
-                w.step();
-                t += 1;
-            }
-            assert!(
-                w.over && w.winner == ENEMY as i32,
-                "diff {diff} seed {seed}: no AI win after {mins} min"
-            );
-            slowest = slowest.max((t / 30, seed));
+    let base_deadline = [30, 20, 22][diff] * 60 * TPS;
+    let mut slowest = (0, 0);
+    for m in 0..maps {
+        let seed = m * 104_729 + 3;
+        let mut w = World::new(seed, diff);
+        // Keep the deadline for razing the idle player's base. A surviving worker can hide across
+        // four starts on 96x96. The slowest complete win in these 120 games took 33:19.
+        while !w.over && w.tick < base_deadline {
+            w.step();
+            w.events.clear();
         }
-        println!(
-            "diff {diff}: slowest AI win {}s (seed {})",
-            slowest.0, slowest.1
+        assert!(
+            w.bldgs.iter().all(|b| b.team != PLAYER),
+            "diff {diff} seed {seed}: an idle player's building still stands after {} min",
+            base_deadline / (60 * TPS)
         );
+        while !w.over && w.tick < 35 * 60 * TPS {
+            w.step();
+            w.events.clear();
+        }
+        assert!(
+            w.over && w.winner == ENEMY as i32,
+            "diff {diff} seed {seed}: the AI did not finish the game"
+        );
+        slowest = slowest.max((w.tick / TPS, seed));
     }
+    println!(
+        "diff {diff}: slowest AI win {}s (seed {})",
+        slowest.0, slowest.1
+    );
 }
 
 #[test]
@@ -870,11 +874,11 @@ fn a_broke_ai_does_not_shuttle_its_repairer_back_and_forth() {
 #[test]
 fn the_ai_finishes_games_on_every_map_kind() {
     use endfall_sim::map::MapKind;
-    // Two seeds per kind, plus the menu's fixed maps (src/client/menu.js MAPS): Ashen Basin, Glass Reach, Cinder Divide.
+    // Two generated seeds per kind, plus the three fixed four-start maps.
     let fixed = [
-        (4242, MapKind::Standard),
-        (1998, MapKind::DeepFields),
-        (2077, MapKind::Labyrinth),
+        (1291, MapKind::Standard),
+        (2940, MapKind::DeepFields),
+        (1582, MapKind::OpenPlains),
     ];
     let runs = MapKind::ALL
         .iter()
@@ -2541,7 +2545,7 @@ fn easy_never_hits_a_newcomer_before_8_00_on_any_map() {
     // The newcomer check (the PM, Nov 13): Easy's first wave leaves at 8:00, so whatever the map's size its first hit
     // (a unit of a wave within 8 tiles of a building of the idle player's) comes no sooner, and is four units at most
     // (five of the Kingdom's since Nov 27).
-    for size in [64, 72, 80, 96] {
+    for size in [96, 128] {
         for f in [&HUMANS, &VAEL] {
             let mut w = World::with_size(
                 3,

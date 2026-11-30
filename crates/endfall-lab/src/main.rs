@@ -51,11 +51,11 @@ fn today() -> String {
 
 fn die(msg: &str) -> ! {
     eprintln!(
-        "lab: {msg}\n\nUsage: npm run lab -- report [--quick] [--seeds N] [--seed-start S] [--cap MIN] [--sizes 64,96] [--maps OpenPlains,...]\n       [--levels Easy,Medium,...] [--ladder] [--no-mirrors] [--no-cross] [--tide] [--shore-field back|channel|channel-far] [--threads N] [--length-band 10-20] [--out FILE]\n       npm run lab -- compare A.json B.json\n       npm run lab -- sheet\n       npm run lab -- plans [--games N] [--maps Standard,Shore] [--seed S] [--plant] [--check N] [--first-max M:SS] [--tide] [--cap MIN] [--threads N] [--out FILE]
-       npm run lab -- bets [--seeds N] [--size 64] [--level Hard] [--no-expand] [--cap MIN] [--threads N] [--out FILE]
+        "lab: {msg}\n\nUsage: npm run lab -- report [--quick] [--seeds N] [--seed-start S] [--cap MIN] [--sizes 96,128] [--maps OpenPlains,...]\n       [--levels Easy,Medium,...] [--ladder] [--no-mirrors] [--no-cross] [--tide] [--threads N] [--length-band 10-20] [--out FILE]\n       npm run lab -- compare A.json B.json\n       npm run lab -- sheet\n       npm run lab -- plans [--games N] [--maps Standard,Labyrinth] [--seed S] [--plant] [--check N] [--first-max M:SS] [--tide] [--cap MIN] [--threads N] [--out FILE]
+       npm run lab -- bets [--seeds N] [--size 96] [--level Hard] [--no-expand] [--cap MIN] [--threads N] [--out FILE]
        npm run lab -- owner [--seeds N] [--size 96] [--levels Easy,Medium,Hard] [--cap MIN] [--threads N] [--out FILE]
        npm run lab -- tiers [--seeds N] [--size 96] [--greedy | --steady] [--cap MIN] [--threads N] [--out FILE]
-       npm run lab -- turtle [--seeds N] [--maps Shore] [--size 64] [--raids] [--weak] [--attacker-income X] [--attacker-retreat X] [--attacker-level Hard] [--attacker-style Boom] [--cap MIN] [--threads N] [--out FILE]"
+       npm run lab -- turtle [--seeds N] [--maps Standard] [--size 96] [--raids] [--weak] [--attacker-income X] [--attacker-retreat X] [--attacker-level Hard] [--attacker-style Boom] [--cap MIN] [--threads N] [--out FILE]"
     );
     std::process::exit(2)
 }
@@ -114,7 +114,7 @@ fn report(args: &[String]) {
             "--sizes" => {
                 batch.sizes = val()
                     .split(',')
-                    .map(|s| s.parse().unwrap_or_else(|_| die("--sizes 64,96")))
+                    .map(|s| s.parse().unwrap_or_else(|_| die("--sizes 96,128")))
                     .collect()
             }
             "--maps" => extra_maps = val().split(',').map(parse_map).collect(),
@@ -123,15 +123,6 @@ fn report(args: &[String]) {
             "--ladder" => batch.ladder = true,
             "--no-cross" => batch.cross = false,
             "--no-mirrors" => batch.mirrors = false,
-            "--shore-field" => {
-                use endfall_sim::map::ShoreField;
-                batch.shore_field = match val().as_str() {
-                    "back" => ShoreField::BACK,
-                    "channel" => ShoreField::CHANNEL,
-                    "channel-far" => ShoreField::CHANNEL_FAR,
-                    _ => die("--shore-field back, channel or channel-far"),
-                }
-            }
             "--tide" => batch.tide = true,
             "--threads" => threads = val().parse().unwrap_or_else(|_| die("--threads N")),
             "--length-band" => {
@@ -154,8 +145,8 @@ fn report(args: &[String]) {
         }
     }
     for &s in &batch.sizes {
-        if ![64, 72, 80, 96, 128].contains(&s) {
-            die("sizes are 64, 72, 80, 96 or 128 (72 and 80: two-start sizes for the lab)");
+        if ![96, 128].contains(&s) {
+            die("sizes are 96 or 128");
         }
     }
     let commit = commit();
@@ -180,7 +171,7 @@ fn report(args: &[String]) {
     std::fs::write(&path, r.json().write())
         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
     let header = format!(
-        "Commit {commit}, {}. Batch: sizes {:?}, maps {:?}, levels {}, ladder {}{}{}, {} seeds a cell{}, {} min cap{}: {total} games in {:.0} s on {threads} threads. JSON: {}",
+        "Commit {commit}, {}. Batch: sizes {:?}, maps {:?}, levels {}, ladder {}{}{}, {} seeds a cell{}, {} min cap: {total} games in {:.0} s on {threads} threads. JSON: {}",
         today(),
         batch.sizes,
         batch.maps,
@@ -208,12 +199,6 @@ fn report(args: &[String]) {
             )
         },
         batch.cap_min,
-        batch.moved_shore_field().map_or(String::new(), |f| {
-            format!(
-                ", the Shore basins' field {}",
-                endfall_lab::report::shore_field_name(f)
-            )
-        }),
         secs,
         path.display()
     );
@@ -310,7 +295,7 @@ fn plans(args: &[String]) {
 fn bets(args: &[String]) {
     use endfall_lab::bets::{self, BetBatch};
     let mut b = BetBatch {
-        size: 64,
+        size: 96,
         seeds: 20,
         cap_min: 30,
         threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
@@ -339,8 +324,8 @@ fn bets(args: &[String]) {
                 b.size = val()
                     .parse()
                     .ok()
-                    .filter(|n| [64, 72, 80, 96, 128].contains(n))
-                    .unwrap_or_else(|| die("--size 64, 72, 80, 96 or 128"))
+                    .filter(|n| [96, 128].contains(n))
+                    .unwrap_or_else(|| die("--size 96 or 128"))
             }
             "--cap" => b.cap_min = val().parse().unwrap_or_else(|_| die("--cap MINUTES")),
             "--threads" => b.threads = val().parse().unwrap_or_else(|_| die("--threads N")),
@@ -411,8 +396,8 @@ fn owner(args: &[String]) {
                 b.size = val()
                     .parse()
                     .ok()
-                    .filter(|n| [64, 72, 80, 96, 128].contains(n))
-                    .unwrap_or_else(|| die("--size 64, 72, 80, 96 or 128"))
+                    .filter(|n| [96, 128].contains(n))
+                    .unwrap_or_else(|| die("--size 96 or 128"))
             }
             "--levels" => b.levels = val().split(',').map(parse_level).collect(),
             "--cap" => b.cap_min = val().parse().unwrap_or_else(|_| die("--cap MINUTES")),
@@ -489,8 +474,8 @@ fn tiers(args: &[String]) {
                 b.size = val()
                     .parse()
                     .ok()
-                    .filter(|n| [64, 72, 80, 96, 128].contains(n))
-                    .unwrap_or_else(|| die("--size 64, 72, 80, 96 or 128"))
+                    .filter(|n| [96, 128].contains(n))
+                    .unwrap_or_else(|| die("--size 96 or 128"))
             }
             "--cap" => b.cap_min = val().parse().unwrap_or_else(|_| die("--cap MINUTES")),
             "--threads" => b.threads = val().parse().unwrap_or_else(|_| die("--threads N")),
@@ -562,8 +547,8 @@ fn turtle(args: &[String]) {
                 batch.size = val()
                     .parse()
                     .ok()
-                    .filter(|n| [64, 72, 80, 96, 128].contains(n))
-                    .unwrap_or_else(|| die("--size 64, 72, 80, 96 or 128"))
+                    .filter(|n| [96, 128].contains(n))
+                    .unwrap_or_else(|| die("--size 96 or 128"))
             }
             "--raids" => batch.raids = true,
             "--weak" => batch.weak = true,
@@ -589,9 +574,6 @@ fn turtle(args: &[String]) {
             "--out" => out = Some(PathBuf::from(val())),
             _ => die(&format!("unknown flag {a}")),
         }
-    }
-    if batch.size != 64 && batch.maps.contains(&MapKind::Shore) {
-        die("the Shore map is 64x64 only");
     }
     let commit = commit();
     let total = turtle::cells(&batch).len();
@@ -665,7 +647,7 @@ fn read(path: &str) -> Json {
 /// --races Kingdom,Expedition --levels Medium[,Easy] --seed 3 --cap 30`; `--races` names every seat (four for four
 /// seats), `--teams 0,0,1,1`, `--side N` the seats' turn on the map (default 0).
 fn trace(args: &[String]) {
-    let (s, cap, every) = setup(args, 64, true);
+    let (s, cap, every) = setup(args, 96, true);
     print!("{}", trace::trace(&s, cap, every));
 }
 
@@ -742,8 +724,8 @@ fn duel(args: &[String]) {
                 g.size = v
                     .parse()
                     .ok()
-                    .filter(|s| [64, 96, 128].contains(s))
-                    .unwrap_or_else(|| die("--size 64|96|128"))
+                    .filter(|s| [96, 128].contains(s))
+                    .unwrap_or_else(|| die("--size 96|128"))
             }
             "--race" => g.races[0] = people(v),
             "--vs-race" => g.races[1] = people(v),
@@ -877,7 +859,7 @@ fn setup(args: &[String], size: i32, every_flag: bool) -> (trace::Setup, u32, u3
             .next()
             .unwrap_or_else(|| die(&format!("{a} needs a value")));
         match a.as_str() {
-            "--size" => s.size = v.parse().unwrap_or_else(|_| die("--size 64|96|128")),
+            "--size" => s.size = v.parse().ok().filter(|n| [96, 128].contains(n)).unwrap_or_else(|| die("--size 96|128")),
             "--map" => s.map = parse_map(v),
             "--races" => {
                 s.races = v

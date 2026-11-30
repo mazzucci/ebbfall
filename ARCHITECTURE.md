@@ -1,7 +1,7 @@
 # Ebbfall: architecture
 
 The map of the code for coding agents: how the game is built: what each file, module and test is for, and CI and the
-deploy in full. How the game plays (seats, teams, maps, spawning, water, the tide and the Shore) is in GAMEPLAY.md.
+deploy in full. How the game plays (seats, teams, maps, spawning, water and the tide) is in GAMEPLAY.md.
 CLAUDE.md holds the rules and the commands; read it first. Keep this file true when you add, move or remove a file.
 
 ## CI and the deploy
@@ -34,7 +34,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
 ## Tests that guard gameplay
 
 - `crates/endfall-sim/tests/gameplay/` (one test binary: `common.rs` helpers, then `orders`, `construction`, `economy`,
-  `combat`, `leash`, `ai`, `styles`, `maps`, `mines`, `seats`, `paths`, `water`, `shore`, `tide`, `peoples`, `radio`,
+  `combat`, `leash`, `ai`, `styles`, `maps`, `mines`, `seats`, `paths`, `water`, `tide`, `peoples`, `radio`,
   `expedition`, `summary`, `plans`, `random_play`, ...): the game summary (`summary`: the same seed and orders give the same
   summary byte for byte, it moves no state hash, a seat's view of its foe holds only what its sight showed (an enemy
   Factory and expansion out of sight left out until a Guard walks up), a person's units come near enemy buildings make
@@ -50,8 +50,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   people's own opening at a level before its style: Easy's Kingdom's first wave of five, Medium's and
   Hard's Expedition's Lab at 3:30 and 4:15), the leash (`leash`: an idle Guard chasing a passer-by only `CHASE_LEASH` from its
   spot and walking back, an attack-move group never more than the leash off its line after a fleeing unit and all
-  reaching its goal, an attack-move killing an Archer where its route bends far off the straight line (Standard seed 2,
-  the Shore seed 1), Riders shelled from past their leash going for the gun, an attack order with none), the top units
+  reaching its goal, an attack-move killing an Archer where its route bends far off the straight line (Standard and Labyrinth, seed 4), Riders shelled from past their leash going for the gun, an attack order with none), the top units
   and siege (`balance`: an elite against four of its line and 1.2-1.7 times its gold of the other's, siege behind towers
   holding 2-2.5 times its gold of massed basics and falling to the other side's tech at no more, `entrenched`; the
   probes `top_unit_probe` and `entrenched_probe` print the curves), the end (`combat`: a side with nothing left to fight with and no gold
@@ -62,7 +61,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   ground from every mine in its own words while every other building keeps one), gold
   mines (`mines`: workers at a mine that runs dry going on to the nearest mine with gold; one per field on every map kind and size, holding the field's gold; any two
   mines `MINE_APART` apart and every start's own mine `HQ_MINE_GAP` off its headquarters on every kind, size and start
-  count, the Shore's basin fields too; every map symmetric mine for
+  count; every map symmetric mine for
   mine, each image holding the same gold and every start seeing the same mines at the same distances; a worker inside
   hidden, out of sight and reach, no healer tending it, coming out with its load; the cap and the rest waiting; a crowd of thirty never jamming; an empty
   mine taking nobody in; a mine fitting eight Villagers or five Bots and a saturated Bot mine paying about 83% of a Villager
@@ -86,13 +85,10 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   games (also four AIs free for all and two against two on 96x96, six and eight on 128x128, and three-, four-, six- and
   eight-seat games to their end through `Game::with_seats`; a seat that is out refused and inert; every AI thinking
   every 16 ticks on a tick of its own; the Kingdom's AI raising its Market early, one a Castle, and a lost one again; one
-  headquarters by each mine, and another base once every base's mines run dry), maps of 2, 4 and 8 starts that are walkable and
+  headquarters by each mine, and another base once every base's mines run dry), maps of 4 and 8 starts that are walkable and
   alike for every start (no vent by any main or expansion, one mine by each main), group paths (one search for a group's order, long searches budgeted,
   no shared route through rock), water (each unit's movement class, a walker's route around deep water and an
-  amphibian's across it, wading, nothing firing from deep water, each people building on its own ground: a hand-built map), the Shore map (point-symmetric
-  ground and fields, a walker reaching both coves, both basins and every field, short ways between a cove and the basin
-  it faces, starts by people, a walker sent out to sea stopping on the shore, both AIs finishing from either start at
-  every level, random play on it, and both again with the tide), the tide (its cycle alike for a seed and in the hash
+  amphibian's across it, wading, nothing firing from deep water, each people building on its own ground: a hand-built map), the tide (its cycle alike for a seed and in the hash
   only when on, no walker ever on or routed through deep water as it moves, the warning and the retreat and its
   switch, the sweep and its stun, the flood destroying behind its switch, building by the tide, nothing firing from
   under high water, a worker inside a mine not swept and coming out on ground it may stand on: a hand-built map), the Data center's area and the signal (`radio`, the arc, a penalty since Nov 27, placement and
@@ -247,9 +243,7 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       starts (`centre_ring`); the Kingdom's Market is built in its base, one a Castle),
                       occupancy grid, nearest_free;
                       heights and water (`height`, `ground`: land, shallows or deep at a water level; `Foot`, `passable`,
-                      `nearest_passable`, `reach_from`: where a unit of a movement class may stand); the Shore map
-                      (`generate_shore`: two starts, each a cove and a reef basin, `basins`; its own generator, so the
-                      other kinds' maps never change)
+                      `nearest_passable`, `reach_from`: where a unit of a movement class may stand)
   src/path.rs         A* + line-of-sight smoothing for a walker's `Foot` (f32 cost grid, fixed heap tie-breaks, a
                       look-ahead window)
   src/world/          the world: mod.rs (World, step, state_hash), types (entities, events), seats.rs (seats, teams,
@@ -476,13 +470,11 @@ src/client/           everything that touches the browser
                       seven AIs, a token per seat whose sheet sets its race, RANDOM too, an AI's level, and its side;
                       with no board saved: you the Expedition against the Kingdom on Easy;
                       + AI in the lowest empty spot; the map list, any offered map that seats them, with a preview, on
-                      Dust Quarter (96x96, two players) by default, a saved hidden map opening the default; no FIRST
-                      GAME there; `?seed=` plays the hidden 64x64 random slot, `?map=N` opens map N, hidden ones too:
-                      the tests' ways to a 64x64 game),
+                      Dust Quarter (96x96, two players) by default, a retired map ID opening the default; no FIRST
+                      GAME there; `?seed=` selects the 96x96 random map and `?map=N` selects a stable map ID),
                       the footer line under the buttons, Learn more (the docs home, in a new tab), the stamp's
                       tooltip and `data-build` the Version (the sim's build); the map list and preview the lobby
-                      shares (a hidden map listed only while it is the one chosen: a challenge's or an old room's); a
-                      challenge link (`?vs=`, challenge.js) opens the single-player page on its setup, its line
+                      shares; a challenge link (`?vs=`, challenge.js) opens the single-player page on its setup, its line
                       in the footer, the parameter dropped from the address, nothing saved. Changing the board or map turns it
                       into an ordinary custom game; a plan link (`?plan=`,
                       plan.js) sets the AI's plan until Back closes the board, its line in the footer, nothing saved
@@ -497,12 +489,9 @@ src/client/           everything that touches the browser
                       ready check, AWAY, an open seat's SIT HERE), `emptySpot` (+ AI, + SEAT, or a faint outline),
                       `chipRow` (a radio group), `seatSheet` (RACE, LEVEL, SIDE; footer buttons), `sheetDialog` (a
                       modal <dialog>)
-  maps.js             the maps the menus offer, every one whatever the players (a map seats as many as its starts: 2
-                      on 64x64, 4 on 96x96, 8 on 128x128; the chosen map decides the size; `fits`, `fitMap`: the
+  maps.js             the maps the menus offer, every one whatever the players (a map seats as many as its starts: 4 on 96x96, 8 on 128x128; the chosen map decides the size; `fits`, `fitMap`: the
                       smallest offered that seats them when they outgrow it), named fixed maps and a random one per
-                      size; the 64x64 maps (the duel's and the Lake's) hidden (`SIZES`' `hidden`, `offered`: in no
-                      list, never a fallback; kept under their indices, which rooms and links name, and still played
-                      when one is named; the guided first game plays Ashen Basin); `DEFAULT_MAP` (Dust Quarter: single
+                      size; permanent IDs for rooms and links; `DEFAULT_MAP` (Dust Quarter: single
                       player's first visit and a new room); a map's label ("Iron Compass · up to 8"), the map an online setup plays, the team splits a saved
                       setup of the menu before the board names; pure (test/maps.test.js; the relay imports it too)
   challenge.js        SHARE's challenge link (on the site its card address, `/vs/CODE`, answered by the site's Worker
@@ -523,7 +512,7 @@ src/client/           everything that touches the browser
   share.js            the end card's SHARE after a victory against the AI (not online, not the guided game): the
                       challenge link through the share sheet, else copied (LINK COPIED in the button a moment); a
                       cancelled sheet says nothing
-  tutorial.js         the Expedition's six-step checklist on Ashen Basin. A player's mine order starts the energy
+  tutorial.js         the Expedition's six-step checklist on Dust Quarter (seed 1291, side 0). A player's mine order starts the energy
                       step's check for income. The final step sends the army at the Easy Kingdom's base and completes
                       on the first melee blow or projectile hit from a player's unit.
   grouphint.js        on touch, fighters tapped one by one (3 within 8 s) bring a hint, once: a finger held on the
@@ -670,7 +659,7 @@ test/newart.test.js   the game's art: the loader's tries and RETRY, the index's 
 test/ground.test.js   the ground's picks (src/client/gl/ground.js): one kind per rock region, through corners and off the
                       map, fixed by the seed
 test/groundplan.test.js  the ground's plan (src/client/gl/groundplan.js): the same plan, grid for grid, whoever is seated
-                      where (two to eight seated, any starts filled, on the 96 and 128 maps and the Lake), another for
+                      where (two to eight seated, any starts filled, on the 96 and 128 maps), another for
                       another seed; worn ground only on open land, a track through a one-tile pass faded each side and
                       no small piece; the tones off the rock's edge, the water and the map's edge; the e2e map's plan
                       hash
@@ -867,7 +856,7 @@ test/challenge.test.js a challenge's code (src/client/challenge.js): setups roun
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a
                       fuzz too), a won game's setup (a RANDOM race as drawn), the card's and SHARE's words, plain text;
                       the link: the card address on the site, `?vs=` anywhere else
-test/maps.test.js     the menus' maps (src/client/maps.js): the players each map seats, the hidden 64x64 maps and the
+test/maps.test.js     the menus' maps (src/client/maps.js): the players each map seats, retired IDs and the
                       default, maps that fit (the smallest offered that does when they outgrow one), labels, an online
                       setup's map at its own size, the team splits
 relay/                the multiplayer relay (Notion: Multiplayer design): room.js, the rules as a pure state machine (seats on
@@ -1037,7 +1026,7 @@ tools/view-capture.mjs  how the game looks on a desktop monitor against a landsc
                       tablets (1024x768, 1180x820, 1366x1024, 820x1180 upright, touch) and the phone, main beside pr
                       (../ebbfall-article/tablet-edge). `--set ground --tag T` / `--sheet`: the ground's stills (the
                       start, a fight, all the way out, the fog, the minimap, 2560x1440 at DPR 2, the phone, whole maps
-                      of two 96 seeds, the 128 map and the Lake, `gates`: 1:1 pieces of the passes a track runs
+                      of two 96 seeds, the 128 map, `gates`: 1:1 pieces of the passes a track runs
                       through), main beside pr (../ebbfall-article/ground-pr).
 tools/og.mjs          public/og.png, the link preview's image (1200x630): the icon, the wordmark and the battle as a painted
                       picture of tools/scene.mjs's composition as it was with the Kingdom on the left (a local picture,

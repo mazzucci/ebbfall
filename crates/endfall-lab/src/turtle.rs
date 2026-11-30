@@ -1,4 +1,4 @@
-//! `turtle`: a Medium AI seat that never attacks against plain Medium (PRD: the tide on the Shore map, R8). Its plan
+//! `turtle`: a Medium AI seat that never attacks against plain Medium (PRD: the tide, R8). Its plan
 //! is Medium's tuning with `first` = never (no wave ever launches) and no raids (Medium's flyers otherwise hunt the
 //! enemy's workers whatever the waves); `--raids` keeps the raids, the PRD's letter (`first` = never alone). Every
 //! pairing of the peoples, the turtle in either seat, the same map seeds in every cell. A turtle that does not lose is
@@ -28,7 +28,7 @@ const NEWCOMER_UNITS: usize = 4;
 #[derive(Clone, Debug)]
 pub struct TurtleBatch {
     pub maps: Vec<MapKind>,
-    /// The maps' width and height in tiles (64, 96 or 128; the Shore is 64 only).
+    /// The maps' width and height in tiles (96 or 128).
     pub size: i32,
     /// Map seeds 1 to this, in every cell.
     pub seeds: u32,
@@ -52,8 +52,8 @@ pub struct TurtleBatch {
 impl TurtleBatch {
     pub fn default_batch() -> Self {
         TurtleBatch {
-            maps: vec![MapKind::Shore],
-            size: 64,
+            maps: vec![MapKind::Standard],
+            size: 96,
             seeds: 25,
             cap_min: 30,
             raids: false,
@@ -735,20 +735,25 @@ mod tests {
         let rows = r.rows();
         let row = |l: &str| &rows.iter().find(|(k, _)| k == l).expect(l).1;
         // the turtle in seat 1 won seed 1 and lost seed 2; in seat 2 the other way round
-        let first = row("Shore: a Kingdom turtle against Expedition Medium, the turtle in seat 1");
+        let first =
+            row("Standard: a Kingdom turtle against Expedition Medium, the turtle in seat 1");
         assert_eq!((first.won, first.lost, first.timeouts), (1, 1, 1));
         assert_eq!(first.lost_at, vec![1200.0], "lost at 20:00");
-        let second = row("Shore: a Kingdom turtle against Expedition Medium, the turtle in seat 2");
+        let second =
+            row("Standard: a Kingdom turtle against Expedition Medium, the turtle in seat 2");
         assert_eq!((second.won, second.lost, second.timeouts), (1, 1, 1));
         assert_eq!(second.lost_at, vec![600.0], "lost at 10:00");
-        let all = row("**Shore, all**");
+        let all = row("**Standard, all**");
         assert_eq!(
             (all.won, all.lost, all.timeouts, all.games()),
             (8, 8, 8, 24)
         );
         let (rate, lo, hi) = all.loss_rate();
         assert!((rate - 1.0 / 3.0).abs() < 1e-12 && lo < rate && rate < hi);
-        assert!(r.markdown("test").contains("| **Shore, all** | 24 | 33% "));
+        assert!(
+            r.markdown("test")
+                .contains("| **Standard, all** | 24 | 33% ")
+        );
         // no wave arrived: every game counted, none hit
         let hits = r.first_hits();
         assert!(hits.iter().all(|(_, v)| v.iter().all(Option::is_none)));
@@ -763,8 +768,8 @@ mod tests {
     #[test]
     fn every_pairing_and_seat_on_the_same_seeds_and_the_same_bytes() {
         let b = TurtleBatch {
-            maps: vec![MapKind::Shore],
-            size: 64,
+            maps: vec![MapKind::Standard],
+            size: 96,
             seeds: 1,
             cap_min: 2,
             raids: false,

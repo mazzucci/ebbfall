@@ -445,7 +445,7 @@ fn a_unit_bound_beside_the_groups_goal_but_behind_a_wall_still_gets_there() {
     }
 }
 
-/// The path work per tick of 12-minute games of Hard AIs (two on 64x64, 96x96 and 128x128, four on 96x96, eight on
+/// The path work per tick of 12-minute games of Hard AIs (two on 96x96 and 128x128, four on 96x96, eight on
 /// 128x128; seeds by PATH_SEEDS, "3,17,29,41,53" by default): the step's time (average, 99th and 99.9th percentile,
 /// worst) and searches per tick (average, worst). A measure, not a test: `cargo test --release --test gameplay
 /// path_cost -- --ignored --nocapture`.
@@ -457,7 +457,7 @@ fn path_cost_per_tick() {
         .split(',')
         .map(|s| s.trim().parse().unwrap())
         .collect();
-    for (n, seats) in [(64, 2), (96, 2), (128, 2), (96, 4), (128, 8)] {
+    for (n, seats) in [(96, 2), (128, 2), (96, 4), (128, 8)] {
         let (mut ms, mut calls, mut long) = (Vec::new(), Vec::new(), 0);
         for &seed in &seeds {
             let races: Vec<&'static Faction> = (0..seats)
@@ -615,7 +615,14 @@ fn no_worker_stands_at_a_rock_corner_on_its_round() {
     // A real game where it happened: seed 4's Labyrinth, two Hard Expedition AIs; from 1:34 a Bot stood at tile (48,
     // 13) beside a rock, stepping into it and back on its way to a field. Every worker on its round (gathering, with a
     // route) leaves its tile within 8 seconds.
-    let mut w = World::with_size(4, 3, MapKind::Labyrinth, MapSize::DUEL, 0, &[&VAEL, &VAEL]);
+    let mut w = World::with_size(
+        4,
+        3,
+        MapKind::Labyrinth,
+        MapSize::DEFAULT,
+        0,
+        &[&VAEL, &VAEL],
+    );
     assert!(w.set_ai_seats([true, true]));
     let mut since: std::collections::BTreeMap<Id, ((i32, i32), u32)> = Default::default();
     for t in 0..(3 * 60 * TPS) {

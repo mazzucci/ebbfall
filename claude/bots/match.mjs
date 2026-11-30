@@ -8,7 +8,7 @@ import { botSeed, build, createGame, peoples, schema } from './game.mjs';
 export async function play(options, source, game_seed) {
   const { faction, vs, cap, deadline, ticks, out } = options;
   const race = Number(faction === 'expedition');
-  const setup = { map: {name:'Open Plains', kind:3, size:64, side:0}, map_seed:1291, game_seed, seat:0,
+  const setup = { map: {name:'Open Plains', kind:3, size:96, side:0}, map_seed:1291, game_seed, seat:0,
     factions:[peoples[race], peoples[1-race]], levels:[0, ['easy','medium','hard'].indexOf(vs)], ai:[0,1] };
   const game = createGame(setup);
   const match = { name:'ebbfall.match', trace_id:span(16), span_id:span(8), match_id:'match-' + randomUUID(),

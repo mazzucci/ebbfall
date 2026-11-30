@@ -982,31 +982,6 @@ test('control groups: Ctrl+number saves the selection, the number recalls it, a 
   } finally { await d.close(); }
 });
 
-test('the Shore map (64x64, hidden from the list: opened by ?map=): each people starts in its cove (every ground unit walks since the re-theme), water drawn', { engines: true }, async () => {
-  const ctx = await browserContext(DESKTOP);
-  const page = await ctx.newPage();
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
-  try {
-    await page.goto(`${baseUrl()}?map=12`, { waitUntil: 'networkidle' }); // (12: Mirror Lake, maps.js MAPS)
-    await page.waitForFunction(() => !!window.endfall);
-    await openBoard(page);
-    await board(page).race(1, 'vael');
-    assert.equal(await page.locator('#mapSel option:checked').textContent(), 'Mirror Lake · up to 2', 'listed while it is the map chosen');
-    await page.locator('#btnStart').click();
-    await page.waitForFunction(() => endfall.G.units.length > 0);
-    const got = await page.evaluate(() => {
-      const { G, map, engine } = endfall;
-      const hq = (t) => G.bldgs.find(b => b.team === t && b.d.hq);
-      const at = (b) => engine.ground(b.tx + 1, b.ty + 1);
-      return { kind: G.mapKind, me: at(hq(0)), foe: at(hq(1)), deep: Array.from(map.height).filter(h => h <= -2).length };
-    });
-    assert.deepEqual([got.kind, got.me, got.foe], [6, 'land', 'land'], 'the Shore map, both peoples on land');
-    assert.ok(got.deep > 50, `deep water on the map: ${got.deep} tiles`);
-    await page.evaluate(() => endfall.skip(20));
-    assert.deepEqual(errors, []);
-  } finally { await ctx.close(); }
-});
-
 test('basic single player fits the screen, swaps both factions, and plays the chosen duel', { engines: true }, async () => {
   for (const device of [{ viewport: { width: 1440, height: 900 } }, PHONE, { ...PHONE, viewport: { width: 390, height: 844 } }]) {
     const ctx = await browserContext(device), page = await ctx.newPage();
@@ -1251,7 +1226,7 @@ test('the menu: every map offered in one list (96x96 first, no 64x64 one), the o
   }
 });
 
-test('no 64x64 map in the list: a new single player game is two players on a 96x96 map, and starts; a saved hidden map opens the default; a challenge on one plays it', async () => {
+test('no 64x64 map in the list: a new single player game is two players on a 96x96 map, and starts; saved boards and old challenges open the default', async () => {
   const ctx = await browserContext(DESKTOP), page = await ctx.newPage();
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   try {
@@ -1277,10 +1252,17 @@ test('no 64x64 map in the list: a new single player game is two players on a 96x
     await page.reload({ waitUntil: 'networkidle' }); await page.waitForFunction(() => !!window.endfall);
     await openBoard(page);
     assert.equal(await page.locator('#mapSel').inputValue(), '4', 'a saved hidden map: the default');
-    // A challenge link on a hidden map (Ashen Basin) plays it, listed while chosen; another map picked, gone from the list.
-    const code = encode({ map: 0, side: 1, secs: 200, spots: [{ race: 'humans', team: 0 }, { race: 'vael', team: 1, diff: 1 }] });
+    await page.goto(`${baseUrl()}?map=12&seed=77`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => !!window.endfall);
+    await openBoard(page);
+    assert.equal(await page.locator('#mapSel').inputValue(), '4', 'an old setup link opens the default');
+    await page.locator('#btnStart').click();
+    await page.waitForFunction(() => endfall.G.units.length > 0);
+    assert.equal(await page.evaluate(() => endfall.G.seed), 1291, 'the default keeps its fixed layout');
+    // A version 1 challenge on a retired slot keeps its board.
+    const code = '1.0.1.5k.h00v11';
     await page.goto(`${baseUrl()}?vs=${code}`, { waitUntil: 'networkidle' }); await page.waitForFunction(() => !!window.endfall);
-    assert.equal(await page.locator('#mapSel option:checked').textContent(), 'Ashen Basin · up to 2', 'the challenge\'s map');
+    assert.equal(await page.locator('#mapSel option:checked').textContent(), 'Dust Quarter · up to 4', 'the challenge\'s map');
     await page.locator('#mapSel').selectOption('5');
     assert.deepEqual((await options()).map(([i]) => i), listed.map(([i]) => i), 'once another is picked: the list without it');
     assert.deepEqual(errors, []);

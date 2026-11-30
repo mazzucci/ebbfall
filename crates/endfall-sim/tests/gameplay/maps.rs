@@ -69,7 +69,6 @@ fn every_map_kind_generates_a_sound_map_with_its_character() {
                 MapKind::OpenPlains => rock[1] += rock_share(&w),
                 MapKind::Labyrinth => rock[2] += rock_share(&w),
                 MapKind::Standard => assert_eq!(gold, std_gold),
-                MapKind::Shore => {} // (its ground and fields: tests/gameplay/shore.rs)
             }
         }
     }
@@ -232,12 +231,9 @@ fn each_main_is_a_pocket_with_one_ramp_except_on_open_plains() {
 
 #[test]
 fn the_menu_preview_shows_the_map_as_it_will_be_played() {
-    // The menus' maps (src/client/maps.js): a duel's three on 64x64, three on 96x96 with four starts and three on
+    // The menus' maps (src/client/maps.js): three on 96x96 with four starts and three on
     // 128x128 with eight, all taken (a Core on every start).
     for (seed, kind, n) in [
-        (4242, 0, 64),
-        (1998, 1, 64),
-        (2077, 4, 64),
         (1291, 0, 96),
         (2940, 1, 96),
         (1582, 3, 96),
@@ -572,10 +568,7 @@ fn maps_for_more_seats_have_a_fair_start_for_each() {
 #[test]
 fn seats_spread_round_the_starts_and_side_turns_them() {
     use endfall_sim::map::{max_starts, seat_starts};
-    assert_eq!(
-        [64, 96, 128].map(|n| max_starts(MapSize::square(n))),
-        [2, 4, 8]
-    );
+    assert_eq!([96, 128].map(|n| max_starts(MapSize::square(n))), [4, 8]);
     assert_eq!(
         max_starts(MapSize { w: 128, h: 96 }),
         2,
@@ -922,7 +915,7 @@ fn starts_depend_on_side_modulo_starts_times_seats_only() {
 /// For every seat on a generated map: each gold mine (any, whatever its gold) beyond its main's (more than 12 tiles from its headquarters, as the
 /// AI's expansions are) and the farthest ring spot round it (6 to 12 tiles out, the AI's rings) where a headquarters
 /// could go but for `HQ_SPACING`, as that spot's distance from the main's headquarters (center to center); the
-/// smallest of them over the map, with the mine. On every kind, size (the Shore 64x64 only) and people.
+/// smallest of them over the map, with the mine. On every kind, size and people.
 fn closest_expansion(w: &World) -> (f64, String) {
     let mut worst = (f64::MAX, String::new());
     for seat in 0..w.seats() as u8 {
@@ -968,16 +961,10 @@ fn closest_expansion(w: &World) -> (f64, String) {
 
 fn every_map(mut f: impl FnMut(&World, String)) {
     for kind in MapKind::ALL {
-        let sizes: &[i32] = if kind == MapKind::Shore {
-            &[64]
-        } else {
-            &[64, 96, 128]
-        };
-        for &n in sizes {
+        for n in [96, 128] {
             for seed in 1..=12 {
                 for side in 0..2 {
-                    let seats = endfall_sim::map::max_starts(MapSize::square(n))
-                        .min(if kind == MapKind::Shore { 2 } else { 8 });
+                    let seats = endfall_sim::map::max_starts(MapSize::square(n));
                     let races: Vec<&'static Faction> = (0..seats)
                         .map(|s| if (s + side) % 2 == 0 { &HUMANS } else { &VAEL })
                         .collect();

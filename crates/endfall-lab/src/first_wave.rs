@@ -1,4 +1,4 @@
-//! Each seat's first attack wave in a game (PRD: the tide on the Shore map, R8, "why later waves win"): its army
+//! Each seat's first attack wave in a game (PRD: the tide, R8, "why later waves win"): its army
 //! value as it launched, and its result, the value it destroyed against the value it lost while it was out. Read
 //! between ticks only.
 //!
@@ -143,8 +143,15 @@ mod tests {
             );
             assert!(f.destroyed >= 0.0);
         }
-        // the same with the tide, on the Shore: it plays (the first waves as they come)
-        let t = play_seats(MapKind::Shore, 0, 2, [early(120.0), early(180.0)], 6, true);
+        // the same with the tide, on the Standard: it plays (the first waves as they come)
+        let t = play_seats(
+            MapKind::Standard,
+            0,
+            2,
+            [early(120.0), early(180.0)],
+            6,
+            true,
+        );
         assert!(t.end_tick > 0);
     }
 }

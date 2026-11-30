@@ -72,16 +72,16 @@ test('the lobby seats players, and the game starts when everyone is ready', () =
   const l = got(b, 'lobby').at(-1);
   assert.deepEqual(l.seats.map(s => s && [s.name, s.race]), [['Ann', 'humans'], ['Bo', 'vael'], ...Array(MAX_SEATS - 2).fill(null)], 'the board: a seat per spot, an empty spot null');
   assert.deepEqual(l.teams, [0, 1, ...Array(MAX_SEATS - 2).fill(null)], 'and a team per spot');
-  assert.equal(l.map, 2);
+  assert.equal(l.map, DEFAULT_MAP);
   r.receive(a, { t: 'map', map: 99 }); r.receive(a, { t: 'map', map: -1 }); r.receive(a, { t: 'map', map: '4' });
-  assert.equal(r.map, 2, 'no such map: refused (a hidden one, 64x64, is a map: a client from before they were hidden may pick it)');
+  assert.equal(r.map, DEFAULT_MAP, 'a retired ID selects the default; invalid picks are ignored');
   r.receive(a, { t: 'ready', ready: true });
   assert.equal(r.phase, 'lobby');
   r.receive(b, { t: 'ready', ready: true });
   assert.equal(r.phase, 'game');
   const s = got(a, 'start')[0];
   assert.deepEqual(s.setup.races, ['humans', 'vael']);
-  assert.equal(s.setup.map, 2);
+  assert.equal(s.setup.map, DEFAULT_MAP);
   assert.deepEqual(got(b, 'start')[0].setup, s.setup, 'everyone gets the same setup');
   assert.deepEqual([s.seat, got(b, 'start')[0].seat, s.setup.spots], [0, 1, [0, 1]], 'and its game seat; the spots each played from');
   assert.deepEqual(got(a, 'turn').map(t => t.n), [...Array(DELAY).keys()], 'the first turns are sent empty');
@@ -558,7 +558,7 @@ test('a two-seat room is as it was: the same draws for the setup, each seat its 
   r.receive(a, { t: 'ready', ready: true }); r.receive(b, { t: 'ready', ready: true });
   const s = got(a, 'start')[0].setup;
   // (the seed and side the relay drew before seat counts, with the room's seed 7)
-  assert.deepEqual({ seed: s.seed, map: s.map, side: s.side, races: s.races, names: s.names }, { seed: 271533, map: DEFAULT_MAP, side: 0, races: ['humans', 'humans'], names: ['Ann', 'Bo'] }, '(a new room on the default map, 96x96, since the 64x64 maps were hidden)');
+  assert.deepEqual({ seed: s.seed, map: s.map, side: s.side, races: s.races, names: s.names }, { seed: 271533, map: DEFAULT_MAP, side: 0, races: ['humans', 'humans'], names: ['Ann', 'Bo'] }, '(a new room on the default map, 96x96)');
   assert.deepEqual([s.teams, s.ai, s.diffs, s.diff, s.spots], [[0, 1], [0, 0], [0, 0], 1, [0, 1]]);
   assert.deepEqual([filled(got(a, 'lobby').at(-1)).length, teamsOf(got(a, 'lobby').at(-1))], [2, [0, 1]], 'two seats, each its own side');
 });
@@ -1042,7 +1042,9 @@ test('a game that is over kept and restored (an adapter that lost its memory): s
   assert.ok(JSON.stringify(k).length < 4000, 'small');
   const sent = new Map(), x = new Room({ code: 'ABCD', send: (c, m) => sent.get(c).push(m), seed: 3, now: 5000 });
   const conn = () => { const c = {}; sent.set(c, []); return c; };
+  k.map = k.setup.map = 13; // A record from before this map was retired.
   assert.ok(x.restoreOver(k, 5000));
+  assert.deepEqual([x.map, x.setup.map], [DEFAULT_MAP, DEFAULT_MAP]);
   assert.deepEqual([x.phase, x.turn, x.log.length, x.lost], ['over', r.turn, 0, true]);
   assert.deepEqual(x.seats.map(s => [s.name, s.token, s.rematch, s.over, s.goneSince]), [['Ann', tokens[0], false, true, 2000], ['Bo', tokens[1], true, true, 5000]], 'Ann gone since 2000; Bo was here (since now)');
   const b1 = conn();
@@ -1134,7 +1136,7 @@ test('a lobby kept by the relay before the board\'s spots (PROTO 4: teams by sea
   assert.deepEqual(z.r.seats.map(s => [s.spot, s.name, s.ai, s.diff, s.team]), [[0, 'Ann', false, 1, 0], [1, '', true, 3, 1], [2, '', true, 0, 1], [3, '', false, 1, 0]], 'spot = seat, its team; a level of its own kept');
   const w = room();
   w.r.restore({ map: 3, teams: [0, 9], seats: [{ name: 'Ann', token: 't0' }, { ai: true, diff: 7 }] }, 100);
-  assert.deepEqual([w.r.seats.map(s => [s.diff, s.team]), w.r.map], [[[1, 0], [1, 1]], 3], 'bad teams: each its own; a bad level: Medium');
+  assert.deepEqual([w.r.seats.map(s => [s.diff, s.team]), w.r.map], [[[1, 0], [1, 1]], DEFAULT_MAP], 'bad teams: each its own; a bad level: Medium');
   const v = room();
   v.r.restore({ map: 2, teams: [0, 1, 2, 3, 4], seats: Array.from({ length: 5 }, () => ({ ai: true })) }, 100);
   assert.equal(v.r.map, 8, 'five seats on a two-start map: the first that seats them');
@@ -1143,11 +1145,11 @@ test('a lobby kept by the relay before the board\'s spots (PROTO 4: teams by sea
 test('the room\'s map always seats it: a map short of starts refused, a seat added past the map\'s starts takes the smallest that has them (a random map stays random)', () => {
   const { r, conn, got } = room(); const a = conn('a'), b = conn('b');
   r.connect(a, hello()); r.connect(b, hello({ name: 'Bo' }));
-  r.receive(a, { t: 'map', map: 3 }); // (64x64's random map)
+  r.receive(a, { t: 'map', map: 7 }); // the four-start random map
   r.receive(a, { t: 'add', team: 2, ai: true });
   assert.equal(got(b, 'lobby').at(-1).map, 7, 'three seats: 96x96\'s random map, told in the lobby');
   r.receive(a, { t: 'map', map: 1 });
-  assert.equal(r.map, 7, 'a two-start map for three: refused');
+  assert.equal(r.map, DEFAULT_MAP, 'a retired pick returns to the default');
   r.receive(a, { t: 'map', map: 9 }); // (128x128: starts to spare)
   r.receive(a, { t: 'add', team: 3, ai: true }); r.receive(a, { t: 'add', team: 4, ai: true });
   assert.equal(r.map, 9, 'a map with starts to spare stays');

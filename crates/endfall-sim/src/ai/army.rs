@@ -1532,7 +1532,7 @@ mod tests {
             && wave.iter().all(|&a| matches!(w.u(a).task, Task::AMove { x, y, .. } if (x - hx).abs() + (y - hy).abs() < 400.0))
     }
 
-    /// Seat 1's AI at `level` on a 64x64 duel, ten Troopers at home and its wave ready by count and time (t 400, its
+    /// Seat 1's AI at `level` on a 96x96 duel, ten Troopers at home and its wave ready by count and time (t 400, its
     /// last wave at 300): the world, its army and its brain. Its tuning is its level's without a home reserve or a
     /// retreat on contact (the scenes of those set their own: `ready_with`).
     fn ready(level: usize) -> (World, Vec<Id>, Brain) {
@@ -1550,7 +1550,7 @@ mod tests {
             5,
             level,
             MapKind::Standard,
-            MapSize::DUEL,
+            MapSize::DEFAULT,
             0,
             &[&HUMANS, &HUMANS],
         );

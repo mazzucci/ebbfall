@@ -5,7 +5,7 @@ code must keep and the commands; ARCHITECTURE.md maps the code. Keep this file t
 
 ## Seats, teams and maps
 
-- Seats: a World has N seats (`World::seats()`, 2 to `MAX_SEATS`, at most the map's starts: 2 on 64x64, 4 on 96x96, 8
+- Seats: a World has N seats (`World::seats()`, 2 to `MAX_SEATS`, at most the map's starts: 4 on 96x96, 8
   on 128x128, `map::max_starts`, all of them generated whatever the seats). Seats sit round the map in order
   (`map::seat_starts`): allies in consecutive seats are neighbours, which is how the menus' teams are made, and with
   teams `Game::with_seats` turns the seats by whole starts only and the free starts go between teams
@@ -32,22 +32,19 @@ code must keep and the commands; ARCHITECTURE.md maps the code. Keep this file t
   out at the seat's next turn (attack now, hold two minutes, pull back, mass the next wave). The start plan and each
   delta with its tick are recorded with the game (a replay plays them) and the plans are hashed once any is set.
 - Maps: the menus offer 96x96 with four starts and 128x128 with eight, each size with maps of its own, any of them for
-  as many players as its starts, a duel too. 64x64 (`MapSize::DUEL`, two starts) is hidden from the menus but still
-  generated and played: the goldens, `?seed=`, a challenge or room naming one (src/client/maps.js). A map is always
-  generated with all its starts, the free ones free ground.
+  as many players as its starts, including a duel. Dust Quarter is the default and the tutorial map (seed 1291, start 0).
+  A map is generated with all its starts, the free ones free ground.
 - Mines (Stelian, Nov 15; `map.rs`, `lay_mines`): every field is one 2x2 gold mine. Each start's own mine lies
   exactly `HQ_MINE_GAP` (4) tiles of ground from its headquarters, square to one of its sides; an expansion's field lies
   `EXP_CLUMP_R` out from its site, on the far side from its main where it can (turned 45, 90 or 135 degrees where that
   would crowd another mine), with room for a headquarters on the near side. Any two mines lie `MINE_APART` (12) tiles
   apart or more, center to center, on every kind, size and start count. A map with a center field (`middle`) has one
-  mine and its images on a ring round the middle, each midway between two neighboring starts: two mines 7 out with two
-  starts, four 10 out with four, four 12 out on the axes with eight.
+  mine and its images on a ring round the middle, each midway between two neighboring starts: four 10 out with four, four 12 out on the axes with eight.
 - Placing a headquarters (a Castle, a Data center): `HQ_MINE_GAP` tiles of ground from any gold mine, footprint to
   footprint ("Too close to a mine for a headquarters"), and `HQ_SPACING` (12) from the seat's own other headquarters
   ("Too close to your other base."); every other building, the Uplink included, only keeps a tile of ground from a mine
   ("Too close to a mine"). The AI places through the same `can_place`.
-- Spawning (src/world/spawn.rs): on two-start maps seat 0 faces east and steps out south, the habits the goldens pin.
-  On maps of more starts (`map.bases.len() > 2`) units face the map's centre (`home_face`) and step out on their
+- Spawning (src/world/spawn.rs): units face the map's centre (`home_face`) and step out on their
   building's south side (`exit_tile`), the free southern spot nearest the centre, or nearest the rally point when one
   is set, so a new unit is seen leaving; with no southern spot open, the nearest free spot. The AI's rules for several
   enemies (a wave called home to a raid by another) apply only with more than one enemy still in.
@@ -83,9 +80,9 @@ code must keep and the commands; ARCHITECTURE.md maps the code. Keep this file t
   way on is open; for 3 s within two bodies of where it was sent, it has arrived (an attack-move only with nothing in
   its look to fight). Not on an attack, gathering, building, repairing or fleeing; not while packing up.
 
-## Water, the tide and the Shore map
+## Water and the tide
 
-- Water (the Shore map's model): each tile has a height (`Map::height`, `i8`, from the map's kind and seed; `DRY`
+- All playable maps are dry. Water and tide scenarios use hand-built wet terrain. In the simulation, each tile has a height (`Map::height`, `i8`, from the map's kind and seed; `DRY`
   everywhere on the kinds without water) and the world one water level (`World::water`: 0, not hashed, unless the
   tide is on). Against it a tile is land, shallows (within two below) or deep water (`Map::ground`). A unit gets about by
   its kind's class (`UnitDef::mv`, `Move`): Walk (every ground unit of both peoples since the re-theme: land and
@@ -98,7 +95,7 @@ code must keep and the commands; ARCHITECTURE.md maps the code. Keep this file t
   a crowd's push never shoves a walker into it); buildings go by the builder's class (`builds_on`: a
   Walk builder on land, an Amph builder on land and shallows, nobody in deep water), the AI's placement through the same
   `can_place`. On a map without water all of it is inert (the goldens pin that).
-- The tide (PRD: the tide on the Shore map; `World::set_tide`, a world switch, off by default: the menus play without
+- The tide (`World::set_tide`, a world switch, off by default: the menus play without
   it until the tide's clock and water are drawn; Rust callers, the lab and the tests turn it on): the water level
   moves through a cycle (`world/tide.rs`, its numbers in `data/tide.rs`): high water, the ebb, low water, the flood
   (3:00 by default, each cycle up to 15% longer or shorter, drawn from the world's RNG as it starts; a game starts at
@@ -112,17 +109,4 @@ code must keep and the commands; ARCHITECTURE.md maps the code. Keep this file t
   Amphibians (none since the re-theme) are never swept. With the tide, building goes by the level that matters (`builds_on`: a Walk builder on
   land at high water, an Amph builder on what is at most shallow at low water), and no building fires from deep water
   either. The tide enters the hash only when on (level, cycle, switches; a stunned unit's stun), so every game
-  without it hashes as before; `golden_hashes_pin_the_shore_with_the_tide` pins one with it.
-- The Shore map (`MapKind::Shore`, appended; 64x64, two starts): each start's share holds a cove on land (a pocket in
-  a corner, its ramp facing the sea) and a reef basin in the shallows (a reef ring with a land channel facing the cove
-  across the sea and a sea gate onto the deep band, which only amphibians pass), a deep band between the two reefs,
-  shallows round it. Starts by people: a seat whose builders are Amph starts in its start's basin (`Map::basins`;
-  nobody since the re-theme), the others in its cove; the start a seat does not use stays open ground with its field. No vent in
-  a cove or a basin (no shaft either, since the re-theme's economy). A Shore
-  with more than two starts falls back to Standard ground. It has maps of its own (Mirror Lake, Random Lake, appended
-  to `MAPS`, with their line), hidden from the menus with every 64x64 map since 2026-11-13 (`?map=12` opens it for the
-  tests); the other random maps never draw it (`RANDOM_KINDS`). The renderer
-  tints the shallows and deep water (the shade layer and the minimap; `core.js` `ground`). In the balance lab only,
-  a basin's main field can lie elsewhere (`ShoreField`: `BACK`, every game's, to the headquarters' flank; `CHANNEL` and
-  `CHANNEL_FAR`, the exposed-income variants, towards the cove it faces; `World::set_shore_field`, never from JS or
-  the network and not hashed, `Map::generate_with`).
+  without it hashes as before.

@@ -50,19 +50,19 @@ test('the sim takes every code the link takes and refuses every code it refuses'
   const sim = await import(new URL('endfall_sim.js', pkg));
   sim.initSync({ module: readFileSync(new URL('endfall_sim_bg.wasm', pkg)) });
   for (const c of [...GOOD, ...BAD.filter(c => typeof c === 'string')]) {
-    const g = sim.Game.withSize(3, 1, 0, 0, 0, 0, 64);
+    const g = sim.Game.withSize(3, 1, 0, 0, 0, 0, 96);
     const refusal = g.setPlan(1, c);
     assert.equal(refusal === '', decode(c) !== null, `${c}: ${refusal}`);
     g.free();
   }
   // a delta on a planned seat: refused in lockstep, applied otherwise, its canonical plan back
-  const g = sim.Game.withSize(3, 1, 0, 0, 0, 0, 64);
+  const g = sim.Game.withSize(3, 1, 0, 0, 0, 0, 96);
   assert.equal(g.setPlan(1, '1.w14'), '');
   g.step();
   assert.equal(g.planDelta(1, '1.m20.xattack'), '');
   assert.equal(g.planCode(1), '1.w14.m20');
   assert.match(g.setPlan(1, '1.w12'), /before the game starts/);
-  const online = sim.Game.withSize(3, 1, 0, 0, 0, 0, 64);
+  const online = sim.Game.withSize(3, 1, 0, 0, 0, 0, 96);
   online.startLockstep();
   assert.notEqual(online.setPlan(1, '1.w14'), '');
   assert.notEqual(online.planDelta(1, '1.xattack'), '');

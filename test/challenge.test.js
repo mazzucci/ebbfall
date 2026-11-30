@@ -10,8 +10,8 @@ import { RACES, raceTitle, startSetup, validRows, SPOTS } from '../src/client/se
 import { DIFF, DIFF_NAMES } from '../src/engine/constants.js';
 import { DIFF_NAMES as UTIL_DIFF_NAMES, mulberry } from '../src/engine/util.js';
 
-const at = (name) => MAPS.findIndex(m => m.name === name);
-const RANDOM_64 = MAPS.findIndex(m => m.random && m.size === 64), RANDOM_128 = MAPS.findIndex(m => m.random && m.size === 128);
+const at = (name) => MAPS.find(m => m.name === name).id;
+const RANDOM_96 = MAPS.find(m => m.random && m.size === 96).id, RANDOM_128 = MAPS.find(m => m.random && m.size === 128).id;
 const you = (race = 'humans', team = 0) => ({ race, team });
 const ai = (race, team, diff) => ({ race, team, diff });
 /** Eight spots from a list (the rest empty). */
@@ -20,11 +20,10 @@ const SAFE = /^[^<>&"'\u0000-\u001f]*$/;
 
 test('a setup round-trips through its code: a duel, three Hard AIs, teams, gaps on the board, a random map', () => {
   const cases = [
-    [{ map: at('Ashen Basin'), side: 1, secs: 754, spots: spots(you(), ai('vael', 1, 2)) }, '1.0.1.ky.h00v12'],
-    [{ map: at('Random Lake'), side: 1, secs: 754, spots: spots(you(), ai('vael', 1, 2)), kind: 6, seed: 2 }, '1.d.1.ky.h00v12.6.2'],
+    [{ map: at('Dust Quarter'), side: 1, secs: 754, spots: spots(you(), ai('vael', 1, 2)) }, '1.4.1.ky.h00v12'],
     [{ map: at('Iron Compass'), side: 5, secs: 754, spots: spots(you(), ai('vael', 1, 2), ai('vael', 2, 2), ai('vael', 3, 2)) }, '1.8.5.ky.h00v12v22v32'],
     [{ map: at('Dust Quarter'), side: 2, secs: 61, spots: spots(you('vael'), null, ai('humans', 0, 1), ai('vael', 1, 1)) }, '1.4.2.1p.v00xh01v11'],
-    [{ map: RANDOM_64, side: 0, secs: 3600, spots: spots(you(), ai('humans', 1, 0)), kind: 4, seed: 123456789 }, '1.3.0.2s0.h00h10.4.21i3v9'],
+    [{ map: RANDOM_96, side: 0, secs: 3600, spots: spots(you(), ai('humans', 1, 0)), kind: 4, seed: 123456789 }, '1.7.0.2s0.h00h10.4.21i3v9'],
     [{ map: RANDOM_128, side: 63, secs: MAX_SECS, spots: spots(...[you(), ...Array.from({ length: 7 }, (_, i) => ai(i % 2 ? 'vael' : 'humans', i < 3 ? 0 : 1, [0, 1, 2][i % 3]))]), kind: 5, seed: 0xffffffff }, null],
   ];
   for (const [c, want] of cases) {
@@ -93,19 +92,19 @@ test('only a code the game makes is a challenge: hostile, malformed, non-canonic
 test('three levels at launch: a link of Nov 11 to 13 with Hard as the sim\'s 3 plays and reads as today\'s Hard (2)', () => {
   const c = decode('1.0.1.4z.v00h13');
   assert.equal(c.spots[1].diff, 2);
-  assert.equal(encode(c), '1.0.1.4z.v00h12');
-  assert.equal(card(c).title, 'Can you beat this? 1 vs 1 Hard AI on Ashen Basin');
+  assert.equal(encode(c), '1.4.1.4z.v00h12');
+  assert.equal(card(c).title, 'Can you beat this? 1 vs 1 Hard AI on Dust Quarter');
   assert.equal(decode('1.0.1.4z.v00h12').spots[1].diff, 2, 'an older link\'s Hard (2) as it was');
 });
 
 test("encode refuses what the menu never plays (and fromSetup with it)", () => {
-  const ok = { map: 0, side: 0, secs: 10, spots: spots(you(), ai('vael', 1, 0)) };
+  const ok = { map: 4, side: 0, secs: 10, spots: spots(you(), ai('vael', 1, 0)) };
   assert.ok(encode(ok));
   for (const c of [null, {}, { ...ok, map: 99 }, { ...ok, map: -1 }, { ...ok, map: 0.5 }, { ...ok, side: -1 }, { ...ok, side: 1.5 }, { ...ok, secs: 0 }, { ...ok, secs: MAX_SECS + 1 },
     { ...ok, secs: NaN }, { ...ok, spots: 'h00v13' }, { ...ok, spots: [...ok.spots, null] }, { ...ok, spots: spots(you('random'), ai('vael', 1, 0)) },
     { ...ok, spots: spots(you(), ai('random', 1, 0)) }, { ...ok, spots: spots(you(), ai('vael', 1, 4)) }, { ...ok, spots: spots(you(), ai('vael', 1)) },
     { ...ok, spots: spots(you(), ai('vael', '1', 0)) }, { ...ok, spots: spots(you(), ai('vael', 0, 0)) }, { ...ok, spots: spots(null, ai('vael', 1, 0)) },
-    { ...ok, map: RANDOM_64 }, { ...ok, map: RANDOM_64, kind: MAP_KINDS.length, seed: 1 }, { ...ok, map: RANDOM_64, kind: 0, seed: 2 ** 32 }, { ...ok, map: RANDOM_64, kind: 0, seed: -1 }]) {
+    { ...ok, map: RANDOM_96 }, { ...ok, map: RANDOM_96, kind: MAP_KINDS.length, seed: 1 }, { ...ok, map: RANDOM_96, kind: 0, seed: 2 ** 32 }, { ...ok, map: RANDOM_96, kind: 0, seed: -1 }]) {
     assert.equal(encode(c), null, JSON.stringify(c));
   }
 });
@@ -118,9 +117,9 @@ test("a game's challenge: the menu's setup as START GAME seated it, a RANDOM rac
   const c = fromSetup({ map: at('Dust Quarter'), kind: 0, seed: 1291, side: 9, board, ...s }, 754.4);
   assert.deepEqual(c, { map: at('Dust Quarter'), side: 9, secs: 754, spots: spots(you('vael'), ai('vael', 1, 2), null, ai('humans', 0, 1)) });
   assert.equal(fromSetup({ map: at('Dust Quarter'), side: 9, board, ...s }, 0.2).secs, 1, 'a second at least');
-  const r = fromSetup({ map: RANDOM_64, kind: 2, seed: 99, side: 1, board: spots(you(), ai('vael', 1, 0)), races: ['humans', 'vael'], spots: [0, 1] }, 30);
+  const r = fromSetup({ map: RANDOM_96, kind: 2, seed: 99, side: 1, board: spots(you(), ai('vael', 1, 0)), races: ['humans', 'vael'], spots: [0, 1] }, 30);
   assert.deepEqual([r.kind, r.seed], [2, 99], "a random map's character and seed");
-  assert.deepEqual(mapOf(r), { seed: 99, kind: 2, name: mapName(99), size: 64 });
+  assert.deepEqual(mapOf(r), { seed: 99, kind: 2, name: mapName(99), size: 96 });
   assert.deepEqual(mapOf(c), { seed: 1291, kind: 0, name: 'Dust Quarter', size: 96 });
   assert.equal(fromSetup({ map: 0, side: 0, board: spots(you(), ai('vael', 0, 0)), races: [], spots: [] }, 30), null, 'nobody to beat');
   assert.equal(fromSetup({ map: 0, side: 0 }, 30), null);
@@ -137,13 +136,13 @@ test('the words: a card and a share line from the values, plain text', () => {
   }
   assert.equal(link(three, 'http://127.0.0.1:4173', '/index.html'), `http://127.0.0.1:4173/index.html?${PARAM}=1.8.5.ky.h00v12v22v32`);
   const duel = decode('1.0.1.4z.v00h12');
-  assert.deepEqual(card(duel), { title: 'Can you beat this? 1 vs 1 Hard AI on Ashen Basin', description: 'Expedition vs Kingdom · won in 2:59 · free, in your browser' });
-  assert.equal(shareText(duel), 'I beat a Hard AI on Ashen Basin in 2:59 in Ebbfall. Can you?');
+  assert.deepEqual(card(duel), { title: 'Can you beat this? 1 vs 1 Hard AI on Dust Quarter', description: 'Expedition vs Kingdom · won in 2:59 · free, in your browser' });
+  assert.equal(shareText(duel), 'I beat a Hard AI on Dust Quarter in 2:59 in Ebbfall. Can you?');
   const team = decode('1.4.2.1p.v00xh01v12h11');
   assert.equal(card(team).title, 'Can you beat this? 2 vs 2 AIs up to Hard on Dust Quarter');
   assert.equal(card(team).description, 'Expedition and Kingdom vs Expedition and Kingdom · won in 1:01 · free, in your browser');
   assert.equal(shareText(team), 'I beat 2 AIs up to Hard with an AI ally on Dust Quarter in 1:01 in Ebbfall. Can you?');
-  const random = decode('1.3.0.2s0.h00h10.4.21i3v9');
+  const random = decode('1.7.0.2s0.h00h10.4.21i3v9');
   assert.equal(card(random).title, `Can you beat this? 1 vs 1 Easy AI on ${mapName(123456789)}`);
   assert.deepEqual([clock(5), clock(65), clock(754), clock(4512), clock(MAX_SECS)], ['0:05', '1:05', '12:34', '75:12', '5999:59']);
 });
@@ -155,10 +154,19 @@ test("the code's races and levels are the game's", () => {
   assert.equal(DIFF_NAMES.length, DIFF.length, "a name for each of the sim's levels");
   for (let d = 0; d < DIFF.length; d++) assert.ok(decode(`1.0.0.a.h00v1${d}`), `level ${d}`);
   assert.equal(decode(`1.0.0.a.h00v1${DIFF.length}`), null);
-  for (let i = 0; i < MAPS.length; i++) {
-    const code = encode({ map: i, side: 0, secs: 1, spots: spots(you(), ai('vael', 1, 0)), ...(MAPS[i].random ? { kind: MAPS[i].kind ?? 0, seed: 1 } : {}) });
-    assert.ok(decode(code), `map ${i}: ${MAPS[i].name}`);
-    assert.equal(mapOf(decode(code)).size, MAPS[i].size);
+  for (const m of MAPS) {
+    const i = m.id;
+    const code = encode({ map: i, side: 0, secs: 1, spots: spots(you(), ai('vael', 1, 0)), ...(m.random ? { kind: m.kind ?? 0, seed: 1 } : {}) });
+    assert.ok(decode(code), `map ${i}: ${m.name}`);
+    assert.equal(mapOf(decode(code)).size, m.size);
     assert.ok(seatsOf(i) >= 2);
+  }
+});
+
+test('version 1 challenges on retired slots keep the board and clock on Dust Quarter', () => {
+  for (const [slot, tail] of [['0', ''], ['1', ''], ['2', ''], ['3', '.4.z'], ['c', ''], ['d', '.6.z']]) {
+    const c = decode(`1.${slot}.1.ky.h00v12${tail}`);
+    assert.equal(encode(c), '1.4.1.ky.h00v12');
+    assert.deepEqual(mapOf(c), { name: 'Dust Quarter', seed: 1291, kind: 0, size: 96 });
   }
 });

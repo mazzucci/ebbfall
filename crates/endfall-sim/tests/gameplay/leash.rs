@@ -166,8 +166,8 @@ fn an_attack_move_fights_what_stands_on_its_route_where_the_route_bends_far_off_
     // Six Guards attack-move from one headquarters to the other; an enemy Archer holds where their route bends
     // farthest from the straight line between them (12 and more tiles on these maps). The leash is tied where the
     // march turns to fight, not to that line: they take the Archer on and kill it.
-    for (seed, kind) in [(2, MapKind::Standard), (1, MapKind::Shore)] {
-        let mut w = World::with_size(seed, 1, kind, MapSize::DUEL, 0, &[&HUMANS, &HUMANS]);
+    for (seed, kind) in [(4, MapKind::Standard), (4, MapKind::Labyrinth)] {
+        let mut w = World::with_size(seed, 1, kind, MapSize::DEFAULT, 0, &[&HUMANS, &HUMANS]);
         w.disable_ai();
         let foot = w.foot(UnitKind::Trooper);
         let free = |w: &World, p: (i32, i32)| {

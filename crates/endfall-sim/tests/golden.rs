@@ -4,13 +4,20 @@
 
 use endfall_sim::Game;
 use endfall_sim::data::*;
-use endfall_sim::map::MapKind;
+use endfall_sim::map::{MapKind, MapSize};
 use endfall_sim::world::World;
 
 const CHECKS: [u32; 3] = [300, 2700, 9000]; // 10 s, 1.5 min, 5 min
 
-fn world(seed: u32, diff: usize, kind: MapKind, swap: bool) -> World {
-    World::with_map_side(seed, diff, kind, swap)
+fn world(seed: u32, diff: usize, kind: MapKind, rotated: bool) -> World {
+    World::with_size(
+        seed,
+        diff,
+        kind,
+        MapSize::DEFAULT,
+        rotated as u32,
+        &[&HUMANS, &HUMANS],
+    )
 }
 
 /// A player who builds a Depot and a Garrison, trains Troopers and sends them at the enemy.
@@ -76,58 +83,32 @@ fn scripted(w: &mut World, tick: u32) {
     }
 }
 
-/// (label, seed, diff, map, swapped, scripted player)
-const GAMES: [(&str, u32, usize, MapKind, bool, bool); 7] = [
-    ("ashen-easy", 4242, 0, MapKind::Standard, false, false),
-    (
-        "glass-medium-swapped",
-        1998,
-        1,
-        MapKind::DeepFields,
-        true,
-        false,
-    ),
-    ("cinder-hard", 2077, 2, MapKind::Labyrinth, false, false),
-    ("storm-medium", 77, 1, MapKind::EtherStorm, false, false),
-    (
-        "plains-hard-scripted",
-        7,
-        2,
-        MapKind::OpenPlains,
-        true,
-        true,
-    ),
-    ("barren-easy-scripted", 21, 0, MapKind::Barren, false, true),
-    (
-        "ashen-brutal-scripted",
-        1234,
-        3,
-        MapKind::Standard,
-        false,
-        true,
-    ),
+// Re-pinned Nov 29: retired small-map games now play Dust Quarter (seed 1291, Standard) on four starts.
+const GAMES: [(&str, usize, bool, bool); 7] = [
+    ("dust-easy", 0, false, false),
+    ("dust-medium-rotated", 1, true, false),
+    ("dust-hard", 2, false, false),
+    ("dust-medium", 1, false, false),
+    ("dust-hard-scripted", 2, true, true),
+    ("dust-easy-scripted", 0, false, true),
+    ("dust-brutal-scripted", 3, false, true),
 ];
 
-// (every table here re-pinned Nov 27, on purpose: a headquarters' rally on its nearest mine (new workers mining as they
-// come out), the Villager 13.5 s, the Kingdom's foot and horse 10% quicker, a new Castle 300, the Easy Kingdom's first
-// wave of five, the Expedition AI's Uplink first and machines home until it stands; the Hard-against-Hard Labyrinth
-// result game no longer ends within its 20 minutes)
 const EXPECTED: [[u32; 3]; 7] = [
-    [4112675731, 4013585347, 569778601],
-    [4217339268, 1331958476, 2986757400],
-    [1393780712, 123863356, 208180500],
-    [2097618426, 3689798585, 3410080778],
-    [2033702793, 1869614440, 347059090],
-    [2250680363, 3267801842, 2136591893],
-    // (re-pinned Nov 18: the Archer's reload 2.2 s, 2.5 before; its slow gone)
-    [2894425229, 2919080101, 278762066],
+    [228875092, 3618237097, 1970303037],
+    [3527949186, 1515560126, 3935180031],
+    [3460586233, 3481631699, 343413446],
+    [228875092, 2427349387, 3355816174],
+    [3889296445, 3148347837, 2532714995],
+    [2893236796, 2060451759, 2289766997],
+    [4119708168, 3502360379, 1094687040],
 ];
 
 #[test]
 fn golden_hashes_pin_behaviour_during_refactors() {
     let mut got = [[0u32; 3]; 7];
-    for (g, &(label, seed, diff, kind, swap, script)) in GAMES.iter().enumerate() {
-        let mut w = world(seed, diff, kind, swap);
+    for (g, &(label, diff, swap, script)) in GAMES.iter().enumerate() {
+        let mut w = world(1291, diff, MapKind::Standard, swap);
         let mut c = 0;
         for tick in 1..=CHECKS[2] {
             if script {
@@ -150,11 +131,11 @@ fn golden_hashes_pin_behaviour_during_refactors() {
 
 /// An Expedition player (the AI on the Kingdom): pinned like the others; an Expedition rule change updates it on
 /// purpose.
-const EXPECTED_VAEL: [u32; 3] = [1933140853, 1104591569, 3432297592];
+const EXPECTED_VAEL: [u32; 3] = [209819783, 2915181352, 4067743114];
 
 #[test]
 fn golden_hashes_pin_a_vael_game() {
-    let mut w = World::with_setup(4242, 1, MapKind::Standard, false, [&VAEL, &HUMANS]);
+    let mut w = World::with_setup(1291, 1, MapKind::Standard, false, [&VAEL, &HUMANS]);
     let mut got = [0u32; 3];
     let mut c = 0;
     for tick in 1..=CHECKS[2] {
@@ -173,13 +154,12 @@ fn golden_hashes_pin_a_vael_game() {
 
 /// The two AIs, the Expedition against the Kingdom: pins the Expedition's units, their AI and the matchup's balance in
 /// play.
-// (re-pinned Nov 18: no Archer slow, its reload 2.2 s, the Drone at 4, the Ballista 24/56 every 2.4 s, the Buggy
-// shoots flyers)
-const EXPECTED_VAEL_AI: [u32; 3] = [1191897366, 132395899, 4102302942];
+// Re-pinned Nov 29 on Dust Quarter alongside the Expedition player game.
+const EXPECTED_VAEL_AI: [u32; 3] = [1551445057, 2648773962, 553950717];
 
 #[test]
 fn golden_hashes_pin_a_vael_ai_against_the_human_ai() {
-    let mut w = World::with_setup(77, 1, MapKind::Standard, false, [&VAEL, &HUMANS]);
+    let mut w = World::with_setup(1291, 1, MapKind::Standard, false, [&VAEL, &HUMANS]);
     w.set_ai_seats([true, true]);
     let mut got = [0u32; 3];
     let mut c = 0;
@@ -202,61 +182,21 @@ fn golden_hashes_pin_a_vael_ai_against_the_human_ai() {
     );
 }
 
-/// The two AIs on the Shore map, the Expedition against the Kingdom: pins water (heights, the movement classes, wading,
-/// nothing firing from deep water, buildings by ground) and starts by people (an amphibious people in its reef basin:
-/// none since the re-theme).
-// (re-pinned Nov 18: no Archer slow, its reload 2.2 s, the Drone at 4, the Ballista 24/56 every 2.4 s, the Buggy
-// shoots flyers)
-const EXPECTED_SHORE_AI: [u32; 3] = [807831211, 241795199, 3294743327];
-
+/// Re-pinned Nov 29 on Dust Quarter. With the tide enabled its seeded cycle and switches
+/// enter the hash even on dry terrain. Wet terrain behavior lives in the tide gameplay scenarios.
 #[test]
-fn golden_hashes_pin_the_shore() {
-    let mut w = World::with_setup(1, 1, MapKind::Shore, false, [&VAEL, &HUMANS]);
-    w.set_ai_seats([true, true]);
-    let mut got = [0u32; 3];
-    let mut c = 0;
-    for tick in 1..=CHECKS[2] {
-        w.step();
-        w.events.clear();
-        if tick == CHECKS[c] {
-            got[c] = w.state_hash();
-            c += 1;
-        }
-    }
-    println!("const EXPECTED_SHORE_AI: [u32; 3] = {got:?};");
-    assert!(!w.map.basins.is_empty(), "the Shore map");
-    assert_eq!(
-        got, EXPECTED_SHORE_AI,
-        "the Shore game changed: update EXPECTED_SHORE_AI only for an intended rule change"
-    );
-}
-
-/// The same game with the tide on (PRD: the tide on the Shore map): the water level's cycle, the warning, the
-/// retreat and the sweep, building by the tide. (The game above is the same without it: the tide-off Shore.)
-// (re-pinned Nov 18: no Archer slow, its reload 2.2 s, the Drone at 4, the Ballista 24/56 every 2.4 s, the Buggy
-// shoots flyers)
-const EXPECTED_SHORE_TIDE: [u32; 3] = [750168850, 108238244, 969194906];
-
-#[test]
-fn golden_hashes_pin_the_shore_with_the_tide() {
-    let mut w = World::with_setup(1, 1, MapKind::Shore, false, [&VAEL, &HUMANS]);
+fn golden_hashes_pin_the_tide_on_dust_quarter() {
+    let mut w = World::with_setup(1291, 1, MapKind::Standard, false, [&VAEL, &HUMANS]);
     w.set_tide(true);
     w.set_ai_seats([true, true]);
-    let mut got = [0u32; 3];
-    let mut c = 0;
-    for tick in 1..=CHECKS[2] {
-        w.step();
-        w.events.clear();
-        if tick == CHECKS[c] {
-            got[c] = w.state_hash();
-            c += 1;
+    let got = CHECKS.map(|tick| {
+        while w.tick < tick {
+            w.step();
+            w.events.clear();
         }
-    }
-    println!("const EXPECTED_SHORE_TIDE: [u32; 3] = {got:?};");
-    assert_eq!(
-        got, EXPECTED_SHORE_TIDE,
-        "the Shore game with the tide changed: update EXPECTED_SHORE_TIDE only for an intended rule change"
-    );
+        w.state_hash()
+    });
+    assert_eq!(got, [338165424, 3967179477, 2268016554]);
 }
 
 /// What the state hash does not cover, pinned too: each seat's end-card stats (built, lost, killed, razed), what it
@@ -281,19 +221,15 @@ fn results(w: &World, tick: u32) -> String {
 }
 
 const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
-    (77, 1, MapKind::Standard, false),
-    (2077, 3, MapKind::Labyrinth, false),
-    (7, 2, MapKind::OpenPlains, true),
+    (1291, 1, MapKind::Standard, false),
+    (1291, 3, MapKind::Standard, false),
+    (1291, 2, MapKind::Standard, true),
 ];
 
-// (all three re-pinned Nov 18: the Archer's slow gone and its reload 2.2 s, the Drone at 4 a shot, the Ballista 24/56
-// every 2.4 s, the Buggy shoots flyers; the second, Hard against Hard on the Labyrinth, again Nov 20: idle guards answer
-// a shooter that hits their building (`guards_answer`): the same winner, 4:34 sooner, by 18308 instead of 26514; the
-// other two, and every hash table here, did not move)
 const EXPECTED_RESULTS: [&str; 3] = [
-    "43/47/33/0 lost_to 47 | 51/33/47/7 lost_to 33 | over true winner 1 conceded -1 at 20634",
-    "188/153/155/0 lost_to 153 | 185/155/153/0 lost_to 155 | over false winner -1 conceded -1 at 36000",
-    "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 9836",
+    "79/48/49/0 lost_to 48 | 86/49/48/0 lost_to 49 | over false winner -1 conceded -1 at 36000",
+    "162/107/148/10 lost_to 107 | 144/148/107/2 lost_to 148 | over true winner 0 conceded -1 at 33933",
+    "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 10158",
 ];
 
 #[test]
@@ -365,15 +301,15 @@ fn golden_hashes_pin_two_against_two_ais() {
 /// This Villager has no next order and walks round its Cottage from the back to the front.
 #[test]
 fn golden_hashes_pin_an_idle_builder_stepping_off() {
-    let mut g = Game::with_seats(4242, 0, 0, 0, &[0, 0], &[], &[0, 0], 0, Some(64)).unwrap();
+    let mut g = Game::with_seats(1291, 0, 0, 0, &[0, 0], &[], &[0, 0], 0, Some(96)).unwrap();
     g.set_resources(PLAYER, 100, 0);
-    assert!(g.place_building(PLAYER, "depot", 49, 55, 46).is_empty());
+    assert!(g.place_building(PLAYER, "depot", 84, 13, 110).is_empty());
     let got = CHECKS.map(|tick| {
         while g.tick() < tick {
             g.step();
         }
         g.state_hash()
     });
-    // Re-pinned Nov 29. Before the walk the last two were 2762330494 and 1624142185.
-    assert_eq!(got, [2117559876, 739718215, 869873832]);
+    // Dust Quarter: the Villager finishes north of the Cottage and walks around to its south edge.
+    assert_eq!(got, [2494479886, 1865040041, 430314886]);
 }

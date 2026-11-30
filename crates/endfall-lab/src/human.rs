@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn a_human_s_opening_builds_its_two_production_buildings_and_records_its_bank() {
-        let o = play(FACTIONS[0], 1, 64);
+        let o = play(FACTIONS[0], 1, 96);
         assert!(
             o.second_at.is_some(),
             "its second production building placed"

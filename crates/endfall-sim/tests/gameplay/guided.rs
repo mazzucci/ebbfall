@@ -1,6 +1,5 @@
-//! The guided first game (the menu's FIRST GAME, src/client/tutorial.js): Easy, Ashen Basin (seed 4242, the Standard
-//! map), the Kingdom against the Kingdom. A newcomer who follows the checklist, at a newcomer's pace, holds the first
-//! wave with the army the guide asks for, then wins with the army its last step asks for.
+//! The guided-wave sim rules: Easy Kingdom against Kingdom on 96x96 Standard terrain. The Kingdom's scripted opening holds the
+//! first wave, then wins with a larger army. The menu tutorial exercises a separate Expedition opening.
 
 use crate::common::*;
 use endfall_sim::world::Command;
@@ -396,7 +395,7 @@ fn win_guided(w: &mut World, pace: f64) -> Option<f64> {
 
 #[test]
 fn the_guided_first_game_holds_the_first_wave_and_is_won_by_following_the_guide() {
-    // The guide's map at three paces (a quick reader; a slow one; one so slow that the hold runs out at 6:00 before the
+    // The fixed 96x96 layout at three paces (a quick reader; a slow one; one so slow that the hold runs out at 6:00 before the
     // army is trained), and other Standard seeds; the army, standing where it was trained, is sent at the wave 20 s
     // after it reaches the base. Held, the opponent's army stops at four (the sim's GUIDED_ARMY), so its first wave is
     // half the guide's eight (it was 10 to 15 before: the eight fell, and the Castle with them). Then the last steps: a
@@ -459,7 +458,7 @@ fn the_guided_first_game_holds_the_first_wave_and_is_won_by_following_the_guide(
 #[test]
 fn a_newcomer_who_never_sends_the_army_keeps_the_castle_and_wins_by_the_guide() {
     // The guide's steps and nothing more: the army stands where it was trained (by the Barracks) through "hold your
-    // base". On the guide's map the wave's Archer shoots the Castle from its far side, 11 tiles from the nearest
+    // base". On this fixture the wave's Archer shoots the Castle from its far side, 11 tiles from the nearest
     // Guard and past every idle look (a Guard's is 6.8 tiles): before the guards answered a hit on their building
     // (`guards_answer`) the eight stood by and the Castle fell at four paces of six (10, 15, 20 and 25 s a step: at
     // 7:03, 8:41, 8:55 and 9:16). Now the army goes for whoever hits the Castle, the wave is destroyed, and the last

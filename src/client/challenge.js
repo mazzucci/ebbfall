@@ -6,14 +6,14 @@
 // values, so nobody can craft an ebbfall.com card that says something else.
 //
 // The code, version 1: `1.<map>.<side>.<secs>.<spots>[.<kind>.<seed>]`, numbers in base 36 (lower case, no leading
-// zeros), the last two for a random map only. <map> is maps.js MAPS' index; <side> how the seats turn round the starts
+// zeros), the last two for a random map only. <map> is the permanent ID in maps.js; <side> how the seats turn round the starts
 // (the sim's `side`, taken modulo what it can change: starts x players); <spots> the board's spots up to its last
 // player, each `x` (empty) or a race letter (h, v), its side (0-7, numbered as they first appear: yours 0) and an AI's
 // level (0-3; yours 0). Only letters, digits and dots, never one at the end: a chat's link detection keeps all of it.
 // Parsing is strict: a code is good only if it is exactly what encoding its values gives back (anything else, another
 // version included, opens the plain menu). <kind> is one digit: a tenth map kind needs version 2.
 // Pure: no DOM, no WASM (test/challenge.test.js; the site's Worker imports it).
-import { MAPS, MAP_KINDS, RANDOM_KINDS, seatsOf, mapName } from './maps.js';
+import { mapById, DEFAULT_MAP, retiredMap, RANDOM_KINDS, seatsOf, mapName } from './maps.js';
 import { DIFF_NAMES, levelOf } from '../engine/util.js';
 import { SITE } from '../net/roomcode.js';
 
@@ -36,8 +36,12 @@ const CODE = /^1\.([0-9a-z]{1,2})\.([0-9a-z]{1,2})\.([0-9a-z]{1,4})\.((?:x|[hv][
  *  are numbered afresh as they first appear (the game is the same: seats.js `arrange` numbers them so), the side
  *  taken modulo what changes the starts. */
 export function encode(c) {
-  if (!c || !Number.isInteger(c.map) || !MAPS[c.map] || !Array.isArray(c.spots) || c.spots.length > SPOTS) return null;
-  const m = MAPS[c.map], starts = seatsOf(c.map);
+  const m = mapById(c?.map);
+  return m ? encodeBoard(c, seatsOf(c.map), m.random) : null;
+}
+
+function encodeBoard(c, starts, random, fixedKind) {
+  if (!Array.isArray(c.spots) || c.spots.length > SPOTS) return null;
   const spots = Array.from({ length: SPOTS }, (_, i) => c.spots[i] ?? null), at = spots.flatMap((r, i) => (r ? [i] : []));
   if (!spots[0] || at.length < 2 || at.length > starts) return null;
   const sides = [], side = (t) => { if (!sides.includes(t)) sides.push(t); return sides.indexOf(t); };
@@ -51,10 +55,9 @@ export function encode(c) {
   if (sides.length < 2) return null; // (everyone on one side: nobody to beat)
   if (!Number.isInteger(c.side) || c.side < 0 || !Number.isInteger(c.secs) || c.secs < 1 || c.secs > MAX_SECS) return null;
   const parts = ['1', b36(c.map), b36(c.side % (starts * at.length)), b36(c.secs), board];
-  if (m.random) {
-    // (a kind the random map draws: one of the first RANDOM_KINDS, or its own, the Random Lake's)
-    const kindOk = m.kind !== undefined ? c.kind === m.kind : Number.isInteger(c.kind) && c.kind >= 0 && c.kind < RANDOM_KINDS;
-    if (!kindOk || c.kind >= MAP_KINDS.length || !Number.isInteger(c.seed) || c.seed < 0 || c.seed > 0xffffffff) return null;
+  if (random) {
+    const kindOk = fixedKind !== undefined ? c.kind === fixedKind : Number.isInteger(c.kind) && c.kind >= 0 && c.kind < RANDOM_KINDS;
+    if (!kindOk || !Number.isInteger(c.seed) || c.seed < 0 || c.seed > 0xffffffff) return null;
     parts.push(String(c.kind), b36(c.seed));
   }
   return parts.join('.');
@@ -68,7 +71,13 @@ export function decode(code) {
   const spots = [...m[4].matchAll(/x|[hv][0-7][0-3]/g)].map(([t], i) => (t === 'x' ? null : { race: RACE_OF[t[0]], team: +t[1], ...(i ? { diff: +t[2] } : {}) }));
   const c = { map: parseInt(m[1], 36), side: parseInt(m[2], 36), secs: parseInt(m[3], 36), spots: Array.from({ length: SPOTS }, (_, i) => spots[i] ?? null) };
   if (m[5] !== undefined) Object.assign(c, { kind: +m[5], seed: parseInt(m[6], 36) });
-  if (encode(c) !== code) return null;
+  if (retiredMap(c.map)) {
+    // Validate the original two-start payload before migrating it. Slot 13 carried a fixed kind.
+    if (encodeBoard(c, 2, c.map === 3 || c.map === 13, c.map === 13 ? 6 : undefined) !== code) return null;
+    c.map = DEFAULT_MAP;
+    delete c.kind;
+    delete c.seed;
+  } else if (encode(c) !== code) return null;
   for (const r of c.spots) if (r && r.diff !== undefined) r.diff = levelOf(r.diff); // (a Hard of Nov 11 to 13, 3: today's Hard, 2)
   return c;
 }
@@ -79,13 +88,13 @@ export function fromSetup({ map, kind, seed, side, board, races = [], spots = []
   if (!Array.isArray(board)) return null;
   const drawn = new Map(spots.map((spot, s) => [spot, races[s]]));
   const seats = board.map((r, i) => r && { race: drawn.get(i) ?? r.race, team: r.team, ...(i ? { diff: r.diff } : {}) });
-  const c = { map, side, secs: Math.max(1, Math.round(secs)), spots: seats, ...(MAPS[map]?.random ? { kind, seed } : {}) };
+  const c = { map, side, secs: Math.max(1, Math.round(secs)), spots: seats, ...(mapById(map)?.random ? { kind, seed } : {}) };
   return decode(encode(c));
 }
 
 /** The map a challenge plays: its seed, character, name and size (a random map's from the code). */
 export function mapOf(c) {
-  const m = MAPS[c.map];
+  const m = mapById(c.map);
   return m.random ? { seed: c.seed, kind: c.kind, name: mapName(c.seed), size: m.size } : { seed: m.seed, kind: m.kind, name: m.name, size: m.size };
 }
 

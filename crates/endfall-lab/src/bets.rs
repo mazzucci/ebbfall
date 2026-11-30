@@ -639,7 +639,7 @@ mod tests {
         assert_eq!(plan(1).towers.len(), 6);
         assert!(plan(2).tech_at < DIFF[BASE].tech_at && plan(2).tech_from < NEVER);
         let b = BetBatch {
-            size: 64,
+            size: 96,
             seeds: 1,
             cap_min: 4,
             threads: 2,

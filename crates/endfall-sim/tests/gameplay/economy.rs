@@ -136,7 +136,7 @@ fn one_market_a_castle_and_recruiting_posts_without_number_anywhere() {
             .unwrap_or_else(|e| panic!("post {i}: {e}"));
     }
     for seed in [1u32, 7, 4242] {
-        for kind in [MapKind::Standard, MapKind::EtherStorm, MapKind::Shore] {
+        for kind in [MapKind::Standard, MapKind::EtherStorm] {
             let w = World::with_setup(seed, 1, kind, false, [&HUMANS, &VAEL]);
             assert!(
                 w.map.nodes.iter().all(|n| !n.vent),
@@ -198,7 +198,7 @@ fn the_caps_are_fixed_population_120_and_grid_150() {
     // Expedition's grid `GRID_MAX`. Supply buildings past the cap add nothing, and a seat at the cap is supply blocked.
     assert_eq!((POP_MAX, GRID_MAX), (120, 150));
     for (n, cap, f) in [
-        (64, 120, &HUMANS),
+        (96, 120, &HUMANS),
         (96, 150, &VAEL),
         (128, 120, &HUMANS),
         (128, 150, &VAEL),
@@ -740,7 +740,14 @@ fn the_ledger_accounts_for_every_coin() {
     // is always what it started with, plus what it mined, less what it spent (refunds taken back off), every tick. Two
     // Hard AIs, the Kingdom against the Expedition, ten minutes: they mine, build, train, research and cancel stalled
     // sites.
-    let mut w = World::with_size(5, 2, MapKind::Standard, MapSize::DUEL, 0, &[&HUMANS, &VAEL]);
+    let mut w = World::with_size(
+        5,
+        2,
+        MapKind::Standard,
+        MapSize::DEFAULT,
+        0,
+        &[&HUMANS, &VAEL],
+    );
     assert!(w.set_ai_seats([true, true]));
     let start: Vec<[i32; 2]> = w.res.clone();
     for tick in 0..(10 * 60 * TPS) {

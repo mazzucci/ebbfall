@@ -472,7 +472,7 @@ mod tests {
         assert_eq!((commit(0, 3).first, commit(0, 3).tech_at), (LATE, NEVER));
         assert_eq!((commit(1, 4).first, commit(1, 4).mix_tier), (LATE, 1));
         let b = TierBatch {
-            size: 64,
+            size: 96,
             seeds: 1,
             cap_min: 3,
             threads: 2,

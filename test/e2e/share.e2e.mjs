@@ -60,7 +60,7 @@ test('SHARE after a victory: the link copied, or shared with its line; it opens 
     await openBoard(page);
     // You against two AIs (a Hard Expedition, a Medium Kingdom), on a random 96x96 map: a seed and a character of its own.
     await sb.add(); await sb.race(1, 'vael'); await sb.diff(1, 2); await sb.diff(2, 1);
-    const random96 = MAPS.findIndex(m => m.random && m.size === 96);
+    const random96 = MAPS.find(m => m.random && m.size === 96).id;
     await page.selectOption('#mapSel', String(random96));
     assert.doesNotMatch(await page.locator('#soloNote').textContent(), /CHALLENGE/, 'no challenge line on an ordinary setup');
     await page.locator('#btnStart').click();
@@ -137,7 +137,7 @@ test('SHARE after a victory: the link copied, or shared with its line; it opens 
 });
 
 test('a challenge link opens its setup; a change makes it the player\'s; a bad link opens the plain menu', { engines: true }, async () => {
-  const code = encode({ map: MAPS.findIndex(m => m.name === 'Dust Quarter'), side: 2, secs: 754, spots: [{ race: 'vael', team: 0 }, null, { race: 'humans', team: 1, diff: 2 }, { race: 'vael', team: 1, diff: 1 }] });
+  const code = encode({ map: MAPS.find(m => m.name === 'Dust Quarter').id, side: 2, secs: 754, spots: [{ race: 'vael', team: 0 }, null, { race: 'humans', team: 1, diff: 2 }, { race: 'vael', team: 1, diff: 1 }] });
   const g = await open(`?vs=${code}&seed=7`);
   try {
     const { page } = g;
@@ -146,7 +146,7 @@ test('a challenge link opens its setup; a change makes it the player\'s; a bad l
     assert.equal(await page.evaluate(() => location.search), '?seed=7', 'only the challenge leaves the address');
     assert.deepEqual(await board(page).spots(), ['YOU', '+', 'COMPUTER 2', 'COMPUTER 3', '', '', '', '']);
     assert.deepEqual(await board(page).sides(), [['YOU'], ['COMPUTER 2', 'COMPUTER 3']]);
-    assert.equal(await page.locator('#mapSel').inputValue(), String(MAPS.findIndex(m => m.name === 'Dust Quarter')));
+    assert.equal(await page.locator('#mapSel').inputValue(), String(MAPS.find(m => m.name === 'Dust Quarter').id));
     // A change: the challenge is over (no line), the edited board stays in Advanced.
     await board(page).diff(3, 0);
     assert.equal(await page.locator('#soloNote').textContent(), '');

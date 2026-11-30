@@ -22,13 +22,11 @@
 //   gunners    Androids and Buggies against a Cannon, Guards and Archers at zoom 1.5 (the rifles' flashes, the impacts)
 //   brawl, brawl-close   the five melee kinds (Guards, Riders, Knights against Sellswords, Bruisers) hand to hand, at
 //              zoom 1 and at 2 (their strike poses); the phone at 3x
-//   shore      the mixed fight on the Shore map (Mirror Lake, chosen in the menu's map list), zoomed out to 0.75
 // It prints, per shot, what was in flight (the projectiles by shooter) and the units on screen.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openBoard, start, stop, browserContext, baseUrl, board, DESKTOP, PHONE } from '../../test/e2e/harness.mjs';
-import { MAPS } from '../../src/client/maps.js';
 
 const [outArg, ...only] = process.argv.slice(2);
 const outDir = outArg ?? fileURLToPath(new URL('../../target/art-review/step2/battle/', import.meta.url));
@@ -39,7 +37,6 @@ const V_ARMY = { scythe: 2, prism: 3, bruiser: 3, umbra: 2, monolith: 1, lumen: 
 const SCENES = {
   mixed: { races: ['humans', 'vael'], armies: [H_ARMY, V_ARMY], shots: ['lancer', 'prism'], skip: 1 },
   'mixed-close': { races: ['humans', 'vael'], armies: [H_ARMY, V_ARMY], shots: ['lancer', 'prism'], skip: 1, zoom: 1.8 },
-  shore: { races: ['humans', 'vael'], armies: [H_ARMY, V_ARMY], map: 'Mirror Lake', zoom: 0.75 },
   kingdom: { races: ['humans', 'humans'], armies: [H_ARMY, { trooper: 5, lancer: 3, knight: 3, rider: 2, bastion: 1, siegeTank: 1 }] },
   expedition: { races: ['vael', 'vael'], armies: [V_ARMY, { scythe: 3, prism: 4, bruiser: 3, monolith: 2, umbra: 1 }] },
   'base-kingdom': { races: ['humans', 'vael'], base: true },
@@ -57,12 +54,11 @@ const SCENES = {
 };
 
 /** A single-player game through the menu: your race and the AI's on the board, START; the AI then switched off. */
-async function newGame(device, races, mapName) {
+async function newGame(device, races) {
   const ctx = await browserContext(device), page = await ctx.newPage(), touch = !!device.hasTouch, errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.clock.install(); // (runs with real time until held: `freeze`)
-  const map = mapName ? `&map=${MAPS.findIndex(m => m.name === mapName)}` : ''; // (by ?map=: the Lake is in no list since the 64x64 maps were hidden)
-  await page.goto(`${baseUrl()}?seed=4242${map}`, { waitUntil: 'networkidle' });
+  await page.goto(`${baseUrl()}?seed=4242`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
   const press = (sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
   await openBoard(page);
@@ -159,7 +155,7 @@ const freeze = async (page) => page.clock.pauseAt(await page.evaluate(() => Date
 const frame = (page, ms = 60) => page.clock.runFor(ms);
 
 async function shoot(name, scene, device, label) {
-  const g = await newGame(device, scene.races, scene.map), { page } = g, file = join(outDir, `${name}-${label}.png`);
+  const g = await newGame(device, scene.races), { page } = g, file = join(outDir, `${name}-${label}.png`);
   try {
     let at, note = '';
     if (scene.research) await page.evaluate((keys) => { for (const k of keys) endfall.engine.debugResearch(endfall.G.me, k); }, scene.research); // (a research granted before the base goes up, so every building can)

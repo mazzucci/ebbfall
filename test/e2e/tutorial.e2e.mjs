@@ -19,7 +19,7 @@ for (const [name, device] of [['desktop', DESKTOP], ['landscape phone', PHONE]])
       const clickMap = async (x, y) => point(...await d.screen(x, y, false));
       const clickMinimap = async (x, y) => {
         const mm = await page.locator('#minimap').boundingBox();
-        await point(mm.x + x / (64 * 32) * mm.width, mm.y + y / (64 * 32) * mm.height);
+        await point(mm.x + x / (96 * 32) * mm.width, mm.y + y / (96 * 32) * mm.height);
       };
       const selectBot = async () => {
         for (let i = 0; i < 8; i++) {
@@ -30,7 +30,7 @@ for (const [name, device] of [['desktop', DESKTOP], ['landscape phone', PHONE]])
             const u = bots.find(u => u.task.t === 'idle') ?? bots.find(u => u.task.phase === 'return') ?? bots[0];
             return u && [u.x, u.y - Math.min(14, endfall.unitTop(u.type) / 2)];
           });
-          if (bot) await clickMap(...bot);
+          if (bot) { await clickMinimap(bot[0], bot[1]); await clickMap(...bot); } // (the camera onto it first: a phone's view may not show it)
           if ((await d.selection()).some(u => u.type === 'lumen')) return;
           await d.skip(0.3);
         }
@@ -52,7 +52,7 @@ for (const [name, device] of [['desktop', DESKTOP], ['landscape phone', PHONE]])
       };
 
       await step(1, 'train a Bot');
-      assert.deepEqual(await d.eval(() => [endfall.G.factions, endfall.engine.diffOf(1), endfall.G.seed, endfall.G.mapKind, endfall.engine.MW]), [['vael', 'humans'], 0, 4242, 0, 64]);
+      assert.deepEqual(await d.eval(() => [endfall.G.factions, endfall.engine.diffOf(1), endfall.G.seed, endfall.G.mapKind, endfall.engine.MW]), [['vael', 'humans'], 0, 1291, 0, 96]);
       const s = await d.state(), hq = s.bldgs.find(b => b.type === 'conflux');
       const node = s.nodes.sort((a, b) => Math.hypot(a.x - hq.x, a.y - hq.y) - Math.hypot(b.x - hq.x, b.y - hq.y))[0];
       await clickMap(hq.x, hq.y - 24);
@@ -98,6 +98,7 @@ for (const [name, device] of [['desktop', DESKTOP], ['landscape phone', PHONE]])
       const castle = s.bldgs.find(b => b.team === 1 && b.type === 'core');
       await press(page.locator('#btnArmy.pulse'));
       await press(pulse('attack'));
+      const orderedAt = await d.eval(() => endfall.G.tick);
       await clickMinimap(castle.x, castle.y);
       assert.ok(await d.eval(() => endfall.G.units.some(u =>
         u.team === 0 && u.type === 'prism' && u.task.t === 'amove')), 'the Sellsword received the attack-move');
@@ -110,6 +111,8 @@ for (const [name, device] of [['desktop', DESKTOP], ['landscape phone', PHONE]])
         return stats[0].killed + stats[0].razed > 0 ||
           [...units, ...bldgs].some(e => e.team === 1 && e.flash > 0 && e.hp < e.maxhp);
       }, null, { seconds: 45, step: 1 / 30 }), 'the Sellsword landed a hit on the way into the Kingdom base');
+      const walk = (await d.eval(() => endfall.G.tick) - orderedAt) / 30;
+      console.log(`Tutorial attack-move to first hit: ${walk.toFixed(1)} game seconds`);
       await page.locator('#tut').waitFor({ state: 'hidden' });
       assert.ok(await page.locator('#end').isHidden(), 'play continues after the skirmish');
       assert.equal(await page.locator('.pulse').count(), 0);

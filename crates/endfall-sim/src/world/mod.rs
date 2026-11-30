@@ -26,7 +26,7 @@ mod wire;
 use crate::ai::Ai;
 use crate::data::*;
 use crate::jsmath::{self, PI, clamp, dist};
-use crate::map::{Foot, Ground, Id, Map, MapKind, MapSize, Node, ShoreField};
+use crate::map::{Foot, Ground, Id, Map, MapKind, MapSize, Node};
 use crate::path::{PathScratch, Pt, astar};
 use crate::rng::Mulberry32;
 pub use combat::{absorb, hull_loss};
@@ -80,9 +80,6 @@ pub struct World {
     pub game_seed: Option<u32>,
     /// The RNG as it stood before a game seed replaced it (`clear_game_seed` puts it back: an online game has none).
     rng_unseeded: Option<Mulberry32>,
-    /// Where a Shore reef basin's main field lies (`set_shore_field`): the balance lab's exposed-income variants, set
-    /// only from Rust, never by the menus, JS or the network, so not hashed (the map it makes is). `BACK` outside the lab.
-    pub shore_field: ShoreField,
     pub time: f64,
     pub tick: u32,
     pub units: Vec<Unit>,
@@ -194,11 +191,11 @@ impl World {
         swap: bool,
         factions: [&'static Faction; 2],
     ) -> World {
-        World::with_seats(seed, diff, map_kind, swap as u32, &factions)
+        World::with_seats(seed, diff, map_kind, if swap { 2 } else { 0 }, &factions)
     }
 
     /// A new game for `factions.len()` seats (each seat's race; at least 2, at most `MAX_SEATS` and the map's starts:
-    /// panics otherwise, so check what comes from outside first) on a two-seat map's 64x64. Each seat its own team;
+    /// panics otherwise, so check what comes from outside first) on the default 96x96 map. Each seat its own team;
     /// seat 0 a person, the rest the scripted opponent (`set_teams`, `set_ai_seats` change that before play); `side`
     /// turns the seats round the starts.
     pub fn with_seats(
@@ -208,10 +205,10 @@ impl World {
         side: u32,
         factions: &[&'static Faction],
     ) -> World {
-        World::with_size(seed, diff, map_kind, MapSize::DUEL, side, factions)
+        World::with_size(seed, diff, map_kind, MapSize::DEFAULT, side, factions)
     }
 
-    /// `with_seats` on a map of `size` tiles, generated with every start its size has (`map::max_starts`: 2 on 64x64, 4
+    /// `with_seats` on a map of `size` tiles, generated with every start its size has (`map::max_starts`: 4
     /// on 96x96, 8 on 128x128), whatever the seats: the map the menus showed, its free starts free ground.
     pub fn with_size(
         seed: u32,
@@ -232,7 +229,6 @@ impl World {
             seat_plans: Vec::new(),
             game_seed: None,
             rng_unseeded: None,
-            shore_field: ShoreField::BACK,
             map_kind,
             map_size,
             side,
@@ -310,13 +306,12 @@ impl World {
         self.alerts.clear();
         self.events.clear();
         let starts = crate::map::max_starts(self.map_size);
-        self.map = Map::generate_with(
+        self.map = Map::generate(
             seed,
             self.map_kind,
             self.map_size,
             starts,
             &mut self.next_id,
-            self.shore_field,
         );
         self.size_grids();
         assert!(
@@ -329,18 +324,6 @@ impl World {
         let ring = std::mem::take(&mut self.map.bases);
         let order = crate::map::team_starts(starts, &self.teams, self.side);
         self.map.bases = order.iter().map(|&i| ring[i]).collect();
-        // Starts by people (the Shore map): a seat whose builders are amphibious (none since the re-theme) starts in
-        // its start's reef basin, the others in its cove; the start a seat does not use stays open ground with its
-        // field.
-        let basins = std::mem::take(&mut self.map.basins);
-        if !basins.is_empty() {
-            self.map.basins = order.iter().map(|&i| basins[i]).collect();
-            for seat in 0..self.seats() {
-                if self.factions[seat].worker.def().mv == Move::Amph {
-                    self.map.bases[seat] = self.map.basins[seat];
-                }
-            }
-        }
         // (the tide's first cycle before the starts are dealt: they are placed at its high water; each seat retreats)
         self.water = 0;
         self.no_retreat = 0;
@@ -428,13 +411,6 @@ impl World {
         }
         self.ai_styles = styles.to_vec();
         true
-    }
-    /// Move a Shore reef basin's main field (the balance lab's exposed-income variants) and start the game again on the
-    /// map that makes: call it first, before the seats' levels, plans and AI seats. Nothing else changes; on a map
-    /// without basins nothing at all. The balance lab's only: never from the menus, JS or the network.
-    pub fn set_shore_field(&mut self, field: ShoreField) {
-        self.shore_field = field;
-        self.reset(self.seed, self.diff);
     }
     /// Give each seat's AI a plan of its own before play, a whole `Diff` in place of its level's (None: its level's;
     /// empty: none), with fresh brains. The balance lab's only: never from the menus, JS or the network. False

@@ -29,7 +29,7 @@ pub struct Node {
     pub field: u32,
 }
 
-/// The most starts a generated map of `size` has: 2 on a duel's 64x64 (or any map that is not square), 4 on 96x96 (the
+/// The most starts a generated map of `size` has: 4 on 96x96 (the
 /// quarter turns of one start), 8 on 128x128 (the quarter turns and their mirror images).
 pub fn max_starts(size: MapSize) -> usize {
     match size.w.min(size.h) {
@@ -85,8 +85,8 @@ pub struct MapSize {
 }
 
 impl MapSize {
-    /// A two-seat map (every map the menus offer); M4: about 96x96 for four, 128x128 for six to eight.
-    pub const DUEL: MapSize = MapSize { w: 64, h: 64 };
+    /// Dust Quarter and the other four-start maps are 96 tiles across.
+    pub const DEFAULT: MapSize = MapSize::square(96);
     pub const fn square(n: i32) -> MapSize {
         MapSize { w: n, h: n }
     }
@@ -135,10 +135,6 @@ pub struct Map {
     /// The middle of each expansion's clearing (tiles; every start's images too, the natural's first): its field on
     /// the side away from its main, room for its Core on the near side. Empty on a test arena.
     pub expansions: Vec<(f64, f64)>,
-    /// The Shore map's reef basins, one per start in the order of `bases` (top-left tile of a 4x4 headquarters in the
-    /// middle of each): where an amphibious seat (none since the re-theme) starts instead of its cove. Empty on every
-    /// other kind.
-    pub basins: Vec<(i32, i32)>,
 }
 
 /// The character of a map, chosen in the menu. The order is the client's index: append only.
@@ -159,20 +155,16 @@ pub enum MapKind {
     Labyrinth,
     /// Fields picked nearly clean: 40% of the gold (and 60% of a shaft's share).
     Barren,
-    /// A shore and a reef (two starts): each start a cove on land and a reef basin in the shallows, a deep band down
-    /// the middle between the reefs. A walking seat starts in its cove, an amphibious one in its basin (`basins`).
-    Shore,
 }
 
 impl MapKind {
-    pub const ALL: [MapKind; 7] = [
+    pub const ALL: [MapKind; 6] = [
         MapKind::Standard,
         MapKind::DeepFields,
         MapKind::EtherStorm,
         MapKind::OpenPlains,
         MapKind::Labyrinth,
         MapKind::Barren,
-        MapKind::Shore,
     ];
     pub fn from_index(i: u32) -> MapKind {
         MapKind::ALL.get(i as usize).copied().unwrap_or_default()
@@ -278,61 +270,6 @@ impl Sym {
 
 /// A main base's pocket: the ring of rock around it starts this many tiles from the Core's center (2 thick).
 const POCKET_R: f64 = 12.0;
-/// The Shore map: a reef basin's middle lies this many tiles from the center (20, not 14, since the first Shore report:
-/// basins 28 apart and 40 from a cove made the first wave decide every game); its reef ring's inner radius (10: room
-/// for a main's field); the deep band's half-width round the axis between the two basins, and the shallows
-/// beyond it; the heights of shallows and of deep water (at the water level 0: `Map::ground`).
-const SHORE_BASIN: f64 = 20.0;
-/// How far (degrees) a reef basin is turned from straight south (or north) of the center, away from its own cove.
-const SHORE_TURN: f64 = 20.0;
-/// The Shore map's rock threshold (noise above it is rock; higher is more open), raised until a walker connects.
-const SHORE_ROCK: f64 = 0.74;
-const SHORE_REEF: f64 = 10.0;
-const SHORE_DEEP: f64 = 6.0;
-const SHORE_SHALLOWS: f64 = 4.0;
-const SHORE_SHALLOW_H: i8 = 0;
-
-/// Where a Shore reef basin's main field lies: `turn` radians from the direction of its channel (the basin's middle the
-/// pivot), `r` tiles out (6.5: a main's outcrop by the Core, `MAIN_CLUMP_R` from its middle; farther, the same outcrop
-/// carried out that much further in the same direction, its shape unchanged). The menus always play `BACK`; the others
-/// are the balance lab's exposed-income variants (`World::set_shore_field`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ShoreField {
-    pub turn: f64,
-    pub r: f64,
-}
-
-impl ShoreField {
-    /// To the Core's flank, square to the channel on the side away from the sea gate (every game's; the name is from
-    /// when it lay behind the Core).
-    pub const BACK: ShoreField = ShoreField {
-        turn: PI / 2.0,
-        r: 6.5,
-    };
-    /// On the channel's side, facing the cove, 40 degrees off the channel (it reaches across the channel's
-    /// line, inside the reef; the walkers' way in stays as long: a gameplay test measures it).
-    pub const CHANNEL: ShoreField = ShoreField {
-        turn: 40.0 * PI / 180.0,
-        r: 6.5,
-    };
-    /// `CHANNEL`'s field carried 7 tiles further out, past the reef ring. Not distance alone: in a few seeds the
-    /// generator's rock settles differently.
-    pub const CHANNEL_FAR: ShoreField = ShoreField {
-        turn: 40.0 * PI / 180.0,
-        r: 13.5,
-    };
-}
-
-/// How far a main's field lies from its Core's middle, as `ShoreField::r` counts it.
-const MAIN_FIELD_R: f64 = 6.5;
-
-impl Default for ShoreField {
-    fn default() -> Self {
-        ShoreField::BACK
-    }
-}
-const SHORE_DEEP_H: i8 = -3;
-
 /// The pocket's one ramp, in tiles across.
 const RAMP_W: f64 = 4.5;
 /// Vents (mine shafts, 2x2) lie at least this many tiles apart (top-left to top-left, either way): two tiles of ground
@@ -382,7 +319,7 @@ const CLUMP_5: [[&str; 4]; 3] = [
 /// by the crystals).
 const MAIN_CLUMP_R: f64 = 7.0;
 const EXP_CLUMP_R: f64 = 6.5;
-/// An expansion's crystals keep within this many tiles of its site's middle where they can (clear of a Shore reef).
+/// An expansion's crystals keep within this many tiles of its site's middle where they can.
 const EXP_REACH: f64 = 9.0;
 /// A main's crystals lie at least this far (tiles, in a straight line) out from its Core's edge, tile middle to tile
 /// middle: `HQ_MINE_GAP` tiles of ground between, as its mine keeps (`mine_spot`).
@@ -472,7 +409,7 @@ fn exp_outs(p: (f64, f64), c0: (f64, f64)) -> [f64; 7] {
 }
 
 /// Whether an expansion's mine at `e` keeps `MINE_PLAN` from its own images and from `mines` (the others planned, every
-/// image: the mains', the center's, a Shore basin's, the expansions' chosen so far), and its field off every main's
+/// image: the mains', the center's, the expansions' chosen so far), and its field off every main's
 /// pocket (`EXP_OFF_MAIN` from each Core in `cores`: a field turned back towards its main stays outside the wall).
 fn exp_mine_apart(sym: Sym, e: (f64, f64), mines: &[(f64, f64)], cores: &[(f64, f64)]) -> bool {
     let d = |a: (f64, f64), b: (f64, f64)| jsmath::hypot(a.0 - b.0, a.1 - b.1);
@@ -494,7 +431,7 @@ fn seg_dist(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
 }
 
 /// Where the open shafts may go, for the first start (its images follow by `Sym`): the ground's layout, before rock.
-struct ShaftRules<'a> {
+struct ShaftRules {
     sym: Sym,
     w: i32,
     h: i32,
@@ -502,8 +439,6 @@ struct ShaftRules<'a> {
     b0: (i32, i32),
     /// Every main's Core middle (the first start's first): a shaft lies nearer its own than any other.
     cores: Vec<(f64, f64)>,
-    /// Every main's Core middle and, on the Shore, every reef basin's middle: a shaft keeps `SHAFT_NEAR`'s least from each.
-    keep_off: Vec<(f64, f64)>,
     /// Every expansion's site, every start's.
     sites: Vec<(f64, f64)>,
     /// Lines a shaft keeps off: each main to its natural, and out through its ramp.
@@ -513,8 +448,6 @@ struct ShaftRules<'a> {
     /// Where the fields' crystals will lie (tile middles), every start's: what the ideal spots keep `SHAFT_SALT` from
     /// (`Map::salt_of`; the placement itself measures the crystals laid down).
     salt: Vec<(f64, f64)>,
-    /// Whether a tile is land a Walk builder may build on (always, but on the Shore).
-    land: &'a dyn Fn(i32, i32) -> bool,
     /// The numbers it holds a shaft to: `Limits::STRICT` for every map so far; the looser ones only where a map's
     /// shafts found no room under them (`Map::mend_shafts`).
     limits: Limits,
@@ -525,7 +458,7 @@ struct ShaftRules<'a> {
 
 /// What a shaft must keep to (`ShaftRules::allows`): its distance from its own Core, the first's and the second's (the
 /// second at least `far_past` beyond the first), its margin nearer its own start than any other, its distance from the
-/// other Cores (and basins), the expansions' sites, the main-to-natural and ramp lines and a busy center, from its own
+/// other Cores, the expansions' sites, the main-to-natural and ramp lines and a busy center, from its own
 /// images, from every crystal, and the gap to other vents (`vent_fits`).
 #[derive(Clone, Copy, PartialEq)]
 struct Limits {
@@ -557,8 +490,7 @@ impl Limits {
         salt: SHAFT_SALT,
         gap: VENT_GAP,
     };
-    /// Where a shaft finds no room under those (a tight layout: the crystals of the Shore's basins and expansions round its
-    /// rings): `STRICT` with wider rings round its Core, everything else kept.
+    /// Where a tight layout leaves no room under those rules: `STRICT` with wider rings round its Core, everything else kept.
     const ROOMY: Limits = Limits {
         near: (14.0, 22.0),
         far: (21.0, 40.0),
@@ -595,7 +527,7 @@ impl Limits {
     };
 }
 
-impl ShaftRules<'_> {
+impl ShaftRules {
     /// Whether a shaft centered at `q` (tile units: its top-left tile plus a half) is allowed, the first (`far` false:
     /// `SHAFT_NEAR` from the first Core) or the second (`far`: `SHAFT_FAR`, and past the first by 5 at least), clear of
     /// the crystals at `salt` (tile middles), its images too.
@@ -625,7 +557,7 @@ impl ShaftRules<'_> {
             && v.0 <= self.w - 4
             && v.1 <= self.h - 4
             && self.cores[1..].iter().all(|&c| d(q, c) > r + l.own)
-            && self.keep_off.iter().all(|&c| d(q, c) >= l.keep)
+            && self.cores.iter().all(|&c| d(q, c) >= l.keep)
             && self.sites.iter().all(|&e| d(q, e) >= l.clear)
             && self
                 .lines
@@ -633,7 +565,6 @@ impl ShaftRules<'_> {
                 .all(|&(a, b)| seg_dist(q, a, b) >= l.off_line)
             && (!self.centre_busy || d(q, self.centre) >= l.centre)
             && (1..self.sym.k).all(|g| d(q, self.sym.point(g, q)) >= l.apart)
-            && (0..2).all(|dy| (0..2).all(|dx| (self.land)(v.0 + dx, v.1 + dy)))
             && (0..self.sym.k).all(|g| {
                 let q = self.sym.point(g, q);
                 salt.iter().all(|&s| d(q, s) >= l.salt)
@@ -693,7 +624,6 @@ impl Map {
             nodes: Vec::new(),
             bases: vec![(9, size.h - 10), (size.w - 10, 9)],
             expansions: Vec::new(),
-            basins: Vec::new(),
         }
     }
 
@@ -783,7 +713,7 @@ impl Map {
     /// eight: two by each side, as far from each other as from their neighbors round the corner), the size of the
     /// rock features, where the expansions lie and whether the center holds a field. A larger map keeps the bases'
     /// distance from their edges, the size of rock features, fields and pockets, and gets more expansions, farther
-    /// out (on 64x64 every formula below gives the numbers it always had, draw for draw: the goldens pin them).
+    /// out.
     pub fn generate(
         seed: u32,
         kind: MapKind,
@@ -791,21 +721,9 @@ impl Map {
         starts: usize,
         next_id: &mut Id,
     ) -> Self {
-        Map::generate_with(seed, kind, size, starts, next_id, ShoreField::BACK)
-    }
-
-    /// `generate`, with a Shore basin's main field at `field` (the balance lab's variants; every game's is `BACK`).
-    pub fn generate_with(
-        seed: u32,
-        kind: MapKind,
-        size: MapSize,
-        starts: usize,
-        next_id: &mut Id,
-        field: ShoreField,
-    ) -> Self {
-        debug_assert!(
-            size.w % 2 == 0 && size.h % 2 == 0,
-            "an even size: the centre vent is its own mirror"
+        assert!(
+            size.w == size.h && matches!(size.w, 96 | 128),
+            "a playable map is 96 or 128 tiles square"
         );
         assert!(
             [2, 4, 8].contains(&starts) && starts <= max_starts(size),
@@ -813,15 +731,6 @@ impl Map {
             size.w,
             size.h
         );
-        if kind == MapKind::Shore && starts == 2 {
-            return Map::generate_shore(seed, size, next_id, field);
-        }
-        // (a Shore with more than two starts is not made yet: such a game gets the Standard ground, never a panic)
-        let kind = if kind == MapKind::Shore {
-            MapKind::Standard
-        } else {
-            kind
-        };
         let (mw, mh) = (size.w, size.h);
         let sym = Sym {
             k: starts,
@@ -948,7 +857,6 @@ impl Map {
                 (c.0 + jsmath::cos(a) * 20.0, c.1 + jsmath::sin(a) * 20.0),
             )
         };
-        let land = |_: i32, _: i32| true;
         let plan = |sites: &[(f64, f64)], outs: &[f64]| {
             let salt_with = |vent: bool| {
                 Map::salt_of(size, |m, id| {
@@ -967,7 +875,6 @@ impl Map {
                 h: mh,
                 b0,
                 cores: cores.clone(),
-                keep_off: cores.clone(),
                 sites: sites
                     .iter()
                     .flat_map(|&p| (0..k).map(move |g| sym.point(g, p)))
@@ -978,7 +885,6 @@ impl Map {
                 centre,
                 centre_busy: centre_field || centre_vent,
                 salt,
-                land: &land,
                 limits: Limits::STRICT,
                 roomy: false,
             };
@@ -986,7 +892,7 @@ impl Map {
         };
         // A layout whose shafts find no room even on open ground (rock only ever takes room away) under the strict
         // rules lets a shaft take `Limits::ROOMY`'s wider rings; where they find none either (the crystals of three
-        // expansions round them), it loses its farthest expansion until they do, as the Shore's does.
+        // expansions round them), it loses its farthest expansion until they do.
         let (centre_vent, mut rules) = loop {
             let (centre_vent, mut rules) = plan(&sites, &outs);
             let centre = (centre_field, centre_vent);
@@ -1162,370 +1068,6 @@ impl Map {
         m
     }
 
-    /// The Shore map (two starts, point-symmetric about the center): each start's share holds a **cove** on land (a
-    /// pocket as on the other kinds, in a corner, its ramp facing the sea) and a **reef basin** in the shallows (a ring
-    /// of reef rock, `SHORE_BASIN` tiles from the center, south or north, with a channel facing the cove across the sea
-    /// and a sea gate onto the deep band: the amphibians' road to the other share, which walkers cannot take). A deep
-    /// band runs down the middle between the two reefs, shallows `SHORE_SHALLOWS` wide all round it; the land east and
-    /// west of it meets beyond each reef. Cove and basin each hold a field (either can be a start: a walking seat takes
-    /// its cove, an amphibious one its basin); the expansions and each start's two open shafts lie on land. Rock is
-    /// raised until a walker (Walk) gets from the first cove to the other cove, to both basins and to every field.
-    fn generate_shore(seed: u32, size: MapSize, next_id: &mut Id, field: ShoreField) -> Self {
-        let (mw, mh) = (size.w, size.h);
-        let sym = Sym { k: 2, w: mw, h: mh };
-        let mut m = Map::empty(size);
-        let mut rnd = Mulberry32::new(seed);
-        let noise = Noise::new(&mut rnd);
-        let mut f = || rnd.next_u32() as f64 / 4_294_967_296.0;
-        let centre = ((mw - 1) as f64 / 2.0, (mh - 1) as f64 / 2.0);
-        let d = |a: (f64, f64), b: (f64, f64)| jsmath::hypot(a.0 - b.0, a.1 - b.1);
-        // The first cove in the south-west corner (its Core's top-left tile), its basin south of the center, turned
-        // `SHORE_TURN` away from its cove (so a passage runs between the reef and the cove's wall).
-        let b0 = (8, mh - 12);
-        let c0 = (b0.0 as f64 + 1.5, b0.1 as f64 + 1.5);
-        let south = PI / 2.0 - SHORE_TURN * PI / 180.0;
-        let p0 = (
-            centre.0 + jsmath::cos(south) * SHORE_BASIN,
-            centre.1 + jsmath::sin(south) * SHORE_BASIN,
-        );
-        let basin0 = (
-            jsmath::round(p0.0 - 1.5) as i32,
-            jsmath::round(p0.1 - 1.5) as i32,
-        );
-        let turn = (f() * 2.0) as usize % 2;
-        let coves = [b0, sym.block(1, b0, 4)];
-        let basins = [basin0, sym.block(1, basin0, 4)];
-        m.bases = (0..2).map(|i| coves[(turn + i) % 2]).collect();
-        m.basins = (0..2).map(|i| basins[(turn + i) % 2]).collect();
-        let cores = [c0, sym.point(1, c0)];
-        let pools = [p0, sym.point(1, p0)];
-        // The sea's axis: the segment between the two reefs' middles; a tile's distance to it says deep or shallow.
-        let axis = |x: f64, y: f64| {
-            let (ax, ay, bx, by) = (pools[0].0, pools[0].1, pools[1].0, pools[1].1);
-            let (vx, vy) = (bx - ax, by - ay);
-            let t = (((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
-            jsmath::hypot(x - (ax + vx * t), y - (ay + vy * t))
-        };
-        let pool = |x: f64, y: f64| {
-            pools
-                .iter()
-                .map(|&p| d((x, y), p))
-                .fold(f64::INFINITY, f64::min)
-        };
-        let sea = |x: f64, y: f64| {
-            axis(x, y) < SHORE_DEEP + SHORE_SHALLOWS || pool(x, y) < SHORE_REEF + 1.5
-        };
-        // The cove's gold to one flank of its Core (its ramp faces the center: either flank is as far from it).
-        let away = jsmath::atan2(c0.1 - centre.1, c0.0 - centre.0);
-        let flank = away + PI / 2.0;
-        let shape = Mulberry32::new(seed ^ 0x5a17_c1a7).next_u32();
-        // Each reef's land channel faces the cove across the sea (the one it faces: a walking seat there walks in by
-        // it).
-        let channel: Vec<f64> = (0..2)
-            .map(|g| jsmath::atan2(cores[1 - g].1 - pools[g].1, cores[1 - g].0 - pools[g].0))
-            .collect();
-        // (where the coves' and the basins' mines will lie: the middles of their fields, laid before the expansions')
-        let mains = Map::field_middles(size, |m, id| {
-            m.place_basin_fields(id, sym, p0, channel[0], field, shape);
-            m.place_salt(id, sym, c0, flank, shape, &[], &[], (false, false));
-        });
-        // Expansions: two or three sites on land in the first share (the same rules as the other kinds, and clear of
-        // the sea and the basins), each repeated for the other start.
-        let want = 2 + (f() < 0.4) as usize;
-        let mut sites: Vec<(f64, f64)> = Vec::new();
-        let (mut outs, mut planned) = (Vec::new(), mains);
-        for _ in 0..2000 {
-            if sites.len() >= want {
-                break;
-            }
-            // (nearer the edges than on the other kinds: the land is the strip between the coves and the sea)
-            let p = (5.0 + f() * (mw - 10) as f64, 5.0 + f() * (mh - 10) as f64);
-            let ok = (16.0..=38.0).contains(&d(p, c0))
-                && d(p, cores[1]) > d(p, c0) + 6.0
-                && d(p, centre) > 7.0
-                && d(p, sym.point(1, p)) > 12.0
-                && axis(p.0, p.1) > SHORE_DEEP + SHORE_SHALLOWS + 3.0
-                // (clear of the reefs by more than an expansion's clearing, `EXP_CLEAR` round its middle, and its mine's)
-                && pool(p.0, p.1) > SHORE_REEF + 1.5 + EXP_CLEAR
-                && sites
-                    .iter()
-                    .all(|&q| (0..2).all(|g| d(sym.point(g, p), q) > 11.0));
-            // (its mine on land, clear of the reefs and `MINE_APART` from every other planned)
-            let out = exp_outs(p, c0).into_iter().find(|&a| {
-                let e = exp_mine(p, a);
-                pool(e.0, e.1) > SHORE_REEF + 1.5 + EXP_MINE_CLEAR
-                    && axis(e.0, e.1) > SHORE_DEEP + SHORE_SHALLOWS + 2.0
-                    && exp_mine_apart(sym, e, &planned, &cores)
-            });
-            if let (true, Some(out)) = (ok, out) {
-                sites.push(p);
-                outs.push(out);
-                let e = exp_mine(p, out);
-                planned.extend((0..2).map(|g| sym.point(g, e)));
-            }
-        }
-        let mut order: Vec<usize> = (0..sites.len()).collect();
-        order.sort_by(|&i, &j| d(sites[i], c0).partial_cmp(&d(sites[j], c0)).unwrap());
-        let (mut sites, mut outs): (Vec<_>, Vec<_>) =
-            order.iter().map(|&i| (sites[i], outs[i])).unzip();
-        let scale = 6.0 + f() * 4.5;
-        // The walls: each cove's ring with its ramp towards the center (the sea), each reef's ring with its channel
-        // towards the cove it faces and its sea gate.
-        let gap_ring = |x: f64, y: f64, c: (f64, f64), r0: f64, dir: f64| -> bool {
-            let r = jsmath::hypot(x - c.0, y - c.1);
-            if !(r0..r0 + 2.0).contains(&r) {
-                return false;
-            }
-            let a = jsmath::atan2(y - c.1, x - c.0);
-            let off = (a - dir + 3.0 * PI).rem_euclid(2.0 * PI) - PI;
-            off.abs() * r > RAMP_W / 2.0
-        };
-        let ramp: Vec<f64> = (0..2)
-            .map(|g| jsmath::atan2(centre.1 - cores[g].1, centre.0 - cores[g].0))
-            .collect();
-        // Each reef's sea gate, towards the center: it opens onto the deep band, so only amphibians pass it.
-        let gate: Vec<f64> = (0..2)
-            .map(|g| jsmath::atan2(centre.1 - pools[g].1, centre.0 - pools[g].0))
-            .collect();
-        let wall = |x: f64, y: f64| {
-            (0..2).any(|g| gap_ring(x, y, cores[g], POCKET_R, ramp[g]))
-                || (0..2).any(|g| {
-                    let r = jsmath::hypot(x - pools[g].0, y - pools[g].1);
-                    // (a reef ring 1.5 thick, with its land channel and its sea gate)
-                    r < SHORE_REEF + 1.5
-                        && gap_ring(x, y, pools[g], SHORE_REEF, channel[g])
-                        && gap_ring(x, y, pools[g], SHORE_REEF, gate[g])
-                })
-        };
-        // Clearings: each Core's room, each site's, outside each ramp and each channel, and the sea (no rock in water
-        // but the reefs).
-        let mut open: Vec<(f64, f64, f64)> = cores.iter().map(|c| (c.0, c.1, POCKET_R)).collect();
-        for (&p, &out) in sites.iter().zip(&outs) {
-            let e = exp_mine(p, out);
-            for g in 0..2 {
-                let (q, e) = (sym.point(g, p), sym.point(g, e));
-                open.push((q.0, q.1, EXP_CLEAR));
-                open.push((e.0, e.1, EXP_MINE_CLEAR));
-            }
-        }
-        for g in 0..2 {
-            let r = POCKET_R + 3.0;
-            open.push((
-                cores[g].0 + jsmath::cos(ramp[g]) * r,
-                cores[g].1 + jsmath::sin(ramp[g]) * r,
-                3.5,
-            ));
-            let r = SHORE_REEF + 3.5;
-            open.push((
-                pools[g].0 + jsmath::cos(channel[g]) * r,
-                pools[g].1 + jsmath::sin(channel[g]) * r,
-                3.5,
-            ));
-        }
-        // Heights: a reef's basin and the band's rim shallows, the band's middle deep (outside the reefs), the rest
-        // land (read where the first share holds the tile: its image is the same).
-        let height = |x: i32, y: i32| {
-            let (sx, sy) = [(x, y), sym.tile(1, (x, y))]
-                .into_iter()
-                .min_by_key(|&(x, y)| y * mw + x)
-                .unwrap();
-            let (fx, fy) = (sx as f64, sy as f64);
-            if pool(fx, fy) < SHORE_REEF {
-                SHORE_SHALLOW_H
-            } else if axis(fx, fy) < SHORE_DEEP && pool(fx, fy) >= SHORE_REEF + 1.5 {
-                SHORE_DEEP_H
-            } else if axis(fx, fy) < SHORE_DEEP + SHORE_SHALLOWS {
-                SHORE_SHALLOW_H
-            } else {
-                DRY
-            }
-        };
-        // The open shafts: on land (a walker builds there at high water), off each cove's ramp and its natural's line.
-        let land = |x: i32, y: i32| x >= 0 && y >= 0 && x < mw && y < mh && height(x, y) == DRY;
-        let shaft_rules = |sites: &[(f64, f64)], outs: &[f64]| {
-            let natural = sites.first().copied().unwrap_or(centre);
-            ShaftRules {
-                sym,
-                w: mw,
-                h: mh,
-                b0,
-                cores: cores.to_vec(),
-                keep_off: cores.iter().chain(&pools).copied().collect(),
-                sites: sites
-                    .iter()
-                    .flat_map(|&p| (0..2).map(move |g| sym.point(g, p)))
-                    .collect(),
-                lines: (0..2)
-                    .flat_map(|g| {
-                        let c = cores[g];
-                        let out = (
-                            c.0 + jsmath::cos(ramp[g]) * 20.0,
-                            c.1 + jsmath::sin(ramp[g]) * 20.0,
-                        );
-                        [(c, sym.point(g, natural)), (c, out)]
-                    })
-                    .collect(),
-                centre,
-                centre_busy: false,
-                salt: Map::salt_of(size, |m, id| {
-                    m.place_basin_fields(id, sym, p0, channel[0], field, shape);
-                    m.place_salt(id, sym, c0, flank, shape, sites, outs, (false, false));
-                }),
-                land: &land,
-                limits: Limits::STRICT,
-                roomy: false,
-            }
-        };
-        let ideals = shaft_rules(&sites, &outs).ideals();
-        for q in ideals {
-            for g in 0..2 {
-                let q = sym.point(g, q);
-                open.push((q.0, q.1, 3.0));
-            }
-        }
-        let tiles = (mw * mh) as usize;
-        let (mut nv, mut fixed, mut clear) =
-            (vec![0.0; tiles], vec![false; tiles], vec![false; tiles]);
-        for y in 0..mh {
-            for x in 0..mw {
-                let (sx, sy) = [(x, y), sym.tile(1, (x, y))]
-                    .into_iter()
-                    .min_by_key(|&(x, y)| m.idx(x, y))
-                    .unwrap();
-                let (fx, fy) = (sx as f64, sy as f64);
-                let i = m.idx(x, y);
-                nv[i] = noise.get(fx / scale, fy / scale);
-                fixed[i] = x == 0 || y == 0 || x == mw - 1 || y == mh - 1 || wall(fx, fy);
-                clear[i] =
-                    sea(fx, fy) || open.iter().any(|e| jsmath::hypot(fx - e.0, fy - e.1) < e.2);
-                m.height[i] = height(x, y);
-            }
-        }
-        let walk = Foot {
-            class: Move::Walk,
-            water: 0,
-        };
-        // (little rock on land, as on open plains: the sea is this map's character, and walkers need its passages)
-        let id0 = *next_id;
-        // Rock raised until it connects; a layout no threshold makes whole (a shaft that finds no room anywhere)
-        // loses its farthest expansion and tries again.
-        loop {
-            // (as `generate`: `Limits::ROOMY`'s wider rings where the strict ones find no room even on open ground)
-            let mut rules = shaft_rules(&sites, &outs);
-            rules.roomy = !Map::shafts_fit(size, 4, |m, id| {
-                m.place_basin_fields(id, sym, p0, channel[0], field, shape);
-                m.place_fields(
-                    id,
-                    &rules,
-                    ideals,
-                    flank,
-                    shape,
-                    (&sites, &outs),
-                    (false, false),
-                );
-            });
-            let mut thr = SHORE_ROCK;
-            let mut ok = false;
-            for _ in 0..16 {
-                for i in 0..tiles {
-                    m.shade[i] = nv[i] as f32;
-                    m.rock[i] = (fixed[i] || (nv[i] > thr && !clear[i])) as u8;
-                }
-                m.nodes.clear();
-                m.occ.fill(0);
-                *next_id = id0;
-                m.place_basin_fields(next_id, sym, p0, channel[0], field, shape);
-                m.place_fields(
-                    next_id,
-                    &rules,
-                    ideals,
-                    flank,
-                    shape,
-                    (&sites, &outs),
-                    (false, false),
-                );
-                let reach = m.reach_from(b0, walk);
-                let reached = |x: i32, y: i32| m.in_map(x, y) && reach[m.idx(x, y)];
-                let fields_ok = m.nodes.iter().all(|n| {
-                    let s = n.s;
-                    (-1..=s).any(|dy| (-1..=s).any(|dx| reached(n.tx + dx, n.ty + dy)))
-                });
-                let starts_ok = coves.iter().chain(&basins).all(|b| reached(b.0, b.1));
-                // (and both shafts found room: more open ground next time if not)
-                let vents_ok = m.nodes.iter().filter(|n| n.vent).count() == 4;
-                if starts_ok && fields_ok && vents_ok {
-                    ok = true;
-                    break;
-                }
-                thr += 0.03;
-            }
-            if ok || sites.is_empty() {
-                // (a layout that connects even without expansions always does: the coves and basins never move)
-                debug_assert!(
-                    ok,
-                    "seed {seed}: the Shore map does not connect for a walker"
-                );
-                break;
-            }
-            sites.pop();
-            outs.pop();
-        }
-        m.expansions = sites
-            .iter()
-            .flat_map(|&p| (0..2).map(move |g| sym.point(g, p)))
-            .collect();
-        // Two open shafts a start: where none gave them room, laid again under looser rules (as `generate`).
-        let strict = m.nodes.iter().filter(|n| n.vent).count() == 4;
-        m.mend_shafts(next_id, &mut shaft_rules(&sites, &outs), ideals, 4);
-        debug_assert!(
-            strict,
-            "seed {seed}: every Shore start has its two open shafts without mending"
-        );
-        debug_assert_eq!(
-            m.nodes.iter().filter(|n| n.vent).count(),
-            4,
-            "seed {seed}: every Shore start has its two open shafts"
-        );
-        m.take_up_shafts();
-        m.lay_mines(sym, next_id);
-        m
-    }
-
-    /// A reef basin's field and its image in the other share: a main's gold outcrop (seven crystals, `MAIN_CLUMP_R`
-    /// from the basin's middle, as a cove's), to the flank of its Core square to the channel (`ShoreField::BACK`), not
-    /// an expansion's: the smaller, nearer one mined faster and ran low, so a basin start expanded two minutes early
-    /// (the first Shore report). No vent: the shafts lie out in the open.
-    /// `at` (lab only) puts the field elsewhere: `ShoreField::BACK` is every game's.
-    fn place_basin_fields(
-        &mut self,
-        next_id: &mut Id,
-        sym: Sym,
-        p0: (f64, f64),
-        channel: f64,
-        at: ShoreField,
-        shape: u32,
-    ) {
-        let dir = channel + at.turn;
-        // (a field farther than a main's is the main's outcrop carried out: the same shape, its middle moved)
-        // (a field by the Core keeps inside the reef, as near as its Core allows; one carried out past it, the lab's,
-        // does not try)
-        let (r, reach) = if at.r <= MAIN_FIELD_R {
-            (MAIN_CLUMP_R - 1.0, SHORE_REEF - 0.9)
-        } else {
-            (at.r - MAIN_FIELD_R + MAIN_CLUMP_R, f64::INFINITY)
-        };
-        let field = self.add_clump(
-            next_id,
-            p0,
-            dir,
-            (r, MAIN_KEEP, reach),
-            7,
-            shape.rotate_left(16),
-        );
-        let img: Vec<(i32, i32)> = field.iter().map(|&t| sym.tile(1, t)).collect();
-        self.add_shards_at(next_id, &img);
-    }
-
     /// Tiles a unit with `foot` can reach from `from` (4-neighbor steps over tiles it may stand on).
     pub fn reach_from(&self, from: (i32, i32), foot: Foot) -> Vec<bool> {
         let mut seen = vec![false; self.rock.len()];
@@ -1623,27 +1165,6 @@ impl Map {
         let mut m = Map::empty(size);
         lay(&mut m, &mut 1);
         m.salt()
-    }
-
-    /// The middle of each field `lay` puts down on an empty map of `size` (tile units, by field id): where its mine
-    /// will lie, about.
-    fn field_middles(size: MapSize, lay: impl FnOnce(&mut Map, &mut Id)) -> Vec<(f64, f64)> {
-        let mut m = Map::empty(size);
-        lay(&mut m, &mut 1);
-        let mut fields: Vec<u32> = m.nodes.iter().map(|n| n.field).collect();
-        fields.sort_unstable();
-        fields.dedup();
-        fields
-            .iter()
-            .map(|&f| {
-                let t: Vec<&Node> = m.nodes.iter().filter(|n| n.field == f).collect();
-                let k = t.len() as f64;
-                (
-                    t.iter().map(|n| n.tx as f64).sum::<f64>() / k,
-                    t.iter().map(|n| n.ty as f64).sum::<f64>() / k,
-                )
-            })
-            .collect()
     }
 
     /// Whether `lay` (fields, then shafts) puts down `want` vents on an empty map of `size`: open ground, where rock
@@ -1847,13 +1368,13 @@ impl Map {
 
     /// Where the first field of an orbit puts its mine (top-left tile): of the squares within 8 tiles of the
     /// crystals' middle, the nearest that fits (fewest blocked tiles round it next, then row by row). A square fits on
-    /// open ground a tile in from the map's edge, `HQ_MINE_GAP` tiles of ground off every start's headquarters square
-    /// (and a Shore basin's), with a walker's ground all along its sides facing the start or expansion nearest it
+    /// open ground a tile in from the map's edge, `HQ_MINE_GAP` tiles of ground off every start's headquarters square,
+    /// with a walker's ground all along its sides facing the start or expansion nearest it
     /// (where its workers come from); its images under the map's symmetry must fit as well (open ground, off the
     /// headquarters, each the same square or `MINE_APART` from the others), every one `MINE_APART` from every mine laid
     /// already, and a start's own (its field by the start's headquarters) exactly `HQ_MINE_GAP` off it and square to
     /// one of its sides where any such square fits; it must be its own image under every element in `stab` (those
-    /// that map the field onto itself), and with all of them laid every start, basin and mine is still within a
+    /// that map the field onto itself), and with all of them laid every start and mine is still within a
     /// walker's reach of the first start. Where no square is its own image under `stab`, that rule is dropped.
     fn mine_spot(&mut self, tiles: &[(i32, i32)], sym: Sym, stab: &[usize]) -> Option<(i32, i32)> {
         let s = MINE_SIZE;
@@ -1863,7 +1384,7 @@ impl Map {
             tiles.iter().map(|t| t.0 as f64).sum::<f64>() / k,
             tiles.iter().map(|t| t.1 as f64).sum::<f64>() / k,
         );
-        let hqs: Vec<(i32, i32)> = self.bases.iter().chain(&self.basins).copied().collect();
+        let hqs = self.bases.clone();
         let mut anchors: Vec<(f64, f64)> = hqs
             .iter()
             .map(|b| (b.0 as f64 + 1.5, b.1 as f64 + 1.5))
@@ -1878,7 +1399,6 @@ impl Map {
             .min_by(|a, b| d2(a.1, c).partial_cmp(&d2(b.1, c)).unwrap());
         let anchor = near.map_or(c, |(_, a)| a);
         // (a main's field, by its start's headquarters: its mine `HQ_MINE_GAP` from it, square to one of its sides)
-        // (a start's, not a Shore basin's: nobody starts there since the re-theme, and the lab moves its field about)
         let main = near
             .filter(|&(i, a)| i < self.bases.len() && d2(a, c) <= MAIN_MINE_R * MAIN_MINE_R)
             .map(|(i, _)| hqs[i]);
@@ -2121,7 +1641,7 @@ impl Map {
     /// tiles from `from` (tiles) towards `dir`, or farther until every crystal lies `keep` tiles out from the 4x4 Core
     /// centered on `from` (a main's: two tiles of ground between its Core and the crystals, and no crystal at its corner,
     /// where a worker would squeeze past); of the pattern's eight turns, the first from `shape`'s that lies nearest
-    /// with every crystal within `reach` of `from` (a reef basin's: inside its reef), else the nearest. A crystal whose
+    /// with every crystal within `reach` of `from`, else the nearest. A crystal whose
     /// tile is taken goes to the nearest free one round it. Returns the tiles used (to mirror them exactly).
     #[allow(clippy::too_many_arguments)]
     fn add_clump(
@@ -2423,17 +1943,21 @@ mod tests {
     /// per start, each start's the image of the first's, a walker's reach from its start: `mend_shafts`.
     #[test]
     fn shafts_that_find_no_room_are_laid_again_under_looser_rules() {
-        let size = MapSize::DUEL;
-        let sym = Sym { k: 2, w: 64, h: 64 };
+        let size = MapSize::DEFAULT;
+        let sym = Sym {
+            k: 2,
+            w: size.w,
+            h: size.h,
+        };
         let mut m = Map::empty(size);
-        let b0 = (8, 52);
+        let b0 = (8, size.h - 12);
         m.bases = vec![b0, sym.block(1, b0, 4)];
         let cores: Vec<(f64, f64)> = (0..2)
             .map(|g| sym.point(g, (b0.0 as f64 + 1.5, b0.1 as f64 + 1.5)))
             .collect();
         // (rock wherever a strict shaft could stand: 15 to 37 tiles from either Core)
-        for y in 1..63 {
-            for x in 1..63 {
+        for y in 1..size.w - 1 {
+            for x in 1..size.w - 1 {
                 let r = cores
                     .iter()
                     .map(|c| jsmath::hypot(x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1))
@@ -2444,21 +1968,18 @@ mod tests {
                 }
             }
         }
-        let land = |_: i32, _: i32| true;
         let mut rules = ShaftRules {
             sym,
-            w: 64,
-            h: 64,
+            w: size.w,
+            h: size.h,
             b0,
             cores: cores.clone(),
-            keep_off: cores.clone(),
             sites: Vec::new(),
             // (a natural's line, out towards the map's edge: out of the way)
             lines: vec![(cores[0], (cores[0].0 - 1.0, cores[0].1 + 1.0))],
-            centre: (31.5, 31.5),
+            centre: (47.5, 47.5),
             centre_busy: false,
             salt: Vec::new(),
-            land: &land,
             limits: Limits::STRICT,
             roomy: false,
         };

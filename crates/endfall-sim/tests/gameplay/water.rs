@@ -1,4 +1,4 @@
-//! Water (the Shore map's model, stage "the Shore map"): heights against one water level make land, shallows and
+//! Tile heights against one water level make land, shallows and
 //! deep water; units get about by class (Walk: land and shallows; Fly: the air; Amph, anywhere, stays in the sim but no
 //! kind has it since the re-theme); walkers wade at `WADE_SPEED`; nothing fires from deep water; both peoples build on
 //! land only. On every map without
@@ -70,8 +70,8 @@ fn heights_make_land_shallows_and_deep_water() {
         m.height[i] = h;
         assert_eq!(m.ground(5, 5, 0), g, "height {h}");
     }
-    // Every generated map but the Shore is all land.
-    for kind in MapKind::ALL.into_iter().filter(|&k| k != MapKind::Shore) {
+    // Every generated map is all land.
+    for kind in MapKind::ALL {
         let w = World::with_map(7, 1, kind);
         assert!(
             w.map.height.iter().all(|&h| h > w.water),

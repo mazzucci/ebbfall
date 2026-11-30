@@ -869,7 +869,7 @@ mod tests {
     use crate::data::*;
     use crate::map::{MapKind, MapSize};
 
-    /// Seat 1's Medium AI on a 64x64 duel with its natural taken, fourteen workers and money in hand, at 10:00, its
+    /// Seat 1's Medium AI on a 96x96 duel with its natural taken, fourteen workers and money in hand, at 10:00, its
     /// last attack at `attacked`: how many bases it has once it has taken its turn at expanding.
     fn bases_after(attacked: f64) -> usize {
         use crate::ai::Brain;
@@ -877,7 +877,7 @@ mod tests {
             5,
             1,
             MapKind::Standard,
-            MapSize::DUEL,
+            MapSize::DEFAULT,
             0,
             &[&HUMANS, &HUMANS],
         );
@@ -929,7 +929,7 @@ mod tests {
             .count()
     }
 
-    /// What seat 1's build order wants at time `t` on a 64x64 duel at `level`, its Castle and Barracks standing, gold
+    /// What seat 1's build order wants at time `t` on a 96x96 duel at `level`, its Castle and Barracks standing, gold
     /// in hand, with an army worth `mine` of Guards against a foe whose army it last saw worth `seen`.
     fn wanted(level: usize, t: f64, mine: usize, seen: f64) -> Option<BldgKind> {
         use crate::ai::Brain;
@@ -937,7 +937,7 @@ mod tests {
             5,
             level,
             MapKind::Standard,
-            MapSize::DUEL,
+            MapSize::DEFAULT,
             0,
             &[&HUMANS, &HUMANS],
         );

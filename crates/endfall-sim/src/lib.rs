@@ -162,7 +162,7 @@ impl Game {
         ))
     }
 
-    /// `withSetup` on a map of `size` x `size` tiles, 64, 96 or 128 (throws otherwise): two seats on a map with all its
+    /// `withSetup` on a map of `size` x `size` tiles, 96 or 128 (throws otherwise): two seats on a map with all its
     /// starts (`side` turns them round it), the rest free ground. Single player's duel on any map.
     #[wasm_bindgen(js_name = withSize)]
     #[allow(clippy::too_many_arguments)]
@@ -175,8 +175,8 @@ impl Game {
         ai: u32,
         size: u32,
     ) -> Result<Game, String> {
-        if ![64, 96, 128].contains(&size) {
-            return Err(format!("A {size}x{size} map: 64, 96 or 128 tiles across"));
+        if ![96, 128].contains(&size) {
+            return Err(format!("A {size}x{size} map: 96 or 128 tiles across"));
         }
         Ok(Game::wrap(World::with_size(
             seed,
@@ -190,7 +190,7 @@ impl Game {
 
     /// A game for any number of seats, seen from seat `me`: each seat's race (index into FACTIONS), team (empty: each
     /// seat its own) and whether the scripted opponent plays it (1) or a person (0; empty: nobody's an AI), on a map
-    /// of `size` x `size` tiles (64, the default, has 2 starts; 96 has 4; 128 has 8); `side` turns the seats round the
+    /// of `size` x `size` tiles (96, the default, has 4 starts; 128 has 8); `side` turns the seats round the
     /// starts; `diffs`, each AI seat's own difficulty (empty or left out: every AI plays `diff`). Throws for a setup
     /// the sim cannot play (fewer than 2 seats, more than the map's starts, another size, lists of other lengths, one
     /// team).
@@ -209,9 +209,9 @@ impl Game {
         diffs: Option<Vec<u8>>,
     ) -> Result<Game, String> {
         let n = factions.len();
-        let size = size.unwrap_or(64);
-        if ![64, 96, 128].contains(&size) {
-            return Err(format!("A {size}x{size} map: 64, 96 or 128 tiles across"));
+        let size = size.unwrap_or(map::MapSize::DEFAULT.w as u32);
+        if ![96, 128].contains(&size) {
+            return Err(format!("A {size}x{size} map: 96 or 128 tiles across"));
         }
         let size = map::MapSize::square(size as i32);
         let starts = map::max_starts(size).min(data::MAX_SEATS);
@@ -1018,7 +1018,7 @@ impl Game {
         self.summary.as_ref()
     }
     /// Turn the tide on or off and start the game again with it (Rust-side tests and the balance lab; the menus play
-    /// the Shore without it until the tide's clock and water are drawn).
+    /// on dry terrain).
     pub fn set_tide(&mut self, on: bool) {
         self.w.set_tide(on);
     }
@@ -1050,15 +1050,15 @@ pub fn data_json() -> String {
 }
 
 /// A map's layout for the menu's thumbnail, generated alone (no game): one byte per tile, row by row, on a map of
-/// `size` x `size` tiles (64, the default: a duel's two starts; 96: four starts, for three or four seats; 128: eight;
-/// any other size: 64) with every start the size has: 0 open ground, 1 rock, 2 a gold mine, 4 a starting base (3, a
+/// `size` x `size` tiles (96: four starts; 128: eight;
+/// default: 96) with every start the size has: 0 open ground, 1 rock, 2 a gold mine, 4 a starting base (3, a
 /// mine shaft once, unused; all starts alike: which is whose is drawn each game).
 #[wasm_bindgen(js_name = mapPreview)]
 pub fn map_preview(seed: u32, kind: u32, size: Option<u32>) -> Vec<u8> {
     let mut next_id = 1;
     let size = match size {
         Some(n @ (96 | 128)) => map::MapSize::square(n as i32),
-        _ => map::MapSize::DUEL,
+        _ => map::MapSize::DEFAULT,
     };
     let starts = map::max_starts(size);
     let m = map::Map::generate(

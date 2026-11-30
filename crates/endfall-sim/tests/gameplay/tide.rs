@@ -1,4 +1,4 @@
-//! The tide (PRD: the tide on the Shore map): the water level's cycle (high water, the ebb, low water, the flood),
+//! The water level's cycle (high water, the ebb, low water, the flood),
 //! deterministic and in the hash only when on; routes the flood cuts dropped, no walker ever on deep ground; the
 //! warning and the retreat (a per-seat switch); the sweep (or, behind a switch, destruction); building by the tide;
 //! nothing firing from under high water. Scenes are a flat arena with a band of flats drawn in by hand.

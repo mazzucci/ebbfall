@@ -16,49 +16,43 @@ import { store } from './store.js';
 import { initOffline } from './offline.js';
 import { initOptions } from './options.js';
 import { initFeedbackLinks } from './feedback.js';
-import { MAPS, DEFAULT_MAP, RANDOM_KINDS, mapName, mapNoteOf, fits, fitMap, offered, mapLabel, seatsOf } from './maps.js';
+import { MAPS, DEFAULT_MAP, RANDOM_KINDS, mapName, fits, fitMap, mapLabel, mapById, retiredMap } from './maps.js';
 import { PARAM, decode, encode, fromSetup, mapOf, line } from './challenge.js';
 import { PARAM as PLAN, WATCH, SEED, fromSearch, line as planLine } from './plan.js';
 import { initClaude, currentPlan, clearPlan } from './claude.js';
 import { RACES, legacyRows, startSetup, oneTeam, seatColor, seatName, newAi, canRemove, removeAt, sideChoices, sideColor, filled, firstEmpty, tokenEl, emptySpot, seatSheet, sheetDialog, narrow } from './seats.js';
 
+const defaultMap = mapById(DEFAULT_MAP);
 
 /** `board`: the eight spots, null when empty, you in spot 0, the AIs in others ({ race ('random' too), side number
  *  `team`, an AI's `diff` }); `players`: how many (2 to 8). Drawn at START GAME, in seat order (seats.js `arrange`: your
  *  side first, you first): `races` (a RANDOM one drawn), `ai`, `teams` (an id per seat, empty: free for all), `diffs`
  *  (each AI's; empty: all at `diff`), `diff`, the hardest AI's (the record's), and `spots`, each seat's spot (its
  *  color); `race`, `enemyRace`: seat 0's and seat 1's (a duel's two). */
-export const menu = { challenge: null, tutorial: false, diff: 0, seed: MAPS[DEFAULT_MAP].seed, kind: MAPS[DEFAULT_MAP].kind, map: DEFAULT_MAP, name: MAPS[DEFAULT_MAP].name, size: MAPS[DEFAULT_MAP].size, side: 0, race: 'humans', enemyRace: 'humans', board: [], players: 2, races: ['humans', 'humans'], ai: [false, true], teams: [], diffs: [], spots: [] };
+export const menu = { challenge: null, tutorial: false, diff: 0, seed: defaultMap.seed, kind: defaultMap.kind, map: DEFAULT_MAP, name: defaultMap.name, size: defaultMap.size, side: 0, race: 'humans', enemyRace: 'humans', board: [], players: 2, races: ['humans', 'humans'], ai: [false, true], teams: [], diffs: [], spots: [] };
 /** A race for this game: the one chosen, or either at random. */
 const draw = (k) => (k === 'random' ? RACES[Math.random() < 0.5 ? 0 : 1] : k);
-/** ?seed=N in the URL plays a random-slot map of that seed, standard character: the first random slot, the hidden
- *  64x64 one, unless ?map= names another (tests use both). */
+/** A seed alone selects the first random map with fixed starts. */
 const urlSeed = ((q) => (q.has('plan') || q.get('spar') === '1' ? null : q.get('seed')))(new URLSearchParams(location.search)); // (with a plan, the game's own seed: plan.js)
-/** ?map=N in the URL opens on map N, a hidden one too (tests use it: the 64x64 maps and the Lake are in no list). */
-const urlMap = ((q) => (/^\d{1,3}$/.test(q ?? '') && MAPS[+q] ? +q : null))(new URLSearchParams(location.search).get('map'));
+/** An explicit retired map resolves to the default, including when a seed is supplied. */
+const mapParam = new URLSearchParams(location.search).get('map');
+const urlMap = /^\d{1,3}$/.test(mapParam) ? (mapById(+mapParam)?.id ?? (retiredMap(+mapParam) ? DEFAULT_MAP : null)) : null;
 
 /** Pick map `i`; the random one draws a new seed and a hidden character each time it is chosen or played.
  *  (A challenge's map, seed and starts are its own: picking one makes the setup the player's.) */
 function choose(i) {
-  const m = MAPS[i];
+  const m = mapById(i);
   menu.challenge = null; menu.map = i; menu.size = m.size;
-  // Where the seats sit round the map's starts, drawn each game (?seed= keeps it fixed): on a two-start map, which of
-  // the two bases is ours (as always); more starts, any turn of the ring (the sim takes it modulo).
-  menu.side = urlSeed !== null ? 0 : seatsOf(i) === 2 ? (Math.random() < 0.5 ? 0 : 1) : (Math.random() * 2 ** 32) >>> 0;
+  menu.side = urlSeed !== null ? 0 : (Math.random() * 2 ** 32) >>> 0;
   if (!m.random) Object.assign(menu, { seed: m.seed, kind: m.kind, name: m.name });
   else if (urlSeed !== null) Object.assign(menu, { seed: (+urlSeed) >>> 0, kind: m.kind ?? 0, name: mapName((+urlSeed) >>> 0) });
   else { const seed = (Math.random() * 1e9) >>> 0; Object.assign(menu, { seed, kind: m.kind ?? Math.floor(Math.random() * RANDOM_KINDS), name: mapName(seed) }); }
 }
 
-/** The map list into `sel` (a <select>): every map offered (no hidden one: maps.js `offered`), its name and the players
- *  it seats ("Iron Compass · up to 8"), those with fewer starts than `players` there but not to be chosen; `on` chosen
- *  (a hidden map, a challenge's or an old room's, listed too while it is); `pick(i)` when another is. The options are
- *  made again only when the players or the hidden map listed change (a lobby arriving while the list is open leaves it
- *  open). */
 export function mapSelect(sel, players, on, pick) {
-  const key = `${players}:${offered(on) ? '' : on}`;
+  const key = String(players);
   if (sel.dataset.key !== key) {
-    const shown = MAPS.flatMap((_, i) => (offered(i) || i === on ? [i] : []));
+    const shown = MAPS.map(m => m.id);
     sel.replaceChildren(...shown.map((i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = mapLabel(i); o.disabled = !fits(i, players); return o; }));
     sel.dataset.key = key;
   }
@@ -67,10 +61,7 @@ export function mapSelect(sel, players, on, pick) {
 }
 function renderMaps() {
   mapSelect($('mapSel'), menu.players, menu.map, (i) => {
-    choose(i); renderMaps();
-    // (a map with a line of its own, the Shore's: said in the footer a moment)
-    mapNote = MAPS[i].line ? mapNoteOf(i) : ''; clearTimeout(noteTimer); renderNote();
-    if (mapNote) noteTimer = setTimeout(() => { mapNote = ''; renderNote(); }, 6000);
+    choose(i); renderMaps(); renderNote();
   });
   drawPreview($('mapPreview'), menu.map, menu.seed, menu.kind);
 }
@@ -83,18 +74,18 @@ function renderMaps() {
 // smallest map that seats them instead, in the list, with no note (a line that came and went moved START GAME).
 export let launchPage = 'menuBasic';
 
-let editing = -1, sheet = null, mapNote = '', noteTimer = 0; // (the seat whose sheet is open; the dialog it opens in; the map's note)
+let editing = -1, sheet = null;
 function setBoard(board) {
   menu.challenge = null;
   menu.board = board; menu.players = filled(board).length;
-  if (!fits(menu.map, menu.players)) { choose(fitMap(menu.map, menu.players)); mapNote = ''; clearTimeout(noteTimer); } // (the last map's line, if any, goes with it)
+  if (!fits(menu.map, menu.players)) choose(fitMap(menu.map, menu.players));
   renderMaps(); // (the list: which maps seat them)
   renderSeats(); sfx('select');
 }
-/** The footer's note: the map just picked's line (the Shore's), why START GAME waits, or the challenge it plays. */
+/** The footer's note: why START GAME waits, or the challenge it plays. */
 function renderNote() {
   const plan = currentPlan(), lines = [menu.challenge && line(menu.challenge), plan && (plan.spar ? `SPARRING · ${plan.spar.faction} vs ${plan.spar.opponent}` : planLine(plan.watch))].filter(Boolean);
-  $('soloNote').textContent = mapNote || (oneTeam(menu.board) ? 'Everyone is on one side' : lines.join(' · '));
+  $('soloNote').textContent = oneTeam(menu.board) ? 'Everyone is on one side' : lines.join(' · ');
 }
 /** A spot's player as the board shows it (seats.js `tokenEl`'s view). */
 const viewOf = (board, i) => ({ name: seatName(i), race: board[i].race, diff: i ? board[i].diff : null, side: board[i].team, sideColor: sideColor(board, board[i].team), me: !i });
@@ -134,13 +125,13 @@ function renderSheet() {
 narrow.addEventListener?.('change', () => { if (menu.board.length) renderSeats(); });
 
 // A map's thumbnail at its size: rock, gold mines, water and every start (a Random map: a question mark). The canvas is
-// drawn a pixel per tile (64 or 96 across) and shown at one size. The sim draws the map: until its WASM is in (the menu
+// drawn a pixel per tile (96 or 128 across) and shown at one size. The sim draws the map: until its WASM is in (the menu
 // comes first, src/boot.js), a plain ground, the map drawn when it is.
 const PREVIEW = ['#2a3442', '#7d8796', '#e8c04a', '#a24a2c', '#f5a524', '#3f6f7e', '#1f3a63']; // (ground, rock, gold mines, 3 unused (a mine shaft once), starts, shallows, deep water: the minimap's colors, gl/render.js)
 let simReady = false;
 ready.then(() => { simReady = true; if (!$('start').hidden) renderMaps(); }, () => {});
 export function drawPreview(cv, i, seed, kind) {
-  const g = cv.getContext('2d'), m = MAPS[i], n = m.size;
+  const g = cv.getContext('2d'), m = mapById(i), n = m.size;
   cv.width = n; cv.height = n;
   if (!simReady && !m.random) { g.fillStyle = PREVIEW[0]; g.fillRect(0, 0, n, n); return; }
   if (m.random) {
@@ -160,11 +151,10 @@ export function initMenu({ onStart }) {
   const linked = takeBasicLink(url);
   if (url.href !== location.href) history.replaceState(history.state, '', url);
   const duel = initBasic(linked);
-  // Explicit map and seed URLs select Advanced maps, including the hidden maps used by the test and art tools.
-  const urlBoardMap = urlMap ?? (urlSeed !== null ? MAPS.findIndex(m => m.random) : DEFAULT_MAP);
+  // Explicit map and seed URLs select Advanced maps.
+  const urlBoardMap = urlMap ?? (urlSeed !== null ? MAPS.find(m => m.random).id : DEFAULT_MAP);
   let boardMap = linked ? DEFAULT_MAP : urlBoardMap;
   function resetDuel(map) {
-    clearTimeout(noteTimer); mapNote = '';
     menu.board = duel(); menu.players = 2;
     choose(map);
   }
@@ -256,12 +246,11 @@ export function pendingChallenge() {
   return `${location.origin}${location.pathname}?${q}${location.hash}`;
 }
 
-/** The menu's choices, or the tutorial's fixed Easy duel on Ashen Basin. */
+/** The menu's choices, or the tutorial's fixed Easy duel on Dust Quarter. */
 export function setup() {
   if (!menu.tutorial) return { ...menu };
-  const m = MAPS[0];
   return {
-    ...menu, map: 0, diff: 0, seed: m.seed, kind: m.kind, name: m.name, size: m.size, side: 0,
+    ...menu, map: DEFAULT_MAP, diff: 0, seed: defaultMap.seed, kind: defaultMap.kind, name: defaultMap.name, size: defaultMap.size, side: 0,
     players: 2, race: 'vael', enemyRace: 'humans', races: ['vael', 'humans'],
     ai: [false, true], teams: [], diffs: [], spots: [],
   };

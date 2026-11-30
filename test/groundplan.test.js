@@ -32,7 +32,6 @@ test('the same ground from the same seed whatever the seats: two, three or four 
   for (const [seed, kind, size, setups] of [
     [1291, 0, 96, [[2, 0], [2, 1], [2, 3], [3, 2], [4, 0], [4, 1]]],
     [5, 0, 128, [[2, 0], [2, 5], [5, 3], [8, 0], [8, 7]]],
-    [1, 6, 64, [[2, 0], [2, 1]]],
   ]) {
     let first = null, hqs = new Set();
     for (const [n, side] of setups) {
@@ -40,7 +39,7 @@ test('the same ground from the same seed whatever the seats: two, three or four 
       E.resetGameSeats(seed, 1, kind, side, races, [], races.map((_, s) => s > 0), 0, size);
       hqs.add(E.G.bldgs.filter(b => b.d.hq).sort((a, b) => a.team - b.team).map(b => `${b.tx},${b.ty}`).join(' ')); // (who sits where)
       const p = grids(gamePlan());
-      assert.equal(p.starts.length, { 64: 2, 96: 4, 128: 8 }[size], 'every start of the map, seated or not');
+      assert.equal(p.starts.length, { 96: 4, 128: 8 }[size], 'every start of the map, seated or not');
       assert.ok(p.dirt.some(v => v > 0) && p.dry.some(v => v > 0) && p.rockTone.some(v => v !== 0), 'tracks, meadows and toned rock laid');
       if (!first) first = p; else assert.deepEqual(p, first, `map ${size} seed ${seed}: ${n} seated from side ${side} sees the first setup's ground`);
     }
@@ -138,7 +137,7 @@ test('the meadows and the rock\'s tone stay off the rock\'s edge, the water and 
 });
 
 test('the plan of the e2e game\'s map hashes to the number test/e2e/ground.e2e.mjs expects in every browser', { skip }, () => {
-  // (the random 64 map, seed 4242: the scenarios' game; a change to the plan updates both numbers on purpose)
-  E.resetGameSeats(4242, 1, 0, 0, ['humans', 'humans'], [], [false, true], 0, 64);
-  assert.equal(planHash(gamePlan()), 1000791099);
+  // (the random 96 map, seed 4242: the scenarios' game; a change to the plan updates both numbers on purpose)
+  E.resetGameSeats(4242, 1, 0, 0, ['humans', 'humans'], [], [false, true], 0, 96);
+  assert.equal(planHash(gamePlan()), 4022561270);
 });

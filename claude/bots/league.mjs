@@ -1,7 +1,7 @@
 import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, relative } from 'node:path';
 import { parseArgs } from 'node:util';
-import { DEFAULT_MAP, MAPS } from '../../src/client/maps.js';
+import { DEFAULT_MAP, mapById } from '../../src/client/maps.js';
 import { batch } from './batch.mjs';
 import { integer, mapIndex, matchOptions } from './options.mjs';
 import { botTotals, markdown, standings } from './league-report.mjs';
@@ -28,7 +28,7 @@ function roster(value) {
 const flags = ['kingdom','expedition','maps','games','seed-start','parallel','profile','computer','out','ticks','deadline'];
 const {values:v} = parseArgs({options:Object.fromEntries(flags.map(k => [k,{type:'string'}]))});
 const kingdom = roster(v.kingdom), expedition = roster(v.expedition);
-const maps = [...new Set((v.maps ?? MAPS[DEFAULT_MAP].name).split(',').map(mapIndex))];
+const maps = [...new Set((v.maps ?? mapById(DEFAULT_MAP).name).split(',').map(mapIndex))];
 const games = integer(v.games ?? 1,1,100000);
 const seedStart = integer(v['seed-start'] ?? 42,0,0xffffffff);
 const parallel = integer(v.parallel ?? 4,1,256);
@@ -58,7 +58,7 @@ const matches = results.map(({result,tick,path,seats},i) => {
   const first = settings.faction;
   const other = first === 'kingdom' ? 'expedition' : 'kingdom';
   const winner = result === 'won' ? first : result === 'lost' ? other : null;
-  const name = MAPS[map].random ? 'Random '+MAPS[map].size : MAPS[map].name;
+  const name = mapById(map).random ? 'Random '+mapById(map).size : mapById(map).name;
   return {kingdom,expedition,map:name,seed,result,seat0:first,winner,tick,seats,path:relative(out,path)};
 });
 const report = {profile:settings.profile,gamesPerPairMap:games,seedStart,...standings(matches),bots:botTotals(matches),matches};

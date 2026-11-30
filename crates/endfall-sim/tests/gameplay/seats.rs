@@ -158,9 +158,9 @@ fn teams_are_set_up_once_per_seat_and_need_two_sides() {
 }
 
 #[test]
-#[should_panic(expected = "3 seats on a map with 2 starts")]
+#[should_panic(expected = "5 seats on a map with 4 starts")]
 fn a_map_without_a_start_for_every_seat_is_refused() {
-    World::with_seats(26, 1, MapKind::Standard, 0, &[&HUMANS, &VAEL, &HUMANS]);
+    World::with_seats(26, 1, MapKind::Standard, 0, &[&HUMANS; 5]);
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn the_seat_constructor_checks_its_setup_and_plays_two_seats_as_before() {
         Game::with_seats(27, 1, 0, 0, f, t, ai, me, None).is_ok()
     };
     assert!(
-        !ok(&[0, 1, 0], &[], &[], 0),
+        !ok(&[0, 1, 0, 1, 0], &[], &[], 0),
         "more seats than the map has starts"
     );
     assert!(!ok(&[0], &[], &[], 0), "one seat");
@@ -194,16 +194,16 @@ fn the_seat_constructor_checks_its_setup_and_plays_two_seats_as_before() {
     assert_eq!(g.me(), 1);
     assert!(g.army_log(5).is_empty() && g.vis(5).iter().all(|&v| v == 0));
     assert!(!g.can_afford(5, 0, 0));
-    // On larger maps, as many seats as starts: 4 on 96x96, 8 on 128x128 (64, the default, has 2).
+    // On larger maps, as many seats as starts: 4 on 96x96, 8 on 128x128.
     let sized = |n: usize, size: u32| {
         Game::with_seats(27, 1, 0, 0, &vec![0; n], &[], &[], 0, Some(size)).is_ok()
     };
-    assert!(sized(2, 64) && !sized(3, 64));
+    assert!(!sized(2, 64));
     assert!(sized(3, 96) && sized(4, 96) && !sized(5, 96));
     assert!(sized(2, 128) && sized(5, 128) && sized(8, 128) && !sized(9, 128));
-    assert!(!sized(2, 80), "64, 96 or 128 tiles across");
-    // Two seats on 64x64 by size: the same game as without one.
-    let mut a = Game::with_seats(27, 1, 0, 1, &[1, 0], &[], &[0, 1], 0, Some(64)).unwrap();
+    assert!(!sized(2, 80), "96 or 128 tiles across");
+    // Two seats on 96x96 by size: the same game as without one.
+    let mut a = Game::with_seats(27, 1, 0, 2, &[1, 0], &[], &[0, 1], 0, Some(96)).unwrap();
     let mut b = Game::with_setup(27, 1, 0, 1, 1, 0);
     for _ in 0..300 {
         a.step();
@@ -457,8 +457,8 @@ fn every_ai_thinks_every_half_second_on_a_tick_of_its_own() {
     // first, so no two think on the same tick (eight thinking together were a 128x128 game's worst tick); a lone AI
     // (single player's duel) first thinks on tick 16, as it always did. A person's seat never thinks.
     for (n, seats, all_ai) in [
-        (64, 2, false),
-        (64, 2, true),
+        (96, 2, false),
+        (96, 2, true),
         (96, 3, true),
         (96, 4, false),
         (128, 5, true),

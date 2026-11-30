@@ -6,9 +6,9 @@ import { DIFF_NAMES, plural } from './util.js';
 if (!D.schema) throw new Error('src/engine/pkg/ is stale: run npm run build:wasm');
 
 export const TILE = D.consts.tile;
-/** A two-seat map's size in tiles: the menu's maps (a game's own size is MW x MH in core.js, set when it starts). */
-export const DUEL_MW = D.consts.mw;
-export const DUEL_MH = D.consts.mh;
+/** Default dimensions in tiles before a game starts. core.js exposes the current game's MW and MH. */
+export const DEFAULT_MW = D.consts.mw;
+export const DEFAULT_MH = D.consts.mh;
 /** Fixed simulation tick, seconds. The sim only ever advances by this. */
 export const DT = D.consts.dt;
 /** Gold a second a finished Market pays (`PUMP_RATE`). */

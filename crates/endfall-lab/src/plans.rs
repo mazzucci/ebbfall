@@ -51,7 +51,7 @@ pub struct PlanBatch {
     pub cap_min: u32,
     /// The latest first wave a plan draws (seconds; the earliest is 2:00): 7:00 by default, `--first-max`.
     pub first_max: f64,
-    /// The tide on (`--tide`; the Shore's).
+    /// The tide on (`--tide`; the simulation's).
     pub tide: bool,
 }
 
@@ -59,7 +59,7 @@ impl PlanBatch {
     pub fn default_batch() -> Self {
         PlanBatch {
             games: 2000,
-            maps: vec![MapKind::Standard, MapKind::Shore],
+            maps: vec![MapKind::Standard, MapKind::OpenPlains],
             seed: 1,
             plant: false,
             check: 200,
@@ -157,7 +157,7 @@ pub fn play(s: &Setup, plant: bool, cap_min: u32, tide: bool) -> Played {
     play_seats(s.map, s.pairing, s.map_seed, plans, cap_min, tide)
 }
 
-/// Play a 64x64 game of two Medium AI seats, each with its plan (None: Medium's own tuning), to its end or the cap.
+/// Play a 96x96 game of two Medium AI seats, each with its plan (None: Medium's own tuning), to its end or the cap.
 pub fn play_seats(
     map: MapKind,
     pairing: usize,
@@ -166,7 +166,7 @@ pub fn play_seats(
     cap_min: u32,
     tide: bool,
 ) -> Played {
-    play_watched(map, 64, pairing, map_seed, plans, cap_min, tide).0
+    play_watched(map, 96, pairing, map_seed, plans, cap_min, tide).0
 }
 
 /// `play_seats` on a map `size` tiles square, and every wave of the game (`waves::Watch`).
@@ -1011,7 +1011,7 @@ mod tests {
     fn the_same_seed_gives_the_same_plans_and_the_same_bytes() {
         let b = PlanBatch {
             games: 8,
-            maps: vec![MapKind::Standard, MapKind::Shore],
+            maps: vec![MapKind::Standard, MapKind::OpenPlains],
             seed: 3,
             plant: true,
             check: 2,

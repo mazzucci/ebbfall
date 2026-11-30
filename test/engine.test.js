@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { mulberry, plural } from '../src/engine/util.js';
-import { GOLDEN, playGolden } from '../src/engine/golden.js';
+import { GOLDEN, NATIVE_TIDE_HASHES, playGolden } from '../src/engine/golden.js';
 import * as C from '../src/engine/constants.js';
 
 const pkg = new URL('../src/engine/pkg/', import.meta.url);
@@ -186,7 +186,7 @@ test('out-of-range teams are rejected without poisoning the game', { skip }, () 
 });
 
 test('a game on a larger map mirrors its size, and the next game its own', { skip }, () => {
-  // M4: maps of 64 to 128 tiles across (the menus offer 64x64 only for now); the client's grids follow each game.
+  // The client's grids follow the current game.
   const sized = (seed, size) => {
     E.resetGame(seed, 1, 0, 0, 'humans', 'humans', size);
     assert.deepEqual([E.MW, E.MH, E.WW, E.WH], [size, size, size * E.TILE, size * E.TILE], `${size}: the map's size`);
@@ -195,14 +195,14 @@ test('a game on a larger map mirrors its size, and the next game its own', { ski
     for (const b of E.G.bldgs) assert.ok(E.inMap(b.tx + 3, b.ty + 3) && E.G.vis[E.idx(b.tx + 1, b.ty + 1)] === +(b.team === E.G.me), `${size}: a base on the map, ours in sight`);
     return E.G.bldgs.some(b => b.tx > 64 || b.ty > 64);
   };
-  assert.equal(sized(4242, 64), false);
+  sized(4242, 96);
   assert.ok(sized(4242, 128), 'a base past the 64x64 corner');
   E.step(); assert.equal(E.G.vis.length, 128 * 128);
   assert.ok(sized(77, 96));
-  sized(4242, 64); sized(4242, 64); // (back, twice: nothing kept from the larger games)
+  sized(4242, 96); sized(4242, 96); // (back, twice: nothing kept from the larger games)
   E.resetGame(4242, 1);
-  assert.equal(E.MW, 64, 'a menu game is 64x64');
-  for (const n of [256, 97, 100]) assert.throws(() => E.resetGame(1, 1, 0, 0, 'humans', 'humans', n), /64, 96 or 128/, `size ${n}`);
+  assert.equal(E.MW, 96, 'the default size');
+  for (const n of [64, 256, 97, 100]) assert.throws(() => E.resetGame(1, 1, 0, 0, 'humans', 'humans', n), /96 or 128/, `size ${n}`);
 });
 
 test('a Market, built in the base once the Barracks stands, earns gold by itself; one per Castle', { skip }, () => {
@@ -242,6 +242,7 @@ test('the WASM sim agrees with the native one: every golden game, to 5 min (src/
 
 test('the golden table the browsers check is golden.rs\'s', () => {
   const rs = readFileSync(new URL('../crates/endfall-sim/tests/golden.rs', import.meta.url), 'utf8');
+  assert.ok(rs.includes(`[${NATIVE_TIDE_HASHES.join(', ')}]`), 'the native tide game');
   for (const g of GOLDEN) assert.ok(rs.includes(`[${g.want.join(', ')}]`), `${g.name}: ${g.want} is not in golden.rs`);
   for (const name of GOLDEN.map(g => g.name).filter(n => !n.startsWith('vael'))) assert.ok(rs.includes(`"${name}"`), `golden.rs has no game ${name}`);
 });
@@ -349,7 +350,7 @@ test('a room\'s RANDOM seat is drawn from its seed and seat: the same on every c
 
 test('a game for any number of seats takes a setup it can play and refuses the rest', { skip }, () => {
   const seats = (f, t, ai, me) => sim.Game.withSeats(9, 1, 0, 0, Uint32Array.from(f), Uint8Array.from(t), Uint8Array.from(ai), me);
-  assert.throws(() => seats([0, 1, 0], [], [], 0), /3 seats/, 'more seats than the map has starts');
+  assert.throws(() => seats([0, 1, 0, 1, 0], [], [], 0), /5 seats/, 'more seats than the map has starts');
   assert.throws(() => seats([0, 1], [0, 0], [], 0), /Teams/, 'one team');
   assert.throws(() => seats([0, 1], [], [], 2), /seat/, 'no such seat');
   const a = seats([0, 1], [0, 1], [0, 1], 0), b = sim.Game.withSetup(9, 1, 0, 0, 0, 1);
@@ -377,7 +378,7 @@ test('a game of four seats on a four-start map mirrors every seat\'s record', { 
   runSeconds(30);
   assert.ok(E.G.res[0][0] > 50 && E.G.stats.slice(1).every(s => s.built > 0), 'the person mines, the AIs train');
   E.resetGame(4, 0); // (back to a duel's map for the tests after)
-  assert.deepEqual([E.MW, E.G.teams.length], [64, 2]);
+  assert.deepEqual([E.MW, E.G.teams.length], [96, 2]);
 });
 
 /** The client's view of the world as plain data: every mirrored field of every entity (references by id). */
@@ -425,7 +426,7 @@ test('advance() then one read of G is the same as step() after step(): the same 
 
 test('a projectile names its shooter\'s kind (the client draws each kind\'s shot by it: the Archer\'s arrow, the Android\'s tracer)', { skip }, async () => {
   const { SHOT_LOOK } = await import('../src/client/look.js');
-  E.resetGameSeats(32, 1, 0, 0, ['humans', 'vael'], [], [false, false], 0, 64);
+  E.resetGameSeats(32, 1, 0, 0, ['humans', 'vael'], [], [false, false], 0, 96);
   const x = 32 * C.TILE + 16, y = 32 * C.TILE + 16;
   const shooters = ['lancer', 'umbra', 'bastion'].map((k, i) => [k, E.debugSpawn(i === 1 ? 1 : 0, k, x + i * 120, y)]);
   for (const [k, id] of shooters) E.debugSpawn(k === 'umbra' ? 0 : 1, 'trooper', E.G.units.find(u => u.id === id).x + 60, y);
@@ -462,13 +463,13 @@ test('the menus\' maps: a preview of any size with every start, and an online ro
     assert.equal(p.length, m.size * m.size, `${m.name}: a byte per tile`);
     // (a start is a 4x4 square of 4s; count the squares' top-left corners)
     const starts = [...p.keys()].filter(i => p[i] === 4 && p[i - 1] !== 4 && p[i - m.size] !== 4).length;
-    assert.equal(starts, { 64: 2, 96: 4, 128: 8 }[m.size], `${m.name}: every start`);
+    assert.equal(starts, { 96: 4, 128: 8 }[m.size], `${m.name}: every start`);
   }
-  assert.deepEqual(E.mapPreview(4242, 0), E.mapPreview(4242, 0, 64), 'a duel\'s 64x64 by default');
+  assert.deepEqual(E.mapPreview(4242, 0), E.mapPreview(4242, 0, 96), 'a duel\'s 96x96 by default');
   // An online room of four: two people, two AIs against them; seat 1's game.
   const setup = { seed: 77, map: 5, side: 3, races: ['humans', 'vael', 'random', 'vael'], names: ['Ann', 'Bo', '', ''], teams: [0, 0, 1, 1], ai: [0, 0, 1, 1], diff: 2 };
   const m = onlineMap(setup);
-  assert.deepEqual([m.name, m.size], [MAPS[5].name, 96]);
+  assert.deepEqual([m.name, m.size], ['Gold Crown', 96]);
   E.resetGameForSeat(m.seed, m.kind, setup.side, E.seatRaces(setup.races, setup.seed, Object.keys(C.FACTIONS)), 1, { teams: setup.teams, ai: setup.ai, diff: setup.diff, size: m.size });
   assert.deepEqual([E.MW, E.G.me, E.G.teams, E.G.diff], [96, 1, [0, 0, 1, 1], 2]);
   assert.deepEqual(E.foes(), [2, 3]);
@@ -476,7 +477,7 @@ test('the menus\' maps: a preview of any size with every start, and an online ro
   assert.equal(onlineMap({ ...setup, map: 0 }).size, 96);
   assert.equal(onlineMap({ ...setup, map: 5, races: ['humans', 'humans'] }).size, 96, 'two on a four-start map: its own size');
   // Two seats on an eight-start map: the map played is the one previewed (all its starts), the two far apart.
-  const iron = MAPS.findIndex(x => x.name === 'Iron Compass'), im = onlineMap({ ...setup, map: iron, races: ['humans', 'vael'], teams: [], ai: [0, 1] });
+  const iron = MAPS.find(x => x.name === 'Iron Compass').id, im = onlineMap({ ...setup, map: iron, races: ['humans', 'vael'], teams: [], ai: [0, 1] });
   E.resetGameForSeat(im.seed, im.kind, 5, ['humans', 'vael'], 0, { ai: [0, 1], size: im.size });
   const preview = E.mapPreview(im.seed, im.kind, im.size), rock = [...preview].map(v => (v === 1 ? 1 : 0));
   assert.equal(E.MW, 128);

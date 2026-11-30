@@ -1,4 +1,4 @@
-//! The tide (PRD: the tide on the Shore map): the water level moves through a cycle (high water, the ebb, low water,
+//! The water level moves through a cycle (high water, the ebb, low water,
 //! the flood), each cycle a little longer or shorter, drawn from the world's RNG as it starts. Against the level each
 //! tile's ground changes (`Map::ground`): the routes it cuts are dropped, the seats with walkers on ground the flood
 //! will cover are warned before it comes (and their idle ones sent to dry ground, a per-seat switch), and a walker

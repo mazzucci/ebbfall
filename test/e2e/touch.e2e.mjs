@@ -192,7 +192,8 @@ test('phone: a finger held still on the map, then dragged, draws a box (ring, SE
 test('phone: dragging the minimap nudges the view from where the finger lands; a tap jumps', { chromium: CDP_TOUCH }, async () => {
   const d = await newGame(PHONE, 1, 4242, { ai: false });
   try {
-    const mm = await d.page.locator('#minimap').boundingBox(), WW = await d.eval(() => endfall.engine.WW);
+    const mm = await d.page.locator('#minimap').boundingBox(), [WW, WH] = await d.eval(() => [endfall.engine.WW, endfall.engine.WH]);
+    await d.centerOn(WW / 2, WH / 2); // room for the full nudge before the camera reaches an edge
     // Start far from the view box (top-right of the minimap) and drag 20 px to the left.
     const c0 = await cam(d);
     await swipe(d, [mm.x + mm.width * 0.85, mm.y + mm.height * 0.2], [mm.x + mm.width * 0.85 - 20, mm.y + mm.height * 0.2], { steps: 5, ms: 20 });

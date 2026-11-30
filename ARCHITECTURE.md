@@ -1,8 +1,138 @@
 # Ebbfall: architecture
 
 The map of the code for coding agents: how the game is built: what each file, module and test is for, and CI and the
-deploy in full. How the game plays (seats, teams, maps, spawning, water, the tide and the Shore) is in GAMEPLAY.md.
-CLAUDE.md holds the rules and the commands; read it first. Keep this file true when you add, move or remove a file.
+deploy in full. How the game plays (seats, teams, maps, spawning, water and the tide) is in GAMEPLAY.md.
+CLAUDE.md holds the rules and the main commands; read it first. Keep this file true when you add, move or remove a file.
+
+## Commands and tools
+
+Every command, from the repo root (CLAUDE.md lists the main ones). `npm run build:wasm` compiles
+`crates/endfall-sim` to WASM and JS bindings in `src/engine/pkg/` (dev and build run it first); the matching `wasm-bindgen`
+CLI is downloaded into `.tools/` on first use. `npm run preview` serves `dist/` on http://localhost:4173.
+
+```sh
+npm run build:wasm # compile crates/endfall-sim to WASM + JS bindings in src/engine/pkg/ (dev and build run it first)
+npm run dev        # Vite dev server with hot reload, http://localhost:5173 (also on the LAN for phone testing)
+npm run build      # production build into dist/ (static files, deploy anywhere)
+npm run preview    # serve dist/ on http://localhost:4173
+npm test           # headless sim tests (node --test), no browser needed
+npm run sim        # scripted 10-minute game per difficulty on the Rust sim, prints economy/army snapshots
+npm run lab -- report   # the balance lab (crates/endfall-lab/README.md): a fixed batch of AI-vs-AI games natively,
+                        # win rates with 95% intervals, target checks (PASS/WARN), key figures; JSON in target/lab/
+npm run lab -- compare A.json B.json   # two reports cell by cell: what moved, and whether more than the noise
+npm run lab -- sheet    # the formula sheet: every unit's numbers, DPS, cost-weighted efficiency, time to kill
+npm run lab -- plans    # games with random AI plans (workers, first wave, expansion; a placebo and a planted coin):
+                        # a logistic model of what wins, win rates by setting; --plant runs the planted control;
+                        # --first-max 12:00 draws first waves up to 12:00; each first wave's value and result by bin;
+                        # --tide (report too): the same batch with the tide on
+npm run lab -- turtle   # a Medium seat that never attacks (no waves, no raids; --raids keeps its raids) against
+                        # Medium (the tide's turtle row, its baseline)
+cargo test         # Rust sim unit + gameplay tests (crates/endfall-sim/tests/gameplay/) + golden hashes, native, no WASM needed
+cargo test --release --test gameplay   # the same gameplay suite with 4x more random-play seeds
+npm run test:e2e   # end-to-end gameplay through the real UI in headless Chromium (needs npm run build first and
+                   # a browser: npx playwright-core install chromium); ENDFALL_ENGINE=webkit or firefox runs the
+                   # cross-engine subset there (`engines: true`; WebKit skips the
+                   # menu's focus test); ENDFALL_ALL=1 runs all but the Chromium-only ones. Firefox has WebGL on Linux
+                   # only with a display: it runs headed whenever DISPLAY is set (so on a desktop it takes your screen,
+                   # full screen too); use xvfb-run -a npm run test:e2e, as CI does. ENDFALL_SHARD=i/n runs the i-th
+                   # of n shards balanced by measured time (test/e2e/times.json: longest first into the least-loaded
+                   # shard, a test not in it weighs the median; a file run alone runs its tests of that shard; CI splits
+                   # Chromium over ten jobs); `d.skipUntil` fast-forwards
+                   # in the page until a condition holds (prefer it to `until` for a plain wait)
+node tools/e2e-times.mjs <run id>... # refresh test/e2e/times.json from green ci.yml runs' e2e logs (each test's median); plan [n]: the shards
+node tools/devices/smoke.mjs # the device smoke (tools/devices/README.md): local Playwright, the iOS Simulator, an
+                             # Android emulator or BrowserStack's real devices
+node tools/newart/unit/build.mjs --webp q90  # repack the unit art in public/art/new/ from source pictures
+                                             # in the local folder set by EBBFALL_PICTURES (output is committed)
+node tools/newart/bldg/build.mjs             # build buildings, heads, and rubble (requires Chromium)
+node tools/newart/land/build.mjs             # build the land art (requires Chromium)
+                                             # also writes src/client/gl/newland-pieces.js
+node tools/icons.mjs         # regenerate public/icon-*.png (the app icons) after changing public/icon.svg (a Chromium too)
+node tools/docs/crops.mjs    # regenerate the docs' sprite crops (public/docs/img/sprites/) after the art changes (a Chromium;
+                             # output is committed; test/docs.test.js fails while they are stale)
+node tools/docs/shots.mjs    # regenerate the docs' screenshots and gameplay clip from the built game (npm run build first; a
+                             # Chromium, slow: minutes; output is committed); names run some: battles heroes controls clip
+node tools/og.mjs            # regenerate public/og.png (the link preview's image) after changing the icon, the art or its
+                             # wording (a Chromium too; output is committed, kept under 300 KB)
+```
+
+## Rules in detail
+
+CLAUDE.md keeps the rules short; these are the specifics behind them.
+
+### The multiplayer rules in detail
+
+- The sim never touches the DOM, the clock or an unseeded RNG. Randomness comes from the world's seeded
+  `Mulberry32`. Order of RNG draws is part of the rules.
+- Game rules use f64 with JS semantics, not fixed-point: WASM float arithmetic is deterministic on every browser
+  and CPU, and libm is the same code natively and in WASM, so every player running the same .wasm agrees. Use
+  `jsmath` helpers (round, sign, to_i32, hypot) rather than their Rust lookalikes, which differ at the edges.
+- The sim advances only through `step()` at the fixed 30 Hz tick. Never pass a variable dt.
+- Anything the player should see or hear that is not world state (sounds, toasts, explosions) is an event:
+  `emit({t:'sfx'|'toast'|'burst'|'hit'|'fire', ...})`. The client drains `G.events` each frame in `main.js`.
+- Player intent enters the sim only through the orders on `Game` (move, attack, gather, build, place, queue,
+  cancel, rally, formation), each a `Command` applied for a seat by `World::apply` (logged and replayable). They take ids and plain numbers/strings: these are the future network commands.
+  The client calls them through src/engine/core.js, which accepts entity objects and passes their ids.
+- Iteration order matters for determinism: iterate arrays, not `Set`/`Map` built from object identity, and sort
+  with total orderings (tie-break on `id`).
+- In Rust the world is a value (`World`), so several games per page, snapshots and rollback are possible. The
+  client still sees one game through the `G` mirror in src/engine/core.js.
+
+### Conventions in detail
+
+The gameplay these rules protect (how seats sit round a map, teams, the AI seats and their styles, map sizes and
+starts, spawning, builders, water) is described in GAMEPLAY.md. The rules:
+
+- Seats: a World has N seats (`World::seats()`), and every per-seat thing is a `Vec` indexed by seat (`factions`,
+  `res`, `vis`, `stats`, `upgrades`, ...; `team` on an entity is its seat). Rules never single out a seat: fog,
+  alerts, toasts, sounds and stats are per seat, events carry the seat they are for, and `is_ai(team)` is the only
+  difference a seat's player makes. `PLAYER = 0`, `ENEMY = 1` are only the menu's defaults.
+- Teams: `enemies(a, b)` / `allies` decide who fights, never "the other seat" (`1 - team`). A seat that is out gives
+  no orders (`World::apply` refuses them). Teams enter the state hash only when not each seat its own.
+- AI numbers: every AI decision reads its numbers through `World::tuning`. An AI seat's plan may come from the game
+  link, and deltas and intents to it from an embedding page over postMessage (claude/PROTOCOL.md: allowed origins
+  only, every message validated), in single-player games only (`Game::setPlan`, `Game::planDelta`): validated and
+  clamped in Rust, refused in lockstep, never sent over the network, and recorded in replays with their ticks.
+  `World::set_ai_styles` and the lab's own plan inputs (`World::set_ai_plans`) stay lab-only and are not hashed.
+- Two-start habits the goldens pin stay on two-start maps only; anything new for maps of more starts is gated on
+  `map.bases.len() > 2`, and AI rules for several enemies on more than one enemy still in.
+- Positions are in world pixels (`TILE = 32`); `tx, ty` are tile coordinates; ranges and sight are in tiles.
+- Walkability: every walkability check for a unit takes its `Foot` (`World::foot(kind)`, `Map::passable`,
+  `nearest_passable`, `astar`, `los`); `blocked` and `nearest_free` stay class-free. Placement for the player and the
+  AI goes through the same `can_place`. The tide enters the hash only when on, and on a map without water all of it
+  is inert (the goldens pin that).
+- Map size: the map's size is the map's (`Map::w`, `h`): index grids with `map.idx(x, y)` and `map.in_map`, never a
+  constant width. The client's `MW`/`MH`/`WW`/`WH` (src/engine/core.js) are the current game's: read them where they
+  are used, and size anything per-tile when a game starts (`renderTerrain`), never at module load.
+- Costs are `[gold, 0]`: one resource; the second slot, once a second resource, is always 0.
+- Keep files small and single-purpose; dense one-liners are acceptable in hot loops but not in rules code.
+- Commit messages: imperative, one line, what and why. Do not commit `dist/`, `node_modules/`, `target/`, `.tools/`
+  or `src/engine/pkg/`.
+- Rust sim: f64 rules through `jsmath` helpers, no `HashMap`/`HashSet` iteration, validate ids/teams coming from JS
+  (a panic poisons the `Game`), `wasm-bindgen` stays pinned with `=`.
+
+### The gameplay tests' rules in detail
+
+- `crates/endfall-sim/tests/golden.rs`: whole games pinned to literal state hashes (native, and two of them in WASM in
+  `test/engine.test.js`). Refactors must leave them unchanged; a rule change updates the table on purpose.
+- `crates/endfall-sim/tests/gameplay/` (one test binary: `common/` helpers, then `orders`, `construction`, `economy`,
+  `combat`, `ai`, `maps`, `seats`, `paths`, `water`, `tide`, `random_play`, ...): the rules scenario by scenario
+  (what each file covers: ARCHITECTURE.md, "Tests that guard gameplay"), and `random_play_never_breaks_the_world`:
+  random orders (including stale and nonsense ids) through the same `Game` API the browser uses, across many seeds,
+  checking world invariants after every tick. Add a scenario here for every rule you add or change.
+- `test/e2e/gameplay.e2e.mjs`: the same journeys through the real UI (click/tap units and buildings, hotkeys, command
+  card buttons) on desktop and a landscape phone. The debug handle may only be used to read state, fast-forward
+  (`endfall.skip`), grant resources and set up a scene (`engine.debugSpawn`, `engine.debugSetHp`, `engine.debugResearch`, `engine.debugSetGold`); the actions under
+  test must go through the UI. Add a scenario for every new UI flow.
+
+### Testing a change by hand, in detail
+
+`npm run dev`, open the URL, Medium difficulty. `window.endfall` in the console exposes `G`, `ui`, the camera and
+`setResources` for poking at a running game (scripted playtests use it too), and `status()` (the audio context's
+state, mute, full screen and whether the page may go full screen at all (`fullscreenEnabled`, the browser's word: false
+on iPhone Safari; branch on it, not on the button), the page's errors since it opened; the device checks read it). A sanity run: select Villagers, `B` then `W`, place a Cottage near the
+Castle, train Guards from a Barracks (`B` then `C`; `K` trains), `A`-move into the enemy base on the far side of the map. On a phone on the same
+network, open the LAN URL Vite prints (touch controls: tap/drag to select, tap to command, two fingers to pan).
 
 ## CI and the deploy
 
@@ -34,7 +164,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
 ## Tests that guard gameplay
 
 - `crates/endfall-sim/tests/gameplay/` (one test binary: `common.rs` helpers, then `orders`, `construction`, `economy`,
-  `combat`, `leash`, `ai`, `styles`, `maps`, `mines`, `seats`, `paths`, `water`, `shore`, `tide`, `peoples`, `radio`,
+  `combat`, `leash`, `ai`, `styles`, `maps`, `mines`, `seats`, `paths`, `water`, `tide`, `peoples`, `radio`,
   `expedition`, `summary`, `plans`, `random_play`, ...): the game summary (`summary`: the same seed and orders give the same
   summary byte for byte, it moves no state hash, a seat's view of its foe holds only what its sight showed (an enemy
   Factory and expansion out of sight left out until a Guard walks up), a person's units come near enemy buildings make
@@ -50,8 +180,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   people's own opening at a level before its style: Easy's Kingdom's first wave of five, Medium's and
   Hard's Expedition's Lab at 3:30 and 4:15), the leash (`leash`: an idle Guard chasing a passer-by only `CHASE_LEASH` from its
   spot and walking back, an attack-move group never more than the leash off its line after a fleeing unit and all
-  reaching its goal, an attack-move killing an Archer where its route bends far off the straight line (Standard seed 2,
-  the Shore seed 1), Riders shelled from past their leash going for the gun, an attack order with none), the top units
+  reaching its goal, an attack-move killing an Archer where its route bends far off the straight line (Standard and Labyrinth, seed 4), Riders shelled from past their leash going for the gun, an attack order with none), the top units
   and siege (`balance`: an elite against four of its line and 1.2-1.7 times its gold of the other's, siege behind towers
   holding 2-2.5 times its gold of massed basics and falling to the other side's tech at no more, `entrenched`; the
   probes `top_unit_probe` and `entrenched_probe` print the curves), the end (`combat`: a side with nothing left to fight with and no gold
@@ -62,7 +191,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   ground from every mine in its own words while every other building keeps one), gold
   mines (`mines`: workers at a mine that runs dry going on to the nearest mine with gold; one per field on every map kind and size, holding the field's gold; any two
   mines `MINE_APART` apart and every start's own mine `HQ_MINE_GAP` off its headquarters on every kind, size and start
-  count, the Shore's basin fields too; every map symmetric mine for
+  count; every map symmetric mine for
   mine, each image holding the same gold and every start seeing the same mines at the same distances; a worker inside
   hidden, out of sight and reach, no healer tending it, coming out with its load; the cap and the rest waiting; a crowd of thirty never jamming; an empty
   mine taking nobody in; a mine fitting eight Villagers or five Bots and a saturated Bot mine paying about 83% of a Villager
@@ -86,13 +215,10 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   games (also four AIs free for all and two against two on 96x96, six and eight on 128x128, and three-, four-, six- and
   eight-seat games to their end through `Game::with_seats`; a seat that is out refused and inert; every AI thinking
   every 16 ticks on a tick of its own; the Kingdom's AI raising its Market early, one a Castle, and a lost one again; one
-  headquarters by each mine, and another base once every base's mines run dry), maps of 2, 4 and 8 starts that are walkable and
+  headquarters by each mine, and another base once every base's mines run dry), maps of 4 and 8 starts that are walkable and
   alike for every start (no vent by any main or expansion, one mine by each main), group paths (one search for a group's order, long searches budgeted,
   no shared route through rock), water (each unit's movement class, a walker's route around deep water and an
-  amphibian's across it, wading, nothing firing from deep water, each people building on its own ground: a hand-built map), the Shore map (point-symmetric
-  ground and fields, a walker reaching both coves, both basins and every field, short ways between a cove and the basin
-  it faces, starts by people, a walker sent out to sea stopping on the shore, both AIs finishing from either start at
-  every level, random play on it, and both again with the tide), the tide (its cycle alike for a seed and in the hash
+  amphibian's across it, wading, nothing firing from deep water, each people building on its own ground: a hand-built map), the tide (its cycle alike for a seed and in the hash
   only when on, no walker ever on or routed through deep water as it moves, the warning and the retreat and its
   switch, the sweep and its stun, the flood destroying behind its switch, building by the tide, nothing firing from
   under high water, a worker inside a mine not swept and coming out on ground it may stand on: a hand-built map), the Data center's area and the signal (`radio`, the arc, a penalty since Nov 27, placement and
@@ -247,9 +373,7 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       starts (`centre_ring`); the Kingdom's Market is built in its base, one a Castle),
                       occupancy grid, nearest_free;
                       heights and water (`height`, `ground`: land, shallows or deep at a water level; `Foot`, `passable`,
-                      `nearest_passable`, `reach_from`: where a unit of a movement class may stand); the Shore map
-                      (`generate_shore`: two starts, each a cove and a reef basin, `basins`; its own generator, so the
-                      other kinds' maps never change)
+                      `nearest_passable`, `reach_from`: where a unit of a movement class may stand)
   src/path.rs         A* + line-of-sight smoothing for a walker's `Foot` (f32 cost grid, fixed heap tie-breaks, a
                       look-ahead window)
   src/world/          the world: mod.rs (World, step, state_hash), types (entities, events), seats.rs (seats, teams,
@@ -476,13 +600,11 @@ src/client/           everything that touches the browser
                       seven AIs, a token per seat whose sheet sets its race, RANDOM too, an AI's level, and its side;
                       with no board saved: you the Expedition against the Kingdom on Easy;
                       + AI in the lowest empty spot; the map list, any offered map that seats them, with a preview, on
-                      Dust Quarter (96x96, two players) by default, a saved hidden map opening the default; no FIRST
-                      GAME there; `?seed=` plays the hidden 64x64 random slot, `?map=N` opens map N, hidden ones too:
-                      the tests' ways to a 64x64 game),
+                      Dust Quarter (96x96, two players) by default, a retired map ID opening the default; no FIRST
+                      GAME there; `?seed=` selects the 96x96 random map and `?map=N` selects a stable map ID),
                       the footer line under the buttons, Learn more (the docs home, in a new tab), the stamp's
                       tooltip and `data-build` the Version (the sim's build); the map list and preview the lobby
-                      shares (a hidden map listed only while it is the one chosen: a challenge's or an old room's); a
-                      challenge link (`?vs=`, challenge.js) opens the single-player page on its setup, its line
+                      shares; a challenge link (`?vs=`, challenge.js) opens the single-player page on its setup, its line
                       in the footer, the parameter dropped from the address, nothing saved. Changing the board or map turns it
                       into an ordinary custom game; a plan link (`?plan=`,
                       plan.js) sets the AI's plan until Back closes the board, its line in the footer, nothing saved
@@ -497,12 +619,9 @@ src/client/           everything that touches the browser
                       ready check, AWAY, an open seat's SIT HERE), `emptySpot` (+ AI, + SEAT, or a faint outline),
                       `chipRow` (a radio group), `seatSheet` (RACE, LEVEL, SIDE; footer buttons), `sheetDialog` (a
                       modal <dialog>)
-  maps.js             the maps the menus offer, every one whatever the players (a map seats as many as its starts: 2
-                      on 64x64, 4 on 96x96, 8 on 128x128; the chosen map decides the size; `fits`, `fitMap`: the
+  maps.js             the maps the menus offer, every one whatever the players (a map seats as many as its starts: 4 on 96x96, 8 on 128x128; the chosen map decides the size; `fits`, `fitMap`: the
                       smallest offered that seats them when they outgrow it), named fixed maps and a random one per
-                      size; the 64x64 maps (the duel's and the Lake's) hidden (`SIZES`' `hidden`, `offered`: in no
-                      list, never a fallback; kept under their indices, which rooms and links name, and still played
-                      when one is named; the guided first game plays Ashen Basin); `DEFAULT_MAP` (Dust Quarter: single
+                      size; permanent IDs for rooms and links; `DEFAULT_MAP` (Dust Quarter: single
                       player's first visit and a new room); a map's label ("Iron Compass · up to 8"), the map an online setup plays, the team splits a saved
                       setup of the menu before the board names; pure (test/maps.test.js; the relay imports it too)
   challenge.js        SHARE's challenge link (on the site its card address, `/vs/CODE`, answered by the site's Worker
@@ -523,7 +642,7 @@ src/client/           everything that touches the browser
   share.js            the end card's SHARE after a victory against the AI (not online, not the guided game): the
                       challenge link through the share sheet, else copied (LINK COPIED in the button a moment); a
                       cancelled sheet says nothing
-  tutorial.js         the Expedition's six-step checklist on Ashen Basin. A player's mine order starts the energy
+  tutorial.js         the Expedition's six-step checklist on Dust Quarter (seed 1291, side 0). A player's mine order starts the energy
                       step's check for income. The final step sends the army at the Easy Kingdom's base and completes
                       on the first melee blow or projectile hit from a player's unit.
   grouphint.js        on touch, fighters tapped one by one (3 within 8 s) bring a hint, once: a finger held on the
@@ -670,7 +789,7 @@ test/newart.test.js   the game's art: the loader's tries and RETRY, the index's 
 test/ground.test.js   the ground's picks (src/client/gl/ground.js): one kind per rock region, through corners and off the
                       map, fixed by the seed
 test/groundplan.test.js  the ground's plan (src/client/gl/groundplan.js): the same plan, grid for grid, whoever is seated
-                      where (two to eight seated, any starts filled, on the 96 and 128 maps and the Lake), another for
+                      where (two to eight seated, any starts filled, on the 96 and 128 maps), another for
                       another seed; worn ground only on open land, a track through a one-tile pass faded each side and
                       no small piece; the tones off the rock's edge, the water and the map's edge; the e2e map's plan
                       hash
@@ -867,7 +986,7 @@ test/challenge.test.js a challenge's code (src/client/challenge.js): setups roun
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a
                       fuzz too), a won game's setup (a RANDOM race as drawn), the card's and SHARE's words, plain text;
                       the link: the card address on the site, `?vs=` anywhere else
-test/maps.test.js     the menus' maps (src/client/maps.js): the players each map seats, the hidden 64x64 maps and the
+test/maps.test.js     the menus' maps (src/client/maps.js): the players each map seats, retired IDs and the
                       default, maps that fit (the smallest offered that does when they outgrow one), labels, an online
                       setup's map at its own size, the team splits
 relay/                the multiplayer relay (Notion: Multiplayer design): room.js, the rules as a pure state machine (seats on
@@ -1037,7 +1156,7 @@ tools/view-capture.mjs  how the game looks on a desktop monitor against a landsc
                       tablets (1024x768, 1180x820, 1366x1024, 820x1180 upright, touch) and the phone, main beside pr
                       (../ebbfall-article/tablet-edge). `--set ground --tag T` / `--sheet`: the ground's stills (the
                       start, a fight, all the way out, the fog, the minimap, 2560x1440 at DPR 2, the phone, whole maps
-                      of two 96 seeds, the 128 map and the Lake, `gates`: 1:1 pieces of the passes a track runs
+                      of two 96 seeds, the 128 map, `gates`: 1:1 pieces of the passes a track runs
                       through), main beside pr (../ebbfall-article/ground-pr).
 tools/og.mjs          public/og.png, the link preview's image (1200x630): the icon, the wordmark and the battle as a painted
                       picture of tools/scene.mjs's composition as it was with the Kingdom on the left (a local picture,

@@ -145,10 +145,9 @@ if (MODE === 'set') {
       log.shots.push(await still(p, 'hill-desk-1920x1080-new.png', 'start', { x: 1560, y: 860 }));
       log.shots.push(await still(p, 'out-desk-1920x1080-new.png', 'min', { x: 1500, y: 1500 }));
       await done(p, 'more');
-      for (const [name, map, seed, at] of [['seed2026', 7, 2026, { x: 1500, y: 1500 }], ['map128-warrens', 10, 2, { x: 2000, y: 2000 }], ['lake', 13, 1, { x: 1000, y: 1000 }]]) for (const art of ['today', 'new']) { // other maps and seeds
+      for (const [name, map, seed, at] of [['seed2026', 7, 2026, { x: 1500, y: 1500 }], ['map128-warrens', 10, 2, { x: 2000, y: 2000 }]]) for (const art of ['today', 'new']) { // other maps and seeds
         p = await staged(VIEWS['desk-1920x1080'], { art, map, seed });
         log.shots.push(await still(p, `${name}-desk-1920x1080-${art}.png`, 'min', at));
-        if (art === 'new' && name === 'lake') log.shots.push(await still(p, `${name}-shore-desk-1920x1080-new.png`, 'start', { x: 1000, y: 1200 }));
         await done(p, `${name}-${art}`);
       }
     }

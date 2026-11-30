@@ -26,7 +26,6 @@ mod plans;
 mod radio;
 mod random_play;
 mod seats;
-mod shore;
 mod siege;
 mod styles;
 mod summary;

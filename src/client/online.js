@@ -20,7 +20,7 @@ import { liveGame, seatRaces, FACTIONS, ready as simReady } from '../engine/inde
 import { $, toast, LOAD_FAILED } from './ui.js';
 import { sfx } from './audio.js';
 import { mapSelect, drawPreview, showMenu } from './menu.js';
-import { MAPS, MAX_PLAYERS, fitMap, mapNoteOf } from './maps.js';
+import { mapById, MAX_PLAYERS, fitMap, mapNoteOf } from './maps.js';
 import { levelOf, filled, freeTeam, firstEmpty, sideChoices, sideColor, seatColor, raceTitle, tokenEl, emptySpot, seatSheet, sheetDialog, narrow } from './seats.js';
 import { touchDevice, enterFullscreen } from './screen.js';
 import { cleanName, playerName } from './store.js';
@@ -340,15 +340,15 @@ function renderLobby(m) {
   // The map: the host's list (any map that seats the room) and its thumbnail; a guest's one line, whose pick it is. A
   // seat more than the map's starts: the relay moved to the smallest map that seats them, said a moment.
   const map = fitMap(m.map, n);
-  if (lastMap && lastMap.map !== map && (n > lastMap.n || MAPS[map].line)) { // (or a map with a line of its own: said too)
+  if (lastMap && lastMap.map !== map && n > lastMap.n) {
     mapNote = mapNoteOf(map); clearTimeout(noteTimer); // (Map: Dust Quarter (up to 4))
     noteTimer = setTimeout(() => { mapNote = ''; if (lobbyState) status(lobbyLine(lobbyState)); }, 4000);
   }
   lastMap = { map, n };
   $('onlineMaps').hidden = !host; $('onlineMapLine').hidden = host;
   if (host) mapSelect($('onlineMapSel'), n, map, (i) => online.net?.map(i));
-  else { $('onlineMapName').textContent = MAPS[map].name.toUpperCase(); $('onlineMapNote').textContent = `${m.seats[0]?.name || 'your friend'}'s pick`; }
-  if (preview !== String(map)) { preview = String(map); drawPreview($('onlinePreview'), map, MAPS[map].seed, MAPS[map].kind); }
+  else { $('onlineMapName').textContent = mapById(map).name.toUpperCase(); $('onlineMapNote').textContent = `${m.seats[0]?.name || 'your friend'}'s pick`; }
+  if (preview !== String(map)) { preview = String(map); drawPreview($('onlinePreview'), map, mapById(map).seed, mapById(map).kind); }
   status(lobbyLine(m));
   renderSheet();
 }

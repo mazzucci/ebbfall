@@ -1,18 +1,25 @@
 import { randomUUID } from 'node:crypto';
+import { DEFAULT_MAP, MAPS, offered, onlineMap } from '../../src/client/maps.js';
+import { mulberry } from '../../src/engine/util.js';
 import { now, span, Trace } from './trace.mjs';
 import { limits } from './limits.mjs';
 import { BotPipe } from './pipe.mjs';
 import { Orders } from './orders.mjs';
 import { botSeed, build, createGame, peoples, schema } from './game.mjs';
 
-export async function play(options, source, game_seed) {
+export async function play(options, source, game_seed, mapIndex = DEFAULT_MAP) {
   const { faction, vs, cap, deadline, ticks, out } = options;
+  if (!offered(mapIndex)) throw Error('Bot matches require an offered 96x96 or 128x128 map');
   const race = Number(faction === 'expedition');
-  const setup = { map: {name:'Open Plains', kind:3, size:96, side:0}, map_seed:1291, game_seed, seat:0,
-    factions:[peoples[race], peoples[1-race]], levels:[0, ['easy','medium','hard'].indexOf(vs)], ai:[0,1] };
+  const factions = [peoples[race], peoples[1-race]];
+  const {seed:map_seed, ...map} = onlineMap({map:mapIndex, seed:game_seed, races:factions});
+  // The menu draws a uint32 side. The sim uses it to turn the two seats around the map's starts.
+  const side = (mulberry(game_seed)() * 2 ** 32) >>> 0;
+  const setup = { map:{...map,side}, map_seed, game_seed, seat:0, factions,
+    levels:[0, ['easy','medium','hard'].indexOf(vs)], ai:[0,1] };
   const game = createGame(setup);
   const match = { name:'ebbfall.match', trace_id:span(16), span_id:span(8), match_id:'match-' + randomUUID(),
-    start_time_unix_nano:now(), settings:{as:faction,vs}, ...setup, build_id:build.wasmSha256, versions:build,
+    start_time_unix_nano:now(), settings:{as:faction,vs,map:MAPS[mapIndex].name}, ...setup, build_id:build.wasmSha256, versions:build,
     isolation:'linux-namespaces-chroot-seccomp-v1', limits:{...limits, cap, deadline, ticks}, bot_seed:botSeed(game_seed,0), bot_versions:[], observation_ms:0, missed_turns:0, drops:0 };
   const orders = new Orders(cap,schema);
   const staticMap = JSON.parse(game.botStaticMap());

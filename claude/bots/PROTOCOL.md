@@ -3,14 +3,24 @@
 Build the WASM game with `npm run build:wasm`. From the game checkout run
 
 ```sh
-node claude/bots/run.mjs --bot "node ../ebbfall-sparring/bots/example-kingdom/bot.js" --as kingdom --vs easy --seed 42
-node claude/bots/run.mjs --bot "node ../ebbfall-sparring/bots/example-kingdom/bot.js" --as kingdom --vs medium --seeds 42,43,44,45 --parallel 4
+node claude/bots/run.mjs --bot "node ../ebbfall-sparring/bots/example-kingdom/bot.js" --map "Dust Quarter" --seed 42
+node claude/bots/run.mjs --bot "node ../ebbfall-sparring/bots/example-kingdom/bot.js" --map "Iron Compass" --seed 42
+node claude/bots/run.mjs --bot "node ../ebbfall-sparring/bots/example-kingdom/bot.js" --vs medium --maps "Dust Quarter,Iron Compass" --seeds 42,43,44,45 --parallel 4
 node claude/bots/replay.mjs /path/to/match.jsonl
 ```
 
 Run `node --test claude/bots/test/host.test.mjs` to check the host, protocol and replay.
 
-The host resolves the entry file from the calling directory. Its containing folder becomes the bot's read-only working directory. Package regular files totaling at most 32 MiB. The snapshot excludes Git metadata and rejects symlinks. Supply `node script.js`, `python3 script.py`, or a self-contained executable. A JSON argv array supports spaces in arguments. The host starts the program directly. `--games N --seed S` runs consecutive uint32 seeds starting at S. An explicit seed list sets the batch length. Defaults are Kingdom vs Easy, seed 42, one game, four workers, four attempts per 30 ticks (`--cap`), 200 ms per reply (`--deadline`), and 54,000 ticks (`--ticks`). V1 uses seat 0 against the other faction's built-in AI on 96×96 Open Plains, map seed 1291, side 0.
+The host resolves the entry file from the calling directory. Its containing folder becomes the bot's read-only working directory. Package regular files totaling at most 32 MiB. The snapshot excludes Git metadata and rejects symlinks. Supply `node script.js`, `python3 script.py`, or a self-contained executable. A JSON argv array supports spaces in arguments. The host starts the program directly. `--games N --seed S` runs consecutive uint32 seeds starting at S. An explicit seed list sets the batch length. Defaults are Kingdom vs Easy, seed 42, one game, four workers, four attempts per 30 ticks (`--cap`), 200 ms per reply (`--deadline`), and 54,000 ticks (`--ticks`).
+
+Use `--map <name>` to play one map (default `Dust Quarter`). Use `--maps "a,b,c"` to cycle through maps in seed-list order. With the batch above, seeds 42 and 44 play Dust Quarter, and seeds 43 and 45 play Iron Compass, at any parallelism.
+
+| Size | Fixed maps | Random map |
+| --- | --- | --- |
+| 96×96 | Dust Quarter, Gold Crown, Long Steppe | `Random` or `Random 96` |
+| 128×128 | Iron Compass, Sunken Court, Gray Warrens | `Random 128` |
+
+The host rejects 64×64 maps. Fixed maps use their catalog terrain seed. Random maps use the game seed to generate their layout, kind and name. The bot plays seat 0 against the other faction's built-in AI. The game seed determines the starting side, and the simulation places the two seats on opposite starts, leaving the other starts free. The match header records the resolved map name, kind, size, side and map seed for replay.
 
 ## Exchange
 

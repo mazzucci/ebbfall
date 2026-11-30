@@ -475,7 +475,7 @@ fn a_lumen_stays_at_its_vael_site_until_it_stands() {
         !w.can_build(l[1], site),
         "nothing left to build on a finished one"
     );
-    run(&mut w, 1);
+    run(&mut w, 8); // Allow the builder to walk around to the front of the completed site.
     assert_eq!(
         w.unit(l[0]).unwrap().task,
         Task::Idle,
@@ -542,7 +542,7 @@ fn a_persons_new_market_or_post_keeps_its_builder_until_it_stands_then_lets_it_w
             );
         }
         assert!(w.bldg(b).unwrap().done, "{ext:?}: built");
-        run(&mut w, 1);
+        run(&mut w, 8); // Allow the builder to walk around to the front of the completed site.
         assert_eq!(
             w.unit(h).unwrap().task,
             Task::Idle,
@@ -807,17 +807,12 @@ fn a_refused_spot_says_why_and_the_order_says_the_same() {
 
 #[test]
 fn deep_water_is_refused_as_water() {
-    let mut w = World::with_size(1, 1, MapKind::Shore, MapSize::DUEL, 0, &[&HUMANS, &HUMANS]);
+    let mut w = World::new(1, 1);
     w.disable_ai();
     w.explored[PLAYER as usize].fill(1);
-    let deep = (0..w.map.h - 1)
-        .flat_map(|y| (0..w.map.w - 1).map(move |x| (x, y)))
-        .find(|&(x, y)| {
-            [(0, 0), (1, 0), (0, 1), (1, 1)].iter().all(|&(dx, dy)| {
-                w.map.ground(x + dx, y + dy, w.water) == endfall_sim::map::Ground::Deep
-            })
-        })
-        .expect("deep water on the Shore");
+    let deep = spot(&w, BldgKind::Depot);
+    let tile = w.map.idx(deep.0, deep.1);
+    w.map.height[tile] = -3;
     assert_eq!(
         w.place_refusal(BldgKind::Depot, deep.0, deep.1, PLAYER),
         Some(Refusal::Water)
@@ -922,7 +917,14 @@ fn a_headquarters_keeps_four_tiles_of_ground_from_every_mine_and_nothing_else_do
     // Stelian, Nov 15: no Castle or Data center within `HQ_MINE_GAP` (4) tiles of ground of any gold mine, footprint to
     // footprint, in its own words; every other building, the Uplink included, keeps the one-tile ring. The same check
     // the AI places by (`can_place`).
-    let mut w = World::with_size(5, 1, MapKind::Standard, MapSize::DUEL, 0, &[&HUMANS, &VAEL]);
+    let mut w = World::with_size(
+        5,
+        1,
+        MapKind::Standard,
+        MapSize::DEFAULT,
+        0,
+        &[&HUMANS, &VAEL],
+    );
     w.disable_ai();
     for e in &mut w.explored {
         e.fill(1);

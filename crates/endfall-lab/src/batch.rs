@@ -1,10 +1,8 @@
 //! The batch: which games a report plays (cells of matchup x map x levels, a run of seeds each), playing one game
 //! natively with a read-only record of what happened, and playing them all on threads in a fixed order.
 
-use endfall_sim::data::Move;
 use endfall_sim::data::{BLDG_KINDS, FACTIONS, Faction, Style, UNIT_KINDS, UnitKind};
-use endfall_sim::map::{Foot, Ground, MapKind, MapSize, ShoreField};
-use endfall_sim::path::{PathScratch, astar};
+use endfall_sim::map::{Ground, MapKind, MapSize};
 use endfall_sim::world::{Event, World};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -41,7 +39,7 @@ impl Cell {
     pub fn faction(&self, seat: usize) -> &'static Faction {
         FACTIONS[self.races[seat]]
     }
-    /// A stable name, the key `compare` matches cells by: "64 Standard: Kingdom Hard vs Expedition Hard".
+    /// A stable name, the key `compare` matches cells by: "96 Standard: Kingdom Hard vs Expedition Hard".
     pub fn id(&self) -> String {
         format!(
             "{} {:?}: {} {} vs {} {}",
@@ -72,10 +70,7 @@ pub struct Batch {
     pub seed_start: u32,
     /// Game minutes before a game still running is a timeout.
     pub cap_min: u32,
-    /// Where the Shore's reef basins hold their main field (`--shore-field`; the exposed-income variants): `BACK`,
-    /// every game's, by default.
-    pub shore_field: ShoreField,
-    /// The tide on (`--tide`; it moves the water on maps with water, the Shore).
+    /// The tide on (`--tide`; it runs the tide cycle).
     pub tide: bool,
     /// The two mirrors (each people against itself) in each level's cells; `--no-mirrors` plays the Kingdom against
     /// the Expedition alone, half the games (each game is seeded by its cell and seed, so the others are the same).
@@ -86,8 +81,7 @@ pub struct Batch {
 }
 
 impl Batch {
-    /// The default batch (Stelian, Nov 13: the main rows): two-player 96x96 and 128x128 Standard (64x64 is gone from
-    /// the menus), Easy and Medium each against itself (both peoples, both seatings, the mirrors), and Hard against
+    /// The default batch (Stelian, Nov 13: the main rows): two-player 96x96 and 128x128 Standard, Easy and Medium each against itself (both peoples, both seatings, the mirrors), and Hard against
     /// each of them on 96x96 (`cross`).
     pub fn default_batch() -> Batch {
         Batch {
@@ -98,23 +92,21 @@ impl Batch {
             seeds: 10,
             seed_start: 1,
             cap_min: 30,
-            shore_field: ShoreField::BACK,
             tide: false,
             mirrors: true,
             cross: true,
         }
     }
-    /// `--quick`: 64x64 only, Medium and Hard and the ladder between them, three seeds (about 30 s on a laptop).
+    /// `--quick`: 96x96 only, Medium and Hard and the ladder between them, three seeds (about 30 s on a laptop).
     pub fn quick() -> Batch {
         Batch {
-            sizes: vec![64],
+            sizes: vec![96],
             maps: vec![MapKind::Standard],
             levels: vec![1, 2],
             ladder: true,
             seeds: 3,
             seed_start: 1,
             cap_min: 30,
-            shore_field: ShoreField::BACK,
             tide: false,
             mirrors: true,
             cross: false,
@@ -124,22 +116,11 @@ impl Batch {
     /// Every cell, in a fixed order: size, map, then each level against itself (Kingdom vs Expedition, Expedition vs
     /// Kingdom, Kingdom vs Kingdom, Expedition vs Expedition), then the ladder (the higher level first and second, each
     /// race a mirror).
-    /// The Shore basins' field, when it is moved and the batch plays the Shore at all (else every game is as ever).
-    pub fn moved_shore_field(&self) -> Option<ShoreField> {
-        (self.shore_field != ShoreField::BACK && self.maps.contains(&MapKind::Shore))
-            .then_some(self.shore_field)
-    }
-
     pub fn cells(&self) -> Vec<Cell> {
         let (h, v) = (0, 1);
         let mut out = Vec::new();
         for &size in &self.sizes {
-            // (the Shore is a two-start map: at 96 and 128 it would be the Standard ground under another name)
-            for &map in self
-                .maps
-                .iter()
-                .filter(|&&m| m != MapKind::Shore || size == 64)
-            {
+            for &map in &self.maps {
                 for &l in &self.levels {
                     for races in [[h, v], [v, h], [h, h], [v, v]] {
                         if !self.mirrors && races[0] == races[1] {
@@ -274,7 +255,7 @@ pub const WAVE_REACH: f64 = 8.0;
 /// Ticks between the samples of where units stand (deep water).
 pub const SAMPLE: u32 = 15;
 /// A unit lost within this many tiles of a gold mine's middle was lost at a field (a worker's reach and a little more:
-/// at 8 tiles it was most of the Shore's open ground).
+/// at 8 tiles much of the ground could count).
 pub const FIELD_NEAR: f64 = 4.0;
 
 /// What stands, by id: (id, seat, kind index, a building, finished, x, y).
@@ -296,38 +277,8 @@ pub struct GameRec {
     /// The mines on the map, and the ticks those that ran dry did, in order.
     pub mines: usize,
     pub mines_dry: Vec<u32>,
-    /// On a map with water: the route lengths (tiles) between the two starts' headquarters, for a walker and for an
-    /// amphibian (None: no way).
-    pub routes: Option<[Option<f64>; 2]>,
     /// Every attack wave of the game, both seats' (`waves::Watch`).
     pub waves: Vec<crate::waves::Wave>,
-}
-
-/// The length (tiles) of `foot`'s route from beside block `a` to beside block `b` (4x4 headquarters' tiles).
-fn route(w: &World, foot: Foot, a: (i32, i32), b: (i32, i32)) -> Option<f64> {
-    let m = &w.map;
-    let beside = |t: (i32, i32)| {
-        (-1..=4)
-            .flat_map(|d| {
-                [
-                    (t.0 - 1, t.1 + d),
-                    (t.0 + 4, t.1 + d),
-                    (t.0 + d, t.1 - 1),
-                    (t.0 + d, t.1 + 4),
-                ]
-            })
-            .find(|&(x, y)| m.passable(foot, x, y))
-    };
-    let (from, to) = (beside(a)?, beside(b)?);
-    let mut s = PathScratch::new(m.rock.len());
-    let p = astar(m, foot, &mut s, from.0, from.1, to.0, to.1)?;
-    let mut at = (from.0 as f64 * 32.0 + 16.0, from.1 as f64 * 32.0 + 16.0);
-    let mut len = 0.0;
-    for q in &p {
-        len += ((q.x - at.0).powi(2) + (q.y - at.1).powi(2)).sqrt();
-        at = (q.x, q.y);
-    }
-    (p.last().map(|q| m.tile_of(q.x, q.y)) == Some(to)).then_some(len / 32.0)
 }
 
 /// What a game's record watches between ticks, read-only: what stands (by id), and the paying buildings at 5:00.
@@ -570,7 +521,7 @@ impl Tracker {
 
 /// Play one game of `cell` from `seed` to its end, or to `cap_min` game minutes, recording as it goes. The world
 /// is only read between ticks: the record cannot change the game.
-pub fn play(cell: &Cell, seed: u32, cap_min: u32, field: ShoreField, tide: bool) -> GameRec {
+pub fn play(cell: &Cell, seed: u32, cap_min: u32, tide: bool) -> GameRec {
     let size = MapSize::square(cell.size);
     let mut w = World::with_size(
         seed,
@@ -580,9 +531,6 @@ pub fn play(cell: &Cell, seed: u32, cap_min: u32, field: ShoreField, tide: bool)
         0,
         &[cell.faction(0), cell.faction(1)],
     );
-    if field != ShoreField::BACK {
-        w.set_shore_field(field);
-    }
     if tide {
         w.set_tide(true);
     }
@@ -592,20 +540,6 @@ pub fn play(cell: &Cell, seed: u32, cap_min: u32, field: ShoreField, tide: bool)
     );
     assert!(w.set_ai_seats([true, true]), "two AI seats");
     let cap = cap_min * 60 * TPS;
-    let routes = (!w.map.basins.is_empty()).then(|| {
-        let walk = Foot {
-            class: Move::Walk,
-            water: w.water,
-        };
-        let amph = Foot {
-            class: Move::Amph,
-            water: w.water,
-        };
-        [
-            route(&w, walk, w.map.bases[0], w.map.bases[1]),
-            route(&w, amph, w.map.bases[0], w.map.bases[1]),
-        ]
-    });
     let mut track = Tracker::new(&w);
     let mut watch = crate::waves::Watch::default();
     let mut tick = 0;
@@ -628,7 +562,6 @@ pub fn play(cell: &Cell, seed: u32, cap_min: u32, field: ShoreField, tide: bool)
         seats: track.finish(&w),
         mines,
         mines_dry,
-        routes,
         waves: watch.finish(&w),
     }
 }
@@ -641,7 +574,6 @@ pub fn play_all(
     first: u32,
     seeds: u32,
     cap_min: u32,
-    field: ShoreField,
     tide: bool,
     threads: usize,
     progress: &(dyn Fn(usize, usize) + Sync),
@@ -657,7 +589,7 @@ pub fn play_all(
                 loop {
                     let k = next.fetch_add(1, Ordering::SeqCst);
                     let Some(&(c, seed)) = jobs.get(k) else { break };
-                    let rec = play(&cells[c], seed, cap_min, field, tide);
+                    let rec = play(&cells[c], seed, cap_min, tide);
                     *slots[k].lock().unwrap() = Some(rec);
                     progress(done.fetch_add(1, Ordering::SeqCst) + 1, jobs.len());
                 }
@@ -767,63 +699,5 @@ mod tests {
             1,
             "the starting workers are not counted"
         );
-    }
-}
-
-#[cfg(test)]
-mod shore_tests {
-    use super::*;
-
-    #[test]
-    fn the_shore_is_played_at_64_only_and_its_games_record_routes_waves_and_deep_water() {
-        let b = Batch {
-            sizes: vec![64, 96],
-            maps: vec![MapKind::Standard, MapKind::Shore],
-            levels: vec![1],
-            ladder: false,
-            seeds: 1,
-            seed_start: 1,
-            cap_min: 9,
-            shore_field: ShoreField::BACK,
-            tide: false,
-            mirrors: true,
-            cross: false,
-        };
-        let cells = b.cells();
-        assert!(
-            cells
-                .iter()
-                .filter(|c| c.map == MapKind::Shore)
-                .all(|c| c.size == 64),
-            "the Shore at 64x64 only"
-        );
-        assert_eq!(cells.iter().filter(|c| c.map == MapKind::Shore).count(), 4);
-        let shore = cells
-            .iter()
-            .find(|c| c.map == MapKind::Shore && c.races == [0, 1])
-            .unwrap();
-        let g = play(shore, 1, 9, ShoreField::BACK, false);
-        let r = g.routes.expect("a map with water: its routes");
-        assert!(
-            r[0].is_some() && r[1].is_some(),
-            "both peoples have a way: {r:?}"
-        );
-        assert!(
-            g.seats.iter().any(|s| s.waves[0] >= 1),
-            "an attack wave in nine minutes"
-        );
-        assert!(g.seats.iter().all(|s| s.waves[1] <= s.waves[0]));
-        assert!(
-            g.seats
-                .iter()
-                .all(|s| s.ground_samples[0] > 0 && s.ground_samples[1] <= s.ground_samples[0])
-        );
-        assert_ne!(
-            g.seats[0].south, g.seats[1].south,
-            "the two starts in different halves"
-        );
-        // (a map without water: no routes)
-        let standard = cells.iter().find(|c| c.map == MapKind::Standard).unwrap();
-        assert_eq!(play(standard, 1, 1, ShoreField::BACK, false).routes, None);
     }
 }

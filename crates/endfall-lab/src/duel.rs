@@ -263,7 +263,7 @@ mod tests {
     fn a_short_duel_stops_at_its_first_check_in_and_goes_on_once_answered() {
         let g = Duel {
             map: MapKind::Standard,
-            size: 64,
+            size: 96,
             races: [0, 1],
             vs_level: HARD,
             seed: 3,

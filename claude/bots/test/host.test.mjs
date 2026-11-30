@@ -97,16 +97,17 @@ test('--map selects a large map and terminal-tick commands replay in a fresh pro
 });
 
 test('the CLI refuses small maps before starting any games', t => {
-  for (const map of MAPS.filter(m => m.size === 64)) {
-    const name = map.name === 'Random' ? 'Random 64' : map.name;
+  // (every 64x64 map is gone, Nov 29: the old names are refused, before any game starts)
+  for (const name of ['Open Plains', 'Random 64']) {
     const run = batch(t,'--maps','Dust Quarter,' + name);
     assert.equal(run.status,1);
-    assert.match(run.stderr,/64x64 maps are disabled/);
+    assert.match(run.stderr,/64x64 maps are gone/);
     assert.equal(run.stdout,'');
   }
-  const run = batch(t,'--map','Open Plains');
+  const run = batch(t,'--map','Ashen Basin');
   assert.equal(run.status,1);
-  assert.match(run.stderr,/64x64 maps are disabled/);
+  assert.match(run.stderr,/Unknown bot map/);
+  assert.ok(MAPS.every(m => m.size >= 96), 'no small map is left to choose');
 });
 
 test('eight parallel batch games rotate by input index and close their pipes cleanly', t => {

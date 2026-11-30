@@ -22,12 +22,13 @@ async function open(query) {
 }
 
 test('a plan link plays the AI seat with the plan on Hard; watch plays it against Hard; a bad code is the plain menu', async () => {
-  const g = await open('?plan=1.m20.w14.o5m&seed=7');
+  const g = await open('?plan=1.m20.w14.o5m&seed=7&map=13');
   try {
     const { page } = g;
     assert.ok(await page.locator('#menuSolo').isVisible(), 'the single-player page');
     assert.equal(await page.locator('#soloNote').textContent(), "CLAUDE'S PLAN · the AI plays it");
-    assert.equal(await page.evaluate(() => location.search), '', 'the plan and its game seed leave the address');
+    assert.equal(await page.locator('#mapSel').inputValue(), '4', 'a retired map keeps the plan on Dust Quarter');
+    assert.equal(await page.evaluate(() => location.search), '?map=13', 'the plan and its game seed leave the address');
     await page.locator('#btnStart').click();
     await page.waitForFunction(() => endfall.G.units.length > 0);
     assert.equal(await page.evaluate(() => endfall.engine.planCode(1)), '1.w14.o5m.m20', 'the AI seat plays the plan');

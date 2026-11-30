@@ -247,12 +247,12 @@ mod tests {
                 let mut coin = || (u() < 0.5) as u8 as f64 - (u() < 0.5) as u8 as f64;
                 let coins = [coin(), coin(), coin()];
                 let seating = (u() * 4.0) as usize;
-                let shore = (u() < 0.5) as u8 as f64;
+                let map_indicator = (u() < 0.5) as u8 as f64;
                 let mut row = vec![1.0];
                 row.extend(cont);
                 row.extend(coins);
                 row.extend((1..4).map(|k| (seating == k) as u8 as f64));
-                row.push(shore);
+                row.push(map_indicator);
                 // (real effects on two columns; the placebo, column 5, has none)
                 let p = predict(
                     &[0.1, 0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],

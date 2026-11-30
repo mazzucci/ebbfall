@@ -8,20 +8,20 @@ game's own tables. Nothing here changes the game: the sim is only stepped and re
 
 ```sh
 npm run lab -- report            # the default batch: a Markdown summary, and target/lab/report-<commit>.json
-npm run lab -- report --quick    # a small batch (64x64, Medium and Hard, 3 seeds): 50 s on 4 cores
+npm run lab -- report --quick    # a small batch (96x96, Medium and Hard, 3 seeds)
 npm run lab -- report --seeds 30 --seed-start 101   # 30 fresh seeds (101 to 130): a confirming batch
 npm run lab -- compare A.json B.json   # seed for seed when both played the same seeds (paired), else unpaired
 npm run lab -- sheet             # the formula sheet, and target/lab/sheet-<commit>.csv
 npm run lab -- plans             # 2,000 games with random AI plans: which settings win (about 100 min on 4 cores)
 npm run lab -- plans --plant     # the planted control: 1,000 games with a +10% income coin, and a direct check
-npm run lab -- plans --maps Shore --first-max 12:00   # first waves drawn up to 12:00: where later stops winning
+npm run lab -- plans --maps Standard --first-max 12:00   # first waves drawn up to 12:00: where later stops winning
 npm run lab -- bets              # three plans a side (rush, defense, tech) against each other: the 3x3 by side,
                                  # and the owner's opening (expand wide and mass) against each (--no-expand: not)
 npm run lab -- owner             # the owner's opening (a frozen scripted Expedition) against the Kingdom's AI at
                                  # Easy, Medium and Hard, defended and undefended (96x96, 12 seeds, both starts)
 npm run lab -- tiers             # attack now or invest further: a committer per layer against a teching opponent
 npm run lab -- tiers --steady    # the same against Medium itself teching (--greedy: the greedy human)
-npm run lab -- turtle            # a Medium seat that never attacks against Medium on the Shore (200 games, ~15 min)
+npm run lab -- turtle            # a Medium seat that never attacks against Medium on Standard (200 games)
 npm run lab -- trace --size 96 --races Kingdom,Expedition --levels Medium --seed 3   # one game, traced
 npm run lab -- summary --races Kingdom,Expedition --levels Medium --seed 3   # one game's summary JSON (96x96, 15 min)
 npm run lab -- duel --plan 1.w14.f9m.m24 --seed 7 --out s.json   # play against Claude: a plan code on Hard vs Hard
@@ -31,8 +31,7 @@ npm run lab -- plan-gate --seeds 30   # plain Hard against Hard with an empty pl
 
 ### `report`
 
-The default batch (Stelian, Nov 13: the main rows), on two-player 96x96 and 128x128 Standard maps (64x64 is gone from the
-menus):
+The default batch (Stelian, Nov 13: the main rows), on two-player 96x96 and 128x128 Standard maps:
 
 - Easy and Medium each against itself, in four matchups: Kingdom vs Expedition, Expedition vs Kingdom, and the two
   mirrors;
@@ -51,11 +50,11 @@ screen also compares with a 30-seed baseline from seed 1, on the seeds both play
 
 | Flag | What it does |
 | --- | --- |
-| `--quick` | a small batch (64x64, Medium and Hard and the ladder between them, 3 seeds) |
+| `--quick` | a small batch (96x96, Medium and Hard and the ladder between them, 3 seeds) |
 | `--seeds N` | N seeds in every cell (1 to N) |
 | `--seed-start S` | the first seed (1): `--seeds 30 --seed-start 101` plays seeds 101 to 130, fresh for a confirming batch; the JSON's batch says it (`seed_start`) only when not 1 |
 | `--cap MIN` | the timeout, in game minutes |
-| `--sizes 96,128` | map sizes (64, 72, 80, 96 or 128) |
+| `--sizes 96,128` | map sizes (96 or 128) |
 | `--maps OpenPlains,Labyrinth` | other map kinds, added to Standard |
 | `--levels Easy,Medium,Hard,Hard3` | the levels played ("Brutal" reads as Hard3) |
 | `--ladder` | each level against the one below it too, each race a mirror, the higher level in either seat |
@@ -97,7 +96,7 @@ And with many checks, some WARN by chance: a 95% interval misses the truth one t
 batch's 8 mirror checks a stray WARN can come. A WARN that repeats with `--seeds 30` is worth a look.
 
 The key figures block is the Balance reports database's fields (Notion), one per line, ready to copy. "More
-Markets/turbines at 5:00 won" is the snowball check: of the decided games (every map but the Shore) whose seats held
+Markets/turbines at 5:00 won" is the snowball check: of the decided games (all maps) whose seats held
 different numbers of finished buildings that pay by themselves at 5:00 (the Kingdom's Markets, the Expedition's Wind
 turbines: `World::payers`), the share the seat with more won. Each cell's table gives their mean per seat at 5:00 too.
 
@@ -128,7 +127,7 @@ target (the PM, Nov 13): one production building kept busy or a second one built
 
 ### The Kingdom by game length, and the top tier
 
-**By game length:** the Kingdom's win rate against the Expedition (both seat orders, every map but the Shore, timeouts
+**By game length:** the Kingdom's win rate against the Expedition (both seat orders, all maps, timeouts
 left out) in three bins of the game's length: under 10 minutes, 10 to 15, over 15; per level and size, and per level
 pooled over the sizes, each with its 95% interval and its games. The design target is the Kingdom ahead in short games
 (about 55–65%) and the Expedition in long ones. Two target checks per level follow it: "the Kingdom ahead in games under
@@ -141,38 +140,6 @@ tech building finished (the Blacksmith, the Stables and the Workshop; the Lab, t
 seats that got there, how many of all beside it. The target is the first top-tier unit at about 8–10 min. Each seat's
 record holds the tick of its first unit trained of each kind (`first_unit_tick`) and its first building finished of
 each kind (`first_bldg_tick`).
-
-### The Shore map (`--maps Shore`)
-
-The Shore map is a two-start 64x64 map with water, so the lab plays it at 64x64 only. With `--maps Shore` the
-report adds a section of its own:
-
-- **Each people's win rate from each half of the map** (south or north start), the Kingdom against the Expedition, at
-  each level and pooled, with 95% intervals.
-- **The AI's attack waves**, per people and level: how many it launched and the share that reached the other side.
-  A wave is counted when a seat's AI sends one out, and it reached when one of its units came within 8 tiles of an
-  enemy building (`World::ai_wave_of`, read every 15 ticks).
-- **The Expedition's time in deep water:** the share of its ground units' samples there. A rise with timeouts would
-  name a stall at sea.
-- **Routes per seed:** the lengths of a walker's and an amphibian's way between the two starts' headquarters.
-- **Income and losses at fields**, per people and level (the Kingdom against the Expedition, both seat orders): gold
-  mined a minute of play (timeouts too), workers lost a minute, and workers and other units lost at a field a game
-  (within 4 tiles of a gold mine's middle, where the unit stood the tick before it was gone; a mine run dry still
-  counts).
-- **The gate** of the Shore map's PRD, one row per check: first fight, results and timeouts, game length, each people
-  from either half at Medium, waves that reached, mirrors.
-
-`npm run lab -- report --sizes 64 --maps Shore --seeds 30` is the Shore report kept for the gate, with the Standard
-64x64 cells beside it as the control.
-
-**Exposed income** (`--shore-field back|channel|channel-far`; PRD: the tide on the Shore map, R8): where the reef
-basins' main field lies. `back` is every game's map, to the basin's headquarters' flank; `channel` turns it to the
-channel's side, facing the cove (40 degrees off the channel, the same 6.5 tiles out); `channel-far` carries that field
-7 tiles further out, past the reef ring. That is not distance alone: in about a third of seeds the far field lies
-within 6 tiles of the facing cove's farthest expansion, and in a few seeds the generator's rock settles differently.
-Read `channel` against `back` first. A report with the
-field moved names it in its batch (`shore_field`), so `compare` against the plain Shore report says the batches
-differ; the Standard cells are the same games in both.
 
 ### `compare`
 
@@ -247,7 +214,7 @@ three settings drawn uniformly: the workers it aims for (`harv`, 8 to 20), its f
 The plans come from the lab's own seeded RNG (`--seed`), never the world's, and reach the AI through
 `World::set_ai_plans` (the sim reads every AI number through `World::tuning`). The menus' AI is untouched.
 
-The batch plays 64x64 Standard and Shore (`--maps`), each in four seatings: the Kingdom against the Expedition both
+The batch plays 96x96 Standard and OpenPlains (`--maps`), each in four seatings: the Kingdom against the Expedition both
 ways, and both mirrors. Game *i* takes the map *i* mod the maps, then the seating, then a map seed, and two fresh
 plans. Flags:
 `--games N` (2,000; 1,000 with `--plant`), `--maps`, `--seed S` (1), `--plant`, `--check N` (200: the direct check's
@@ -288,11 +255,8 @@ none; what it destroyed is the enemy's units and buildings standing at its launc
 losses elsewhere in that time count too: early in a game there are few). It answers why later first waves win:
 bigger at launch, better trades, or both.
 
-**`--tide`** (here and on `report`) plays the same batch with the tide on (`World::set_tide`: the water level's cycle on
-maps with water). Run every tide batch beside the same batch without it: the difference is the tide's. Until the AI knows the
-tide (the tide's third PR), it plays as if the water stood still: a worker sent ashore at the warning is left idle, and
-the AI's economy sends idle workers back to a field, flats or not, so they can be swept every cycle. Read `--tide`
-numbers before that PR as the tide's effect on an AI that ignores it.
+**`--tide`** enables the simulation's tide cycle in `plans` and `report`. All playable maps are dry.
+The water and tide gameplay tests exercise flooding, movement and retreat on hand-built wet terrain.
 
 **Predictions first.** Before a run, write down which way each setting should move the win rate, and in short or long
 games (the PRD's section 7). Copy the report's results next to them: matched, missed, or unclear (interval too wide).
@@ -327,7 +291,7 @@ moved (`bets.rs`, set per seat through `World::set_ai_plans`, lab only):
   two Guards, a Cannon per three, an Android per Sellsword), one barracks to start, its first wave at 9:00.
 
 Every ordered pair of two different plans in each people's mirror (six) and every pair across the peoples in either
-seating (eighteen), map seeds 1 to `--seeds` (20) on `--size` (64) Standard maps, a `--cap` (30 min) after which a game
+seating (eighteen), map seeds 1 to `--seeds` (20) on `--size` (96) Standard maps, a `--cap` (30 min) after which a game
 is a timeout. The report gives, per people's mirror and across the peoples, the 3x3 of the row plan's wins against the
 column plan (both seatings pooled, timeouts apart, with 95% intervals), the same in games over 15 minutes, the median
 lengths, and the target checks: in each mirror, rush beats tech, defense beats rush and tech beats defense in games
@@ -373,7 +337,7 @@ Its idle Bots mine at the finished base's mine with the fewest; five move over w
 gathers 6 tiles from a base toward the foe (defended: the expansion once it stands; undefended: the main), answers an
 armed foe within 10 tiles of a building it guards (defended: all; undefended: those nearer its main than an
 expansion), and **pushes** at 20 fighters at home (or at 12:00 with 10) on the foe's nearest building, then sends each
-12 more. Its one shortcut: it knows where the foe's buildings are (a person knows the foe's start on a two-start map).
+12 more. The script knows where the foe's buildings are.
 
 `npm run lab -- owner` plays it against the Kingdom's AI at each level (`--levels`, Easy, Medium and Hard), defended
 and undefended, map seeds 1 to `--seeds` (12) from both starts (the other start: the report's other seating), on
@@ -408,15 +372,14 @@ layers: no dominant layer (over 65%) and no dead one (under 20%).
 
 A Medium AI seat that never attacks (Medium's tuning with `first` = never, so no wave launches, and no raids, since
 Medium's flyers otherwise hunt the enemy's workers whatever the waves; it still builds, defends and expands) against
-plain Medium, for the tide's gate (PRD: the tide on the Shore map, R8: a turtling bot must lose
-over 70%). Every pairing of the peoples, the turtle in either seat, map seeds 1 to `--seeds` in every cell: 8 cells a
+plain Medium, with a target loss rate above 70%. Every pairing of the peoples, the turtle in either seat, map seeds 1 to `--seeds` in every cell: 8 cells a
 map. A timeout counts as not lost. The report gives the turtle's loss rate with its 95% interval per pairing and seat,
 per pairing, per map and in all, with its wins, the timeouts and the median length of a game it lost. Flags:
-`--seeds N` (25), `--maps` (Shore), `--size 64|96|128` (the maps' size; the Shore is 64x64 only), `--raids` (the
+`--seeds N` (25), `--maps` (Standard), `--size 96|128`, `--raids` (the
 turtle keeps Medium's raids: `first` = never alone, the PRD's letter), `--weak` (the weak turtle: Easy's economy on one
 base, the newcomer), `--attacker-level` (the attacker's level, played in the style it draws; Medium by default),
 `--attacker-style Timing` (the attacker made to play that style: the newcomer check per Easy style), `--cap MIN` (30),
-`--threads N`, `--out FILE`. A turtle that does not lose before the tide is Medium's weakness, not the tide's. "The
+`--threads N`, `--out FILE`. "The
 first hit" gives, of each game, when the attacker's first wave arrived, how many games were hit before 8:00, and that
 wave's units (median, most): with `--weak --attacker-level Easy --maps Standard` (and `--size 96`) it is when, and with
 how many, a passive newcomer first meets Easy (since Nov 13: no sooner than 7:45, and four units at most).
@@ -428,5 +391,5 @@ and units by kind, its AI's wave state (`World::ai_trace`: the wave's count, whe
 stands, its last wave, since when the next is ready, the enemy army it expects and when it saw it, its reserve, guards
 and raiders, the enemy siege it saw) and its buildings by kind, then how it ended and each seat's style and leaning unit. For telling a stall (armies idle at
 home, a wave stuck, an AI that stops building or attacking) from a grind (waves trading, both rebuilding). Flags:
-`--size` (64), `--map` (Standard), `--races` (one per seat, by name or key: four for four seats), `--levels` (one, or
+`--size` (96), `--map` (Standard), `--races` (one per seat, by name or key: four for four seats), `--levels` (one, or
 one per seat), `--teams 0,0,1,1`, `--seed`, `--side` (the seats' turn on the map, 0), `--cap` (30 min), `--every`.

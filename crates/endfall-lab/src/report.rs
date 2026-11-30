@@ -114,25 +114,12 @@ impl Check {
     }
 }
 
-/// A row of the Shore map's gate: its check, its target, what the report measured, and whether it met it.
-pub struct GateRow {
-    pub name: &'static str,
-    pub target: String,
-    pub measured: String,
-    pub pass: bool,
-}
-
 pub struct Report {
     pub commit: String,
     pub batch: Batch,
     pub band: (f64, f64),
     pub cells: Vec<Cell>,
     pub games: Vec<Vec<GameRec>>,
-}
-
-/// A cell of the maps the classic checks are about: every kind but the Shore (whose checks are its gate's, apart).
-fn classic(c: &Cell) -> bool {
-    c.map != endfall_sim::map::MapKind::Shore
 }
 
 impl Report {
@@ -153,10 +140,7 @@ impl Report {
             n: 0,
         };
         for (c, g) in self.level_cells(|c| {
-            classic(c)
-                && c.kind == Kind::Level
-                && !c.mirror()
-                && level.is_none_or(|l| c.levels[0] == l)
+            c.kind == Kind::Level && !c.mirror() && level.is_none_or(|l| c.levels[0] == l)
         }) {
             let x = cell_rate(c, g);
             r.k += x.k;
@@ -172,11 +156,7 @@ impl Report {
             n: 0,
         };
         for (c, g) in self.level_cells(|c| {
-            classic(c)
-                && c.kind == Kind::Level
-                && !c.mirror()
-                && c.levels[0] == level
-                && c.size == size
+            c.kind == Kind::Level && !c.mirror() && c.levels[0] == level && c.size == size
         }) {
             let x = cell_rate(c, g);
             r.k += x.k;
@@ -191,9 +171,9 @@ impl Report {
             k: 0,
             n: 0,
         };
-        for (c, g) in self.level_cells(|c| {
-            classic(c) && c.kind == Kind::Ladder && c.levels[0].max(c.levels[1]) == level
-        }) {
+        for (c, g) in
+            self.level_cells(|c| c.kind == Kind::Ladder && c.levels[0].max(c.levels[1]) == level)
+        {
             let x = cell_rate(c, g);
             r.k += x.k;
             r.n += x.n;
@@ -204,7 +184,7 @@ impl Report {
         let mut l: Vec<usize> = self
             .cells
             .iter()
-            .filter(|c| classic(c) && c.kind == Kind::Ladder)
+            .filter(|c| c.kind == Kind::Ladder)
             .map(|c| c.levels[0].max(c.levels[1]))
             .collect();
         l.sort_unstable();
@@ -216,10 +196,7 @@ impl Report {
     fn level_length(&self, level: usize, size: Option<i32>) -> (Option<f64>, usize, usize) {
         let cells = || {
             self.level_cells(move |c| {
-                classic(c)
-                    && c.kind == Kind::Level
-                    && c.levels[0] == level
-                    && size.is_none_or(|s| c.size == s)
+                c.kind == Kind::Level && c.levels[0] == level && size.is_none_or(|s| c.size == s)
             })
         };
         let all: Vec<f64> = cells().flat_map(|(_, g)| lengths(g)).collect();
@@ -271,12 +248,12 @@ impl Report {
         l.dedup();
         l
     }
-    /// Of the decided games (every map but the Shore) whose seats held different numbers of paying buildings
+    /// Of the decided games (all maps) whose seats held different numbers of paying buildings
     /// (Markets, Wind turbines: `World::payers`) at 5:00, those the seat with more won (PRD: the conversion, the
     /// snowball check: +10% income won about 75% of such games).
     pub fn payers_rate(&self) -> Rate {
         let (mut k, mut n) = (0, 0);
-        for (_, games) in self.level_cells(classic) {
+        for (_, games) in self.level_cells(|_| true) {
             for g in games {
                 if let (Some(w), Some(p)) = (g.winner, g.payers_at_5)
                     && p[0] != p[1]
@@ -294,7 +271,7 @@ impl Report {
     }
     fn timeouts(&self) -> (usize, usize) {
         let all: Vec<&GameRec> = self
-            .level_cells(classic)
+            .level_cells(|_| true)
             .flat_map(|(_, g)| g.iter())
             .collect();
         (all.iter().filter(|g| g.winner.is_none()).count(), all.len())
@@ -310,8 +287,7 @@ impl Report {
             n: 0,
         });
         for (c, games) in self.level_cells(|c| {
-            classic(c)
-                && c.kind == Kind::Level
+            c.kind == Kind::Level
                 && !c.mirror()
                 && level.is_none_or(|l| c.levels[0] == l)
                 && size.is_none_or(|s| c.size == s)
@@ -416,7 +392,7 @@ impl Report {
                 });
             }
         }
-        for (c, g) in self.level_cells(|c| classic(c) && c.kind == Kind::Level && c.mirror()) {
+        for (c, g) in self.level_cells(|c| c.kind == Kind::Level && c.mirror()) {
             let r = cell_rate(c, g);
             out.push(Check {
                 name: format!("mirror {}", c.id()),
@@ -460,14 +436,6 @@ impl Report {
         });
         // The AI styles' parity (styles.rs).
         out.extend(self.style_checks());
-        // The Shore map's gate (when the report played it), so `compare` follows it too.
-        for g in self.shore_gate() {
-            out.push(Check {
-                name: format!("Shore gate: {}", g.name),
-                pass: g.pass,
-                detail: format!("{} ({} wanted)", g.measured, g.target),
-            });
-        }
         out
     }
 
@@ -475,7 +443,7 @@ impl Report {
     pub fn key_figures(&self, checks: &[Check]) -> Vec<(&'static str, String)> {
         let hv = self.kingdom_vs_expedition(None);
         let dev = self
-            .level_cells(|c| classic(c) && c.kind == Kind::Level && c.mirror())
+            .level_cells(|c| c.kind == Kind::Level && c.mirror())
             .map(|(c, g)| cell_rate(c, g))
             .filter(|r| r.n > 0)
             .map(|r| (r.p() - 0.5).abs() * 100.0)
@@ -556,11 +524,6 @@ impl Report {
         } else {
             batch.with("seed_start", b.seed_start)
         };
-        // (only when moved: a report of every game's map keeps its batch as it was)
-        let batch = match b.moved_shore_field() {
-            None => batch,
-            Some(f) => batch.with("shore_field", shore_field_name(f)),
-        };
         // (only with the tide: a report without it keeps its batch as it was)
         let batch = if b.tide {
             batch.with("tide", true)
@@ -591,7 +554,6 @@ impl Report {
             .with("length_band_min", vec![self.band.0, self.band.1])
             .with("key", key)
             .with("checks", checks.iter().map(Check::json).collect::<Vec<_>>())
-            .with("shore_income", self.shore_income_json())
             .with("payers_at_5", self.payers_rate().json())
             .with("length_bins", self.length_bins_json())
             .with("top_tier", self.top_tier_json())
@@ -724,7 +686,6 @@ impl Report {
         s += &self.top_tier_markdown();
         s += &crate::human::markdown(&self.human_rows());
         s += &self.waves_markdown();
-        s += &self.shore_markdown();
         s
     }
 
@@ -761,7 +722,7 @@ impl Report {
             return String::new();
         }
         let mut s = String::from(
-            "\n## The Kingdom by game length\n\nThe Kingdom's win rate against the Expedition by how long the game ran (both seat orders, every map but the Shore; timeouts left out), with its 95% interval and the games in the bin. The design target: the Kingdom ahead in short games (55–65%), the Expedition in long ones.\n\n| Level | Size |",
+            "\n## The Kingdom by game length\n\nThe Kingdom's win rate against the Expedition by how long the game ran (both seat orders, all maps; timeouts left out), with its 95% interval and the games in the bin. The design target: the Kingdom ahead in short games (55–65%), the Expedition in long ones.\n\n| Level | Size |",
         );
         for (name, _, _) in LENGTH_BINS {
             let _ = write!(s, " {name} |");
@@ -815,9 +776,9 @@ impl Report {
         let t = &TOP_TIER[race];
         let cols = 1 + t.bldgs.len();
         let (mut seats, mut out) = (0, vec![Vec::new(); cols]);
-        for (c, games) in self.level_cells(|c| {
-            classic(c) && c.kind == Kind::Level && c.levels[0] == level && c.size == size
-        }) {
+        for (c, games) in
+            self.level_cells(|c| c.kind == Kind::Level && c.levels[0] == level && c.size == size)
+        {
             for g in games {
                 for (si, rec) in g.seats.iter().enumerate() {
                     if c.races[si] != race {
@@ -901,7 +862,7 @@ impl Report {
             return String::new();
         }
         let mut s = String::from(
-            "\n## The top tier\n\nWhen each people's top tier came, each level against itself (every map but the Shore): the median time of its first top-tier unit and of its first of each building finished, over the seats that got there (how many of all, beside it). The target: the first top-tier unit at about 8–10 min.\n",
+            "\n## The top tier\n\nWhen each people's top tier came, each level against itself (all maps): the median time of its first top-tier unit and of its first of each building finished, over the seats that got there (how many of all, beside it). The target: the first top-tier unit at about 8–10 min.\n",
         );
         for (race, f) in FACTIONS.iter().enumerate().take(TOP_TIER.len()) {
             let heads = Self::top_tier_heads(race);
@@ -1142,451 +1103,12 @@ fn game_json(g: &GameRec) -> Json {
         .with("mines", g.mines)
         .with("mines_dry_ticks", g.mines_dry.clone())
         .with(
-            "routes",
-            g.routes.map(|r| vec![Json::from(r[0]), Json::from(r[1])]),
-        )
-        .with(
             "waves",
             g.waves
                 .iter()
                 .map(crate::waves::Wave::json)
                 .collect::<Vec<_>>(),
         )
-}
-
-/// The Shore map's part of the report (the gate of the PRD "Stage 1a, the Shore map"): each people's win rate from
-/// each half of the map, the AI's waves (launched, and reaching the other side), the Expedition's ground units' time in
-/// deep water, the routes between the starts, and the gate's rows.
-impl Report {
-    fn shore_cells(&self) -> impl Iterator<Item = (&Cell, &Vec<GameRec>)> {
-        self.level_cells(|c| c.map == endfall_sim::map::MapKind::Shore)
-    }
-
-    /// Each people's income and losses at fields in the Kingdom-vs-Expedition Shore games at `level` (None: every
-    /// level), per minute of play (timeouts too): [gold a minute, workers lost a minute, workers lost at a field a
-    /// game, other units lost at a field a game], and the games. Indexed by race.
-    fn shore_income(&self, level: Option<usize>) -> [([f64; 4], usize); 2] {
-        let mut sum = [[0f64; 4]; 2];
-        let (mut minutes, mut games) = (0.0, 0usize);
-        for (c, gs) in self.shore_cells().filter(|(c, _)| {
-            c.kind == Kind::Level && !c.mirror() && level.is_none_or(|l| c.levels[0] == l)
-        }) {
-            for g in gs {
-                minutes += g.end_tick as f64 / (60.0 * TPS as f64);
-                games += 1;
-                for seat in 0..2 {
-                    let (r, s) = (c.races[seat], &g.seats[seat]);
-                    let workers: u32 = s
-                        .units_lost
-                        .iter()
-                        .enumerate()
-                        .filter(|(k, _)| UNIT_KINDS[*k].def().worker)
-                        .map(|(_, n)| n)
-                        .sum();
-                    sum[r][0] += s.mined[0] as f64;
-                    sum[r][1] += workers as f64;
-                    sum[r][2] += s.lost_near_field[0] as f64;
-                    sum[r][3] += s.lost_near_field[1] as f64;
-                }
-            }
-        }
-        let per = |v: [f64; 4]| {
-            let m = minutes.max(f64::MIN_POSITIVE);
-            let n = games.max(1) as f64;
-            [v[0] / m, v[1] / m, v[2] / n, v[3] / n]
-        };
-        [(per(sum[0]), games), (per(sum[1]), games)]
-    }
-
-    fn shore_income_json(&self) -> Option<Json> {
-        self.shore_cells().next()?;
-        let levels: Vec<Option<usize>> = self
-            .batch
-            .levels
-            .iter()
-            .map(|&l| Some(l))
-            .chain([None])
-            .collect();
-        let rows: Vec<Json> = levels
-            .iter()
-            .flat_map(|&l| {
-                self.shore_income(l)
-                    .into_iter()
-                    .enumerate()
-                    .map(move |(r, (v, n))| {
-                        Json::obj()
-                            .with("level", l.map_or("all", |l| LEVELS[l]))
-                            .with("race", FACTIONS[r].name)
-                            .with("games", n)
-                            .with("gold_per_min", v[0])
-                            .with("workers_lost_per_min", v[1])
-                            .with("workers_lost_at_fields_per_game", v[2])
-                            .with("others_lost_at_fields_per_game", v[3])
-                    })
-            })
-            .collect();
-        Some(Json::from(rows))
-    }
-
-    /// The Kingdom-vs-Expedition Shore games at `level` (None: every level): (race, south) -> wins of decided.
-    fn shore_halves(&self, level: Option<usize>) -> Vec<(usize, bool, Rate)> {
-        let mut out = Vec::new();
-        for (race, faction) in FACTIONS.iter().enumerate() {
-            for south in [true, false] {
-                let mut r = Rate {
-                    of: format!(
-                        "{} from the {}",
-                        faction.name,
-                        if south { "south" } else { "north" }
-                    ),
-                    k: 0,
-                    n: 0,
-                };
-                for (c, games) in self.shore_cells().filter(|(c, _)| {
-                    c.kind == Kind::Level && !c.mirror() && level.is_none_or(|l| c.levels[0] == l)
-                }) {
-                    for g in games {
-                        let Some(win) = g.winner else { continue };
-                        for seat in 0..2 {
-                            if c.races[seat] == race && g.seats[seat].south == south {
-                                r.n += 1;
-                                r.k += (win == seat) as usize;
-                            }
-                        }
-                    }
-                }
-                out.push((race, south, r));
-            }
-        }
-        out
-    }
-
-    fn shore_markdown(&self) -> String {
-        let mut s = String::new();
-        if self.shore_cells().next().is_none() {
-            return s;
-        }
-        let _ = writeln!(s, "\n## The Shore map\n");
-        // Each people from each half, at each level and pooled.
-        let _ = writeln!(
-            s,
-            "Each people's win rate from each half of the map (the Kingdom against the Expedition, both seat orders):\n"
-        );
-        let _ = writeln!(
-            s,
-            "| Level | Kingdom from the south | Kingdom from the north | Expedition from the south | Expedition from the north |"
-        );
-        let _ = writeln!(s, "| --- | --- | --- | --- | --- |");
-        let levels: Vec<Option<usize>> = self
-            .batch
-            .levels
-            .iter()
-            .map(|&l| Some(l))
-            .chain([None])
-            .collect();
-        for l in levels {
-            let h = self.shore_halves(l);
-            let _ = writeln!(
-                s,
-                "| {} | {} |",
-                l.map_or("all", |l| LEVELS[l]),
-                h.iter()
-                    .map(|(_, _, r)| r.show())
-                    .collect::<Vec<_>>()
-                    .join(" | ")
-            );
-        }
-        // Income and losses at fields.
-        let _ = writeln!(
-            s,
-            "\nEach people's income and its losses at fields (the Kingdom against the Expedition, both seat orders; per minute of play, timeouts too; at a field: within {} tiles of a gold mine):\n",
-            crate::batch::FIELD_NEAR
-        );
-        let _ = writeln!(
-            s,
-            "| Level | People | Gold a minute | Workers lost a minute | Workers lost at a field, a game | Others lost at a field, a game |"
-        );
-        let _ = writeln!(s, "| --- | --- | --- | --- | --- | --- |");
-        for l in self.batch.levels.iter().map(|&l| Some(l)).chain([None]) {
-            for (r, (v, _)) in self.shore_income(l).into_iter().enumerate() {
-                let _ = writeln!(
-                    s,
-                    "| {} | {} | {:.0} | {:.2} | {:.1} | {:.1} |",
-                    l.map_or("all", |l| LEVELS[l]),
-                    FACTIONS[r].name,
-                    v[0],
-                    v[1],
-                    v[2],
-                    v[3]
-                );
-            }
-        }
-        // Waves.
-        let _ = writeln!(
-            s,
-            "\nThe AI's attack waves, each level against itself (a wave reached when one of its units came within 8 tiles of an enemy building):\n"
-        );
-        let _ = writeln!(
-            s,
-            "| Level | Kingdom waves | reached | Expedition waves | reached |"
-        );
-        let _ = writeln!(s, "| --- | --- | --- | --- | --- |");
-        let pct = |a: u32, b: u32| {
-            if b == 0 {
-                "—".to_string()
-            } else {
-                format!("{:.0}%", 100.0 * a as f64 / b as f64)
-            }
-        };
-        for &l in &self.batch.levels {
-            let w = self.shore_waves(l);
-            let _ = writeln!(
-                s,
-                "| {} | {} | {} | {} | {} |",
-                LEVELS[l],
-                w[0][0],
-                pct(w[0][1], w[0][0]),
-                w[1][0],
-                pct(w[1][1], w[1][0])
-            );
-        }
-        if let Some(d) = self.shore_deep() {
-            let _ = writeln!(
-                s,
-                "\nThe Expedition army (workers left out) spent {:.1}% of its time in deep water.",
-                d * 100.0
-            );
-        }
-        // Routes per seed (the Kingdom against the Expedition, between the two starts' headquarters; the map is
-        // point-symmetric, so the other seat order's routes are the same).
-        let _ = writeln!(
-            s,
-            "\nRoutes between the two starts, per seed (tiles; walkers cannot cross deep water):\n"
-        );
-        let _ = writeln!(s, "| Seed | Walk | Amph |");
-        let _ = writeln!(s, "| --- | --- | --- |");
-        if let Some((_, games)) = self.shore_level_cells().find(|(c, _)| c.races == [0, 1]) {
-            for g in games {
-                let r = g.routes.unwrap_or([None, None]);
-                let f = |v: Option<f64>| v.map_or("no way".into(), |v| format!("{v:.0}"));
-                let _ = writeln!(s, "| {} | {} | {} |", g.seed, f(r[0]), f(r[1]));
-            }
-        }
-        // The gate.
-        let _ = writeln!(
-            s,
-            "\n### The gate (PRD, the Shore map, section 5; each level against itself)\n"
-        );
-        let _ = writeln!(s, "| Check | Target | Measured | |");
-        let _ = writeln!(s, "| --- | --- | --- | --- |");
-        for g in self.shore_gate() {
-            let _ = writeln!(
-                s,
-                "| {} | {} | {} | {} |",
-                g.name,
-                g.target,
-                g.measured,
-                if g.pass { "PASS" } else { "WARN" }
-            );
-        }
-        s
-    }
-
-    /// The Shore's cells of each level against itself (the gate's games: the ladder's are unequal sides).
-    fn shore_level_cells(&self) -> impl Iterator<Item = (&Cell, &Vec<GameRec>)> {
-        self.shore_cells().filter(|(c, _)| c.kind == Kind::Level)
-    }
-
-    /// Waves at `level` by people: [[launched, reached]; races].
-    fn shore_waves(&self, level: usize) -> [[u32; 2]; 2] {
-        let mut w = [[0u32; 2]; 2];
-        for (c, games) in self
-            .shore_level_cells()
-            .filter(|(c, _)| c.levels[0] == level)
-        {
-            for g in games {
-                for seat in 0..2 {
-                    for (k, n) in g.seats[seat].waves.iter().enumerate() {
-                        w[c.races[seat]][k] += n;
-                    }
-                }
-            }
-        }
-        w
-    }
-
-    /// The Expedition army's share of its ground samples in deep water.
-    fn shore_deep(&self) -> Option<f64> {
-        let mut deep = [0u64; 2];
-        for (c, games) in self.shore_level_cells() {
-            for g in games {
-                for seat in 0..2 {
-                    if c.races[seat] == 1 {
-                        deep[0] += g.seats[seat].ground_samples[0] as u64;
-                        deep[1] += g.seats[seat].ground_samples[1] as u64;
-                    }
-                }
-            }
-        }
-        (deep[0] > 0).then(|| deep[1] as f64 / deep[0] as f64)
-    }
-
-    /// The gate's rows (none without Shore cells): each with its target, what was measured, and PASS or WARN.
-    pub fn shore_gate(&self) -> Vec<GateRow> {
-        let mut out = Vec::new();
-        if self.shore_level_cells().next().is_none() {
-            return out;
-        }
-        let all: Vec<&GameRec> = self
-            .shore_level_cells()
-            .flat_map(|(_, g)| g.iter())
-            .collect();
-        let decided = all.iter().filter(|g| g.winner.is_some()).count();
-        // (a game with no attack at all counts its first fight at its end)
-        let fa: Vec<f64> = all
-            .iter()
-            .map(|g| secs(g.first_attack.unwrap_or(g.end_tick)))
-            .collect();
-        let first = median(&fa).unwrap_or(f64::NAN);
-        out.push(GateRow {
-            name: "Median time to the first fight",
-            target: "under 4 minutes".into(),
-            measured: mmss(first),
-            pass: first < 240.0,
-        });
-        let worst = self
-            .shore_level_cells()
-            .map(|(c, g)| {
-                (
-                    g.iter().filter(|g| g.winner.is_none()).count() as f64 / g.len().max(1) as f64,
-                    c.id(),
-                )
-            })
-            .fold((0.0, String::new()), |a, b| if b.0 > a.0 { b } else { a });
-        let share = decided as f64 / all.len().max(1) as f64;
-        out.push(GateRow {
-            name: "Games that reach a result",
-            target: "at least 90%; under 5% timeouts in every cell".into(),
-            measured: format!(
-                "{:.0}% of {}; the worst cell {:.0}% timeouts{}",
-                share * 100.0,
-                all.len(),
-                worst.0 * 100.0,
-                if worst.0 > 0.0 {
-                    format!(" ({})", worst.1)
-                } else {
-                    String::new()
-                }
-            ),
-            pass: share >= 0.9 && worst.0 < 0.05,
-        });
-        let len = median(
-            &self
-                .shore_level_cells()
-                .flat_map(|(_, g)| lengths(g))
-                .collect::<Vec<_>>(),
-        )
-        .unwrap_or(f64::NAN);
-        out.push(GateRow {
-            name: "Median AI game length",
-            target: "10–20 minutes".into(),
-            measured: mmss(len),
-            pass: (600.0..=1200.0).contains(&len),
-        });
-        if self.batch.levels.contains(&1) {
-            let h = self.shore_halves(Some(1));
-            let low = h
-                .iter()
-                .filter(|(_, _, r)| r.n > 0)
-                .min_by(|a, b| a.2.p().total_cmp(&b.2.p()));
-            let pooled = self.kingdom_vs_expedition_on(Some(1), endfall_sim::map::MapKind::Shore);
-            out.push(GateRow {
-                name: "Each people from either half, Medium",
-                target: "at least 40%; Kingdom pooled 45–55%".into(),
-                measured: format!(
-                    "the lowest: {}; Kingdom pooled {}",
-                    low.map_or("—".into(), |(_, _, r)| format!("{} {}", r.of, r.show())),
-                    pooled.show()
-                ),
-                pass: low.is_none_or(|(_, _, r)| r.p() >= 0.4)
-                    && !(!(0.45..=0.55).contains(&pooled.p()) && pooled.excludes_half()),
-            });
-        }
-        // "Most, at every level": the lowest share of any people at any level.
-        let worst_wave = self
-            .batch
-            .levels
-            .iter()
-            .flat_map(|&l| {
-                let w = self.shore_waves(l);
-                (0..2)
-                    .filter(move |&r| w[r][0] > 0)
-                    .map(move |r| (w[r][1] as f64 / w[r][0] as f64, r, l, w[r]))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        out.push(GateRow {
-            name: "AI waves that reach the other side",
-            target: "most, at every level".into(),
-            measured: worst_wave.map_or("no waves".into(), |(p, r, l, w)| {
-                format!(
-                    "the lowest: {} at {}, {} of {} ({:.0}%)",
-                    FACTIONS[r].name,
-                    LEVELS[l],
-                    w[1],
-                    w[0],
-                    p * 100.0
-                )
-            }),
-            pass: worst_wave.is_some_and(|w| w.0 > 0.5),
-        });
-        let mirrors: Vec<(String, Rate)> = self
-            .shore_level_cells()
-            .filter(|(c, _)| c.mirror())
-            .map(|(c, g)| (c.id(), cell_rate(c, g)))
-            .collect();
-        let off: Vec<&(String, Rate)> = mirrors
-            .iter()
-            .filter(|(_, r)| r.n > 0 && !(0.45..=0.55).contains(&r.p()) && r.excludes_half())
-            .collect();
-        out.push(GateRow {
-            name: "Mirrors on the Shore",
-            target: "within 45–55% (or the interval holding 50%)".into(),
-            measured: if off.is_empty() {
-                format!("{} mirrors, none off 50%", mirrors.len())
-            } else {
-                off.iter()
-                    .map(|(id, r)| format!("{id}: {}", r.show()))
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            },
-            pass: off.is_empty(),
-        });
-        out
-    }
-
-    /// The Kingdom vs the Expedition on one map kind at `level` (None: every level), both seat orders pooled.
-    fn kingdom_vs_expedition_on(
-        &self,
-        level: Option<usize>,
-        map: endfall_sim::map::MapKind,
-    ) -> Rate {
-        let mut r = Rate {
-            of: "Kingdom wins".into(),
-            k: 0,
-            n: 0,
-        };
-        for (c, g) in self.level_cells(|c| {
-            c.map == map
-                && c.kind == Kind::Level
-                && !c.mirror()
-                && level.is_none_or(|l| c.levels[0] == l)
-        }) {
-            let x = cell_rate(c, g);
-            r.k += x.k;
-            r.n += x.n;
-        }
-        r
-    }
 }
 
 impl Report {
@@ -1629,19 +1151,5 @@ impl Report {
             s += &w.row(&l);
         }
         s
-    }
-}
-
-/// `--shore-field`'s names for the basins' field: back (every game's), channel, channel-far.
-pub fn shore_field_name(f: endfall_sim::map::ShoreField) -> &'static str {
-    use endfall_sim::map::ShoreField;
-    if f == ShoreField::CHANNEL {
-        "channel"
-    } else if f == ShoreField::CHANNEL_FAR {
-        "channel-far"
-    } else if f == ShoreField::BACK {
-        "back"
-    } else {
-        "other"
     }
 }

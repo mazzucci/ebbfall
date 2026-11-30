@@ -6,9 +6,9 @@
 use super::common::*;
 use endfall_sim::summary::{self, Summary};
 
-/// A two-seat game on a 64x64 map: the person at seat 0, the AI (the Kingdom, or `foe`'s people) at seat 1.
+/// A two-seat game on a 96x96 map: the person at seat 0, the AI (the Kingdom, or `foe`'s people) at seat 1.
 fn game(seed: u32, foe: u32) -> Game {
-    Game::with_size(seed, 1, 0, 0, 0, foe, 64).unwrap()
+    Game::with_size(seed, 1, 0, 0, 0, foe, 96).unwrap()
 }
 
 /// Two AI seats on `size`: seat 0 Hard with `plan` (None: plain Hard), seat 1 Hard; the Kingdom both, or `races`.
@@ -138,8 +138,8 @@ fn the_same_plan_and_deltas_give_the_same_game() {
 fn an_empty_plan_plays_exactly_as_hard_and_a_field_wins_over_the_style() {
     // The same seed, plain Hard and Hard with the empty plan: the same style, tuning and game (the plan is in the
     // hash, so compare what the seats do).
-    let mut a = duel(7, 64, [&HUMANS, &VAEL], None);
-    let mut b = duel(7, 64, [&HUMANS, &VAEL], Some("1"));
+    let mut a = duel(7, 96, [&HUMANS, &VAEL], None);
+    let mut b = duel(7, 96, [&HUMANS, &VAEL], Some("1"));
     for _ in 0..30 * 360 {
         a.step();
         b.step();
@@ -161,7 +161,7 @@ fn an_empty_plan_plays_exactly_as_hard_and_a_field_wins_over_the_style() {
     );
     // A forced Pressure style (its first wave 30 s sooner, its natural later, its top tier 2:00 later): the plan's
     // fields win.
-    let mut w = duel(7, 64, [&HUMANS, &HUMANS], Some("1.f5m.e6m.k7m"));
+    let mut w = duel(7, 96, [&HUMANS, &HUMANS], Some("1.f5m.e6m.k7m"));
     assert!(w.set_ai_styles(&[Some(Style::Pressure), None]));
     run(&mut w, 1);
     let d = w.tuning(0);
@@ -234,7 +234,7 @@ fn later_waves_gather_to_their_least_count() {
 #[test]
 fn intents_attack_now_hold_pull_back_and_mass() {
     // Attack now: a wave leaves at the seat's next turn, long before its first wave's time and count.
-    let mut w = duel(5, 64, [&HUMANS, &HUMANS], Some("1.f12m.s16"));
+    let mut w = duel(5, 96, [&HUMANS, &HUMANS], Some("1.f12m.s16"));
     run(&mut w, 270);
     let army = |w: &World| {
         w.units
@@ -277,7 +277,7 @@ fn intents_attack_now_hold_pull_back_and_mass() {
 
 #[test]
 fn a_bad_code_or_a_seat_without_a_plan_changes_nothing() {
-    let mut w = duel(8, 64, [&HUMANS, &VAEL], Some("1.w14"));
+    let mut w = duel(8, 96, [&HUMANS, &VAEL], Some("1.w14"));
     run(&mut w, 10);
     let h = w.state_hash();
     for bad in [
@@ -304,8 +304,8 @@ fn a_bad_code_or_a_seat_without_a_plan_changes_nothing() {
 fn check_ins_move_no_hash_and_show_only_what_the_seat_saw() {
     // The same planned game with and without check-ins: the same hashes. The first check-in comes at 2:00, seat 0's
     // plan in force and only what its sight shows of the enemy.
-    let mut a = duel(2, 64, [&HUMANS, &VAEL], Some("1.w14.m16"));
-    let mut b = duel(2, 64, [&HUMANS, &VAEL], Some("1.w14.m16"));
+    let mut a = duel(2, 96, [&HUMANS, &VAEL], Some("1.w14.m16"));
+    let mut b = duel(2, 96, [&HUMANS, &VAEL], Some("1.w14.m16"));
     let mut s = Summary::new(&b);
     s.check_in_for(Some(0));
     let mut digests = Vec::new();
@@ -345,12 +345,12 @@ fn check_ins_move_no_hash_and_show_only_what_the_seat_saw() {
 
 #[test]
 fn a_game_seed_plays_a_fresh_game_on_the_same_map_and_replays_it() {
-    // The same map (Standard 64x64, seed 7) and plan, game seeds 1 to 6: the map's ground is the same each time, Hard's
+    // The same map (Standard 96x96, seed 7) and plan, game seeds 1 to 6: the map's ground is the same each time, Hard's
     // style draw is not always; the same game seed gives the same game, its replay included.
     let mut styles = Vec::new();
     let mut rock = None;
     for gs in 1..=6u32 {
-        let mut w = duel(7, 64, [&HUMANS, &HUMANS], Some("1.w14"));
+        let mut w = duel(7, 96, [&HUMANS, &HUMANS], Some("1.w14"));
         w.set_game_seed(gs).unwrap();
         run(&mut w, 1);
         styles.push(w.ai_style(1));
@@ -400,9 +400,8 @@ fn a_game_seed_plays_a_fresh_game_on_the_same_map_and_replays_it() {
 #[test]
 fn check_ins_tell_a_base_under_attack_and_never_go_dark() {
     // Seat 0's base and its six Guards fall to twenty Knights of seat 1's from 3:30: events say what fell, in its own words ("your main
-    // base"), and the check-ins keep coming at least every 2:20 while it happens (an event never swallows them). (Seed 2
-    // since Nov 18: in seed 4's game, since that day's unit changes, the Castle falls first and the seat is out at once.)
-    let mut w = duel(2, 64, [&HUMANS, &HUMANS], Some("1.w12"));
+    // base"), and the check-ins keep coming at least every 2:20 while it happens (an event never swallows them).
+    let mut w = duel(1291, 96, [&HUMANS, &HUMANS], Some("1.w12"));
     let mut s = Summary::new(&w);
     s.check_in_for(Some(0));
     let mut digests: Vec<(u32, String)> = Vec::new();

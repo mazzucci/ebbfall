@@ -28,9 +28,9 @@
 //          is fixed too), its fight in open ground toward the middle. 1920x1080: the start, the fight (the army
 //          selected), the zoom-out limit, the whole map (a tools-only zoom, the HUD hidden, a 1536x1536 window), the fog
 //          on, the minimap; the fight at 2560x1440 (DPR 2) and on the phone (DPR 2); the whole map of a second seed, of
-//          a 128x128 map and of the Lake; `gates`: 1:1 crops of the passes on the 128 map and the foot of the Lake
-//          (--gates x,y;x,y world px on the 128 map, --lake x,y;... on the Lake). --only a,b: some stills only (start
-//          fight out whole fog minimap retina phone seed2 big shore gates). --sheet: main beside pr.
+//          a 128x128 map ; `gates`: 1:1 crops of the passes on the 128 map
+//          (--gates x,y;x,y world px on the 128 map). --only a,b: some stills only (start
+//          fight out whole fog minimap retina phone seed2 big gates). --sheet: main beside pr.
 // The scene (seed 4242, the Kingdom against the Expedition, the AI off, the fog off). The page's clock is held before
 // the game starts, so the main loop never steps: the world moves only by `endfall.skip`, each shot is drawn with
 // `endfall.draw` (the HUD, then the map). Two instants:
@@ -506,7 +506,7 @@ async function groundSet() {
   const only = arg('--only', '').split(',').filter(Boolean), want = (...k) => !only.length || k.some(x => only.includes(x));
   const desk = (w, h, dpr = 1) => ({ viewport: { width: w, height: h }, deviceScaleFactor: dpr });
   const log = { tag: TAG, query, dist: process.env.ENDFALL_DIST || 'dist', setups: {}, shots: [], errors: [], paint: {} };
-  const page0 = async (device, tag, { map = 7, seed = 1291, stage = true } = {}) => {
+  const page0 = async (device, tag, { map = 4, seed = 1291, stage = true } = {}) => {
     const ctx = await browserContext(device), page = await ctx.newPage(), errors = [];
     page.setDefaultTimeout(300000);
     page.on('pageerror', e => errors.push(e.message));
@@ -606,19 +606,16 @@ async function groundSet() {
     }
     if (want('retina')) { const p = await page0(desk(1280, 720, 2), 'retina'); await still(p.page, '3-fight-2560x1440-dpr2.png', 'start', aim(await p.stageIt())); await p.done(); }
     if (want('phone')) { const p = await page0({ ...PHONE, deviceScaleFactor: 2 }, 'phone'); const s = await p.stageIt(); await still(p.page, '4-fight-phone-844x390.png', 'start', { x: s.army.x, y: s.army.y + 10 }); await p.done(); }
-    if (want('seed2')) { const p = await page0(desk(1536, 1536), 'seed2', { seed: 2026 }); await whole(p.page, '9-seed-2026-whole-map.png'); await p.done(); }
-    if (want('big')) { const p = await page0(desk(1536, 1536), 'big', { map: 11, seed: 5 }); await whole(p.page, '10-map-128-whole-map.png'); await p.done(); }
-    if (want('shore')) { const p = await page0(desk(1536, 1536), 'shore', { map: 13, seed: 1 }); await whole(p.page, '11-shore-whole-map.png'); await p.done(); } // (Mirror Lake: the random lake with its seed)
+    if (want('seed2')) { const p = await page0(desk(1536, 1536), 'seed2', { map: 7, seed: 2026 }); await whole(p.page, '9-seed-2026-whole-map.png'); await p.done(); }
+    if (want('big')) { const p = await page0(desk(1536, 1536), 'big', { map: 8, seed: 5 }); await whole(p.page, '10-map-128-whole-map.png'); await p.done(); }
     if (want('gates')) { // (the passes a track runs through: a piece at 1:1 round each, at the start zoom of 1920x1080)
-      const points = (k, d) => arg(k, d).split(';').map(p => p.split(',').map(Number));
-      for (const [map, seed, list, tag] of [[11, 5, points('--gates', '2000,2000'), 'gate-128'], [13, 1, points('--lake', '1000,1000'), 'gate-lake']]) {
-        const p = await page0(desk(1920, 1080), tag, { map, seed });
-        for (const [n, [x, y]] of list.entries()) {
-          await still(p.page, `12-${tag}-${n + 1}.png`, 'start', { x, y });
-          await p.page.screenshot({ path: join(dir, `12-${tag}-${n + 1}--crop.png`), clip: { x: 960 - 320, y: 540 - 200, width: 640, height: 400 } });
-        }
-        await p.done();
+      const points = arg('--gates', '2000,2000').split(';').map(p => p.split(',').map(Number));
+      const p = await page0(desk(1920, 1080), 'gate-128', { map: 8, seed: 5 });
+      for (const [n, [x, y]] of points.entries()) {
+        await still(p.page, `12-gate-128-${n + 1}.png`, 'start', { x, y });
+        await p.page.screenshot({ path: join(dir, `12-gate-128-${n + 1}--crop.png`), clip: { x: 640, y: 340, width: 640, height: 400 } });
       }
+      await p.done();
     }
   } finally { await stop(); }
   const prev = (() => { try { return JSON.parse(readFileSync(join(dir, 'shots.json'), 'utf8')); } catch { return null; } })();
@@ -639,8 +636,7 @@ async function groundSheet() {
     ['8-minimap.png', 'The minimap, the fog off (enlarged 3x)', false, 3], ['8-minimap-fog.png', 'The minimap, the fog on (enlarged 3x)', false, 3],
     ['6-whole-map.png', 'The whole map (Dust Quarter, 96x96, seed 1291): a tools-only zoom, the HUD hidden'],
     ['9-seed-2026-whole-map.png', 'Another seed (96x96, seed 2026): the whole map'], ['10-map-128-whole-map.png', 'A larger map (Iron Compass, 128x128, eight starts): the whole map'],
-    ['11-shore-whole-map.png', 'A map with water (Mirror Lake, 64x64): the whole map'],
-    ...[...new Set(['main', 'pr'].flatMap(t => { try { return readdirSync(join(out, t)); } catch { return []; } }))].filter(f => /^12-.*--crop\.png$/.test(f)).sort().map(f => [f, `A pass a track runs through (${f.includes('lake') ? 'Mirror Lake' : 'the 128 map'}), 1:1${existsSync(join(out, 'proto', f)) ? ': the options\' prototype (left, before) and this PR' : ''}`, true, 0, existsSync(join(out, 'proto', f)) ? 'proto' : 'main']),
+    ...[...new Set(['main', 'pr'].flatMap(t => { try { return readdirSync(join(out, t)); } catch { return []; } }))].filter(f => /^12-.*--crop\.png$/.test(f)).sort().map(f => [f, `A pass a track runs through (the 128 map), 1:1${existsSync(join(out, 'proto', f)) ? ': the options\' prototype (left, before) and this PR' : ''}`, true, 0, existsSync(join(out, 'proto', f)) ? 'proto' : 'main']),
   ];
   const css = `body { margin: 0; padding: 24px; background: #0b0f16; color: #e8e2d4; font: 15px/1.4 system-ui, sans-serif; width: 2352px; }
     h1 { font-size: 24px; margin: 0 0 4px; } p { margin: 0 0 16px; color: #b9b2a3; } h2 { font-size: 18px; margin: 26px 0 6px; }

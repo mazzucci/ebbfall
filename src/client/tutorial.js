@@ -1,4 +1,4 @@
-// The optional Expedition opening on Ashen Basin. The checklist follows the ordinary Easy game.
+// The optional Expedition opening on Dust Quarter. The checklist follows the ordinary Easy game.
 import { G, stopUnit, visibleEnt } from '../engine/index.js';
 import { $, ui, playerSel, toast } from './ui.js';
 import { portrait } from './gl/render.js';

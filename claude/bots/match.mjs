@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_MAP, MAPS, offered, onlineMap } from '../../src/client/maps.js';
+import { DEFAULT_MAP, MAPS, mapById, onlineMap } from '../../src/client/maps.js';
 import { mulberry } from '../../src/engine/util.js';
 import { now, span, Trace } from './trace.mjs';
 import { limits } from './limits.mjs';
@@ -9,7 +9,7 @@ import { botSeed, build, createGame, peoples, schema } from './game.mjs';
 
 export async function play(options, source, game_seed, mapIndex = DEFAULT_MAP) {
   const { faction, vs, cap, deadline, ticks, out } = options;
-  if (!offered(mapIndex)) throw Error('Bot matches require an offered 96x96 or 128x128 map');
+  if (!mapById(mapIndex)) throw Error('Bot matches require a 96x96 or 128x128 map');
   const race = Number(faction === 'expedition');
   const factions = [peoples[race], peoples[1-race]];
   const {seed:map_seed, ...map} = onlineMap({map:mapIndex, seed:game_seed, races:factions});
@@ -19,7 +19,7 @@ export async function play(options, source, game_seed, mapIndex = DEFAULT_MAP) {
     levels:[0, ['easy','medium','hard'].indexOf(vs)], ai:[0,1] };
   const game = createGame(setup);
   const match = { name:'ebbfall.match', trace_id:span(16), span_id:span(8), match_id:'match-' + randomUUID(),
-    start_time_unix_nano:now(), settings:{as:faction,vs,map:MAPS[mapIndex].name}, ...setup, build_id:build.wasmSha256, versions:build,
+    start_time_unix_nano:now(), settings:{as:faction,vs,map:mapById(mapIndex).name}, ...setup, build_id:build.wasmSha256, versions:build,
     isolation:'linux-namespaces-chroot-seccomp-v1', limits:{...limits, cap, deadline, ticks}, bot_seed:botSeed(game_seed,0), bot_versions:[], observation_ms:0, missed_turns:0, drops:0 };
   const orders = new Orders(cap,schema);
   const staticMap = JSON.parse(game.botStaticMap());

@@ -5,7 +5,7 @@
 // ticks ran). Entity objects and their parts are updated in place: nothing is allocated per entity per tick. Requires the WASM module to be initialized first (index.js does it in the browser,
 // tests call initSync).
 import { Game, mapPreview as simMapPreview } from './pkg/endfall_sim.js';
-import { TILE, DUEL_MW, DUEL_MH, UNITS, BUILDINGS, SCHEMA, FACTIONS } from './constants.js';
+import { TILE, DEFAULT_MW, DEFAULT_MH, UNITS, BUILDINGS, SCHEMA, FACTIONS } from './constants.js';
 import { clamp } from './util.js';
 
 export * from './constants.js';
@@ -21,7 +21,7 @@ const TASKS = SCHEMA.tasks, PHASES = SCHEMA.phases, OUT_WHYS = SCHEMA.outWhys, F
 let game = null, dirty = true, occStale = false, gen = 0, radioSeen = -1, radioMe = -1;
 /** The map's size in tiles and in world px: the game's, set when it starts (a two-seat map's before any). Live
  *  bindings: read them where they are used, never copy them at load. */
-export let MW = DUEL_MW, MH = DUEL_MH, WW = MW * TILE, WH = MH * TILE;
+export let MW = DEFAULT_MW, MH = DEFAULT_MH, WW = MW * TILE, WH = MH * TILE;
 const units = new Map(), bldgs = new Map(), nodes = new Map();
 const S = {
   me: 0, seed: 0, diff: 1, mapKind: 0, factions: ['humans', 'humans'], teams: [0, 1], out: [false, false], outWhy: ['', ''], time: 0, tick: 0, units: [], bldgs: [], projs: [], res: [[0, 0], [0, 0]], sup: [[0, 0], [0, 0]],
@@ -171,7 +171,7 @@ function fresh(g) {
  *  `teams` a team per seat (empty: each its own), `ai` the seats the AI plays (at `diff`, or each at its own: `diffs`, a
  *  level per seat; every client runs them alike), on a `size` x `size` map. Two people and no AI: the game a two-seat
  *  room always played. */
-export function resetGameForSeat(seed, map, side, races, me, { teams = [], ai = [], diff = 1, diffs = [], size = DUEL_MW } = {}) {
+export function resetGameForSeat(seed, map, side, races, me, { teams = [], ai = [], diff = 1, diffs = [], size = DEFAULT_MW } = {}) {
   const f = (k) => { if (k === 'random') throw new Error('a RANDOM seat is drawn first (seatRaces)'); return Math.max(0, Object.keys(FACTIONS).indexOf(k)); }; // (an unknown race: the first)
   const any = ai.some(a => a);
   const g = Game.withSeats(seed >>> 0, any ? diff : 1, map, side, Uint32Array.from(races.map(f)), Uint8Array.from(teams),
@@ -182,17 +182,17 @@ export function resetGameForSeat(seed, map, side, races, me, { teams = [], ai = 
 }
 /** The WASM game itself (the network layer talks to it directly). */
 export const liveGame = () => game;
-/** `side` 1: the player starts in the other base of the map; `race`, `enemy`: the player's and the AI's faction keys;
- *  `size`: the map's tiles across (64 to 128; tests: the menus offer a two-seat map's 64). */
-export function resetGame(seed, diff, map = 0, side = 0, race = 'humans', enemy = 'humans', size = DUEL_MW) {
+/** `side` turns the seats around the map's starts; `race`, `enemy`: the player's and the AI's faction keys;
+ *  `size`: the map's tiles across (96 or 128). */
+export function resetGame(seed, diff, map = 0, side = 0, race = 'humans', enemy = 'humans', size = DEFAULT_MW) {
   const f = (k) => { const i = Object.keys(FACTIONS).indexOf(k); if (i < 0) throw new Error(`no race ${k}`); return i; }; // (a menu's RANDOM is drawn before)
   fresh(Game.withSize(seed >>> 0, diff, map, side, f(race), f(enemy), size));
 }
 /** A game for any number of seats, seen from seat `me` (single player's seat list; tests): each seat's race key, team
  *  (empty: each its own) and whether the AI plays it (empty: nobody), on a `size` x `size` map with a start per seat
- *  (64: 2, 96: 4, 128: 8); `diffs`, each AI seat's difficulty (empty: every AI at `diff`). Throws for a setup the sim
+ *  (96: 4, 128: 8); `diffs`, each AI seat's difficulty (empty: every AI at `diff`). Throws for a setup the sim
  *  cannot play. */
-export function resetGameSeats(seed, diff, map, side, races, teams, ai, me, size = DUEL_MW, diffs = []) {
+export function resetGameSeats(seed, diff, map, side, races, teams, ai, me, size = DEFAULT_MW, diffs = []) {
   const f = (k) => Math.max(0, Object.keys(FACTIONS).indexOf(k));
   fresh(Game.withSeats(seed >>> 0, diff, map, side, Uint32Array.from(races.map(f)), Uint8Array.from(teams),
     Uint8Array.from(ai.map(a => a ? 1 : 0)), me, size, diffs.length ? Uint8Array.from(diffs) : undefined));
@@ -223,11 +223,11 @@ export const recordSummary = (on) => game.recordSummary(!!on);
  *  (`recordSummary`). Still readable once `G.over`. Nothing player-facing shows it. */
 export function summary() { const j = game.summaryJson(); return j == null ? null : JSON.parse(j); }
 const previews = [];
-/** A map's layout for the menu's thumbnail, `size` x `size` tiles (64: a duel's; 96: four starts) with every start, one
+/** A map's layout for the menu's thumbnail, `size` x `size` tiles (96: four starts; 128: eight) with every start, one
  *  byte per tile: 0 ground, 1 rock, 2 a gold mine, 4 a start (3, a mine shaft once, unused). The last few are kept (a
  *  map generated alone costs a game's start as much again on a phone: the menu's thumbnail and the ground's starts,
  *  gl/groundplan.js, ask for the same one); each caller gets its own copy. */
-export function mapPreview(seed, kind, size = DUEL_MW) {
+export function mapPreview(seed, kind, size = DEFAULT_MW) {
   const key = `${seed >>> 0},${kind},${size}`;
   let hit = previews.find(p => p.key === key);
   if (!hit) { hit = { key, tiles: simMapPreview(seed, kind, size) }; previews.unshift(hit); previews.length = Math.min(previews.length, 4); }

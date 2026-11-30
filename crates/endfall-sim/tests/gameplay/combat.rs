@@ -279,7 +279,8 @@ fn walkers_and_flyers_pass_under_and_over_each_other() {
 #[test]
 fn the_player_hears_about_attacks_once_per_fight() {
     use endfall_sim::world::Event;
-    let mut w = arena(16);
+    let mut w = flat_arena(16);
+    flatten(&mut w, 54..61, 7..13);
     let mine = w.make_unit(UnitKind::Knight, PLAYER, 600.0, 900.0);
     w.hold_unit(mine);
     let foe = w.make_unit(UnitKind::Lancer, ENEMY, 700.0, 900.0);

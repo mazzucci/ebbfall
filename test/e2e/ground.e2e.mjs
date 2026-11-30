@@ -8,8 +8,8 @@ import { test, start, stop, newGame, DESKTOP, PHONE, ENGINE_NAME } from './harne
 before(start);
 after(stop);
 
-/** The plan's hash on the scenarios' map (the random 64 map, seed 4242): test/groundplan.test.js pins the same number. */
-const PLAN_HASH = 1000791099;
+/** The plan's hash on the scenarios' map (the random 96 map, seed 4242): test/groundplan.test.js pins the same number. */
+const PLAN_HASH = 4022561270;
 
 for (const [label, device] of [['a desktop', DESKTOP], ['a landscape phone', PHONE]]) {
   test(`the ground is laid at a game's start on ${label} in ${ENGINE_NAME}: tracks, yards, trees and rocks, the plan as Node's, no page error`, { engines: true }, async () => {
@@ -17,7 +17,7 @@ for (const [label, device] of [['a desktop', DESKTOP], ['a landscape phone', PHO
     try {
       const g = await d.eval(() => ({ ...endfall.ground(), mw: endfall.engine.MW, mh: endfall.engine.MH }));
       assert.deepEqual(g.size, [g.mw, g.mh], 'laid for this map');
-      assert.equal(g.starts, 2, 'both starts of the map');
+      assert.equal(g.starts, 4, 'all four starts of the map');
       assert.ok(g.worn > 20 && g.land.pieces > 100, `worn ground and the trees and rocks laid (${g.worn} tiles, ${JSON.stringify(g.land)})`);
       assert.equal(g.hash, PLAN_HASH, 'the same ground as every other browser');
       assert.ok(g.ms.total > 0 && g.ms.plan >= 0 && g.ms.shade >= 0, 'timed');

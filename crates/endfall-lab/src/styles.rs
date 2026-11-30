@@ -1,12 +1,11 @@
 //! The AI styles in a report (PRD: AI styles and the level ladder): each level's win rate by the style its seat drew
 //! (`World::ai_style`), against its own level and across the levels, and the parity check (no style stands out beyond
-//! the noise). Classic maps only (the Shore has its own section).
+//! the noise).
 
 use crate::batch::{Cell, GameRec, Kind, LEVELS};
 use crate::json::Json;
 use crate::report::{Check, Rate, Report};
 use endfall_sim::data::{FACTIONS, Style};
-use endfall_sim::map::MapKind;
 use std::fmt::Write;
 
 /// Which seats a row counts: `level`'s seats that drew `style`, against their own level (`cross` None) or against
@@ -29,10 +28,7 @@ pub struct StyleFigures {
 
 impl Report {
     fn style_cells(&self) -> impl Iterator<Item = (&Cell, &Vec<GameRec>)> {
-        self.cells
-            .iter()
-            .zip(&self.games)
-            .filter(|(c, _)| c.map != MapKind::Shore)
+        self.cells.iter().zip(&self.games)
     }
 
     /// The figures of `row`.
@@ -83,7 +79,7 @@ impl Report {
     /// The levels played against themselves, and the (higher, lower) cross pairs, as the style rows read them.
     fn style_groups(&self) -> Vec<(usize, Option<usize>)> {
         let mut v: Vec<(usize, Option<usize>)> = Vec::new();
-        for c in self.cells.iter().filter(|c| c.map != MapKind::Shore) {
+        for c in &self.cells {
             let g = match c.kind {
                 Kind::Level => (c.levels[0], None),
                 Kind::Cross => {

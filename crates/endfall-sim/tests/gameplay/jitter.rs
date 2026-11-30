@@ -260,7 +260,7 @@ fn trembling_in_real_games() -> Vec<(usize, usize, bool, String)> {
         (17, MapKind::Standard),
         (29, MapKind::OpenPlains),
     ] {
-        let mut w = World::with_size(seed, 2, kind, MapSize::DUEL, 0, &[&HUMANS, &VAEL]);
+        let mut w = World::with_size(seed, 2, kind, MapSize::DEFAULT, 0, &[&HUMANS, &VAEL]);
         let win = 2 * TPS;
         // per unit: last x, y, facing, last real step, turns and reversals this window
         type Track = (f64, f64, i32, Option<(f64, f64)>, usize, usize);

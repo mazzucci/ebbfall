@@ -35,11 +35,8 @@ fn inside_of(w: &World, node: Id) -> usize {
 #[test]
 fn every_map_has_one_mine_per_field_holding_the_fields_gold() {
     let seeds: u32 = if cfg!(debug_assertions) { 3 } else { 20 };
-    for n in [64, 96, 128] {
+    for n in [96, 128] {
         for kind in MapKind::ALL {
-            if kind == MapKind::Shore && n != 64 {
-                continue; // (a Shore with more starts is Standard ground: maps.rs)
-            }
             for seed in 0..seeds {
                 let seats = endfall_sim::map::max_starts(MapSize::square(n));
                 let w = World::with_size(
@@ -597,12 +594,11 @@ fn every_map_is_symmetric_mine_for_mine() {
         (MapKind::Barren, 1998),
         (MapKind::Barren, 2075),
     ];
-    for n in [64, 96, 128] {
+    for n in [96, 128] {
         let size = MapSize::square(n);
         let k = max_starts(size);
         let cases: Vec<(MapKind, u32)> = MapKind::ALL
             .iter()
-            .filter(|&&kind| kind != MapKind::Shore || n == 64)
             .flat_map(|&kind| (0..seeds).map(move |s| (kind, s * 7 + 3)))
             .chain(known.iter().copied().filter(|_| n == 128))
             .collect();
@@ -714,7 +710,7 @@ fn a_worker_ordered_while_inside_its_mine_comes_out_and_obeys() {
 fn workers_at_a_mine_that_runs_dry_go_on_to_the_nearest_mine_with_gold() {
     // The home mine down to its last loads while its workers mine it: once it is empty none of them stands idle by
     // it, and each works the nearest mine with gold (within a worker's reach of the empty one) instead.
-    let mut w = World::new(7, 1);
+    let mut w = World::new(1, 1);
     w.disable_ai();
     let mine = mines_by(&w, PLAYER, 10)[0];
     let (mx, my) = {
@@ -778,40 +774,27 @@ fn a_main_mine_lasts_over_twenty_minutes_at_its_full_rate() {
 }
 
 /// Stelian, Nov 15: no clusters of mines, and every base works its mine at the same walk. On every map kind, size and
-/// start count (the Shore with each of its basin fields, the lab's too), over many seeds: any two mines `MINE_APART`
-/// tiles apart or more, center to center; every start's headquarters square (and a Shore basin's) `HQ_MINE_GAP` tiles of
+/// start count, over many seeds: any two mines `MINE_APART`
+/// tiles apart or more, center to center; every start's headquarters square `HQ_MINE_GAP` tiles of
 /// ground or more from every mine, and a start's own mine exactly that far, square to one of its sides.
 #[test]
 fn mines_keep_apart_and_every_start_keeps_its_gap() {
-    use endfall_sim::map::{Map, ShoreField, max_starts};
+    use endfall_sim::map::{Map, max_starts};
     let seeds: u32 = if cfg!(debug_assertions) { 24 } else { 200 };
     let gaps = |b: (i32, i32), m: &endfall_sim::map::Node| {
         let gx = (m.tx - (b.0 + 4)).max(b.0 - (m.tx + m.s));
         let gy = (m.ty - (b.1 + 4)).max(b.1 - (m.ty + m.s));
         (gx, gy)
     };
-    let mut cases: Vec<(i32, MapKind, ShoreField)> = Vec::new();
-    for n in [64, 96, 128] {
-        for kind in MapKind::ALL {
-            if kind != MapKind::Shore {
-                cases.push((n, kind, ShoreField::BACK));
-            } else if n == 64 {
-                for f in [
-                    ShoreField::BACK,
-                    ShoreField::CHANNEL,
-                    ShoreField::CHANNEL_FAR,
-                ] {
-                    cases.push((n, kind, f));
-                }
-            }
-        }
-    }
     let mut closest = f64::MAX;
-    for (n, kind, field) in cases {
+    for (n, kind) in [96, 128]
+        .into_iter()
+        .flat_map(|n| MapKind::ALL.map(|kind| (n, kind)))
+    {
         let size = MapSize::square(n);
         for seed in (0..seeds).map(|s| s * 13 + 1) {
-            let m = Map::generate_with(seed, kind, size, max_starts(size), &mut 1, field);
-            let ctx = format!("{n}x{n} {kind:?} {field:?} seed {seed}");
+            let m = Map::generate(seed, kind, size, max_starts(size), &mut 1);
+            let ctx = format!("{n}x{n} {kind:?} seed {seed}");
             assert!(
                 m.nodes.len() >= m.bases.len(),
                 "{ctx}: a mine per start at least"
@@ -830,10 +813,7 @@ fn mines_keep_apart_and_every_start_keeps_its_gap() {
                     );
                 }
             }
-            // (a basin, where nobody starts since the re-theme: off its mine, wherever the lab lays it)
-            let starts = m.bases.iter().map(|&b| (b, true));
-            let basins = m.basins.iter().map(|&b| (b, false));
-            for (b, own) in starts.chain(basins) {
+            for &b in &m.bases {
                 let mut near: Vec<(i32, i32, i32)> = m
                     .nodes
                     .iter()
@@ -848,13 +828,11 @@ fn mines_keep_apart_and_every_start_keeps_its_gap() {
                     gap >= HQ_MINE_GAP,
                     "{ctx}: the headquarters at {b:?} only {gap} tiles from a mine"
                 );
-                if own {
-                    assert!(
-                        gap == HQ_MINE_GAP && across < 0,
-                        "{ctx}: the start at {b:?} has its mine {gap} tiles off{}",
-                        if across < 0 { "" } else { ", at its corner" }
-                    );
-                }
+                assert!(
+                    gap == HQ_MINE_GAP && across < 0,
+                    "{ctx}: the start at {b:?} has its mine {gap} tiles off{}",
+                    if across < 0 { "" } else { ", at its corner" }
+                );
             }
         }
     }

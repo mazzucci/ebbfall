@@ -4,6 +4,7 @@ import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { SEAT_COLORS, AIR_PUFF, DUST, HIT_DUST, hitLift, BLDG_DEATH, GRAY_SMOKE, HIT_LOOK, FIRE_SCALE } from '../../src/client/look.js';
 import { encode } from '../../src/client/challenge.js';
+import { DEFAULT_MAP } from '../../src/client/maps.js';
 import { openBoard, test, start, stop, newGame, until, browserContext, baseUrl, board, DESKTOP, PHONE, CDP_TOUCH, ENGINE, notIn, IPHONE } from './harness.mjs';
 
 import { landingRow, pauseLayout } from './menu-layout.mjs';
@@ -587,7 +588,7 @@ for (const [w, h] of [[1440, 900], [1920, 1080], [3440, 1440]]) {
       });
       const s = await wheelOut(d), map = await d.eval(() => [endfall.engine.WW, endfall.engine.WH]);
       assert.ok(s.vw <= map[0] + 1e-6 && s.vh <= map[1] + 1e-6 && Math.abs(s.zoom - s.limit) < 1e-9, `all the way out: no wider or taller than the map (${map}): ${JSON.stringify(s)}`);
-      if (w === 3440) assert.ok(Math.abs(s.zoom - w / map[0]) < 1e-9, `3440 px wide: the map's width sets the limit (the area alone saw 2090 px across): ${JSON.stringify(s)}`);
+      if (w === 3440) assert.ok(Math.abs(s.zoom - Math.sqrt(w * h / MAX_AREA)) < 1e-9, `the area cap sets the limit on the 96-tile map: ${JSON.stringify(s)}`);
       const mm = await d.page.locator('#minimap').boundingBox(), topBar = lay.top[3];
       for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
         const where = `${cy ? 'bottom' : 'top'}-${cx ? 'right' : 'left'}`;
@@ -620,7 +621,7 @@ for (const [w, h] of [[1440, 900], [1920, 1080], [3440, 1440]]) {
       // The mouse at the window's edges scrolls the map (the canvas reaches them): from the bottom-right corner, left
       // along the left edge, then up along the top, above the bar.
       const at = () => d.eval(() => [endfall.cam.x, endfall.cam.y]);
-      const c0 = await at(), wide = s.vw < map[0] - 1; // (3440 px: the window as wide as the map, nothing to scroll sideways)
+      const c0 = await at(), wide = s.vw < map[0] - 1;
       // (waited for, not slept for: a 3440 px window on a software GL draws one or two frames in 400 ms, and a frame scrolls
       // only so far)
       const moved = (cond, arg) => d.page.waitForFunction(cond, arg, { timeout: 20000, polling: 50 }).catch(() => {});
@@ -631,6 +632,13 @@ for (const [w, h] of [[1440, 900], [1920, 1080], [3440, 1440]]) {
       const c2 = await at();
       await d.page.mouse.move(w / 2, h / 2);
       assert.ok((wide ? c1[0] < c0[0] - 20 : c1[0] === 0) && c2[1] < c1[1] - 20, `the window's left and top edges scroll the map: ${JSON.stringify([c0, c1, c2])}`);
+      if (w === 3440) {
+        // At this height the area cap alone would show more than the 96-tile map's width.
+        await d.page.setViewportSize({ width: w, height: 600 });
+        await d.page.waitForFunction(() => endfall.view.h === 600);
+        const short = await wheelOut(d);
+        assert.ok(Math.abs(short.vw - map[0]) < 1e-6, `the map's width sets the zoom-out limit: ${JSON.stringify(short)}`);
+      }
       assert.deepEqual(d.errors, []);
     } finally { await d.close(); }
   });
@@ -841,12 +849,17 @@ test('a click or a tap on a building\'s drawn roof, above its footprint, selects
   for (const device of [DESKTOP, PHONE]) {
     const d = await newGame(device, 1, 4242, { ai: false });
     try {
-      const core = coreOf(await d.state());
+      const s = await d.state(), core = coreOf(s);
       const top = await d.eval((id) => endfall.bldgArtTop(id), core.id);
       // Halfway between the art's top and the footprint's north edge: on the roof, off the footprint.
+      assert.ok(Number.isFinite(top), 'the Castle roof is drawn');
       const y = (top + core.ty * 32) / 2;
       assert.ok(core.ty * 32 - y > 20, `the point is well above the footprint: ${core.ty * 32 - y} px`);
-      await d.clickWorld(core.x, y);
+      // Aim on the half of the roof farther from the Villagers walking to the mine.
+      const workers = mine(s, 'harvester');
+      const clearance = x => Math.min(...workers.map(u => Math.abs(x - u.x)));
+      const left = core.x - core.w * 32 / 4, right = core.x + core.w * 32 / 4;
+      await d.clickWorld(clearance(left) > clearance(right) ? left : right, y);
       assert.deepEqual((await d.selection()).map(e => e.id), [core.id], `${d.touch ? 'phone' : 'desktop'}: the Castle selected`);
       assert.deepEqual(d.errors, []);
     } finally { await d.close(); }
@@ -3793,15 +3806,14 @@ test('phone: picking a building shows no ghost until the finger is down; lifted 
     assert.equal(await d.eval(() => endfall.ui.place.tx), -99, 'no ghost proposed');
     assert.match(await d.page.locator('#hint').textContent(), /Pick a location/);
     // On the Core: red. The order stays armed, with the reason.
-    let [x, y] = await d.screen(core.x, core.y, false);
-    await d.tapAt(x, y);
-    assert.ok(await d.eval(() => !!endfall.ui.place), 'still placing after a red spot');
+    await d.clickWorld(core.x, core.y);
+    assert.deepEqual(await d.eval(() => { const p = endfall.ui.place; return p && [p.tx, p.ty]; }), [core.tx + 1, core.ty + 1], 'still placing on the occupied Castle tiles');
     assert.ok(!(await d.state()).bldgs.some(b => b.team === 0 && b.type === 'depot'), 'nothing built there');
     // A good spot: built there, and the order is done.
     const spot = await d.findSpot('depot', { tx: core.tx + 1, ty: core.ty + 1 });
-    [x, y] = await d.screen((spot.tx + 1) * 32, (spot.ty + 1) * 32, false);
-    await d.tapAt(x, y);
+    await d.clickWorld((spot.tx + 1) * 32, (spot.ty + 1) * 32);
     await until(d, async () => (await d.state()).bldgs.some(b => b.team === 0 && b.type === 'depot' && b.tx === spot.tx && b.ty === spot.ty), { seconds: 5, step: 0.5, what: 'the Cottage where the finger lifted' });
+    assert.equal(await d.eval(() => endfall.ui.place), null, 'a green spot finishes placement');
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }
 });
@@ -3980,7 +3992,8 @@ test('the installed app turns to landscape for a game by itself: START and a cha
     await d.page.locator('#start').waitFor({ state: 'visible' });
     assert.deepEqual(await orient(d.page), ['unlock'], 'the menu again: the phone\'s orientation');
     // A challenge link (?vs=: the app opens on it), then START: the same lock.
-    const code = encode({ map: 0, side: 1, secs: 200, spots: [{ race: 'humans', team: 0 }, { race: 'vael', team: 1, diff: 1 }] });
+    const code = encode({ map: DEFAULT_MAP, side: 1, secs: 200, spots: [{ race: 'humans', team: 0 }, { race: 'vael', team: 1, diff: 1 }] });
+    assert.ok(code, 'the challenge has a playable setup');
     await d.page.goto(`${baseUrl()}?vs=${code}`, { waitUntil: 'networkidle' }); await d.page.waitForFunction(() => !!window.endfall);
     await clear(d.page);
     await d.page.locator('#btnStart').tap();
@@ -4014,7 +4027,7 @@ test('phone: while placing, the ghost appears under the finger and follows it; l
     await d.clickEntity(h.id);
     await d.pressCard('Build'); await d.pressCard('Cottage');
     const spot = await d.findSpot('depot', { tx: core.tx + 1, ty: core.ty + 1 });
-    const [x, y] = await d.screen((spot.tx + 1) * 32, (spot.ty + 1) * 32, false);
+    const [x, y] = await d.screen((spot.tx + 1) * 32, (spot.ty + 1) * 32);
     await d.touchDown(x + 60, y);
     assert.notEqual(await d.eval(() => endfall.ui.place.tx), -99, 'a ghost under the finger');
     // Slid onto the Cancel button and lifted there: nothing built, still placing.

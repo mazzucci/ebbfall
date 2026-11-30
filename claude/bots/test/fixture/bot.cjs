@@ -22,9 +22,16 @@ readline.createInterface({input:process.stdin}).on('line',line => {
   if (mode === 'attention' && m.type === 'turn') {
     const u = m.obs.units[0];
     const targetX = m.tick === 16 ? u.x : (u.x + 1024) % 3072;
-    const local = m.obs.units.filter(other => Math.floor(other.x/512) === Math.floor(u.x/512)
-      && Math.floor(other.y/512) === Math.floor(u.y/512));
-    orders = [{op:'groupAttackMove',units:local.map(member => member.id),x:targetX,y:u.y}];
+    orders = [{op:'groupAttackMove',units:m.obs.units.map(member => member.id),x:targetX,y:u.y}];
+  }
+  if (mode === 'far-move') {
+    if (m.type === 'init') state.mapWidth = m.staticMap.width * m.staticMap.tileSize;
+    else {
+      const unit = m.obs.units[0], base = m.obs.buildings[0];
+      if (m.tick === 16) orders = [{op:'move',unit:unit.id,x:state.mapWidth-1-base.x,y:base.y}];
+      if (m.tick === 48) orders = [{op:'queue',bldg:base.id,kind:'harvester'}];
+      if (m.tick === 80) orders = [{op:'move',unit:unit.id,x:base.x,y:base.y}];
+    }
   }
   if (mode === 'duel') {
     if (m.type === 'init') fs.writeFileSync('/tmp/seat',String(m.seat));

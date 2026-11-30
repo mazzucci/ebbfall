@@ -13,31 +13,24 @@ export const effectiveApm = (applied, ticks) => ticks ? applied * 60 * second / 
 // Only use coordinates available to the seat. Ignore extra fields on protocol orders.
 export function attentionMap(map, obs) {
   const cells = new Map();
-  const cell = (tx,ty) => Math.floor(tx/16) + ',' + Math.floor(ty/16);
+  const cell = (tx,ty) => Math.floor(tx/24) + ',' + Math.floor(ty/16);
   const point = (x,y) => cell(x/map.tileSize,y/map.tileSize);
   for (const mine of map.mines) cells.set(mine.id,cell(mine.tx,mine.ty));
   for (const list of [obs.units,obs.buildings,obs.visibleUnits,obs.visibleBuildings]) {
     for (const entity of list) cells.set(entity.id,point(entity.x,entity.y));
   }
   return order => {
-    const areas = new Set();
-    function entity(id) { if (cells.has(id)) areas.add(cells.get(id)); }
     switch (order.op) {
-      case 'move': case 'attackMove':
-        entity(order.unit); areas.add(point(order.x,order.y)); break;
+      case 'move': case 'attackMove': case 'rally':
       case 'formation': case 'groupAttackMove':
-        order.units.forEach(entity); areas.add(point(order.x,order.y)); break;
-      case 'cast': order.units.forEach(entity); break;
-      case 'attack': entity(order.unit); entity(order.target); break;
-      case 'stop': case 'hold': entity(order.unit); break;
-      case 'gather': entity(order.unit); entity(order.node); break;
-      case 'build': case 'repair': entity(order.unit); entity(order.bldg); break;
-      case 'place': entity(order.builder); areas.add(cell(order.tx,order.ty)); break;
-      case 'rally': entity(order.node); areas.add(point(order.x,order.y)); entity(order.bldg); break;
-      case 'queue': case 'cancelQueue': case 'research': case 'cancelResearch': case 'cancelConstruction':
-        entity(order.bldg); break;
+        return point(order.x,order.y);
+      case 'attack': return cells.get(order.target);
+      case 'gather': return cells.get(order.node);
+      case 'build': case 'repair': return cells.get(order.bldg);
+      case 'place': return cell(order.tx,order.ty);
+      case 'stop': case 'hold': return cells.get(order.unit);
+      case 'cast': return cells.get(order.units[0]);
     }
-    return areas;
   };
 }
 
@@ -56,13 +49,13 @@ export class Budget {
     this.actions.push(tick);
   }
 
-  attend(tick, areas) {
+  attend(tick, area) {
+    if (area === undefined) return;
     for (const [area,last] of this.recentAreas) {
       if (last <= tick - 3*second) this.recentAreas.delete(area);
     }
-    const distinct = new Set([...this.recentAreas.keys(), ...areas]);
-    if (distinct.size > this.profile.areas) return this.drop('attention');
-    for (const area of areas) this.recentAreas.set(area,tick);
+    if (!this.recentAreas.has(area) && this.recentAreas.size >= this.profile.areas) return this.drop('attention');
+    this.recentAreas.set(area,tick);
   }
 
   drop(kind) {

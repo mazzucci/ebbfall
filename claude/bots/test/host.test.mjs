@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAPS, mapName } from '../../../src/client/maps.js';
-import { Budget, profiles } from '../profile.mjs';
+import { attentionMap, Budget, profiles } from '../profile.mjs';
 import { standings } from '../league-report.mjs';
 import { play } from '../match.mjs';
 import { prepare } from '../source.mjs';
@@ -55,9 +55,9 @@ test('each profile expires charges exactly at the rolling window boundary', () =
     for (let n = 0; n < profile.burst; n++) assert.equal(budget.charge(0),undefined);
     assert.equal(budget.charge(29).reason,'Burst limit');
     assert.equal(budget.charge(30),undefined);
-    assert.equal(budget.attend(0,new Set(Array.from({length:profile.areas},(_,i) => i))),undefined);
-    assert.equal(budget.attend(89,new Set(['far'])).reason,'Attention limit');
-    assert.equal(budget.attend(90,new Set(['far'])),undefined);
+    for (let area = 0; area < profile.areas; area++) assert.equal(budget.attend(0,area),undefined);
+    assert.equal(budget.attend(89,'far').reason,'Attention limit');
+    assert.equal(budget.attend(90,'far'),undefined);
   }
   const budget = new Budget(profiles.easy);
   for (let n = 0; n < 40; n++) assert.equal(budget.charge(n*30),undefined);
@@ -189,6 +189,38 @@ test('easy bot hits its rolling minute cap and resumes after its first charge ex
   assert.equal(attempts.find(a => a.tick === 1296).reason,'Action cap');
   assert.ok(attempts.find(a => a.tick === 1824).ok);
   assert.equal(header.seats[0].effectiveApm,header.commands.length*1800/header.terminal_tick);
+});
+
+test('orders focus on their target, actor, or no screen, with 24×16 tile boundaries', () => {
+  const tileSize = 32;
+  const entity = (id,tx,ty) => ({id,x:tx*tileSize,y:ty*tileSize});
+  const focus = attentionMap({tileSize,mines:[{id:5,tx:48,ty:32}]},{
+    units:[entity(1,23,15),entity(2,24,16)],buildings:[entity(3,48,0)],
+    visibleUnits:[entity(4,0,32)],visibleBuildings:[]
+  });
+  const fields = {unit:1,units:[1,2],builder:1,bldg:3,target:4,node:5,x:24*tileSize,y:15*tileSize,tx:23,ty:16};
+  for (const [area,ops] of [
+    ['1,0',['move','attackMove','formation','groupAttackMove','rally']],
+    ['0,2',['attack']], ['2,2',['gather']], ['2,0',['build','repair']], ['0,1',['place']],
+    ['0,0',['stop','hold','cast']],
+    [undefined,['queue','cancelQueue','research','cancelResearch','cancelConstruction','setRetreat','concede']]
+  ]) {
+    for (const op of ops) assert.equal(focus({op,...fields}),area,op);
+  }
+  assert.equal(focus({op:'cast',units:[2,1]}),'1,1');
+});
+
+test('easy can move across the map and queue at home before a second focus is dropped', async t => {
+  const {header,turns} = await match(t,'far-move',{profile:'easy',ticks:128});
+  assert.equal(header.result,'capped',header.failure);
+  const [move,queue,returnHome] = turns.flatMap(d => d.attempts);
+  assert.ok(Math.abs(move.order.x-returnHome.order.x) > header.map.size*32/2);
+  assert.deepEqual([move,queue,returnHome].map(a => [a.tick,a.order.op,a.ok]),[
+    [16,'move',true],[48,'queue',true],[80,'move',false]
+  ]);
+  assert.equal(returnHome.reason,'Attention limit');
+  assert.deepEqual(header.commands.map(c => c.tick),[91,123]);
+  assert.deepEqual(header.seats[0].dropReasons,{cap:0,burst:0,attention:1});
 });
 
 test('a group occupies one burst slot and its destination consumes attention', async t => {

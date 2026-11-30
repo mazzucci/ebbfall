@@ -3,6 +3,23 @@ use super::*;
 use crate::data::{Obj, array};
 use crate::world::bot::View;
 
+impl Game {
+    fn local_bot_mode(&self) -> bool {
+        self.lock.is_none() && !self.watching && self.replay.is_none()
+    }
+
+    fn checked_bot_command(&self, seat: u8, wire: &[f64]) -> Result<Command, &'static str> {
+        if !self.local_bot_mode() {
+            return Err("Wrong bot mode");
+        }
+        self.bots
+            .get(seat as usize)
+            .and_then(Option::as_ref)
+            .ok_or("Bot seat not initialized")?
+            .checked(&self.w, decode(wire)?)
+    }
+}
+
 fn decode(wire: &[f64]) -> Result<Command, &'static str> {
     Command::decode(wire)
         .filter(|(_, n)| *n == wire.len())
@@ -14,39 +31,64 @@ fn decode(wire: &[f64]) -> Result<Command, &'static str> {
 impl Game {
     #[wasm_bindgen(js_name = botStaticMap)]
     pub fn bot_static_map(&mut self) -> Result<String, String> {
+        self.bot_static_map_for(self.me)
+    }
+
+    #[wasm_bindgen(js_name = botStaticMapFor)]
+    pub fn bot_static_map_for(&mut self, seat: u8) -> Result<String, String> {
         if self.w.tick != 0
-            || self.lock.is_some()
-            || self.watching
-            || self.replay.is_some()
-            || self.w.is_ai(self.me)
+            || !self.local_bot_mode()
+            || self.valid_team(seat).is_none()
+            || self.w.is_ai(seat)
         {
             return Err("A bot requires a local player seat at setup".into());
         }
-        let view = self.bot.get_or_insert_with(|| View::new(&self.w, self.me));
+        self.bots.resize_with(self.w.seats(), || None);
+        let view = self.bots[seat as usize].get_or_insert_with(|| View::new(&self.w, seat));
         Ok(view.static_map(&self.w))
     }
 
     #[wasm_bindgen(js_name = botObservation)]
     pub fn bot_observation(&mut self) -> Result<String, String> {
-        let view = self.bot.as_mut().ok_or("Bot seat not initialized")?;
+        self.bot_observation_for(self.me)
+    }
+
+    #[wasm_bindgen(js_name = botObservationFor)]
+    pub fn bot_observation_for(&mut self, seat: u8) -> Result<String, String> {
+        let view = self
+            .bots
+            .get_mut(seat as usize)
+            .and_then(Option::as_mut)
+            .ok_or("Bot seat not initialized")?;
         view.observe(&self.w);
         Ok(view.observation(&self.w))
     }
 
-    /// JSON receipt, including refusals from the normal order path's economic checks.
+    /// Check what the issuing seat can currently reference before delaying a command.
+    #[wasm_bindgen(js_name = botCheck)]
+    pub fn bot_check(&self, seat: u8, wire: &[f64]) -> String {
+        self.checked_bot_command(seat, wire)
+            .err()
+            .unwrap_or_default()
+            .into()
+    }
+
+    /// Recheck sight and ownership at execution time, then use the normal logged order path.
     #[wasm_bindgen(js_name = botSubmit)]
     pub fn bot_submit(&mut self, wire: &[f64]) -> String {
-        let checked = decode(wire).and_then(|c| {
-            self.bot
-                .as_ref()
-                .ok_or("Bot seat not initialized")?
-                .checked(&self.w, c)
-        });
-        let outcome = checked.map_err(String::from).and_then(|command| {
-            let result = self.apply(&command);
-            self.bot.as_mut().unwrap().observe(&self.w);
-            result
-        });
+        self.bot_submit_for(self.me, wire)
+    }
+
+    #[wasm_bindgen(js_name = botSubmitFor)]
+    pub fn bot_submit_for(&mut self, seat: u8, wire: &[f64]) -> String {
+        let outcome = self
+            .checked_bot_command(seat, wire)
+            .map_err(String::from)
+            .and_then(|command| {
+                let result = self.w.apply(seat, &command);
+                self.bots[seat as usize].as_mut().unwrap().observe(&self.w);
+                result
+            });
         match outcome {
             Ok(()) => Obj::new().num("ok", true).done(),
             Err(reason) => Obj::new().num("ok", false).str("reason", &reason).done(),
@@ -68,16 +110,15 @@ impl Game {
     /// Replay a recorded command on a fresh local Game with the original setup and issuing seat.
     #[wasm_bindgen(js_name = replayBotCommand)]
     pub fn replay_bot_command(&mut self, seat: u8, wire: &[f64]) -> Result<(), String> {
-        if seat != self.me
-            || self.lock.is_some()
-            || self.bot.is_some()
-            || self.replay.is_some()
-            || self.watching
+        if !self.local_bot_mode()
+            || !self.bots.is_empty()
+            || self.valid_team(seat).is_none()
+            || self.w.is_ai(seat)
         {
             return Err("Wrong replay seat or mode".into());
         }
         let c = decode(wire)?;
-        let _ = self.apply(&c);
+        let _ = self.w.apply(seat, &c);
         Ok(())
     }
 

@@ -12,6 +12,32 @@ readline.createInterface({input:process.stdin}).on('line',line => {
     return;
   }
   let orders = [];
+  let state = m.state;
+  if (m.type === 'init') state = {...state,seat:m.seat,profile:m.profile.name};
+  if (mode === 'concede' && m.type === 'init') orders = [{op:'concede'}];
+  if (mode === 'pace' && m.type === 'turn') {
+    if (state.profile !== 'easy') throw Error('Expected easy profile');
+    orders = [{op:'setRetreat',on:true}];
+  }
+  if (mode === 'attention' && m.type === 'turn') {
+    const u = m.obs.units[0];
+    const targetX = m.tick === 16 ? u.x : (u.x + 1024) % 3072;
+    const local = m.obs.units.filter(other => Math.floor(other.x/512) === Math.floor(u.x/512)
+      && Math.floor(other.y/512) === Math.floor(u.y/512));
+    orders = [{op:'groupAttackMove',units:local.map(member => member.id),x:targetX,y:u.y}];
+  }
+  if (mode === 'duel') {
+    if (m.type === 'init') fs.writeFileSync('/tmp/seat',String(m.seat));
+    else {
+      if (fs.readFileSync('/tmp/seat','utf8') !== String(state.seat)) throw Error('Shared /tmp');
+      if (m.obs.units.some(u => u.seat !== state.seat) || m.obs.visibleUnits.length) throw Error('Wrong sight');
+      if (m.tick === 16) orders = [{op:'hold',unit:m.obs.units[0].id}];
+      const receiptTick = state.profile === 'master' ? 32 : 48;
+      if (m.tick === receiptTick && (m.receipts.length !== 1 || !m.receipts[0].ok)) throw Error('Wrong receipt');
+      if (m.tick < receiptTick && m.receipts.length) throw Error('Early receipt');
+      if (state.seat === 1 && m.tick === 64) orders = [{op:'concede'}];
+    }
+  }
   const n = m.state.n ?? 0;
   if (mode === 'cap' && m.tick === 16) {
     orders = Array.from({length:6}, () => ({op:'hold',unit:999999}));
@@ -22,8 +48,7 @@ readline.createInterface({input:process.stdin}).on('line',line => {
       {op:'queue',bldg:m.obs.buildings[0].id,kind:'trooper'}];
     else if (m.tick === 32) {
       if (m.receipts.length !== 3 || !m.receipts[0].ok || m.receipts[1].ok || m.receipts[2].ok) throw Error('Wrong receipts');
-      orders = [{op:'concede'}];
-    }
+    } else if (m.tick === 48) orders = [{op:'concede'}];
   }
   if (mode === 'isolation') {
     if (process.cwd() !== '/bot' || fs.existsSync('/etc/passwd') || fs.existsSync('/proc')) throw Error('Host filesystem exposed');
@@ -35,5 +60,5 @@ readline.createInterface({input:process.stdin}).on('line',line => {
     return;
   }
   respond();
-  function respond() { console.log(JSON.stringify({orders,state:{n:n+1},notes:mode === 'timeout' ? 'restored ' + n : mode})); }
+  function respond() { console.log(JSON.stringify({orders,state:{...state,n:n+1},notes:mode === 'timeout' ? 'restored ' + n : mode})); }
 });

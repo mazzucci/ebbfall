@@ -17,14 +17,13 @@ export class Trace {
     writeFileSync(this.spool,'',{flag:'wx'});
   }
 
-  decision(type, tick) {
+  decision(type, tick, seat) {
     const m = this.match;
     return {name:'ebbfall.decision',trace_id:m.trace_id,parent_span_id:m.span_id,span_id:span(8),
-      match_id:m.match_id,round:this.round++,observed_tick:tick,type,start_time_unix_nano:now(),attempts:[]};
+      match_id:m.match_id,round:this.round++,observed_tick:tick,seat,type,start_time_unix_nano:now(),attempts:[]};
   }
 
   record(decision) {
-    decision.end_time_unix_nano = now();
     appendFileSync(this.spool,JSON.stringify(decision) + '\n');
   }
 

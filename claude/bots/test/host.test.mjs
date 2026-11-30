@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAPS, mapName } from '../../../src/client/maps.js';
-import { Orders } from '../orders.mjs';
+import { Budget, profiles } from '../profile.mjs';
+import { standings } from '../league-report.mjs';
 import { play } from '../match.mjs';
 import { prepare } from '../source.mjs';
 
@@ -16,10 +17,10 @@ function temp(t) {
   t.after(() => rmSync(dir,{recursive:true,force:true}));
   return dir;
 }
-async function match(t, mode) {
+async function match(t, mode, options = {}) {
   const out = temp(t);
   const source = prepare('node ' + path('fixture/bot.cjs') + ' ' + mode, temp(t), out);
-  const result = await play({faction:'kingdom',vs:'easy',cap:4,deadline:2000,ticks:48,out},source,42);
+  const result = await play({faction:'kingdom',vs:'easy',deadline:2000,ticks:48,out,...options},source,42);
   const [header,...turns] = readFileSync(result.path,'utf8').trimEnd().split('\n').map(JSON.parse);
   return {result,header,turns};
 }
@@ -39,7 +40,7 @@ function cli(t, script, args) {
 
 function batch(t, ...args) {
   return cli(t,'../run.mjs',['--bot','node ' + path('fixture/bot.cjs') + ' state',
-    '--ticks','48','--deadline','2000','--out',temp(t),...args]);
+    '--ticks','64','--deadline','2000','--out',temp(t),...args]);
 }
 
 function checkReplay(t, file, hash) {
@@ -48,25 +49,29 @@ function checkReplay(t, file, hash) {
   assert.equal(JSON.parse(replay.stdout).hash,hash);
 }
 
-test('rolling cap charges refusals and a group costs one', () => {
-  const cap = new Orders(4,{});
-  const game = {botSubmit: w => JSON.stringify(w[0] === 17 ? {ok:true} : {ok:false, reason:'Unknown own entity'})};
-  const group = {op:'groupAttackMove',units:[3,4,6],x:10,y:20};
-  assert.ok(cap.submit(game,16,group).ok);
-  assert.equal(cap.submit(game,16,{op:'hold',unit:1000}).reason,'Unknown own entity');
-  assert.equal(cap.submit(game,16,{op:'garbage'}).reason,'Malformed order');
-  assert.ok(cap.submit(game,32,group).ok);
-  assert.ok(cap.submit(game,45,group).dropped);
-  assert.ok(cap.submit(game,46,group).ok);
+test('each profile expires charges exactly at the rolling window boundary', () => {
+  for (const profile of Object.values(profiles)) {
+    const budget = new Budget(profile);
+    for (let n = 0; n < profile.burst; n++) assert.equal(budget.charge(0),undefined);
+    assert.equal(budget.charge(29).reason,'Burst limit');
+    assert.equal(budget.charge(30),undefined);
+    assert.equal(budget.attend(0,new Set(Array.from({length:profile.areas},(_,i) => i))),undefined);
+    assert.equal(budget.attend(89,new Set(['far'])).reason,'Attention limit');
+    assert.equal(budget.attend(90,new Set(['far'])),undefined);
+  }
+  const budget = new Budget(profiles.easy);
+  for (let n = 0; n < 40; n++) assert.equal(budget.charge(n*30),undefined);
+  assert.equal(budget.charge(1799).reason,'Action cap');
+  assert.equal(budget.charge(1800),undefined);
 });
 
 test('the match trace records charged refusals and each excess attempt', async t => {
   const {header,turns} = await match(t,'cap');
   const receipts = turns[1].attempts;
-  assert.equal(header.drops,2);
+  assert.equal(header.drops,3);
   assert.equal(receipts.length,6);
   assert.deepEqual(receipts.map(r => r.reason),[
-    'Unknown own entity','Unknown own entity','Unknown own entity','Unknown own entity','Action cap','Action cap'
+    'Unknown own entity','Unknown own entity','Unknown own entity','Burst limit','Burst limit','Burst limit'
   ]);
   assert.deepEqual(header.commands,[]);
 });
@@ -92,7 +97,7 @@ test('--map selects a large map and terminal-tick commands replay in a fresh pro
   assert.equal(header.map.kind,4);
   assert.equal(header.map_seed,2);
   assert.equal(header.result,'lost');
-  assert.deepEqual(header.commands.map(c => c.tick),[16,16,32]);
+  assert.deepEqual(header.commands.map(c => c.tick),[31,31,63]);
   checkReplay(t,result.path,header.state_hash);
 });
 
@@ -118,7 +123,7 @@ test('eight parallel batch games rotate by input index and close their pipes cle
   const results = run.stdout.trim().split('\n').map(JSON.parse);
   const summary = results.pop();
   assert.equal(summary.games,8);
-  assert.equal(summary.losses,8); // the fixture concedes at tick 32
+  assert.equal(summary.losses,8); // the fixture concedes at tick 63
   assert.equal(summary.faults,0);
   assert.equal(summary.missedTurns,0);
   const headers = results.map(result => JSON.parse(readFileSync(result.path,'utf8').split('\n')[0]));
@@ -137,7 +142,7 @@ test('eight parallel batch games rotate by input index and close their pipes cle
     assert.equal(m.map.kind,random ? m.game_seed % 6 : 0);
     assert.deepEqual(m.ai,[0,1]);
     assert.equal(m.factions.length,2);
-    assert.deepEqual(m.commands.map(c => c.tick),[16,16,32]);
+    assert.deepEqual(m.commands.map(c => c.tick),[31,31,63]);
     checkReplay(t,results[i].path,m.state_hash);
   }
   const large = headers.filter(m => m.map.name === 'Iron Compass');
@@ -170,4 +175,87 @@ test('sandbox blocks sockets and host files and provides writable private temp',
   const {header} = await match(t,'isolation');
   assert.equal(header.result,'capped',header.failure);
   assert.equal(header.missed_turns,0);
+});
+
+test('easy bot hits its rolling minute cap and resumes after its first charge expires', async t => {
+  const {header,turns} = await match(t,'pace',{profile:'easy',ticks:1904});
+  assert.equal(header.result,'capped',header.failure);
+  const attempts = turns.flatMap(d => d.attempts);
+  const first = attempts.find(a => a.ok);
+  assert.equal(first.tick,16);
+  assert.equal(first.applyTick,91);
+  assert.equal(header.commands[0].tick,91);
+  assert.equal(attempts.find(a => a.tick === 32).reason,'Burst limit');
+  assert.equal(attempts.find(a => a.tick === 1296).reason,'Action cap');
+  assert.ok(attempts.find(a => a.tick === 1824).ok);
+  assert.equal(header.seats[0].effectiveApm,header.commands.length*1800/header.terminal_tick);
+});
+
+test('a group occupies one burst slot and its destination consumes attention', async t => {
+  const {header,turns} = await match(t,'attention',{profile:'medium',ticks:96});
+  assert.equal(header.result,'capped',header.failure);
+  const attempts = turns.flatMap(d => d.attempts);
+  assert.ok(attempts[0].order.units.length > 1);
+  assert.ok(attempts[0].ok);
+  assert.equal(attempts[0].applyTick,61);
+  assert.equal(attempts[1].reason,'Burst limit');
+  assert.equal(attempts[2].reason,'Attention limit');
+  assert.equal(header.seats[0].dropReasons.attention,2);
+});
+
+test('duel seats keep separate views, budgets, state, receipts, jails and versions', t => {
+  const entry = path('fixture/bot.cjs');
+  const dir = temp(t), challenger = join(dir,'challenger.cjs');
+  writeFileSync(join(dir,'role'),'challenger');
+  writeFileSync(challenger,"if (require('node:fs').readFileSync('role','utf8') !== 'challenger') throw Error('Wrong bot folder');\n"
+    + readFileSync(entry,'utf8'));
+  for (const mirror of [false,true]) {
+    const run = cli(t,'../run.mjs',['--bot','node '+entry+' duel','--opponent','node '+challenger+' duel','--as','expedition',
+      '--opponent-profile','hard','--ticks','100','--deadline','2000','--out',temp(t),...(mirror ? ['--mirror'] : [])]);
+    assert.equal(run.status,0,run.stdout+run.stderr);
+    const [m,summary] = run.stdout.trim().split('\n').map(JSON.parse);
+    const header = JSON.parse(readFileSync(m.path,'utf8').split('\n')[0]);
+    assert.equal(m.result,'won',header.failure);
+    assert.deepEqual(header.factions,['Expedition',mirror ? 'Expedition' : 'Kingdom']);
+    assert.deepEqual(header.ai,[0,0]);
+    assert.deepEqual(header.commands.map(c => [c.seat,c.tick]),[[0,31],[1,40],[1,88]]);
+    assert.deepEqual(summary.seats.map(s => [s.profile,s.delayed,s.applied]),[['master',1,1],['hard',2,2]]);
+    assert.notEqual(header.bot_seeds[0],header.bot_seeds[1]);
+    assert.notEqual(header.bot_versions[0].sourceHash,header.bot_versions[1].sourceHash);
+    for (const [i,v] of header.bot_versions.entries()) {
+      assert.equal(v.seat,i);
+      assert.equal(v.path,[entry,challenger][i]);
+      if (i === 0) assert.match(v.commit,/^[a-f\d]{40}$/);
+      else assert.equal(v.commit,null);
+      assert.match(v.sourceHash,/^[a-f\d]{64}$/);
+    }
+    checkReplay(t,m.path,header.state_hash);
+  }
+});
+
+test('league schedules the cross product and the computer on each side', t => {
+  const out = temp(t);
+  const pass = path('fixture'); // resolves bot.cjs
+  const state = 'node ' + path('fixture/bot.cjs') + ' state';
+  const concede = 'node ' + path('fixture/bot.cjs') + ' concede';
+  const run = cli(t,'../league.mjs',['--kingdom',pass+','+state,'--expedition',concede,'--maps','Dust Quarter,Iron Compass',
+    '--games','1','--seed-start','123','--computer','hard','--parallel','2','--ticks','64','--deadline','2000','--out',out]);
+  assert.equal(run.status,0,run.stderr+run.stdout);
+  const r = JSON.parse(readFileSync(join(out,'league.json')));
+  assert.equal(r.matches.length,10);
+  assert.equal(r.pairings.length,5);
+  assert.equal(r.pairMaps.length,10);
+  assert.deepEqual(r.bots.map(b => b.games).sort((a,b) => a-b),[4,4,6]);
+  assert.ok(r.matches.every(m => m.seed === 123));
+  assert.deepEqual(r.maps.map(m => [m.games,m.kingdomWins,m.expeditionWins,m.capped]),[[5,3,1,1],[5,3,1,1]]);
+  assert.equal(r.pairings.filter(p => p.flag === 'expedition').length,1);
+  assert.equal(r.lengths[0].expeditionRate,0.2);
+  assert.equal(r.lengths[1].kingdomRate,null);
+  assert.match(readFileSync(join(out,'league.md'),'utf8'),/3 \(60.0%\)/);
+});
+
+test('length thresholds include exactly 10 and 18 minutes in the middle bucket', () => {
+  const wins = [17999,18000,32400,32401].map(tick => ({kingdom:'k',expedition:'e',map:'m',result:'lost',winner:'expedition',tick}));
+  const table = standings([...wins,{...wins[0],result:'fault',winner:null}]);
+  assert.deepEqual(table.lengths.map(r => [r.games,r.expeditionRate,r.flag]),[[2,1,'expedition'],[2,1,'expedition'],[1,1,'expedition']]);
 });

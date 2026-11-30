@@ -1,6 +1,5 @@
 // Tagged pipe records -> existing Command wire layout, still using seat-local handles here.
 // Rust resolves the handles, validates the command and submits it through Game.
-import { limits } from './limits.mjs';
 import { isObject } from './pipe.mjs';
 
 const layouts = [
@@ -12,7 +11,7 @@ const layouts = [
 ];
 const ops = new Map(layouts.map(([name, fields], code) => [name, { code, fields: fields.split(' ').filter(Boolean) }]));
 const names = { buildingKind: ['kind','bldgKinds'], unitKind: ['kind','unitKinds'], up: ['up','upgrades'], ability: ['ability','abilities'] };
-function encode(order, schema) {
+export function encode(order, schema) {
   const op = isObject(order) && ops.get(order.op);
   if (!op) return null;
   const wire = [op.code];
@@ -38,19 +37,4 @@ function encode(order, schema) {
     }
   }
   return wire;
-}
-
-export class Orders {
-  constructor(cap, schema) {
-    this.cap = cap;
-    this.schema = schema;
-    this.ticks = [];
-  }
-  submit(game, tick, order) {
-    this.ticks = this.ticks.filter(t => tick - t < limits.windowTicks);
-    if (this.ticks.length >= this.cap) return { ok: false, reason: 'Action cap', dropped: true };
-    this.ticks.push(tick);
-    const wire = encode(order, this.schema);
-    return wire ? JSON.parse(game.botSubmit(wire)) : { ok: false, reason: 'Malformed order' };
-  }
 }

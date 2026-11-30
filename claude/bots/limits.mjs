@@ -1,7 +1,7 @@
 // Fixed v1 limits, recorded alongside the configurable per-match limits.
 export const limits = {
   turnTicks: 16,
-  windowTicks: 30,
+  ticksPerSecond: 30,
   stateBytes: 65536,
   lineBytes: 131072,
   sourceBytes: 32 * 1024 * 1024,

@@ -34,7 +34,7 @@ pub const NODE_STRIDE: usize = snapshot::NODE_FIELDS.len();
 #[wasm_bindgen]
 pub struct Game {
     w: World,
-    bot: Option<world::bot::View>,
+    bots: Vec<Option<world::bot::View>>,
     /// The team whose orders this Game accepts (the local player). Orders for anything else are ignored.
     me: u8,
     /// Watching the game just played again: its log, the next entry to apply, and the tick it ended on.
@@ -70,7 +70,7 @@ impl Game {
     fn wrap(mut w: World) -> Game {
         w.record(true); // every game can be watched again
         Game {
-            bot: None,
+            bots: Vec::new(),
             summary: None,
             plans: Vec::new(),
             deltas: Vec::new(),
@@ -287,7 +287,7 @@ impl Game {
             }
         }
         self.w.step();
-        if let Some(view) = &mut self.bot {
+        for view in self.bots.iter_mut().flatten() {
             view.observe(&self.w);
         }
         if let Some(s) = &mut self.summary {
@@ -349,7 +349,7 @@ impl Game {
             fresh.check_in_for(s.check_in_seat());
             self.summary = Some(fresh);
         }
-        self.bot = None;
+        self.bots.clear();
         self.w = w;
         self.replay = Some(Replay {
             log,

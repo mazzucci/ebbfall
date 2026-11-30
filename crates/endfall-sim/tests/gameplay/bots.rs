@@ -177,3 +177,34 @@ fn a_remote_mine_discloses_depletion_only_under_sight() {
     assert_ne!(view.observation(&w), before);
     assert_eq!(view.checked(&w, gather), Err("Mine depleted"));
 }
+
+#[test]
+fn two_local_views_resolve_the_same_handle_for_their_own_seats() {
+    let game = || Game::with_seats(42, 0, 0, 0, &[0, 1], &[], &[0, 0], 0, Some(96)).unwrap();
+    let mut live = game();
+    let mut replay = game();
+    assert!(live.bot_static_map_for(2).is_err());
+    assert!(live.bot_observation_for(1).is_err());
+    for seat in 0..2 {
+        live.bot_static_map_for(seat).unwrap();
+    }
+    let handle = live.world().map.nodes.len() as f64 + 1.0;
+    for seat in 0..2 {
+        let id = live
+            .world()
+            .units
+            .iter()
+            .find(|u| u.team == seat)
+            .unwrap()
+            .id;
+        assert!(live.bot_check(seat, &[4., handle]).is_empty());
+        assert_eq!(live.bot_submit_for(seat, &[4., handle]), r#"{"ok":true}"#);
+        let log = live.world().log.as_ref().unwrap().last().unwrap();
+        assert_eq!(log, &(0, seat, Command::Hold { unit: id }));
+        replay.replay_bot_command(seat, &[4., id as f64]).unwrap();
+    }
+    assert!(replay.replay_bot_command(3, &[18.]).is_err());
+    live.advance_bot(48);
+    replay.advance_bot(48);
+    assert_eq!(live.state_hash(), replay.state_hash());
+}

@@ -6,12 +6,14 @@ Build the WASM game with `npm run build:wasm`. From the game checkout run
 node claude/bots/run.mjs --bot "node ../ebbfall-sparring/bots/example-kingdom/bot.js" --map "Dust Quarter" --seed 42
 node claude/bots/run.mjs --bot "node ../ebbfall-sparring/bots/example-kingdom/bot.js" --map "Iron Compass" --seed 42
 node claude/bots/run.mjs --bot "node ../ebbfall-sparring/bots/example-kingdom/bot.js" --vs medium --maps "Dust Quarter,Iron Compass" --seeds 42,43,44,45 --parallel 4
+node claude/bots/run.mjs --bot "node bots/kingdom/bot.js" --opponent "python3 bots/expedition/bot.py" --as kingdom --profile master --opponent-profile hard
+node claude/bots/league.mjs --kingdom bots/k1,bots/k2 --expedition bots/e1,bots/e2 --maps "Dust Quarter,Iron Compass" --games 20 --seed-start 1001 --parallel 4 --profile master --computer hard --out /tmp/ebbfall-league
 node claude/bots/replay.mjs /path/to/match.jsonl
 ```
 
 Run `node --test claude/bots/test/host.test.mjs` to check the host, protocol and replay.
 
-The host resolves the entry file from the calling directory. Its containing folder becomes the bot's read-only working directory. Package regular files totaling at most 32 MiB. The snapshot excludes Git metadata and rejects symlinks. Supply `node script.js`, `python3 script.py`, or a self-contained executable. A JSON argv array supports spaces in arguments. The host starts the program directly. `--games N --seed S` runs consecutive uint32 seeds starting at S. An explicit seed list sets the batch length. Defaults are Kingdom vs Easy, seed 42, one game, four workers, four attempts per 30 ticks (`--cap`), 200 ms per reply (`--deadline`), and 54,000 ticks (`--ticks`).
+The host resolves the entry file from the calling directory. Its containing folder becomes the bot's read-only working directory. Package regular files totaling at most 32 MiB. The snapshot excludes Git metadata and rejects symlinks. Supply `node script.js`, `python3 script.py`, or a self-contained executable. A JSON argv array supports spaces in arguments. The host starts the program directly. `--games N --seed S` runs consecutive uint32 seeds starting at S. An explicit seed list sets the batch length. Defaults are Kingdom vs Easy, seed 42, one game, four workers, the master bot profile, 200 ms per reply (`--deadline`), and 54,000 ticks (`--ticks`).
 
 Use `--map <name>` to play one map (default `Dust Quarter`). Use `--maps "a,b,c"` to cycle through maps in seed-list order. With the batch above, seeds 42 and 44 play Dust Quarter, and seeds 43 and 45 play Iron Compass, at any parallelism.
 
@@ -20,7 +22,7 @@ Use `--map <name>` to play one map (default `Dust Quarter`). Use `--maps "a,b,c"
 | 96×96 | Dust Quarter, Gold Crown, Long Steppe | `Random` or `Random 96` |
 | 128×128 | Iron Compass, Sunken Court, Gray Warrens | `Random 128` |
 
-The host rejects 64×64 maps. Fixed maps use their catalog terrain seed. Random maps use the game seed to generate their layout, kind and name. The bot plays seat 0 against the other faction's built-in AI. The game seed determines the starting side, and the simulation places the two seats on opposite starts, leaving the other starts free. The match header records the resolved map name, kind, size, side and map seed for replay.
+The host rejects 64×64 maps. Fixed maps use their catalog terrain seed. Random maps use the game seed to generate their layout, kind and name. `--as kingdom|expedition` sets seat 0. Use `--vs easy|medium|hard` for the built-in computer, or `--opponent "<command>"` for a second pipe bot. Seat 1 takes the other faction. Add `--mirror` to give both seats the first bot’s faction. Each process runs in its own sandbox with its own read-only source, private temp, state, view, seed, receipts and reply deadline. The game seed determines the starting side, and the simulation places the two seats on opposite starts, leaving the other starts free. The match header records the resolved map name, kind, size, side and map seed for replay.
 
 ## Exchange
 
@@ -28,11 +30,28 @@ Each message is one UTF-8 JSON object followed by LF. Reserve stdout for replies
 
 | Sender | Message |
 | --- | --- |
-| Host on start | `{type:"init", api:1, seat, faction, staticMap, seed, state}` |
+| Host on start | `{type:"init", api:1, seat, faction, staticMap, seed, state, profile}` |
 | Host at completed ticks 16, 32, … while playing | `{type:"turn", tick, obs, state, receipts}` |
 | Bot after either message | `{orders:[], state:{}, notes?:"text"}` |
 
-An empty array passes. The host applies orders in array order before the next step. The next turn carries a receipt per order with `tick`, decision `round`, zero-based `index`, and `ok`. A refusal includes `reason`. A cap drop also includes `dropped:true`. At tick T, charged attempts with ticks greater than T−30 still occupy slots. Refusals consume a slot and a whole selection consumes one. Excess attempts are logged individually.
+An empty array passes. Each receipt identifies the issue tick (`tick`), decision `round` and zero-based `index`. It includes `ok` and, for a refusal, `reason`. A profile drop also includes `dropped:true`. A scheduled order includes `applyTick`. A turn delivers all resolved receipts since the last successful turn exchange, sorted by round and index. Orders still waiting for their execution tick can report in a later turn.
+
+### Human-like profiles
+
+`--profile easy|medium|hard|master` sets the profile for every pipe bot. `--opponent-profile` overrides seat 1 in a bot duel. Every init carries the full profile object, including after a missed deadline.
+
+| `name` | `apm` per 60 s | `burst` per 1 s | `delayTicks` | `areas` per 3 s |
+| --- | ---: | ---: | ---: | ---: |
+| easy | 40 | 1 | 75 | 1 |
+| medium | 80 | 1 | 45 | 1 |
+| hard | 120 | 2 | 24 | 2 |
+| master | 150 | 3 | 15 | 3 |
+
+All windows use simulation time at 30 ticks per second. At tick T, previous entries strictly newer than T minus the window length count. The host processes a reply in array order, checking the minute cap and then the burst cap. An attempt that passes both checks consumes one slot in each, including malformed, refused or attention-dropped orders. A group order costs one slot.
+
+Attention counts the union of the 16×16-tile cells touched by admitted orders. At issue time, a unit, including each group member, or a building touches the cell containing its center. A mine or proposed placement uses its top-left tile. Explicit destinations and referenced targets also count. Global orders (retreat and concede) touch no cells. Exceeding the limit drops the whole order and leaves the attention window unchanged.
+
+After checking seat-local handles and sight, the host schedules an admitted order at exactly `tick + delayTicks`, even between decision boundaries. At that tick the host rechecks the order against current sight, ownership and game rules. Simultaneous orders execute in seat order, then issue order. Commands due on the tick cutoff can execute. A game that ends sooner records outstanding orders as unexecuted. Restarting a process preserves its queues and profile windows.
 
 Store persistent memory in `state` (initially `{}`, at most 65,536 bytes of compact UTF-8 JSON). A complete reply including LF fits in 131,072 bytes. Use only the supplied seed for randomness and put the PRNG position in state. The seed is the first four SHA-256 bytes, interpreted as a little-endian uint32, of the UTF-8 string `ebbfall-bot-v1/<decimal game seed>/<decimal seat>`. Use simulation ticks for time. Programs can access OS time and entropy, so reproducible decisions depend on following this contract.
 
@@ -72,4 +91,12 @@ Use owned units and buildings, finite in-map points, and selections of 1–255 d
 
 The Linux host requires unprivileged user, mount, PID, IPC and network namespaces, util-linux, Python 3 and system libseccomp. The launcher builds a read-only tmpfs root, mounts the frozen bot source at `/bot`, and provides a private 16 MiB writable `/tmp`. Node or Python and their loader and runtime libraries are readable. Python also gets its standard library. The jail has no host home, checkout, procfs or device tree. The bot inherits its three streams and a minimal environment. A separate network namespace and seccomp block socket creation. The launcher locks root privilege handling, sets no-new-privileges, allows threads, blocks spawning processes, and limits address space to 4 GiB and open descriptors to 64. Node runs JIT-less with a 64 MiB old-space limit. Isolation setup must succeed before execution. This shares the host kernel and provides no cgroup CPU or aggregate memory quota. Thread scheduling and wall-clock deadlines can vary with load.
 
-`--out` selects the log directory (default `/home/mazzucci/projects/ebbfall-sparring/runs`). Each atomic JSONL starts with an `ebbfall.match` span containing setup, seeds, limits, runtime and WASM version, bot versions and start ticks, recorded commands, result, terminal tick and hash. Child `ebbfall.decision` spans carry attempts, receipts, notes and misses. The source SHA-256 identifies the archived tree in `sources/<hash>.json`. The commit identifies the enclosing Git HEAD when available. Replay verifies the WASM digest, rebuilds the original game, and applies the recorded wire commands at their ticks, including commands at the terminal tick. The batch prints match paths and an aggregate JSON summary.
+`--out` selects the log directory (default `/home/mazzucci/projects/ebbfall-sparring/runs`). Each atomic JSONL starts with an `ebbfall.match` span containing setup, seeds, limits, runtime and WASM version, bot versions and start ticks, recorded commands, result, terminal tick and hash. Each bot version carries its seat, entry path, enclosing Git commit (when available) and frozen source hash. Per-seat statistics (`seats`) include the profile name, profile drops by reason, delayed (scheduled) orders, successfully applied orders, missed replies and effective APM. Effective APM is successful orders divided by elapsed simulation minutes. The batch summary weights APM by total simulated time for each seat. Child `ebbfall.decision` spans carry seat, attempts, receipts, notes and misses. The source SHA-256 identifies the archived tree in `sources/<hash>.json`. The commit identifies the enclosing Git HEAD when available. Replay verifies the WASM digest, rebuilds the original game, and applies the recorded wire commands at their ticks, including commands at the terminal tick. The batch prints match paths and an aggregate JSON summary.
+
+## Leagues
+
+The league runs every Kingdom entrant against every Expedition entrant on every selected map. Each pairing/map uses the same consecutive uint32 seeds starting at `--seed-start`. Optional `--computer easy|medium|hard` adds each entrant against the opposite faction's built-in computer. The pipe bot always occupies seat 0 in a computer game. `--parallel` bounds concurrent matches across the whole league.
+
+Supply a comma-separated roster of folders or commands to each faction flag. A folder can contain one entry named `bot.js`, `bot.mjs`, `bot.cjs`, `bot.py` or `bot`. For other entry names use an explicit command. A roster may also be a JSON array of command strings for entries containing commas.
+
+The output directory contains complete match logs and source archives alongside `league.json` and `league.md`. The bot actions table totals drops, scheduled and applied orders, and time-weighted effective APM for each entrant. Reports show counts and both factions' win rates per pairing, map, pairing/map and length bucket. Under 10 minutes is below 18,000 ticks. The middle bucket includes both 18,000 and 32,400 ticks. Capped games count in the denominator, faults are reported separately and excluded. A pairing is flagged above 70% for either side, a length bucket above 75%. Empty buckets have null rates in JSON.

@@ -178,7 +178,12 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   the other draws, a lab plan played as it is, mirrored seats' stalled-game pushes apart, Pressure's sooner wave and
   later natural and Boom's later wave, Easy's Boom at most two top-tier units from 15:00 and its Timing none, each
   people's own opening at a level before its style: Easy's Kingdom's first wave of five, Medium's and
-  Hard's Expedition's Lab at 3:30 and 4:15), the leash (`leash`: an idle Guard chasing a passer-by only `CHASE_LEASH` from its
+  Hard's Expedition's Lab at 3:30 and 4:15), Hard's AI (`hard`: the Kingdom's Balloon over the foe's likely expansion
+  within 3:20 on Hard and never near it on Medium, three of six Guards sent at a newly seen undefended expansion and
+  hitting it, none at one whose masts and Sellswords outweigh them nor on Medium, a wave out at the foe's buildings
+  growing from home on Hard and not on Medium, Hard's Expedition finishing from 20:00, the Expedition's Factory first
+  giving a machine by the time its Uplink stands where today's order gives none, Easy's and Medium's tuning as it
+  was), the leash (`leash`: an idle Guard chasing a passer-by only `CHASE_LEASH` from its
   spot and walking back, an attack-move group never more than the leash off its line after a fleeing unit and all
   reaching its goal, an attack-move killing an Archer where its route bends far off the straight line (Standard and Labyrinth, seed 4), Riders shelled from past their leash going for the gun, an attack order with none), the top units
   and siege (`balance`: an elite against four of its line and 1.2-1.7 times its gold of the other's, siege behind towers
@@ -321,7 +326,9 @@ crates/endfall-lab/   the balance lab (README.md): a binary on the sim as a libr
                       on Hard against an AI, with check-ins answered from a file, each answer landing `--delay`
                       game-seconds later; `plan-gate`, plain Hard against Hard with an empty plan, seed for seed), the `summary` command (main.rs: one game's summary JSON, src/summary/), bets.rs (rush, defense, tech: the 3x3, from Medium's tuning or `--level Hard`; and expand wide and mass, the owner's opening against each plan), owner.rs (the owner's
                       opening, a frozen scripted Expedition, `owner-v1`: an early second Data center, turbines, a mass
-                      and a push, defended or undefended; `owner` against the Kingdom's AI at each level), tiers.rs
+                      and a push, defended or undefended; `owner` against the Kingdom's AI at each level, with when the
+                      Kingdom first hit its natural and whether it contested its third base within two minutes of its
+                      finishing), tiers.rs
                       (attack now or invest further: a committer at each layer, basic, mid or top, against a teching
                       opponent, the bets' tech plan or the greedy human),
                       model.rs (logistic regression by IRLS, deterministic)
@@ -414,7 +421,16 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       allies) and Game.radioWide. The AI raises one Uplink at home as its next building once its Lab
                       stands, and again when it falls, `uplink_due` in ai/build.rs; its forward Uplinks went on Nov 27); economy.rs keeps each seat's places (`World::supply`, `recalc_supply`)
   src/ai/             scripted opponent: mod.rs (its turn every 16 ticks, each brain on a tick of its own, phase by phase),
-                      economy, build, research, produce, army, scouting. The Expedition's at the balance pass: its
+                      economy, build, research, produce, army, press, scouting. Hard's Kingdom (the AI rework, Dec 1;
+                      Brutal too, sooner and more): its Balloon flies round the foe's likely expansions, the free mines
+                      nearest the foe's start, one a minute (scouting.rs `tend_rescout`, `Diff::rescout`); an enemy
+                      expansion it knows of draws three foot units from home at once unless the defense it knows of
+                      there (the units it sees, the towers it has seen) is worth as much (press.rs `tend_hunt`,
+                      `Diff::hunt`); and its idle fighters at home join a wave that stands at an enemy building it
+                      sees, not outmatched, four or more every 30 s at most (press.rs `reinforce_winning`,
+                      `Diff::reinforce_every`). A people's own tuning at a level (`PeopleTune`) may set these, its
+                      income, its finishing and its air factory first (`Diff::air_first`, a lab variant, on no level).
+                      Hard's Expedition finishes from 20:00 as Easy does (`finish_from`). The Expedition's at the balance pass: its
                       mercenary line is held to its own share of the grid (`line_grid`, `line_max`); at that share
                       (`line_capped`) it raises its Factory sooner and adds Factories, not posts, as money piles up;
                       it keeps grid free for its Portal and an Android (`elite_reserve`), raises one Portal

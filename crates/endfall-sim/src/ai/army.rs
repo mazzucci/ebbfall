@@ -6,12 +6,12 @@ use crate::data::radio;
 
 /// A known enemy base this far (px) from a wave's goal draws a second prong; GUARDS units stay at its own
 /// expansion.
-const SECOND_PRONG_GAP: f64 = 15.0 * TILE;
+pub(super) const SECOND_PRONG_GAP: f64 = 15.0 * TILE;
 const GUARDS: usize = 3;
 /// A wave short of its count goes anyway with this many times the worth of the enemy army it expects (`crushing`).
 const CRUSH: f64 = 3.0;
 /// A wave sizes up what it meets within this many px of its units (`Diff::retreat_below`).
-const CONTACT_NEAR: f64 = 8.0 * TILE;
+pub(super) const CONTACT_NEAR: f64 = 8.0 * TILE;
 /// For this long (s) after its wave ends, the foe's units at its buildings are chasers, not the foe coming
 /// (`passive_foe`).
 const CHASE_S: f64 = 90.0;
@@ -37,7 +37,7 @@ pub(crate) const STALL_HOLD: f64 = 180.0;
 /// Its wave's melee units and its dive unit go for an enemy siege gun it sees within this many px (`dive_at_siege`).
 const DIVE_REACH: f64 = 14.0 * TILE;
 /// A wave has reached the foe once one of its units comes this near (px) a building of the foe it knows (`Ai::reached`).
-const REACHED: f64 = 8.0 * TILE;
+pub(super) const REACHED: f64 = 8.0 * TILE;
 /// A gathering wave goes in once this share of its main body stands within `STAGE_NEAR` px of its staging point.
 const STAGE_SHARE: f64 = 0.75;
 const STAGE_NEAR: f64 = 4.0 * TILE;
@@ -47,7 +47,7 @@ pub(crate) const CAP_SLACK: i32 = 2;
 const REINFORCE: usize = 3;
 
 /// A unit's worth in an army: its cost in gold.
-fn army_worth(k: UnitKind) -> f64 {
+pub(super) fn army_worth(k: UnitKind) -> f64 {
     k.def().cost[0] as f64
 }
 
@@ -430,8 +430,12 @@ impl World {
             .filter(|a| !raiders.contains(a) && !held.contains(a))
             .collect();
         self.tend_held_machines(&held, rally);
-        // Its scout (the Balloon) stays out of them too: it looks at the foe before a wave (`strong_enough`).
+        // Its scout (the Balloon) stays out of them too: it looks at the foe before a wave (`strong_enough`), and on its
+        // rounds at the foe's likely expansions (`tend_rescout`).
         let army = self.tend_scout_unit(army, rally);
+        self.tend_rescout(rally);
+        // Its hunters at an enemy expansion stay out of them (`tend_hunt`), picked before its guards and its reserve.
+        let army = self.tend_hunt(army, rally, t, intruder.is_some());
         // Guards at its own expansion stay out of the waves too (picked from what is left: not the raiders).
         let army = self.tend_guards(army);
         let stalled = self.stalled(t);
@@ -453,6 +457,7 @@ impl World {
         }
         if intruder.is_none() {
             self.reinforce_finishing(&army, goal);
+            self.reinforce_winning(&army, t, goal);
         }
         if self.level().answers {
             self.escort_scout(goal);
@@ -521,7 +526,9 @@ impl World {
             return;
         };
         let ai = self.ai();
+        // (nor while it is out on its rounds of the foe's expansions, `tend_rescout`)
         if !ai.attacking
+            || ai.rescouting.is_some()
             || ai
                 .looking
                 .is_some_and(|l| self.unit(l.0).is_some_and(|u| u.kind == kind))
@@ -650,7 +657,9 @@ impl World {
     /// (`held`, `held_machines`) after one beyond their reach of its area.
     fn ai_defend(&mut self, army: &[Id], held: &[Id], intr: Id, rally: Pt) {
         let at = self.unit(intr).map(|u| (u.x, u.y));
-        for &a in army {
+        // (its hunters stay on their hunt, `tend_hunt`)
+        let hunters = self.ai().hunters.clone();
+        for &a in army.iter().filter(|a| !hunters.contains(a)) {
             let u = self.unit(a).unwrap();
             let go = match u.task {
                 Task::Idle | Task::Move { .. } => true,
@@ -677,6 +686,7 @@ impl World {
             .iter()
             .flatten()
             .chain(ai.raiders.iter())
+            .chain(ai.hunters.iter())
             .copied()
             .collect();
         for &a in army {
@@ -910,7 +920,7 @@ impl World {
     /// signal a Drone or a Buggy outran the wave by far and met the foe alone. Nothing for a group with no such walker.
     /// (The Drone flies straight while walkers path round, `World::set_pace`'s reason to pace each layer apart: held to
     /// their pace it arrives first, by the length of the detour only.)
-    fn pace_machines(&mut self, group: &[Id]) {
+    pub(super) fn pace_machines(&mut self, group: &[Id]) {
         let slowest = group
             .iter()
             .filter(|&&a| {
@@ -1200,7 +1210,7 @@ impl World {
     /// Whether a wave out is outmatched (`Diff::retreat_below`): its armed units' worth under that many times the
     /// worth of the enemy's armed units (workers left out) and working armed buildings it sees within `CONTACT_NEAR`
     /// of one of them.
-    fn outmatched(&self, alive: &[Id]) -> bool {
+    pub(super) fn outmatched(&self, alive: &[Id]) -> bool {
         let below = self.level().retreat_below;
         if below <= 0.0 {
             return false;

@@ -6,6 +6,12 @@ use super::*;
 const COMPOSITION_MEMORY: f64 = 90.0;
 /// The same for the enemy's siege (`Ai::siege_seen`), longer: it stays behind its defense, seen when a wave gets there.
 const SIEGE_MEMORY: f64 = 300.0;
+/// Its scout's rounds (`Diff::rescout`): the likely expansions it looks at in turn (the free mines nearest the foe's
+/// start), and the longest a trip to one lasts (s) before it gives up on it.
+const RESCOUT_SITES: usize = 3;
+const RESCOUT_TRIP: f64 = 60.0;
+/// A trip is over once its scout is this near (px) the mine it went to look at.
+const RESCOUT_THERE: f64 = 3.0 * TILE;
 
 impl World {
     /// Whether the AI can see a point right now (it plays with fog of war like the player).
@@ -188,5 +194,112 @@ impl World {
             }
             self.ai_mut().scout = None;
         }
+    }
+
+    /// Its scout's rounds of the foe's likely expansions (`Diff::rescout`; the AI rework, Hard's Kingdom): every that many
+    /// seconds its scout unit (`AiScript::scout`, the Balloon), when it has one not out looking at the foe's army
+    /// (`Diff::look_for`), flies to the next of the likely expansions (`rescout_sites`), in turn; the trip ends once it
+    /// stands over the mine (`RESCOUT_THERE`; what it saw there is known as any building it sees: `update_knowledge`)
+    /// or after `RESCOUT_TRIP` seconds, and it flies back to its rally (`rally`). A spot it sees an expansion at drops out of its rounds
+    /// (`rescout_sites`): its waves and its hunt (`tend_hunt`) know of it.
+    pub(crate) fn tend_rescout(&mut self, rally: Pt) {
+        let d = self.level();
+        let seat = self.seat();
+        let Some(kind) = self.factions[seat as usize].ai.scout else {
+            return;
+        };
+        if d.rescout >= NEVER {
+            return;
+        }
+        let t = self.time;
+        if let Some((id, x, y, since)) = self.ai().rescouting {
+            let alive = self.unit(id).is_some();
+            let looking = self.ai().looking.is_some_and(|l| l.0 == id);
+            // (over the mine itself: its sight then takes in every site round it, 6 to 12 tiles out)
+            let there = self
+                .unit(id)
+                .is_some_and(|u| dist(u.x, u.y, x, y) < RESCOUT_THERE || u.task == Task::Idle);
+            if alive && !looking && !there && t - since <= RESCOUT_TRIP {
+                return;
+            }
+            self.ai_mut().rescouting = None;
+            if alive && !looking {
+                self.move_to(id, rally.x, rally.y);
+            }
+        }
+        if t - self.ai().rescout_at < d.rescout {
+            return;
+        }
+        let looking = self.ai().looking.map(|l| l.0);
+        let Some(scout) = self
+            .units
+            .iter()
+            .find(|u| u.team == seat && u.kind == kind && Some(u.id) != looking)
+            .map(|u| u.id)
+        else {
+            return;
+        };
+        let sites = self.rescout_sites();
+        if sites.is_empty() {
+            return;
+        }
+        let (x, y) = sites[self.ai().rescout_n % sites.len()];
+        self.move_to(scout, x, y);
+        let ai = self.ai_mut();
+        ai.rescouting = Some((scout, x, y, t));
+        ai.rescout_at = t;
+        ai.rescout_n += 1;
+    }
+
+    /// The likely expansions of the foe (`tend_rescout`): the mines with gold left (over 300) that are not its main's
+    /// (more than 12 tiles from its start) nor by our own start (more than 22 tiles from it, the AI's own rule for an
+    /// expansion), with no headquarters it knows of within 12 tiles (an enemy one it knows of is its waves' and its
+    /// hunt's) and none of its own; one spot per area (7 tiles), the `RESCOUT_SITES` nearest the foe's start.
+    pub(crate) fn rescout_sites(&self) -> Vec<(f64, f64)> {
+        let seat = self.seat();
+        let foe = (self.foe_base().0 * TILE, self.foe_base().1 * TILE);
+        let (mx, my) = self.map.bases[seat as usize];
+        let mine = ((mx as f64 + 2.0) * TILE, (my as f64 + 2.0) * TILE);
+        let hqs: Vec<(f64, f64)> = self
+            .ai()
+            .known
+            .iter()
+            .filter(|k| k.3)
+            .map(|k| (k.1, k.2))
+            .chain(
+                self.bldgs
+                    .iter()
+                    .filter(|b| b.team == seat && b.kind.def().hq)
+                    .map(|b| (b.x, b.y)),
+            )
+            .collect();
+        let mut pts: Vec<(f64, f64)> = self
+            .map
+            .nodes
+            .iter()
+            .filter(|n| n.amount > 300)
+            .map(|n| (n.x, n.y))
+            .filter(|&(x, y)| {
+                dist(x, y, foe.0, foe.1) > 12.0 * TILE
+                    && dist(x, y, mine.0, mine.1) > 22.0 * TILE
+                    && hqs.iter().all(|h| dist(x, y, h.0, h.1) > 12.0 * TILE)
+            })
+            .collect();
+        let key = |p: &(f64, f64)| dist(p.0, p.1, foe.0, foe.1);
+        pts.sort_by(|a, b| {
+            key(a)
+                .total_cmp(&key(b))
+                .then(a.0.total_cmp(&b.0))
+                .then(a.1.total_cmp(&b.1))
+        });
+        let mut stops: Vec<(f64, f64)> = Vec::new();
+        for p in pts {
+            if stops.len() < RESCOUT_SITES
+                && stops.iter().all(|q| dist(p.0, p.1, q.0, q.1) > 7.0 * TILE)
+            {
+                stops.push(p);
+            }
+        }
+        stops
     }
 }

@@ -6,6 +6,7 @@
 mod army;
 mod build;
 mod economy;
+mod press;
 mod produce;
 mod research;
 mod scouting;
@@ -128,6 +129,18 @@ pub(crate) struct Ai {
     pub pull: bool,
     /// What it notes about its plan as it plays (the summary's; read by no rule).
     pub notes: crate::world::AiNotes,
+    /// Its scout's rounds of the foe's likely expansions (`Diff::rescout`): when its last trip left, how many it has
+    /// made, and the trip out (its scout, where it goes, since when).
+    pub rescout_at: f64,
+    pub rescout_n: usize,
+    pub rescouting: Option<(Id, f64, f64, f64)>,
+    /// Its hunt (`Diff::hunt`): the units out at an enemy expansion, the expansion (its id, where it stands, since
+    /// when), and the expansions it has hunted (one hunt each).
+    pub hunters: Vec<Id>,
+    pub hunting: Option<(Id, f64, f64, f64)>,
+    pub hunted: Vec<Id>,
+    /// When it last sent fighters to reinforce a winning wave (`Diff::reinforce_every`).
+    pub reinforced_at: f64,
 }
 
 impl Ai {
@@ -308,6 +321,13 @@ impl World {
             hold_until: 0.0,
             pull: false,
             notes: crate::world::AiNotes::default(),
+            rescout_at: 0.0,
+            rescout_n: 0,
+            rescouting: None,
+            hunters: Vec::new(),
+            hunting: None,
+            hunted: Vec::new(),
+            reinforced_at: -1.0e9,
         }
     }
 

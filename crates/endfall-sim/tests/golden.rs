@@ -101,7 +101,7 @@ const EXPECTED: [[u32; 3]; 7] = [
     [228875092, 2427349387, 3355816174],
     [3889296445, 3148347837, 2532714995],
     [2893236796, 2060451759, 2289766997],
-    [4119708168, 3502360379, 1094687040],
+    [4119708168, 3502360379, 3609810003],
 ];
 
 #[test]
@@ -228,7 +228,7 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 
 const EXPECTED_RESULTS: [&str; 3] = [
     "79/48/49/0 lost_to 48 | 86/49/48/0 lost_to 49 | over false winner -1 conceded -1 at 36000",
-    "162/107/148/10 lost_to 107 | 144/148/107/2 lost_to 148 | over true winner 0 conceded -1 at 33933",
+    "160/137/146/0 lost_to 137 | 183/146/137/3 lost_to 146 | over false winner -1 conceded -1 at 36000",
     "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 10158",
 ];
 

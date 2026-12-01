@@ -817,13 +817,18 @@ impl World {
     /// Whether seat `e`'s supply building, due now, comes late (`Profile::late_supply`, Easy: a newcomer's supply
     /// block). Drawn per supply building from the match's seeds and the seat (`seat_draw`; the k-th it has, standing
     /// or going up): a late one waits until its places have run out (all but `kept`), then up to `late_s` seconds more,
-    /// and the build order goes on to its next want meanwhile. Never in the guided first game.
+    /// and the build order goes on to its next want meanwhile. Through its opening only, to 12:00 (`Diff::clumsy_until`),
+    /// never in the guided first game.
     pub(crate) fn late_supply(&mut self, e: u8, t: f64, my_b: &[Id], kept: i32) -> bool {
         let p = self.tuning(e).profile;
         let k = self.ai_count(my_b, false, self.factions[e as usize].supply) as u32;
         let draw =
             |w: &World, j: u32| seat_draw(w.seed, w.game_seed, e, DRAW_LATE_SUPPLY, k * 2 + j);
-        if p.late_supply <= 0.0 || self.guided || draw(self, 0) >= p.late_supply {
+        if p.late_supply <= 0.0
+            || self.guided
+            || t >= self.tuning(e).clumsy_until
+            || draw(self, 0) >= p.late_supply
+        {
             return false;
         }
         // (out of places: none free beyond those it keeps for its elite or its capital unit, `kept`, which nothing else

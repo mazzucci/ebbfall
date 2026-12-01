@@ -23,7 +23,7 @@ pub struct Profile {
     pub late_supply: f64,
     pub late_s: (f64, f64),
     /// The units it keeps queued at a production building (headquarters left out): Easy one at a time, as a newcomer
-    /// clicks, so a lapse leaves the building standing idle; the others two.
+    /// clicks, so a lapse leaves the building standing idle (to 12:00, `Diff::clumsy_until`; two after); the others two.
     pub queue: usize,
 }
 

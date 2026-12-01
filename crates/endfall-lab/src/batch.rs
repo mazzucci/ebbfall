@@ -78,6 +78,8 @@ pub struct Batch {
     /// Each level of the batch's against each higher one, Hard (`HARD`) included, on 96x96 Standard (`Kind::Cross`):
     /// every pairing of the peoples, the higher level in either seat; `--no-cross` leaves them out.
     pub cross: bool,
+    /// The cross cells on every size of the batch, not 96x96 alone (`--cross-every-size`: the ladder's steps on 128x128).
+    pub cross_every_size: bool,
 }
 
 impl Batch {
@@ -95,6 +97,7 @@ impl Batch {
             tide: false,
             mirrors: true,
             cross: true,
+            cross_every_size: false,
         }
     }
     /// `--quick`: 96x96 only, Medium and Hard and the ladder between them, three seeds (about 30 s on a laptop).
@@ -110,6 +113,7 @@ impl Batch {
             tide: false,
             mirrors: true,
             cross: false,
+            cross_every_size: false,
         }
     }
 
@@ -135,7 +139,7 @@ impl Batch {
                         });
                     }
                 }
-                if self.cross && size == 96 && map == MapKind::Standard {
+                if self.cross && (size == 96 || self.cross_every_size) && map == MapKind::Standard {
                     // (each pair of a level of the batch's and a higher one, Hard included: the ladder's steps, Easy to
                     // Medium and Medium to Hard, and Hard against Easy)
                     let mut his: Vec<usize> = self.levels.clone();
@@ -233,6 +237,9 @@ pub struct SeatRec {
     /// The style its AI drew and its leaning unit (`World::ai_style`, `Diff::focus`; None: no AI, or a lab plan's seat).
     pub style: Option<Style>,
     pub focus: Option<UnitKind>,
+    /// What became of its AI's orders (`World::ai_hands`: actions charged, the most in a minute and a second, its first
+    /// order at an enemy; None: no AI).
+    pub hands: Option<endfall_sim::HandStats>,
 }
 
 /// A seat's economy at one of `ECON_AT`'s minutes.
@@ -514,6 +521,7 @@ impl Tracker {
             rec.stats = [st.built, st.lost, st.killed, st.razed];
             rec.style = w.ai_style(s as u8);
             rec.focus = w.tuning(s as u8).focus;
+            rec.hands = w.ai_hands(s as u8);
         }
         self.seats
     }

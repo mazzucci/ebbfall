@@ -38,7 +38,11 @@ impl World {
         if (techs || levels_due || economy) && !expand {
             for &bid in &my_b {
                 let Some(b) = self.bldg(bid) else { continue };
-                if b.kind.def().researches.is_empty() || !b.done || b.research.is_some() {
+                if b.kind.def().researches.is_empty()
+                    || !b.done
+                    || b.research.is_some()
+                    || self.ai_researching(e, Some(bid), None)
+                {
                     continue;
                 }
                 // Techs first (an ability or speed is worth more than a level; the economy's before the army's),
@@ -52,6 +56,7 @@ impl World {
                     w.bldgs
                         .iter()
                         .any(|o| o.team == e && o.research.is_some_and(|(u, _)| u == up))
+                        || w.ai_researching(e, None, Some(up))
                 };
                 let here = b.kind.def().researches;
                 let candidates: Vec<Upgrade> = order
@@ -78,8 +83,8 @@ impl World {
                 // The first it can afford; a tech it cannot is passed over (never saved for), a level is saved for (but Trade).
                 for up in candidates {
                     let level = self.upgrades[e as usize][up.index()] + 1;
-                    if self.can_afford(e, up.cost(level)) {
-                        let _ = self.start_research(bid, up);
+                    if self.ai_afford(e, up.cost(level)) {
+                        self.ai_order(Why::Produce, Order::Research(bid, up));
                         break;
                     }
                     // (Trade, the Market's, and Energy efficiency, the Lab's: only with spare gold, never saved for;
@@ -92,7 +97,7 @@ impl World {
             }
         }
         // Saving up for an expansion works the same way.
-        if expand && !self.can_afford(e, self.factions[e as usize].hq.def().cost) {
+        if expand && !self.ai_afford(e, self.factions[e as usize].hq.def().cost) {
             saving = true;
         }
         let ai = self.ai_mut();

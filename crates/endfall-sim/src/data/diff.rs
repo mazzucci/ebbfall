@@ -190,6 +190,9 @@ pub struct Diff {
     /// its first wave's time and size, its tech building's time; none: every people the level's). Applied before its
     /// style (`Diff::for_people`, `World::draw_style`).
     pub people: &'static [PeopleTune],
+    /// Its hands (`super::Profile`, data/profile.rs): orders a minute and a second, reaction delay, attention and slips,
+    /// the bot league host's numbers for the level. Every order the AI gives is charged against it (ai/hands.rs).
+    pub profile: super::Profile,
 }
 
 /// A people's own opening at a level (`Diff::people`), matched by its headquarters' kind: each field set replaces the
@@ -370,6 +373,7 @@ pub const DIFF: [Diff; 4] = [
             wave: Some(5),
             ..PeopleTune::of(super::BldgKind::Core)
         }],
+        profile: super::PROFILES[0],
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -448,6 +452,7 @@ pub const DIFF: [Diff; 4] = [
             tech_at: Some(210.0),
             ..PeopleTune::of(super::BldgKind::Conflux)
         }],
+        profile: super::PROFILES[1],
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -543,6 +548,7 @@ pub const DIFF: [Diff; 4] = [
                 ..PeopleTune::of(super::BldgKind::Conflux)
             },
         ],
+        profile: super::PROFILES[2],
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 10%), and
     // building supply far enough ahead (two at a time) that the extra income becomes army, not a bank. Three
@@ -623,5 +629,6 @@ pub const DIFF: [Diff; 4] = [
             reinforce: Some((20.0, 3)),
             ..PeopleTune::of(super::BldgKind::Core)
         }],
+        profile: super::PROFILES[3],
     },
 ];

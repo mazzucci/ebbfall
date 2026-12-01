@@ -49,7 +49,7 @@ impl World {
         let home: Vec<Id> = army
             .iter()
             .copied()
-            .filter(|a| !attackers.contains(a) && self.u(*a).task == Task::Idle)
+            .filter(|a| !attackers.contains(a) && self.ai_task(*a) == Task::Idle)
             .filter(|&a| Self::hits_of(self.u(a).kind).0)
             .collect();
         if home.len() < d.reinforce_group.max(1) {
@@ -58,9 +58,9 @@ impl World {
         for &a in &home {
             let ox = (self.rnd() - 0.5) * 80.0;
             let oy = (self.rnd() - 0.5) * 80.0;
-            self.attack_move(a, gx + ox, gy + oy);
+            self.ai_amove(Why::Army, a, gx + ox, gy + oy);
         }
-        self.pace_machines(&home);
+        self.ai_pace(&home);
         attackers.extend(&home);
         let ai = self.ai_mut();
         ai.wave_size += home.len();
@@ -112,7 +112,7 @@ impl World {
                 for &a in &hunters {
                     let ox = (self.rnd() - 0.5) * 120.0;
                     let oy = (self.rnd() - 0.5) * 120.0;
-                    self.move_to(a, rally.x + ox, rally.y + oy);
+                    self.ai_move(Why::Army, a, rally.x + ox, rally.y + oy);
                 }
                 let ai = self.ai_mut();
                 ai.hunting = None;
@@ -122,7 +122,7 @@ impl World {
             for &a in &hunters {
                 let u = self.u(a);
                 let (ux, uy) = (u.x, u.y);
-                let on_worker = matches!(u.task, Task::Attack { target, .. }
+                let on_worker = matches!(self.ai_task(a), Task::Attack { target, .. }
                     if self.unit(target).is_some_and(|o| o.kind.def().worker));
                 if on_worker {
                     continue;
@@ -143,10 +143,10 @@ impl World {
                     })
                     .map(|o| o.id);
                 if let Some(p) = prey.filter(|&p| self.can_hit(a, p)) {
-                    self.attack_ent(a, p);
+                    self.ai_attack(Why::Fight, a, p);
                     continue;
                 }
-                if matches!(u.task, Task::Attack { .. }) {
+                if matches!(self.ai_task(a), Task::Attack { .. }) {
                     continue; // (on a building there, or on what came at it)
                 }
                 let site = buildings
@@ -160,9 +160,9 @@ impl World {
                     .map(|b| (b.id, b.x, b.y));
                 if let Some((b, bx, by)) = site {
                     if dist(ux, uy, bx, by) < 700.0 {
-                        self.engage(a, b);
-                    } else if u.task == Task::Idle {
-                        self.attack_move(a, bx, by);
+                        self.ai_engage(Why::Fight, a, b);
+                    } else if self.ai_task(a) == Task::Idle {
+                        self.ai_amove(Why::Fight, a, bx, by);
                     }
                 }
             }
@@ -230,7 +230,7 @@ impl World {
         for &a in &free {
             let ox = (self.rnd() - 0.5) * 80.0;
             let oy = (self.rnd() - 0.5) * 80.0;
-            self.attack_move(a, ex + ox, ey + oy);
+            self.ai_amove(Why::Army, a, ex + ox, ey + oy);
         }
         hunters = free;
         let ai = self.ai_mut();

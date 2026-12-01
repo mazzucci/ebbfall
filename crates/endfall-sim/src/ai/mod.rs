@@ -6,6 +6,7 @@
 mod army;
 mod build;
 mod economy;
+mod hands;
 mod press;
 mod produce;
 mod research;
@@ -16,6 +17,8 @@ use crate::jsmath::{self, PI, dist};
 use crate::map::Id;
 use crate::path::Pt;
 use crate::world::{Phase, Task, World};
+pub use hands::HandStats;
+pub(crate) use hands::{Hands, Order, Why};
 
 /// Ticks between an AI's turns (about half a second).
 pub(crate) const AI_TURN: u32 = 16;
@@ -141,6 +144,9 @@ pub(crate) struct Ai {
     pub hunted: Vec<Id>,
     /// When it last sent fighters to reinforce a winning wave (`Diff::reinforce_every`).
     pub reinforced_at: f64,
+    /// Its hands (hands.rs): the orders its phases gave, charged against its level's profile and carried out after its
+    /// reaction delay. Hashed.
+    pub hands: Hands,
 }
 
 impl Ai {
@@ -328,14 +334,17 @@ impl World {
             hunting: None,
             hunted: Vec::new(),
             reinforced_at: -1.0e9,
+            hands: Hands::default(),
         }
     }
 
-    /// The style of the seat taking its turn (PRD: AI styles and the level ladder), drawn at its first turn from the
-    /// world's RNG (`data::style::StyleDraws`: six draws, always, in their order; the order is part of the rules), and
-    /// its tuning played in it. A seat the balance lab gave a plan (`set_ai_plans`) plays that plan as it is; a style the
-    /// lab forced (`set_ai_styles`) replaces the drawn one, its other draws kept. Nothing is emitted: the player never
-    /// learns the style.
+    /// The style of the seat taking its turn (PRD: AI styles and the level ladder), and its tuning played in it, at its
+    /// first turn. Its opening (the style) is the seat's own draw from the match's seeds and its seat (`seat_opening`),
+    /// so one seat's draw never moves another's; the world's RNG still gives the six draws it always did
+    /// (`data::style::StyleDraws`, in their order: the order is part of the rules), the first now unused, the others
+    /// its leaning unit, Easy's army and tiers and the stalled game's push. A seat the balance lab gave a plan
+    /// (`set_ai_plans`) plays that plan as it is; a style the lab forced (`set_ai_styles`) replaces the drawn one.
+    /// Nothing is emitted: the player never learns the style.
     fn draw_style(&mut self) {
         let e = self.seat();
         let mut r = [0.0; 6];
@@ -348,7 +357,7 @@ impl World {
             .get(e as usize)
             .copied()
             .flatten()
-            .unwrap_or_else(|| style_of(level, r[0]));
+            .unwrap_or_else(|| style_of(level, self.seat_opening(e)));
         let mix = self.factions[e as usize].ai.mix;
         // (its people's own opening at its level first, `Diff::people`; its style over that)
         let own = self.level_of_people(e);
@@ -363,6 +372,13 @@ impl World {
         if !planned {
             a.wave = tuned.wave; // (its first wave's size as its style plays it: no wave has gone yet)
         }
+    }
+
+    /// Seat `seat`'s opening draw, a float in [0, 1) (`data::seat_draw`): from the match's seeds (the map's and the game
+    /// seed's) and the seat alone, never the world's RNG. It picks the seat's style today (`style_of`); the league's
+    /// openings will draw from it too.
+    pub fn seat_opening(&self, seat: u8) -> f64 {
+        seat_draw(self.seed, self.game_seed, seat, DRAW_OPENING, 0)
     }
 
     /// The seat whose AI is taking its turn (set by `ai_tick` for the length of the turn).
@@ -423,12 +439,18 @@ impl World {
         self.ai[self.ai_turn as usize].as_mut().unwrap()
     }
 
-    /// Every AI seat's half-second turn, each when its own is due (seat order within a tick).
+    /// Every AI seat, each tick (seat order): the orders of its that fall due are carried out, its half-second turn when
+    /// its own is due, then its hands charge what it ordered (hands.rs).
     pub(crate) fn ai_tick(&mut self) {
         for i in 0..self.seats() {
             if let Some(team) = self.ai[i].as_ref().map(|a| a.team) {
                 self.ai_turn = team;
+                if self.over || self.out[team as usize] {
+                    continue; // (a seat that is out plays no more)
+                }
+                self.ai_carry_out();
                 self.ai_turn_of_seat();
+                self.ai_charge();
             }
         }
     }

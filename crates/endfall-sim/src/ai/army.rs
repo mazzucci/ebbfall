@@ -115,6 +115,7 @@ impl World {
                 .flat_map(|b| b.queue.iter())
                 .filter(|&&k| fighter(k))
                 .count()
+            + self.ai_queuing(e, &fighter)
     }
 
     /// Where a wave goes: the enemy headquarters it knows of, else a production building, else any building it
@@ -178,17 +179,17 @@ impl World {
             let u = self.unit(r).unwrap();
             if !healthy(self, r) {
                 // Home to defend, once: it leaves the raid and joins the army (no one heals machines).
-                self.move_to(r, rally.x, rally.y);
+                self.ai_move(Why::Army, r, rally.x, rally.y);
                 continue;
             }
             keep.push(r);
-            let (ux, uy, idle) = (u.x, u.y, u.task == Task::Idle);
-            let hunting = matches!(u.task, Task::Attack { target, .. }
+            let (ux, uy, idle) = (u.x, u.y, self.ai_task(r) == Task::Idle);
+            let hunting = matches!(self.ai_task(r), Task::Attack { target, .. }
                 if self.unit(target).is_some_and(|t| t.kind.def().worker));
             if hunting {
                 continue;
             }
-            let razing = matches!(u.task, Task::Attack { target, .. }
+            let razing = matches!(self.ai_task(r), Task::Attack { target, .. }
                 if self.bldg(target).is_some_and(|b| b.kind.def().pays > 0.0));
             let prey = self
                 .units
@@ -198,9 +199,13 @@ impl World {
                 .map(|o| o.id);
             // Harvesters come first: a raider drops whatever it auto-targeted on the way once it sees one.
             match prey.or_else(|| self.remote_extractor(r, ux, uy)) {
-                Some(p) if !(razing && self.bldg(p).is_some()) => self.attack_ent(r, p),
+                Some(p) if !(razing && self.bldg(p).is_some()) => {
+                    self.ai_attack(Why::Fight, r, p);
+                }
                 Some(_) => {}
-                None if idle => self.attack_move(r, tx, ty),
+                None if idle => {
+                    self.ai_amove(Why::Army, r, tx, ty);
+                }
                 None => {}
             }
         }
@@ -240,12 +245,12 @@ impl World {
             .map(|b| b.id)
     }
 
-    /// Attack a target if this unit's weapon can hit it, otherwise attack-move to where it is.
-    pub(crate) fn engage(&mut self, a: Id, target: Id) {
+    /// Attack a target if this unit's weapon can hit it, otherwise attack-move to where it is (`ai_order`).
+    pub(crate) fn ai_engage(&mut self, why: Why, a: Id, target: Id) {
         if self.can_hit(a, target) {
-            self.attack_ent(a, target);
+            self.ai_attack(why, a, target);
         } else if let Some((x, y)) = self.geo(target).map(|g| g.center()) {
-            self.attack_move(a, x, y);
+            self.ai_amove(why, a, x, y);
         }
     }
 
@@ -339,7 +344,7 @@ impl World {
             && !self
                 .units
                 .iter()
-                .any(|u| u.team == e && matches!(u.task, Task::Repair { .. }))
+                .any(|u| u.team == e && matches!(self.ai_task(u.id), Task::Repair { .. }))
         {
             let worst = my_b
                 .iter()
@@ -348,7 +353,7 @@ impl World {
                 // with a little money in hand for it (else harvester after harvester walks over and gives up)
                 .filter(|b| {
                     let c = b.kind.def().cost;
-                    self.can_afford(e, [c[0].min(10), c[1].min(10)])
+                    self.ai_afford(e, [c[0].min(10), c[1].min(10)])
                 })
                 .min_by(|p, q| {
                     (p.hp / p.maxhp)
@@ -359,7 +364,7 @@ impl World {
             if let Some((bid, bx, by)) = worst
                 && let Some(h) = self.free_builder(&harv, bx, by)
             {
-                self.start_repair(h, bid);
+                self.ai_order(Why::Build, Order::Repair(h, bid));
             }
         }
         let seen_air = self
@@ -469,10 +474,10 @@ impl World {
             // At home: stragglers back to the rally point.
             for &a in &army {
                 let u = self.unit(a).unwrap();
-                if u.task == Task::Idle && dist(u.x, u.y, rally.x, rally.y) > 160.0 {
+                if self.ai_task(a) == Task::Idle && dist(u.x, u.y, rally.x, rally.y) > 160.0 {
                     let ox = (self.rnd() - 0.5) * 120.0;
                     let oy = (self.rnd() - 0.5) * 120.0;
-                    self.move_to(a, rally.x + ox, rally.y + oy);
+                    self.ai_move(Why::Army, a, rally.x + ox, rally.y + oy);
                 }
             }
         }
@@ -499,7 +504,7 @@ impl World {
             if Some(u.kind) != dive && !melee {
                 continue;
             }
-            if let Task::Attack { target, .. } = u.task
+            if let Task::Attack { target, .. } = self.ai_task(a)
                 && self.unit(target).is_some_and(|t| t.kind.siege())
             {
                 continue;
@@ -514,7 +519,7 @@ impl World {
                         .then(p.0.cmp(&q.0))
                 });
             if let Some(&(g, _, _)) = best {
-                self.attack_ent(a, g);
+                self.ai_attack(Why::Fight, a, g);
             }
         }
     }
@@ -556,7 +561,7 @@ impl World {
         if let (Some((lx, ly)), Some(sc)) = (lead, scout) {
             let u = self.u(sc);
             if dist(u.x, u.y, lx, ly) > 64.0 {
-                self.move_to(sc, lx, ly);
+                self.ai_move(Why::Scout, sc, lx, ly);
             }
         }
     }
@@ -594,10 +599,10 @@ impl World {
         for s in scouts {
             let u = self.u(s);
             if Some(s) != looking
-                && u.task == Task::Idle
+                && self.ai_task(s) == Task::Idle
                 && dist(u.x, u.y, rally.x, rally.y) > 160.0
             {
-                self.move_to(s, rally.x, rally.y);
+                self.ai_move(Why::Scout, s, rally.x, rally.y);
             }
         }
         rest
@@ -644,10 +649,10 @@ impl World {
     fn tend_held_machines(&mut self, held: &[Id], rally: Pt) {
         for &a in held {
             let u = self.u(a);
-            if u.task == Task::Idle && dist(u.x, u.y, rally.x, rally.y) > 160.0 {
+            if self.ai_task(a) == Task::Idle && dist(u.x, u.y, rally.x, rally.y) > 160.0 {
                 let ox = (self.rnd() - 0.5) * 120.0;
                 let oy = (self.rnd() - 0.5) * 120.0;
-                self.move_to(a, rally.x + ox, rally.y + oy);
+                self.ai_move(Why::Army, a, rally.x + ox, rally.y + oy);
             }
         }
     }
@@ -661,7 +666,7 @@ impl World {
         let hunters = self.ai().hunters.clone();
         for &a in army.iter().filter(|a| !hunters.contains(a)) {
             let u = self.unit(a).unwrap();
-            let go = match u.task {
+            let go = match self.ai_task(a) {
                 Task::Idle | Task::Move { .. } => true,
                 Task::AMove { .. } => dist(u.x, u.y, rally.x, rally.y) < 300.0,
                 _ => false,
@@ -669,7 +674,7 @@ impl World {
             let inside =
                 !held.contains(&a) || at.is_some_and(|(x, y)| self.within_home_reach(a, x, y));
             if go && inside && self.can_hit(a, intr) {
-                self.attack_ent(a, intr);
+                self.ai_attack(Why::Fight, a, intr);
             }
         }
     }
@@ -693,7 +698,7 @@ impl World {
             if out.contains(&a) {
                 continue;
             }
-            let Task::Attack { target, .. } = self.u(a).task else {
+            let Task::Attack { target, .. } = self.ai_task(a) else {
                 continue;
             };
             let Some(t) = self.unit(target) else {
@@ -710,7 +715,7 @@ impl World {
             if !home {
                 let ox = (self.rnd() - 0.5) * 120.0;
                 let oy = (self.rnd() - 0.5) * 120.0;
-                self.move_to(a, rally.x + ox, rally.y + oy);
+                self.ai_move(Why::Fight, a, rally.x + ox, rally.y + oy);
             }
         }
     }
@@ -734,7 +739,7 @@ impl World {
             return;
         }
         for &a in army.iter().filter(|a| attackers.contains(a)) {
-            self.attack_move(a, x, y);
+            self.ai_amove(Why::Fight, a, x, y);
         }
         let ai = self.ai_mut();
         ai.attacking = false;
@@ -752,7 +757,7 @@ impl World {
         for &a in army.iter().filter(|a| attackers.contains(a)) {
             let ox = (self.rnd() - 0.5) * 120.0;
             let oy = (self.rnd() - 0.5) * 120.0;
-            self.move_to(a, rally.x + ox, rally.y + oy);
+            self.ai_move(Why::Fight, a, rally.x + ox, rally.y + oy);
         }
         let ai = self.ai_mut();
         ai.attacking = false;
@@ -906,10 +911,10 @@ impl World {
             };
             let ox = (self.rnd() - 0.5) * 80.0;
             let oy = (self.rnd() - 0.5) * 80.0;
-            self.attack_move(a, tx + ox, ty + oy);
+            self.ai_amove(Why::Army, a, tx + ox, ty + oy);
         }
-        self.pace_machines(&order[..split]);
-        self.pace_machines(&order[split..]);
+        self.ai_pace(&order[..split]);
+        self.ai_pace(&order[split..]);
         let ai = self.ai_mut();
         ai.attackers = Some(army.to_vec());
         ai.prong = order[..split].to_vec();
@@ -954,7 +959,7 @@ impl World {
         let home: Vec<Id> = army
             .iter()
             .copied()
-            .filter(|a| !attackers.contains(a) && self.u(*a).task == Task::Idle)
+            .filter(|a| !attackers.contains(a) && self.ai_task(*a) == Task::Idle)
             .collect();
         if home.len() < REINFORCE {
             return;
@@ -962,7 +967,7 @@ impl World {
         for &a in &home {
             let ox = (self.rnd() - 0.5) * 80.0;
             let oy = (self.rnd() - 0.5) * 80.0;
-            self.attack_move(a, gx + ox, gy + oy);
+            self.ai_amove(Why::Army, a, gx + ox, gy + oy);
         }
         attackers.extend(&home);
         let ai = self.ai_mut();
@@ -1101,8 +1106,9 @@ impl World {
                         });
                     if let Some(a) = scout.or(cheapest) {
                         let (gx, gy) = self.attack_target();
-                        self.move_to(a, gx, gy);
-                        self.ai_mut().looking = Some((a, t));
+                        if self.ai_move(Why::Scout, a, gx, gy) {
+                            self.ai_mut().looking = Some((a, t));
+                        }
                         return false;
                     }
                 }
@@ -1183,10 +1189,10 @@ impl World {
         }
         for &a in &reserve {
             let u = self.u(a);
-            if u.task == Task::Idle && dist(u.x, u.y, rally.x, rally.y) > 160.0 {
+            if self.ai_task(a) == Task::Idle && dist(u.x, u.y, rally.x, rally.y) > 160.0 {
                 let ox = (self.rnd() - 0.5) * 120.0;
                 let oy = (self.rnd() - 0.5) * 120.0;
-                self.move_to(a, rally.x + ox, rally.y + oy);
+                self.ai_move(Why::Army, a, rally.x + ox, rally.y + oy);
             }
         }
         self.ai_mut().reserve = reserve.clone();
@@ -1327,8 +1333,8 @@ impl World {
         guards.extend(free.into_iter().take(GUARDS.saturating_sub(guards.len())));
         for &g in &guards {
             let u = self.u(g);
-            if u.task == Task::Idle && dist(u.x, u.y, ex, ey) > 5.0 * TILE {
-                self.attack_move(g, ex, ey);
+            if self.ai_task(g) == Task::Idle && dist(u.x, u.y, ex, ey) > 5.0 * TILE {
+                self.ai_amove(Why::Army, g, ex, ey);
             }
         }
         self.ai_mut().guards = guards.clone();
@@ -1401,7 +1407,7 @@ impl World {
             for a in alive {
                 let ox = (self.rnd() - 0.5) * 120.0;
                 let oy = (self.rnd() - 0.5) * 120.0;
-                self.move_to(a, rally.x + ox, rally.y + oy);
+                self.ai_move(Why::Fight, a, rally.x + ox, rally.y + oy);
             }
             self.no_growth_after_giving_up();
             let ai = self.ai_mut();
@@ -1417,7 +1423,7 @@ impl World {
             for a in alive {
                 let ox = (self.rnd() - 0.5) * 120.0;
                 let oy = (self.rnd() - 0.5) * 120.0;
-                self.move_to(a, rally.x + ox, rally.y + oy);
+                self.ai_move(Why::Fight, a, rally.x + ox, rally.y + oy);
             }
             self.no_growth_after_giving_up();
             let ai = self.ai_mut();
@@ -1444,14 +1450,14 @@ impl World {
                 for &a in &main {
                     let ox = (self.rnd() - 0.5) * 80.0;
                     let oy = (self.rnd() - 0.5) * 80.0;
-                    self.attack_move(a, gx + ox, gy + oy);
+                    self.ai_amove(Why::Fight, a, gx + ox, gy + oy);
                 }
-                self.pace_machines(&main);
+                self.ai_pace(&main);
             } else {
                 for a in main {
                     let u = self.u(a);
-                    if u.task == Task::Idle && dist(u.x, u.y, sx, sy) >= STAGE_NEAR {
-                        self.attack_move(a, sx, sy);
+                    if self.ai_task(a) == Task::Idle && dist(u.x, u.y, sx, sy) >= STAGE_NEAR {
+                        self.ai_amove(Why::Fight, a, sx, sy);
                     }
                 }
             }
@@ -1460,7 +1466,7 @@ impl World {
                 self.ai().known.iter().map(|k| (k.0, k.1, k.2)).collect();
             for a in alive {
                 let u = self.unit(a).unwrap();
-                if u.task != Task::Idle {
+                if self.ai_task(a) != Task::Idle {
                     continue;
                 }
                 let (ux, uy) = (u.x, u.y);
@@ -1469,13 +1475,15 @@ impl World {
                     .filter(|k| self.bldg(k.0).is_some())
                     .min_by(|p, q| dist(ux, uy, p.1, p.2).total_cmp(&dist(ux, uy, q.1, q.2)));
                 match best {
-                    Some(&(b, bx, by)) if dist(ux, uy, bx, by) < 700.0 => self.engage(a, b),
+                    Some(&(b, bx, by)) if dist(ux, uy, bx, by) < 700.0 => {
+                        self.ai_engage(Why::Fight, a, b)
+                    }
                     Some(&(_, bx, by)) => {
-                        self.attack_move(a, bx, by);
+                        self.ai_amove(Why::Fight, a, bx, by);
                     }
                     // Nothing known left: sweep the enemy's start, then the shard fields around it.
                     None => {
-                        self.attack_move(a, gx, gy);
+                        self.ai_amove(Why::Fight, a, gx, gy);
                     }
                 }
             }
@@ -1502,6 +1510,7 @@ mod tests {
             0,
             &vec![&HUMANS; seats],
         );
+        w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
         w.ai_turn = 1;
         let (bx, by) = w.map.bases[1];
         let (hx, hy) = ((bx as f64 + 2.0) * TILE, (by as f64 + 2.0) * TILE);
@@ -1564,6 +1573,7 @@ mod tests {
             0,
             &[&HUMANS, &HUMANS],
         );
+        w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
         assert!(w.set_ai_plans(&[None, Some(plan)]));
         w.ai_turn = 1;
         let (bx, by) = w.map.bases[1];
@@ -1946,6 +1956,7 @@ mod tests {
             0,
             &[&HUMANS; 4],
         );
+        w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
         w.ai_turn = 1;
         assert_eq!(w.foe(), 0);
         let hq = |w: &World, s: u8| {
@@ -1990,6 +2001,7 @@ mod tests {
             0,
             &[&HUMANS; 4],
         );
+        w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
         w.ai_turn = 1;
         let hq = |w: &World, s: u8| {
             let b = w
@@ -2145,6 +2157,7 @@ mod tests {
     fn a_wave_prefers_production_to_a_lone_forward_depot() {
         // The AI knows a forward Depot first and a Garrison second, not the headquarters: the Garrison is the goal.
         let mut w = World::new(17, 1);
+        w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
         let depot = w.make_building(BldgKind::Depot, PLAYER, 40, 20, true);
         let rax = w.make_building(BldgKind::Barracks, PLAYER, 12, 40, true);
         w.ai_turn = ENEMY;
@@ -2167,6 +2180,7 @@ mod tests {
         // The player's Market out past its base (Markets go up in bases, but one may stand anywhere), known to the
         // AI; its raiders see no worker: they attack the Market. A worker in sight comes first.
         let mut w = World::new(17, 1);
+        w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
         let (bx, by) = w.map.bases[PLAYER as usize];
         let core = ((bx as f64 + 2.0) * TILE, (by as f64 + 2.0) * TILE);
         let far = (14..20)
@@ -2221,6 +2235,7 @@ mod tests {
     fn a_big_wave_sends_a_third_at_a_known_expansion_from_hard_up() {
         for (diff, third) in [(0, 0), (1, 0), (2, 3), (3, 3)] {
             let mut w = World::new(17, diff);
+            w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
             w.ai_turn = ENEMY;
             let core = w
                 .bldgs
@@ -2258,6 +2273,7 @@ mod tests {
     #[test]
     fn three_units_stay_home_at_its_expansion() {
         let mut w = World::new(17, 1);
+        w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
         w.ai_turn = ENEMY;
         let b = w.map.bases[ENEMY as usize];
         let (ex, ey) = if b.0 > 30 {
@@ -2421,6 +2437,7 @@ mod tests {
             0,
             &[&HUMANS, &HUMANS],
         );
+        w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
         w.ai_turn = 1;
         let (bx, by) = w.map.bases[1];
         let (hx, hy) = ((bx as f64 + 2.0) * TILE, (by as f64 + 2.0) * TILE);

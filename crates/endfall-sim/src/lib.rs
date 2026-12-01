@@ -17,6 +17,7 @@ pub mod snapshot;
 pub mod summary;
 pub mod world;
 
+pub use ai::HandStats;
 use data::{BldgKind, ProjKind, UNIT_KINDS, UnitKind};
 pub use rng::Mulberry32;
 use wasm_bindgen::prelude::*;

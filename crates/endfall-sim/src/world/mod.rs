@@ -140,6 +140,8 @@ pub struct World {
     /// Which seats the scripted opponent plays (they get the difficulty's income and may build in unexplored
     /// ground; the others are people). Fixed for the game, even when the AI is switched off.
     pub ai_seats: Vec<bool>,
+    /// The AI's orders carried out at once, without its hands (`set_ai_instant`: tests and the lab only). Not hashed.
+    pub(crate) ai_instant: bool,
     pub(crate) rng: Mulberry32,
     next_id: Id,
     scratch: PathScratch,
@@ -267,6 +269,7 @@ impl World {
             ai: Vec::new(),
             ai_turn: ENEMY,
             ai_seats: (0..n).map(|s| s != PLAYER as usize).collect(),
+            ai_instant: false,
             rng: Mulberry32::new(1),
             next_id: 1,
             scratch: PathScratch::new(0),
@@ -824,6 +827,11 @@ impl World {
                     mix(b as i32);
                 }
             }
+        }
+        // The AI's hands (ai/hands.rs: the orders it holds, the actions it was charged lately), for each AI seat (a game
+        // without one hashes as before).
+        for a in self.ai.iter().flatten() {
+            a.hands.hash(&mut mix);
         }
         // The tide, when it is on (a game without it hashes as before): the level, the cycle, the seats' switches.
         if let Some(t) = &self.tide {

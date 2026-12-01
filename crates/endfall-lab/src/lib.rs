@@ -74,6 +74,7 @@ mod tests {
             tide: false,
             mirrors: true,
             cross: false,
+            cross_every_size: false,
         };
         let quiet = |_: usize, _: usize| {};
         let one = run_report(batch.clone(), (10.0, 20.0), "test", 1, &quiet)
@@ -134,6 +135,7 @@ mod tests {
             tide: false,
             mirrors: false,
             cross: false,
+            cross_every_size: false,
         };
         assert_eq!(batch.cells().len(), 2);
         assert!(batch.cells().iter().all(|c| !c.mirror()));

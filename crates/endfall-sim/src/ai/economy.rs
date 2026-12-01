@@ -38,14 +38,14 @@ impl World {
         let Brain { harv, .. } = brain.clone();
         for &h in &harv {
             let u = self.unit(h).unwrap();
-            if u.task == Task::Idle {
+            if self.ai_task(h) == Task::Idle {
                 let (hx, hy) = self.home_of(u.x, u.y); // never the enemy's fields
                 let n = self
                     .nearest_node(hx, hy, 800.0)
                     .or_else(|| self.nearest_node(hx, hy, 1200.0))
                     .or_else(|| self.our_side_node(hx, hy));
                 if let Some(n) = n {
-                    self.start_gather(h, n);
+                    self.ai_gather(Why::Economy, h, n);
                 }
             }
         }
@@ -125,7 +125,8 @@ impl World {
                     .filter(|&&q| q.def().worker)
                     .count()
             })
-            .sum();
+            .sum::<usize>()
+            + self.ai_queuing(self.seat(), &|k| k.def().worker);
         let cores: Vec<Id> = my_b
             .iter()
             .copied()
@@ -137,19 +138,17 @@ impl World {
         // (One at most: workers are never disbanded, so more would stay for good.)
         let away = harv
             .iter()
-            .filter(|&&h| {
-                self.unit(h)
-                    .is_some_and(|u| matches!(u.task, Task::Build { .. } | Task::Repair { .. }))
-            })
+            .filter(|&&h| matches!(self.ai_task(h), Task::Build { .. } | Task::Repair { .. }))
             .count();
         let crew = harv.len() - away.min(1);
         let mut queued = queued_h;
         for &c in &cores {
             if crew + queued < harv_target
-                && self.bldg(c).unwrap().queue.is_empty()
-                && self
-                    .queue_unit(c, self.factions[self.seat() as usize].worker)
-                    .is_ok()
+                && self.ai_queue_len(c) == 0
+                && self.ai_order(
+                    Why::Produce,
+                    Order::Queue(c, self.factions[self.seat() as usize].worker),
+                )
             {
                 queued += 1;
             }
@@ -157,7 +156,7 @@ impl World {
         // An expansion gets harvesters from the main base until five work its fields.
         if let Some(&exp) = cores.get(1) {
             let (ex, ey) = (self.bldg(exp).unwrap().x, self.bldg(exp).unwrap().y);
-            let near_exp = |w: &World, h: Id| match w.unit(h).map(|u| u.task) {
+            let near_exp = |w: &World, h: Id| match w.unit(h).map(|_| w.ai_task(h)) {
                 // (one that ran from a raid there still works there: no replacement sent into the raid)
                 Some(
                     Task::Gather { node, .. }
@@ -179,7 +178,7 @@ impl World {
                     !near_exp(self, h)
                         && u.carry == 0
                         && matches!(
-                            u.task,
+                            self.ai_task(h),
                             Task::Gather {
                                 phase: Phase::Go | Phase::Wait,
                                 ..
@@ -187,7 +186,7 @@ impl World {
                         )
                 });
                 if let (Some(h), Some(n)) = (mover, self.nearest_node(ex, ey, 400.0)) {
-                    self.start_gather(h, n);
+                    self.ai_gather(Why::Economy, h, n);
                 }
             }
         }

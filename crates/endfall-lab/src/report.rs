@@ -1063,6 +1063,22 @@ fn game_json(g: &GameRec) -> Json {
             )
             .with("south", s.south)
             .with(
+                "hands",
+                s.hands.map_or(Json::Null, |h| {
+                    Json::obj()
+                        .with("actions", h.charged)
+                        .with("done", h.done)
+                        .with("refused", h.refused)
+                        .with("forgotten", h.forgotten)
+                        .with("most_minute", h.most_minute)
+                        .with("most_second", h.most_second)
+                        .with(
+                            "first_hostile_tick",
+                            (h.first_hostile > 0).then_some(h.first_hostile),
+                        )
+                }),
+            )
+            .with(
                 "econ",
                 s.econ
                     .iter()

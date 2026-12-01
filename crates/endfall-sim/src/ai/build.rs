@@ -193,7 +193,7 @@ impl World {
         let scout = self.ai().scout; // (out on its errand: it would never come back to build)
         for &h in harv {
             let u = self.unit(h).unwrap();
-            if matches!(u.task, Task::Build { .. } | Task::Repair { .. })
+            if matches!(self.ai_task(h), Task::Build { .. } | Task::Repair { .. })
                 || u.carry != 0
                 || u.no_build_until > self.time
                 || Some(h) == scout
@@ -226,15 +226,18 @@ impl World {
                     s.2 = t;
                 }
                 Some(s) if t - s.2 > 60.0 => {
-                    self.cancel_construction(id);
+                    self.ai_order(Why::Build, Order::CancelSite(id));
                     continue;
                 }
                 Some(_) => {}
                 None => sites.push((id, progress, t)),
             }
-            let attended = self.units.iter().any(|u| u.task == (Task::Build { b: id }));
+            let attended = self
+                .units
+                .iter()
+                .any(|u| self.ai_task(u.id) == (Task::Build { b: id }));
             if !attended && let Some(h) = self.free_builder(harv, x, y) {
-                self.start_build(h, id);
+                self.ai_order(Why::Build, Order::Build(h, id));
             }
         }
         sites.retain(|s| self.bldg(s.0).is_some());
@@ -697,9 +700,9 @@ impl World {
             hold
         };
         let placeable = want.filter(|&w| {
-            building.len() < d.supply_at_once + 1 // (two at once; three where supply goes up in pairs)
+            building.len() + self.ai_places_held(e) < d.supply_at_once + 1 // (two at once; three where supply goes up in pairs)
                 && self.has_req(e, w)
-                && self.can_afford(e, [0, 1].map(|i| w.def().cost[i] + hold[i]))
+                && self.ai_afford(e, [0, 1].map(|i| w.def().cost[i] + hold[i]))
         });
         let spot = match placeable {
             Some(w) => {
@@ -720,10 +723,8 @@ impl World {
                                 // comes before the natural)
                                 (!expansion_due
                                     || uplink.is_some()
-                                    || self.can_afford(
-                                        e,
-                                        [0, 1].map(|i| w.def().cost[i] + hq_cost[i]),
-                                    ))
+                                    || self
+                                        .ai_afford(e, [0, 1].map(|i| w.def().cost[i] + hq_cost[i])))
                                 .then(|| self.find_far_spot(w, fx, fy, 3.5))
                                 .flatten()
                             })
@@ -736,7 +737,15 @@ impl World {
         if let (Some(w), Some(spot)) = (placeable, spot) {
             let (sx, sy) = (spot.0 as f64 * TILE, spot.1 as f64 * TILE);
             if let Some(b) = self.free_builder(&harv, sx, sy) {
-                let _ = self.place_building(e, w, spot.0, spot.1, Some(b));
+                self.ai_order(
+                    Why::Build,
+                    Order::Place {
+                        kind: w,
+                        tx: spot.0,
+                        ty: spot.1,
+                        builder: Some(b),
+                    },
+                );
             }
         }
         // (the summary's notes: what holds its tech building and its next tower, once due)
@@ -847,7 +856,7 @@ impl World {
                     Some(Slip::Workers)
                 } else if exp_spot.is_none() {
                     Some(Slip::NoSpot)
-                } else if !self.can_afford(e, natural_cost) {
+                } else if !self.ai_afford(e, natural_cost) {
                     Some(Slip::NoGold)
                 } else {
                     None
@@ -855,13 +864,19 @@ impl World {
             })
             .flatten();
         if let Some(spot) = exp_spot
-            && self.can_afford(e, natural_cost)
+            && self.ai_afford(e, natural_cost)
         {
             let (sx, sy) = (spot.0 as f64 * TILE, spot.1 as f64 * TILE);
             if let Some(b) = self.free_builder(&harv, sx, sy)
-                && self
-                    .place_building(e, self.factions[e as usize].hq, spot.0, spot.1, Some(b))
-                    .is_ok()
+                && self.ai_order(
+                    Why::Build,
+                    Order::Place {
+                        kind: self.factions[e as usize].hq,
+                        tx: spot.0,
+                        ty: spot.1,
+                        builder: Some(b),
+                    },
+                )
             {
                 self.ai_mut().last_base_at = t;
             }
@@ -897,6 +912,7 @@ mod tests {
             0,
             &[&HUMANS, &HUMANS],
         );
+        w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
         w.ai_turn = 1;
         let core = w
             .bldgs
@@ -957,6 +973,7 @@ mod tests {
             0,
             &[&HUMANS, &HUMANS],
         );
+        w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
         w.ai_turn = 1;
         let (bx, by) = w.map.bases[1];
         w.make_building(BldgKind::Barracks, 1, bx + 5, by, true);
@@ -1054,6 +1071,7 @@ mod tests {
                     seed,
                     &vec![&HUMANS; seats],
                 );
+                w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
                 w.set_ai_seats(vec![true; seats]);
                 let starts: Vec<(f64, f64)> = w.map.bases[..seats]
                     .iter()
@@ -1086,6 +1104,7 @@ mod tests {
     fn gold_piling_up_with_every_factory_busy_calls_for_one_more() {
         // Medium: one factory on the schedule, up to three extra.
         let mut w = World::new(17, 1);
+        w.set_ai_instant(true); // (the scene is about what it decides: carried out at once)
         w.ai_turn = ENEMY;
         let rax = w.make_building(BldgKind::Barracks, ENEMY, 40, 12, true);
         let site = w.make_building(BldgKind::Barracks, ENEMY, 44, 12, false);

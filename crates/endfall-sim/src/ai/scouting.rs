@@ -162,14 +162,15 @@ impl World {
         if !ai.scouted && t >= 70.0 {
             let pick = harv.iter().copied().find(|&h| {
                 let u = self.unit(h).unwrap();
-                u.carry == 0 && !matches!(u.task, Task::Build { .. } | Task::Repair { .. })
+                u.carry == 0 && !matches!(self.ai_task(h), Task::Build { .. } | Task::Repair { .. })
             });
             if let Some(h) = pick {
                 let (x, y) = (self.foe_base().0 * TILE, self.foe_base().1 * TILE);
-                self.move_to(h, x, y);
-                let ai = self.ai_mut();
-                ai.scout = Some(h);
-                ai.scouted = true;
+                if self.ai_move(Why::Scout, h, x, y) {
+                    let ai = self.ai_mut();
+                    ai.scout = Some(h);
+                    ai.scouted = true;
+                }
             }
             return;
         }
@@ -181,15 +182,16 @@ impl World {
         // Done once it is idle, has seen the foe's headquarters (another enemy's, which an ally may show it, is not
         // what it went for), or is already mining again (sent back to work by the worker phase): it is then an
         // ordinary worker again (free to build).
-        let gathering = matches!(u.task, Task::Gather { .. });
+        let task = self.ai_task(s);
+        let gathering = matches!(task, Task::Gather { .. });
         let foe = self.foe();
         let done =
-            gathering || u.task == Task::Idle || self.ai().known.iter().any(|k| k.3 && k.4 == foe);
+            gathering || task == Task::Idle || self.ai().known.iter().any(|k| k.3 && k.4 == foe);
         if done {
             if !gathering {
                 let (x, y) = self.home_of(u.x, u.y);
                 if let Some(n) = self.nearest_node(x, y, 1200.0) {
-                    self.start_gather(s, n);
+                    self.ai_gather(Why::Economy, s, n);
                 }
             }
             self.ai_mut().scout = None;
@@ -216,15 +218,15 @@ impl World {
             let alive = self.unit(id).is_some();
             let looking = self.ai().looking.is_some_and(|l| l.0 == id);
             // (over the mine itself: its sight then takes in every site round it, 6 to 12 tiles out)
-            let there = self
-                .unit(id)
-                .is_some_and(|u| dist(u.x, u.y, x, y) < RESCOUT_THERE || u.task == Task::Idle);
+            let there = self.unit(id).is_some_and(|u| {
+                dist(u.x, u.y, x, y) < RESCOUT_THERE || self.ai_task(u.id) == Task::Idle
+            });
             if alive && !looking && !there && t - since <= RESCOUT_TRIP {
                 return;
             }
             self.ai_mut().rescouting = None;
             if alive && !looking {
-                self.move_to(id, rally.x, rally.y);
+                self.ai_move(Why::Scout, id, rally.x, rally.y);
             }
         }
         if t - self.ai().rescout_at < d.rescout {
@@ -244,7 +246,9 @@ impl World {
             return;
         }
         let (x, y) = sites[self.ai().rescout_n % sites.len()];
-        self.move_to(scout, x, y);
+        if !self.ai_move(Why::Scout, scout, x, y) {
+            return;
+        }
         let ai = self.ai_mut();
         ai.rescouting = Some((scout, x, y, t));
         ai.rescout_at = t;

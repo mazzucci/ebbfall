@@ -83,7 +83,18 @@ for (const [name, device] of [['desktop', DESKTOP], ['landscape phone', PHONE]])
       await step(4, 'Train a Sellsword');
       assert.ok(await d.skipUntil(() => endfall.G.res[0][0] >= 100));
       await clickMinimap(post.x, post.y); // (the camera onto the post first: a phone's view may have left it)
-      await clickMap(post.x + 26, post.y + 4); // (its lower right: a Bot may stand on its middle, and a phone's finger picks the Bot)
+      // (a point of it clear of every unit, again until the post is picked: a Bot may stand on its middle, the opponent's
+      // scout walk by since its hands' reaction delay (Dec 1), and a phone's finger picks the unit)
+      for (let i = 0; i < 6; i++) {
+        const clear = await d.eval(([x, y]) => {
+          const spots = [[26, 4], [-26, 4], [26, -20], [-26, -20], [0, 20], [0, -24]].map(([dx, dy]) => [x + dx, y + dy]);
+          const room = ([sx, sy]) => Math.min(...endfall.G.units.map(u => Math.hypot(u.x - sx, u.y - sy)), 1e9);
+          return spots.reduce((a, b) => room(b) > room(a) ? b : a);
+        }, [post.x, post.y]);
+        await clickMap(...clear);
+        if ((await d.selection()).some(e => e.type === 'siphon')) break;
+        await d.skip(0.5);
+      }
       await press(pulse('t_prism'));
       await d.skip(28);
       await step(5, 'Build a Substation');

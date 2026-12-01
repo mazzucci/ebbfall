@@ -47,7 +47,15 @@ impl World {
         let held = {
             let r = want.map_or([0, 0], |w| {
                 let c = w.def().cost;
-                if w == tech { c.map(|g| g / 2) } else { c }
+                // (an opening built on its gate, `Diff::gate_first`: its Portal waits for spare money, its escorts are not
+                // starved for it)
+                if self.level().gate_first && Some(w) == self.factions[e as usize].ai.tech2 {
+                    [0, 0]
+                } else if w == tech {
+                    c.map(|g| g / 2)
+                } else {
+                    c
+                }
             });
             let k = capital_due.map_or([0, 0], |k| self.unit_cost(e, k));
             [r[0] + k[0], r[1] + k[1]]
@@ -56,8 +64,14 @@ impl World {
         // The gate's elite (the arc: the Expedition's Portal, its Android or Rover): while its Portal stands idle with an
         // Uplink open, the other factories hold an elite's price back, or the posts spend every coin first each turn and
         // the Portal never trains (`gate_hold`).
-        let gate_hold =
-            self.gate_hold(e, &my_b) + self.siege_hold(e, &my_b, t) + self.dive_hold(e, &my_b, t);
+        // (none held for its Portal's elite while it is behind on army on a level that covers its mine, Medium: its
+        // fighters first, `behind_on_army`)
+        let gate = if self.level().cover_mine && self.behind_on_army(e, t) {
+            0
+        } else {
+            self.gate_hold(e, &my_b)
+        };
+        let gate_hold = gate + self.siege_hold(e, &my_b, t) + self.dive_hold(e, &my_b, t);
         // (its Uplink's price is held as the build order's `want`, `held` above: its next building whenever it is due)
         // Its elite due (the Expedition's Portal and its Android): the other factories keep its places free, or the
         // cheaper machines fill the grid every round and the Portal is never raised or never trains.

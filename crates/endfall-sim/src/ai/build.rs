@@ -580,9 +580,7 @@ impl World {
         // Uplink, first of all) until it
         // has caught up (Hard's Kingdom, its army beaten at home, spent its income on a fifth Barracks, a Workshop, the
         // Stables and a tower, and stood six minutes with no army while Medium's waves came).
-        let behind = d.army_first
-            && (t >= d.stall_from || (d.cover_mine && self.ai().last_wave >= 0.0))
-            && self.own_army_worth(e) < self.ai().army_seen.0;
+        let behind = self.behind_on_army(e, t);
         // Its towers by the clock (its plan's times, else `Diff::towers`), sites counted.
         let tower_times = self.tower_times(e);
         let towers_wanted = (tower_times.iter().filter(|&&a| t > a).count()
@@ -817,6 +815,16 @@ impl World {
         brain.want = want.filter(|&w| self.has_req(e, w));
     }
 
+    /// Whether seat `e` puts its army first now (`Diff::army_first`): with less army than the foe's it last saw, from its
+    /// stalled game's time on Hard and up, at any time on Medium (`Diff::cover_mine`'s level: Dec 2, Medium's mirrors of
+    /// slow openings spent minutes on bases and turbines with no army after their first trade).
+    pub(crate) fn behind_on_army(&self, e: u8, t: f64) -> bool {
+        let d = self.tuning(e);
+        d.army_first
+            && (t >= d.stall_from || d.cover_mine)
+            && self.own_army_worth(e) < self.ai().army_seen.0
+    }
+
     /// Whether seat `e`'s supply building, due now, comes late (`Profile::late_supply`, Easy: a newcomer's supply
     /// block). Drawn per supply building from the match's seeds and the seat (`seat_draw`; the k-th it has, standing
     /// or going up): a late one waits until its places have run out (all but `kept`), then up to `late_s` seconds more,
@@ -997,7 +1005,7 @@ mod tests {
             .collect();
         let mut b = Brain {
             e: 1,
-            t: 600.0,
+            t: 660.0, // (11:00: Medium out-expands a foe quiet for 10 minutes since Dec 2, 3 before)
             my_b,
             harv,
             cx,
@@ -1069,7 +1077,7 @@ mod tests {
         // The PM, Nov 15 (Hard against Medium must end): Hard's Kingdom, its army beaten at home, spent its income on
         // buildings and stood six minutes with no army. From its stalled game's time (`Diff::stall_from`; 15:00 here,
         // undrawn), behind the foe's army it last saw, Hard's build order wants nothing (but supply) and its units take
-        // the gold; before then, and on Medium, its build order goes on as ever.
+        // the gold; before then its build order goes on as ever. Medium the same at any time.
         let guard = UnitKind::Trooper.def().cost[0] as f64;
         let late = DIFF[2].stall_from + 60.0;
         assert_eq!(
@@ -1085,9 +1093,15 @@ mod tests {
             wanted(2, 360.0, 2, 10.0 * guard).is_some(),
             "Hard, behind before its stall time: its build order"
         );
+        // (Medium puts its army first at any time since Dec 2, its slow openings' mirrors: `behind_on_army`)
+        assert_eq!(
+            wanted(1, 360.0, 2, 10.0 * guard),
+            None,
+            "Medium, behind: its army first"
+        );
         assert!(
-            wanted(1, late, 2, 10.0 * guard).is_some(),
-            "Medium builds whatever its army"
+            wanted(1, 360.0, 12, 10.0 * guard).is_some(),
+            "Medium, caught up: its build order"
         );
     }
 

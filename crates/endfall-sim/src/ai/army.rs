@@ -1743,13 +1743,27 @@ mod tests {
     /// Seat 1's AI at `level` on a 96x96 duel, ten Troopers at home and its wave ready by count and time (t 400, its
     /// last wave at 300): the world, its army and its brain. Its tuning is its level's without a home reserve or a
     /// retreat on contact (the scenes of those set their own: `ready_with`).
+    /// Level `level`'s tuning for these scenes: Medium's with a passive foe after its 3 minutes, as they were written
+    /// (Medium waits 10 since Dec 2, `Diff::passive_expand`).
+    fn scene(level: usize) -> Diff {
+        let d = DIFF[level];
+        if level == 1 {
+            Diff {
+                passive_expand: 180.0,
+                ..d
+            }
+        } else {
+            d
+        }
+    }
+
     fn ready(level: usize) -> (World, Vec<Id>, Brain) {
         // (a margin of at most 1.3, the levels' before Nov 13: the scenes are about the mechanism; Easy's none)
         let plan = Diff {
             reserve: 0.0,
             retreat_below: 0.0,
             wave_margin: DIFF[level].wave_margin.min(1.3),
-            ..DIFF[level]
+            ..scene(level)
         };
         ready_with(level, plan)
     }
@@ -1875,7 +1889,7 @@ mod tests {
             reserve: 0.0,
             retreat_below: 0.0,
             wave_margin: 1.3,
-            ..DIFF[1]
+            ..scene(1)
         };
         let (mut w, _, mut b) = ready(1);
         assert!(w.set_ai_plans(&[None, Some(plan(180.0, NEVER))]));
@@ -1914,7 +1928,7 @@ mod tests {
     fn against_a_passive_foe_a_home_reserve_of_its_cheapest_fighters_stays_at_the_rally() {
         // Medium's reserve, a quarter of its army's worth, against a foe that has not come at it: of ten Troopers
         // (and a Rider, pricier), three Troopers stay home as the wave goes; the Rider goes with the wave.
-        let (mut w, army, mut b) = ready_with(1, DIFF[1]);
+        let (mut w, army, mut b) = ready_with(1, scene(1));
         let (hx, hy) = (b.rally.x, b.rally.y);
         let tank = w.make_unit(UnitKind::Rider, 1, hx + 60.0, hy + 140.0);
         b.army.push(tank);
@@ -1956,7 +1970,7 @@ mod tests {
             "back to the rally"
         );
         // at full supply everything goes: the next wave takes the reserve too
-        let (mut w, army, mut b) = ready_with(1, DIFF[1]);
+        let (mut w, army, mut b) = ready_with(1, scene(1));
         w.supply[1][0] = w.sup_max(1);
         w.ai_army(&mut b);
         assert!(w.ai().reserve.is_empty());
@@ -1966,7 +1980,7 @@ mod tests {
             "all in"
         );
         // a foe that came at its buildings lately is not passive: no reserve, everything goes
-        let (mut w, army, mut b) = ready_with(1, DIFF[1]);
+        let (mut w, army, mut b) = ready_with(1, scene(1));
         w.ai_mut().came_at = b.t - 10.0;
         w.ai_army(&mut b);
         assert!(
@@ -1991,7 +2005,7 @@ mod tests {
                 Diff {
                     reserve: 0.0,
                     cover_mine,
-                    ..DIFF[1]
+                    ..scene(1)
                 },
             );
             w.ai_army(&mut b);
@@ -2542,7 +2556,7 @@ mod tests {
             wave: 20,
             reserve: 0.0,
             retreat_below: 0.0,
-            ..DIFF[1]
+            ..scene(1)
         };
         for (seen, goes) in [(5.0, false), (1.0, true)] {
             let (mut w, _, mut b) = ready_with(1, plan);
@@ -2859,7 +2873,7 @@ mod tests {
         let plan = Diff {
             reserve: 0.25,
             retreat_below: 0.0,
-            ..DIFF[1]
+            ..scene(1)
         };
         assert_eq!(plan.stall_from, 900.0);
         for (t, kept) in [(800.0, true), (1000.0, false)] {
@@ -2897,7 +2911,7 @@ mod tests {
         let plan = Diff {
             reserve: 0.25,
             retreat_below: 0.0,
-            ..DIFF[1]
+            ..scene(1)
         };
         for (wave, kept) in [(7, true), (10, false), (11, true)] {
             let (mut w, _, mut b) = ready_with(1, plan);

@@ -48,8 +48,7 @@ const KINGDOM: BldgKind = BldgKind::Core;
 const EXPEDITION: BldgKind = BldgKind::Conflux;
 
 /// Every opening, by people and level. Easy's are gentle (its readability rules are its level's: `Diff::home_only`,
-/// `one_group`, `wave_only`; no first wave before 8:00); Medium's each follow one plan to a first push in a window of
-/// its own (`Diff::first` to `first_by`).
+/// `one_group`, `wave_only`; no first wave before 8:00).
 pub static OPENINGS: &[Opening] = &[
     // Easy, the Kingdom: a small mixed company of Guards and Archers at 8:00 (the level's own), a worker more and one
     // or two of its top tier late (its style, Boom, its first wave a minute sooner than that style's own).
@@ -106,7 +105,7 @@ pub const EASY_FIRST_FLOOR: f64 = 480.0;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::{DIFF, HUMANS, NEVER, StyleDraws, VAEL, styled};
+    use crate::data::{DIFF, HUMANS, StyleDraws, VAEL, styled};
 
     #[test]
     fn each_people_has_two_openings_at_easy_and_a_draw_picks_each_as_often() {
@@ -139,7 +138,6 @@ mod tests {
                 &StyleDraws([0.5; 6]),
             );
             assert!(d.first >= EASY_FIRST_FLOOR, "{}: {}", o.name, d.first);
-            assert!(d.first_by >= d.first && d.first_by == NEVER, "{}", o.name);
         }
     }
 }

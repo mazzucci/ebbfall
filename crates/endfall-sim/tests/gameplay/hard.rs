@@ -231,8 +231,8 @@ fn hard_s_expedition_finishes_its_wins() {
 
 #[test]
 fn easy_and_medium_keep_their_tuning() {
-    // Stelian, Dec 1: Easy stays beginner friendly (no rushes, no early raids on miners; slow, forgiving, still attacks
-    // eventually): none of the rework's behaviors on Easy, nor on Medium, for either people.
+    // Stelian: Easy stays beginner friendly (no rushes, no early raids on miners; slow, forgiving, still attacks
+    // eventually). The Hard step's brief, Dec 1: none of the rework's behaviors on Easy, nor on Medium, for either people.
     for level in [0, 1] {
         for hq in [BldgKind::Core, BldgKind::Conflux] {
             let d = DIFF[level].for_people(hq);

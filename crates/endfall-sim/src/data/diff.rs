@@ -200,19 +200,10 @@ pub struct Diff {
     /// One group (Easy): its wave out goes at one target together, the enemy fighters it sees by the group or else the
     /// known enemy building nearest the group, never split between several (`World::ai_steer_wave`).
     pub one_group: bool,
-    /// Its first wave leaves by this time (s) at the latest, with what it has (half its count at least) whatever its
-    /// strength check: the end of its opening's window (NEVER: none).
-    pub first_by: f64,
-    /// Its first wave waits for one of these in its army (its opening's push: siege, machines) until `first_by`.
-    pub first_needs: Option<super::UnitKind>,
     /// Its main factory's line unit, the one it trains by default and counts its mix against (None: its people's
     /// `AiScript::basic`). The people's own line unit is then one more mix entry (`mix_over`).
     pub line: Option<super::UnitKind>,
-    /// It covers its mine before it goes again (Medium): a wave that regroups (it gave up, or pulled back outmatched)
-    /// gathers by its main's mine with the army at home, and the next leaves once most of it stands there
-    /// (`World::covering`).
-    pub cover_mine: bool,
-    /// A stalled milestone (Easy and Medium): with its worker scout gone and nothing of its foe's known, another worker
+    /// A stalled milestone (Easy): with its worker scout gone and nothing of its foe's known, another worker
     /// goes to look this many seconds after the last left (NEVER: it scouts once). Its waves otherwise searched the map
     /// round the foe's start, a minute a spot, and never found the base its scout had died on the way to.
     pub scout_again: f64,
@@ -399,10 +390,7 @@ pub const DIFF: [Diff; 4] = [
         profile: super::PROFILES[0],
         home_only: true,
         one_group: true,
-        first_by: NEVER,
-        first_needs: None,
         line: None,
-        cover_mine: false,
         scout_again: 120.0,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
@@ -485,10 +473,7 @@ pub const DIFF: [Diff; 4] = [
         profile: super::PROFILES[1],
         home_only: false,
         one_group: false,
-        first_by: NEVER,
-        first_needs: None,
         line: None,
-        cover_mine: false,
         scout_again: NEVER,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
@@ -588,10 +573,7 @@ pub const DIFF: [Diff; 4] = [
         profile: super::PROFILES[2],
         home_only: false,
         one_group: false,
-        first_by: NEVER,
-        first_needs: None,
         line: None,
-        cover_mine: false,
         scout_again: NEVER,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 10%), and
@@ -676,10 +658,7 @@ pub const DIFF: [Diff; 4] = [
         profile: super::PROFILES[3],
         home_only: false,
         one_group: false,
-        first_by: NEVER,
-        first_needs: None,
         line: None,
-        cover_mine: false,
         scout_again: NEVER,
     },
 ];

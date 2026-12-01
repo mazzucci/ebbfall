@@ -13,7 +13,7 @@ export const LEVELS = [0, 1, 2];
 export const levelOf = (d) => (d === 3 ? 2 : d);
 /** What each level does, in plain words for its chip (no hidden bonus: the PM, Nov 13), by the sim's index. */
 export const DIFF_TIPS = [
-  'Small, slow attacks that give up quickly, and an army of 14 at most: for learning',
+  'Small, slow attacks from the eighth minute, one group at a time, and an army of 14 at most: for learning',
   'The whole game at an even pace, with no bonus',
   'Attacks sooner and harder, and gathers a little faster than you (10% more)',
   'Attacks sooner and harder still, and gathers 30% faster than you',

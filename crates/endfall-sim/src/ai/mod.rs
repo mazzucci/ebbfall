@@ -148,6 +148,8 @@ pub(crate) struct Ai {
     pub hunted: Vec<Id>,
     /// When it last sent fighters to reinforce a winning wave (`Diff::reinforce_every`).
     pub reinforced_at: f64,
+    /// Since when it covers its mine after a regroup (`Diff::cover_mine`; None: not covering).
+    pub cover: Option<f64>,
     /// Since when its places have run out while its supply building comes late (`World::late_supply`), and which
     /// supply building that is (the count it had).
     pub blocked_since: Option<(u32, f64)>,
@@ -345,6 +347,7 @@ impl World {
             hunted: Vec::new(),
             reinforced_at: -1.0e9,
             blocked_since: None,
+            cover: None,
             hands: Hands::default(),
         }
     }

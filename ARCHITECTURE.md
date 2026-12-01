@@ -89,7 +89,8 @@ starts, spawning, builders, water) is described in GAMEPLAY.md. The rules:
   difference a seat's player makes. `PLAYER = 0`, `ENEMY = 1` are only the menu's defaults.
 - Teams: `enemies(a, b)` / `allies` decide who fights, never "the other seat" (`1 - team`). A seat that is out gives
   no orders (`World::apply` refuses them). Teams enter the state hash only when not each seat its own.
-- AI numbers: every AI decision reads its numbers through `World::tuning`. An AI seat's plan may come from the game
+- AI numbers: every AI decision reads its numbers through `World::tuning`, and every AI order goes through
+  `World::ai_order`, charged to the level's profile. An AI seat's plan may come from the game
   link, and deltas and intents to it from an embedding page over postMessage (claude/PROTOCOL.md: allowed origins
   only, every message validated), in single-player games only (`Game::setPlan`, `Game::planDelta`): validated and
   clamped in Rust, refused in lockstep, never sent over the network, and recorded in replays with their ticks.
@@ -178,7 +179,13 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   the other draws, a lab plan played as it is, mirrored seats' stalled-game pushes apart, Pressure's sooner wave and
   later natural and Boom's later wave, Easy's Boom at most two top-tier units from 15:00 and its Timing none, each
   people's own opening at a level before its style: Easy's Kingdom's first wave of five, Medium's and
-  Hard's Expedition's Lab at 3:30 and 4:15), Hard's AI (`hard`: the Kingdom's Balloon over the foe's likely expansion
+  Hard's Expedition's Lab at 3:30 and 4:15), Easy's readable first attack (`easy`: each of its openings builds and
+  rallies at home and sends nothing armed out before its first wave, one group that never splits nor kites, no wave
+  before 8:00 at full supply or after a beaten attack, waves 80 s apart growing by one fighter only after 12:00 and a
+  contact, an affordable queue paused in a lapse then training again, a Cottage now and then late and placed within 15 s
+  of the block, a lost scout and razed Barracks recovered), Medium's plans (`medium`: each opening's army in its window
+  despite a missed cycle, nothing at the foe before it, a wave below 40% regrouping by its mine and the next leaving
+  from there), Hard's AI (`hard`: the Kingdom's Balloon over the foe's likely expansion
   within 3:20 on Hard and never near it on Medium, three of six Guards sent at a newly seen undefended expansion and
   hitting it, none at one whose masts and Sellswords outweigh them nor on Medium, a wave out at the foe's buildings
   growing from home on Hard and not on Medium, Hard's Expedition finishing from 20:00, the Expedition's Factory first
@@ -354,6 +361,11 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       `World::tuning`; a lab plan's seat plays its plan; `World::set_ai_styles` forces one, the lab's
                       only; never shown to the player; since Dec 1 the style itself is the seat's opening draw,
                       `World::seat_opening`, from the match's seeds and the seat, the six world-RNG draws kept),
+                      opening.rs (the AI's openings as data over a level's tuning, `OPENINGS`: per people and level, each
+                      with the style its draws are made in; Easy's gentle company or Archer line and home Sellswords or
+                      late motor pool, Medium's Vanguard or Castle watch and Motor pool or Portal, each with its window,
+                      `Diff::first` to `first_by`, and its push's unit, `first_needs`; drawn with equal weights by the seat's
+                      opening draw, `World::set_ai_openings` forces one, the lab's and the tests' only; never shown),
                       profile.rs (the AI's hands per level, `Diff::profile`: the bot league host's numbers,
                       claude/bots/profile.mjs, 40/80/120/150 orders a rolling minute, 1/1/2/3 a second, 75/45/24/15 ticks
                       to react, 1/1/2/3 attention areas of 24x16 tiles over 3 s, and the seeded lapses; `seat_draw`, a

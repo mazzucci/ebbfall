@@ -21,6 +21,7 @@ mod jitter;
 mod leash;
 mod lockstep;
 mod maps;
+mod medium;
 mod mines;
 mod orders;
 mod paths;

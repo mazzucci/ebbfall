@@ -232,6 +232,8 @@ fn in_two_against_two_each_ais_first_wave_goes_for_its_foe() {
         );
         assert!(w.set_ai_seats(vec![true; 4]));
         assert!(w.set_teams(&[0, 0, 1, 1]));
+        // (the openings of the early windows, Dec 1: seed 15's Expedition seat 1 on its Portal sent nothing in 12 minutes)
+        openings(&mut w, "Vanguard", "Motor pool");
         let foes: Vec<u8> = (0..4).map(|s| w.foe_of(s)).collect();
         let waves = first_waves(&mut w, 720);
         for seat in 0..4u8 {

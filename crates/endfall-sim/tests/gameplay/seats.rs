@@ -411,10 +411,12 @@ fn two_against_two_allies_never_fight_and_one_team_stands() {
 fn six_and_eight_ais_play_on_eight_starts() {
     // M4: 128x128 with six and with eight AIs (each its own team) under the invariants: every seat builds up from its
     // own start in the first three minutes, and most are fighting by the end.
-    // (Medium's first wave goes at 4:00: a debug build plays to 5:30, a release build to 7:00)
-    let mins = if cfg!(debug_assertions) { 5.5 } else { 7.0 };
+    // (Medium's first wave goes in its opening's window, its company's from 5:00 and its motor pool's from 5:30 (4:00
+    // before Dec 1): a debug build plays to 7:30, a release build to 9:00)
+    let mins = if cfg!(debug_assertions) { 7.5 } else { 9.0 };
     for (seed, seats) in [(21u32, 6usize), (22, 8)] {
         let mut w = ais(seed, 128, seats, None);
+        openings(&mut w, "Vanguard", "Motor pool");
         let mut fights = [[0; MAX_SEATS]; MAX_SEATS];
         for tick in 0..(30.0 * 60.0 * mins) as i32 {
             w.step();

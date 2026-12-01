@@ -372,7 +372,10 @@ fn ai_raiders_raid_the_players_harvesters() {
     // (whom its raiders pick: with its hands' 1.5 s reaction its Riders reach the mine, but the workers duck inside and the
     // Knight's guard kills them, 40 hurt in the minute; the lab measures the raids it makes)
     w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
-    run(&mut w, 120); // scouting done
+    // (scouting done, and its opening's window open: no raider of its goes out before its first wave's time, Dec 1;
+    // 2:00 before; its company's, 5:00)
+    assert!(w.set_ai_openings(&[None, Some("Vanguard")]));
+    run(&mut w, 330);
     // A soldier stands among the player's harvesters: the raiders go for the harvesters anyway.
     let mine: Vec<&Unit> = w
         .units
@@ -426,7 +429,8 @@ fn ai_raiders_raid_the_players_harvesters() {
 #[test]
 fn hurt_raiders_stay_home_and_healthy_ones_raid() {
     let mut w = World::new(43, 1);
-    run(&mut w, 120);
+    assert!(w.set_ai_openings(&[None, Some("Vanguard")]));
+    run(&mut w, 330); // (its company's window open, 5:00: 2:00 before Dec 1)
     let (cx, cy) = core(&w, ENEMY);
     let at = |k: i32| {
         (
@@ -515,6 +519,8 @@ fn the_ai_finds_room_for_its_natural_on_cramped_labyrinths() {
     // (seeds whose natural once had no room for a Core between its vent, its field and the rock)
     for seed in [7, 253] {
         let mut w = World::with_map(seed, 1, MapKind::Labyrinth);
+        // (Medium's opening that takes its natural on its level's time: its company stays on one base longer, Dec 1)
+        openings(&mut w, "Castle watch", "Motor pool");
         let c = w
             .bldgs
             .iter_mut()
@@ -1095,6 +1101,8 @@ fn the_kingdom_ai_raises_its_market_early_then_the_stables_one_market_a_castle()
             w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
             // (its level's own plan: a Boom seat holds its natural's price first, seed 3's Blacksmith at 10:14)
             assert!(w.set_ai_styles(&[None, Some(Style::Timing)]));
+            // (its Castle watch, Dec 1: its company's waves put its Blacksmith past 10:00)
+            openings(&mut w, "Castle watch", "Motor pool");
             // (the idle player's base stands: since the arc the Blacksmith comes after Medium's first waves)
             for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
                 (b.hp, b.maxhp) = (1e9, 1e9);
@@ -1191,6 +1199,9 @@ fn the_ai_finds_room_for_its_factories_in_a_walled_main() {
     ] {
         let mut w = World::with_setup(seed, 1, kind, false, races);
         w.set_ai_seats([true, true]);
+        // (Medium's openings of two barracks from the start, its company and its Portal, Dec 1: the Castle watch starts on
+        // one, the motor pool on its Factory)
+        openings(&mut w, "Vanguard", "Portal");
         // (where it finds room: with its hands' delays seed 3's Expedition places its third factory just after 6:00)
         w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
         w.hold_waves = true; // (a factory lost to a wave is not a factory with no room; held until 6:00)
@@ -1478,27 +1489,45 @@ fn the_guided_first_game_hold_runs_out_at_six_minutes() {
 }
 
 #[test]
-fn easy_sends_its_first_wave_at_7_45_and_medium_at_4_00() {
+fn easy_sends_its_first_wave_at_8_00_and_medium_in_its_opening_s_window() {
     // A newcomer against Easy is not hit before about 8:00 (its first wave went at 4:00 and arrived by 4:30; the lab's
     // newcomer, `turtle --weak --attacker-level Easy`, is first hit at about 8:00 on 64x64 now); Medium's first wave
-    // goes at 4:00, the step after it (the economy pass: it went at 2:50). Each people's AI against an idle player.
-    for (diff, due) in [(0usize, DIFF[0].first), (1, DIFF[1].first)] {
+    // goes in its opening's window (Dec 1: 5:00 to 8:00, or 7:00 to 10:00 with its siege or its Portal; 4:00 before).
+    // Each people's AI against an idle player.
+    for (diff, latest) in [(0usize, 660.0), (1, 660.0)] {
         for race in [&HUMANS, &VAEL] {
             let mut w = World::with_setup(5, diff, MapKind::Standard, false, [&HUMANS, race]);
             let mut first = None;
-            while w.time < due + 120.0 && first.is_none() {
+            while w.time < latest && first.is_none() {
                 w.step();
                 w.events.clear();
                 if w.ai_wave().is_some() {
                     first = Some(w.time);
                 }
             }
-            let t = first
-                .unwrap_or_else(|| panic!("level {diff} {}: a wave by {}", race.name, due + 120.0));
-            assert!(t > due, "level {diff} {}: not before {due}: {t}", race.name);
+            let d = w.tuning(ENEMY);
+            let t =
+                first.unwrap_or_else(|| panic!("level {diff} {}: a wave by {latest}", race.name));
+            assert!(
+                t > d.first,
+                "level {diff} {}: not before {}: {t}",
+                race.name,
+                d.first
+            );
+            if diff == 0 {
+                assert!(t >= 480.0, "Easy {}: {t}", race.name);
+            } else {
+                assert!(
+                    t >= 300.0 && t <= d.first_by + 1.0,
+                    "Medium {}: {t}, its window {}-{}",
+                    race.name,
+                    d.first,
+                    d.first_by
+                );
+            }
         }
     }
-    assert_eq!((DIFF[0].first, DIFF[1].first), (480.0, 240.0));
+    assert_eq!(DIFF[0].first, 480.0);
 }
 
 #[test]
@@ -2042,6 +2071,8 @@ fn the_ai_raises_its_first_tower_at_two_and_a_half_minutes() {
     // against an idle player, on Medium.
     for f in [&HUMANS, &VAEL] {
         let mut w = World::with_setup(5, 1, MapKind::Standard, false, [&HUMANS, f]);
+        // (the openings that keep their level's towers: the Castle watch and the Portal raise theirs sooner, Dec 1)
+        openings(&mut w, "Vanguard", "Motor pool");
         for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
             (b.hp, b.maxhp) = (1e9, 1e9);
         }

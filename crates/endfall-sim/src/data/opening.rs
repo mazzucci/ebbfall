@@ -4,7 +4,7 @@
 //! the brain (ai/) plays every one the same way. A level without rows draws a style as before (`style_of`). The
 //! opening, like the style, is never shown to the player.
 
-use super::{BldgKind, Diff, Style, UnitKind};
+use super::{BldgKind, Diff, NEVER, Style, UnitKind};
 
 /// One opening: its name (the lab's and the tests'), the people that plays it (by its headquarters' kind), the levels
 /// that may draw it (`DIFF`'s index), the style its level's draws are made in (`styled`), and its numbers over the
@@ -98,6 +98,89 @@ pub static OPENINGS: &[Opening] = &[
             ..d
         },
     },
+    // Medium, the Kingdom: one base and a company of Guards and Archers, five and five, out between 5:00 and 8:00, fives
+    // more after a winning company; its natural a minute and a half later than its level's.
+    Opening {
+        name: "Vanguard",
+        hq: KINGDOM,
+        levels: &[1],
+        style: Style::Timing,
+        tune: |d| Diff {
+            first: 300.0,
+            first_by: 480.0,
+            wave: 10,
+            reinforce_every: 45.0,
+            reinforce_group: 5,
+            expand_shift: d.expand_shift + 90.0,
+            ..d
+        },
+    },
+    // Medium, the Kingdom: an early pair of Watchtowers at home, one Barracks and its Blacksmith soon, then the Workshop
+    // and a Ballista for each four of its line: twelve with a Ballista out between 7:00 and 10:00.
+    Opening {
+        name: "Castle watch",
+        hq: KINGDOM,
+        levels: &[1],
+        style: Style::Timing,
+        tune: |d| Diff {
+            towers: &[140.0, 300.0],
+            rax: 1,
+            tech_at: 120.0,
+            air_at: 600.0,
+            mix_over: &[(UnitKind::Bastion, 2, 0.0)],
+            first: 420.0,
+            first_by: 600.0,
+            first_needs: Some(UnitKind::Bastion),
+            wave: 12,
+            ..d
+        },
+    },
+    // Medium, the Expedition: its Factory before its Lab, a Buggy beside each Sellsword, its natural sooner (its style,
+    // Boom), seven out with its Buggies between 5:30 and 8:00.
+    Opening {
+        name: "Motor pool",
+        hq: EXPEDITION,
+        levels: &[1],
+        style: Style::Boom,
+        tune: |d| Diff {
+            air_first: true,
+            air_at: 210.0,
+            mix_over: &[(UnitKind::Scythe, 1, 0.0)],
+            first: 330.0,
+            first_by: 480.0,
+            first_needs: Some(UnitKind::Scythe),
+            wave: 9,
+            ..d
+        },
+    },
+    // Medium, the Expedition: a Sentry mast by its mine, its Lab early and its Portal next for a Rover per two Sellswords (its
+    // Androids and Bruisers fewer and later, its Factory and its natural later, the energy saved for it), its top tier
+    // from 4:30:
+    // a Rover and its escort out between 7:00 and 10:00.
+    Opening {
+        name: "Portal",
+        hq: EXPEDITION,
+        levels: &[1],
+        style: Style::Timing,
+        tune: |d| Diff {
+            towers: &[120.0, 480.0],
+            tech_at: 150.0,
+            gate_first: true,
+            air_at: 540.0,
+            expand_shift: d.expand_shift + 120.0,
+            tier_at: [270.0, NEVER],
+            mix_over: &[
+                (UnitKind::Monolith, 2, 0.0),
+                (UnitKind::Umbra, 6, 480.0),
+                (UnitKind::Bruiser, 8, 600.0),
+            ],
+            first: 420.0,
+            first_by: 600.0,
+            first_needs: Some(UnitKind::Monolith),
+            wave: 7,
+            ..d
+        },
+    },
 ];
 
 /// Easy's floor: no opening of its sends its first wave before 8:00 (`Diff::first`).
@@ -106,7 +189,7 @@ pub const EASY_FIRST_FLOOR: f64 = 480.0;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::{DIFF, HUMANS, NEVER, StyleDraws, VAEL, styled};
+    use crate::data::{DIFF, HUMANS, StyleDraws, VAEL, styled};
 
     #[test]
     fn each_people_has_two_openings_at_easy_and_a_draw_picks_each_as_often() {
@@ -124,6 +207,28 @@ mod tests {
             Opening::eligible(HUMANS.hq, 3).is_empty(),
             "no rows: a style"
         );
+    }
+
+    #[test]
+    fn each_medium_opening_has_a_window_from_5_00_to_10_00() {
+        for f in [&HUMANS, &VAEL] {
+            let rows = Opening::eligible(f.hq, 1);
+            assert_eq!(rows.len(), 2, "{}", f.name);
+            for o in rows {
+                let d = styled(
+                    (o.tune)(DIFF[1].for_people(f.hq)),
+                    1,
+                    o.style,
+                    f.ai.mix,
+                    &StyleDraws([0.5; 6]),
+                );
+                assert!(
+                    d.first >= 300.0 && d.first_by <= 600.0 && d.first < d.first_by,
+                    "{}",
+                    o.name
+                );
+            }
+        }
     }
 
     #[test]

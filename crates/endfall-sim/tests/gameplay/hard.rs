@@ -184,8 +184,11 @@ fn no_hunt_against_a_defended_expansion_nor_on_medium() {
 
 /// A Kingdom AI at `level`, rich, with fourteen Guards at home, against an idle player whose Data center never falls,
 /// for `secs`: whether a wave of its grew while it was out (fighters from home joined it).
-fn wave_grew(level: usize, secs: f64) -> bool {
+fn wave_grew(level: usize, secs: f64, opening: Option<&str>) -> bool {
     let mut w = kingdom_against_idle(3, level);
+    if let Some(o) = opening {
+        assert!(w.set_ai_openings(&[None, Some(o)]));
+    }
     let home = start(&w, ENEMY);
     spawn_at(&mut w, UnitKind::Trooper, ENEMY, 14, home);
     let mut last: Vec<Id> = vec![];
@@ -205,8 +208,16 @@ fn wave_grew(level: usize, secs: f64) -> bool {
 fn hard_s_kingdom_reinforces_a_wave_that_stands_at_the_foe_s_buildings() {
     // `Diff::reinforce_every`: with its wave out at an enemy building it sees, not outmatched, and no foe at home, its
     // idle fighters at home join it four or more at a time, every 30 s at most; Medium's wave goes on alone.
-    assert!(wave_grew(2, 480.0), "Hard's wave grew");
-    assert!(!wave_grew(1, 480.0), "Medium's did not");
+    assert!(wave_grew(2, 480.0, None), "Hard's wave grew");
+    // (Medium's Castle watch's goes on alone; its Vanguard's grows in fives, its opening's, Dec 1)
+    assert!(
+        !wave_grew(1, 600.0, Some("Castle watch")),
+        "Medium's watch did not"
+    );
+    assert!(
+        wave_grew(1, 600.0, Some("Vanguard")),
+        "Medium's Vanguard did"
+    );
     assert_eq!(
         DIFF[2].for_people(BldgKind::Core).reinforce_every,
         30.0,

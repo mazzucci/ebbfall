@@ -643,6 +643,8 @@ impl World {
             && (!air_first || self.ai_count(&my_b, false, s.air) >= 1)
         {
             Some(s.tech)
+        } else if let Some(k) = self.tech2_due(e, &my_b, t).filter(|_| d.gate_first) {
+            Some(k) // (its gate right after its tech, `Diff::gate_first`)
         } else if let Some(heavy) = s.heavy
             && self.ai_count(&my_b, true, s.rax) >= 1
             && self.ai_count(&my_b, true, s.tech) >= 1
@@ -695,6 +697,12 @@ impl World {
         let hold = if d.natural_first && expansion_due && want != Some(f.supply) && uplink.is_none()
         {
             [0, 1].map(|i| hold[i] + hq_cost[i])
+        } else {
+            hold
+        };
+        // (an opening built on its gate, `Diff::gate_first`: its buildings but supply wait for its idle Portal's elite too)
+        let hold = if d.gate_first && want != Some(f.supply) && uplink.is_none() {
+            [hold[0] + self.gate_hold(e, &my_b), hold[1]]
         } else {
             hold
         };

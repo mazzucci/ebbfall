@@ -384,6 +384,23 @@ pub fn make_room(w: &mut World, team: u8, room: i32) {
     }
 }
 
+/// Each seat's opening by its people (`World::set_ai_openings`): `kingdom` for the Kingdom's seats, `expedition` for
+/// the Expedition's; a scene about a rule every opening shares plays the one it was written against.
+pub fn openings(w: &mut World, kingdom: &str, expedition: &str) {
+    let names: Vec<Option<&str>> = w
+        .factions
+        .iter()
+        .map(|f| {
+            Some(if f.hq == HUMANS.hq {
+                kingdom
+            } else {
+                expedition
+            })
+        })
+        .collect();
+    assert!(w.set_ai_openings(&names));
+}
+
 /// Step past every AI seat's first turn (each within two `AI_TURN`s of the start), where it draws its style
 /// (`World::ai_style`): its tuning is then the one it plays by (`World::tuning`).
 pub fn past_first_turns(w: &mut World) {

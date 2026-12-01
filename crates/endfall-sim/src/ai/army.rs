@@ -45,6 +45,10 @@ const STAGE_NEAR: f64 = 4.0 * TILE;
 pub(crate) const CAP_SLACK: i32 = 2;
 /// Finishing (`Diff::finish_from`): this many idle fighters at home join a wave out together (`reinforce_finishing`).
 const REINFORCE: usize = 3;
+/// Covering its mine after a regroup (`Diff::cover_mine`): its army counts as there within this many px of the point,
+/// and goes again after this many seconds at most.
+const COVER_NEAR: f64 = 6.0 * TILE;
+const COVER_WAIT: f64 = 45.0;
 
 /// A unit's worth in an army: its cost in gold.
 pub(super) fn army_worth(k: UnitKind) -> f64 {
@@ -426,7 +430,9 @@ impl World {
                     .is_some_and(|u| u.kind == raider && !radio::needs_range(u.kind))
             })
             .collect();
-        if self.level().raids {
+        // (an opening's window holds its raiders too: none out before its first wave's time, `Diff::first_by`)
+        let d = self.level();
+        if d.raids && (d.first_by == NEVER || t >= d.first) {
             self.tend_raiders(&candidates, rally);
         }
         let raiders = self.ai().raiders.clone();
@@ -471,7 +477,11 @@ impl World {
         if let Some(attackers) = ai.attackers.clone().filter(|_| ai.attacking) {
             self.ai_steer_wave(&army, &attackers, t, rally, goal);
         } else {
-            // At home: stragglers back to the rally point.
+            // At home: stragglers back to the rally point (by its mine while it covers it, `Diff::cover_mine`).
+            let rally = self
+                .cover_point()
+                .filter(|_| self.ai().cover.is_some())
+                .unwrap_or(rally);
             for &a in &army {
                 let u = self.unit(a).unwrap();
                 if self.ai_task(a) == Task::Idle && dist(u.x, u.y, rally.x, rally.y) > 160.0 {
@@ -811,6 +821,18 @@ impl World {
             d.first
         };
         let gap = t - ai.last_wave <= d.gap;
+        // (its opening's window, `Diff::first_by`, `first_needs`: its first wave waits for its push's unit until the
+        // window's end, and leaves by then with what it has, half its count at least, whatever its strength check)
+        let first_out = ai.last_wave < 0.0;
+        let due_by = first_out && t >= d.first_by && !army.is_empty() && army.len() * 2 >= need;
+        let lacks = first_out
+            && t < d.first_by
+            && d.first_needs
+                .is_some_and(|k| !army.iter().any(|&a| self.u(a).kind == k));
+        let short = (short || lacks) && !due_by;
+        // (covering its mine after a regroup, `Diff::cover_mine`: the next wave leaves once most of the army stands by it)
+        let covering = !first_out && !self.covered(army, t);
+        let short = short || covering;
         if !ordered && (held || ai.attacking || short || gap || t <= first) {
             let (attacking, under) = (ai.attacking, t - ai.attacked_at < 5.0);
             if !attacking && short {
@@ -830,7 +852,7 @@ impl World {
             self.ai_mut().notes.wave = why;
             return;
         }
-        if !ordered && !self.strong_enough(army, t) {
+        if !ordered && !due_by && !self.strong_enough(army, t) {
             let looking = self.ai().looking.is_some();
             self.ai_mut().notes.wave = Some(if looking {
                 Slip::Looking
@@ -870,6 +892,7 @@ impl World {
         };
         let ai = self.ai_mut();
         ai.ready_since = None;
+        ai.cover = None;
         ai.staging = stage.map(|(x, y)| (x, y, t));
         ai.last_wave = t;
         ai.wave = (ai.wave + d.wave_grow).min(d.wave_max);
@@ -999,6 +1022,58 @@ impl World {
         } else {
             scaled(wave)
         }
+    }
+
+    /// Where the seat taking its turn covers its mine (`Diff::cover_mine`): three tiles from the mine nearest its start,
+    /// toward its rally point. None without a mine left by its start.
+    fn cover_point(&self) -> Option<Pt> {
+        let seat = self.seat() as usize;
+        let (bx, by) = self.map.bases[seat];
+        let (hx, hy) = ((bx as f64 + 2.0) * TILE, (by as f64 + 2.0) * TILE);
+        let mine = self
+            .map
+            .nodes
+            .iter()
+            .filter(|n| n.amount > 0 && dist(n.x, n.y, hx, hy) < 12.0 * TILE)
+            .min_by(|a, b| {
+                dist(a.x, a.y, hx, hy)
+                    .total_cmp(&dist(b.x, b.y, hx, hy))
+                    .then(a.id.cmp(&b.id))
+            })?;
+        let r = self.ai().rally.unwrap_or(Pt { x: hx, y: hy });
+        let d = dist(mine.x, mine.y, r.x, r.y).max(1.0);
+        let k = (3.0 * TILE).min(d) / d;
+        Some(Pt {
+            x: mine.x + (r.x - mine.x) * k,
+            y: mine.y + (r.y - mine.y) * k,
+        })
+    }
+
+    /// A wave regroups (`Diff::cover_mine`): from `t` its army gathers by its mine (`cover_point`), where it is returned.
+    /// None on a level that does not cover its mine.
+    fn start_cover(&mut self, t: f64) -> Option<Pt> {
+        if !self.level().cover_mine {
+            return None;
+        }
+        let p = self.cover_point()?;
+        self.ai_mut().cover = Some(t);
+        Some(p)
+    }
+
+    /// Whether the seat taking its turn has covered its mine (`Diff::cover_mine`) and may go again: not covering, three
+    /// quarters of `army` within `COVER_NEAR` of the cover point, or `COVER_WAIT` seconds since its regroup.
+    fn covered(&self, army: &[Id], t: f64) -> bool {
+        let Some(since) = self.ai().cover else {
+            return true;
+        };
+        let Some(p) = self.cover_point() else {
+            return true;
+        };
+        let near = army
+            .iter()
+            .filter(|&&a| dist(self.u(a).x, self.u(a).y, p.x, p.y) < COVER_NEAR)
+            .count();
+        t - since >= COVER_WAIT || near as f64 >= army.len() as f64 * STAGE_SHARE
     }
 
     /// The worth of seat `e`'s army (armed units, workers left out).
@@ -1477,10 +1552,16 @@ impl World {
                 crate::world::WaveEnd::GaveUp
             };
             self.ai_mut().notes.ended = Some(why);
+            // (a regroup on a level that covers its mine: there, not its rally, `Diff::cover_mine`)
+            let home = if why == crate::world::WaveEnd::GaveUp {
+                self.start_cover(t).unwrap_or(rally)
+            } else {
+                rally
+            };
             for a in alive {
                 let ox = (self.rnd() - 0.5) * 120.0;
                 let oy = (self.rnd() - 0.5) * 120.0;
-                self.ai_move(Why::Fight, a, rally.x + ox, rally.y + oy);
+                self.ai_move(Why::Fight, a, home.x + ox, home.y + oy);
             }
             self.no_growth_after_giving_up();
             let ai = self.ai_mut();
@@ -1493,10 +1574,11 @@ impl World {
         {
             // Outmatched on contact with a passive foe: back to its rally, where its reserve and towers meet whoever chases it.
             self.ai_mut().notes.ended = Some(crate::world::WaveEnd::Outmatched);
+            let home = self.start_cover(t).unwrap_or(rally);
             for a in alive {
                 let ox = (self.rnd() - 0.5) * 120.0;
                 let oy = (self.rnd() - 0.5) * 120.0;
-                self.ai_move(Why::Fight, a, rally.x + ox, rally.y + oy);
+                self.ai_move(Why::Fight, a, home.x + ox, home.y + oy);
             }
             self.no_growth_after_giving_up();
             let ai = self.ai_mut();
@@ -1871,11 +1953,12 @@ mod tests {
     fn an_outmatched_wave_pulls_back_to_its_rally_on_contact_with_a_passive_foe() {
         // A wave of ten Troopers out, with no reserve (to count only the wave): it meets what it sees near it. `came`:
         // the foe's armed units were at its buildings just before.
-        let scene = |enemies: usize, came: bool| {
+        let scene_with = |enemies: usize, came: bool, cover_mine: bool| {
             let (mut w, army, mut b) = ready_with(
                 1,
                 Diff {
                     reserve: 0.0,
+                    cover_mine,
                     ..DIFF[1]
                 },
             );
@@ -1906,6 +1989,7 @@ mod tests {
             w.ai_army(&mut b);
             (w, army, b)
         };
+        let scene = |enemies: usize, came: bool| scene_with(enemies, came, false);
         // ten against seven: it fights on
         let (w, _, _) = scene(7, false);
         assert!(w.ai().attacking, "ahead: it fights on");
@@ -1917,6 +2001,16 @@ mod tests {
             assert!(
                 matches!(w.u(a).task, Task::Move { x, y } if crate::jsmath::dist(x, y, b.rally.x, b.rally.y) < 100.0),
                 "to its rally"
+            );
+        }
+        // a level that covers its mine (Medium, `Diff::cover_mine`): by its mine instead, until its next wave
+        let (w, army, _) = scene_with(14, false, true);
+        let p = w.cover_point().expect("a mine by its start");
+        assert_eq!(w.ai().cover, Some(420.0));
+        for &a in &army {
+            assert!(
+                matches!(w.u(a).task, Task::Move { x, y } if crate::jsmath::dist(x, y, p.x, p.y) < 100.0),
+                "by its mine"
             );
         }
         // the same against a foe that has just come at its buildings: it fights on, as today

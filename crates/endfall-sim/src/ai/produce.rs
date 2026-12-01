@@ -126,6 +126,7 @@ impl World {
             (line, self.ai_banned(e, s.raider))
         };
         let ai_mix = self.ai_mix(e);
+        let gate_first = self.level().gate_first;
         for &bid in &order {
             let Some(b) = self.bldg(bid) else { continue };
             if !b.done || b.kind.def().hq || b.kind.def().trains.is_empty() {
@@ -147,7 +148,8 @@ impl World {
             let energy = self.effect_level(e, Effect::EnergyCost);
             let need = |k: UnitKind| {
                 let cost = World::cost_at(k, energy);
-                if Some(k) == scout || siege_bay {
+                // (an opening built on its gate, `Diff::gate_first`: its buildings wait for the gate, not it for them)
+                if Some(k) == scout || siege_bay || (at_gate && gate_first) {
                     cost
                 } else if at_gate {
                     need(cost)

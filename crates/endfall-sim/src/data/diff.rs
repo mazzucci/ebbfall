@@ -216,6 +216,10 @@ pub struct Diff {
     /// goes to look this many seconds after the last left (NEVER: it scouts once). Its waves otherwise searched the map
     /// round the foe's start, a minute a spot, and never found the base its scout had died on the way to.
     pub scout_again: f64,
+    /// Its second tech building (`AiScript::tech2`, the Portal) right after its first in its build order, before its
+    /// vehicle bay, towers, air factory and turbines, and once it stands idle its other buildings but supply wait for the
+    /// price of its next elite as its factories do (`World::gate_hold`): an opening built on its gate.
+    pub gate_first: bool,
 }
 
 /// A people's own opening at a level (`Diff::people`), matched by its headquarters' kind: each field set replaces the
@@ -404,6 +408,7 @@ pub const DIFF: [Diff; 4] = [
         line: None,
         cover_mine: false,
         scout_again: 120.0,
+        gate_first: false,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -488,8 +493,9 @@ pub const DIFF: [Diff; 4] = [
         first_by: NEVER,
         first_needs: None,
         line: None,
-        cover_mine: false,
+        cover_mine: true,
         scout_again: NEVER,
+        gate_first: false,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -593,6 +599,7 @@ pub const DIFF: [Diff; 4] = [
         line: None,
         cover_mine: false,
         scout_again: NEVER,
+        gate_first: false,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 10%), and
     // building supply far enough ahead (two at a time) that the extra income becomes army, not a bank. Three
@@ -681,5 +688,6 @@ pub const DIFF: [Diff; 4] = [
         line: None,
         cover_mine: false,
         scout_again: NEVER,
+        gate_first: false,
     },
 ];

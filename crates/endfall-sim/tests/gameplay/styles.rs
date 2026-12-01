@@ -356,13 +356,27 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
             }
         }
     }
-    // (the Kingdom's numbers at Medium and Hard, and every number but the Lab's time for their Expedition: the levels' own)
-    for &d in &DIFF[1..3] {
-        assert_eq!(d.for_people(HUMANS.hq), d);
+    // (the Kingdom's numbers at Medium, and at Hard but its scouting rounds, its hunt and its reinforcing of a winning
+    // wave (the AI rework, Dec 1); every number of their Expedition but the Lab's time and, at Hard, its finishing: the
+    // levels' own)
+    for (level, &d) in DIFF.iter().enumerate().take(3).skip(1) {
+        let kingdom = d.for_people(HUMANS.hq);
+        assert_eq!(
+            Diff {
+                rescout: d.rescout,
+                hunt: d.hunt,
+                reinforce_every: d.reinforce_every,
+                reinforce_group: d.reinforce_group,
+                ..kingdom
+            },
+            d
+        );
+        assert_eq!(kingdom.hunt > 0, level == 2, "level {level}: its hunt");
         let exp = d.for_people(VAEL.hq);
         assert_eq!(
             Diff {
                 tech_at: d.tech_at,
+                finish_from: d.finish_from,
                 ..exp
             },
             d

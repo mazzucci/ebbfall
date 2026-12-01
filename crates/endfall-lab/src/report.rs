@@ -1108,6 +1108,11 @@ fn game_json(g: &GameRec) -> Json {
             )
             .with("style", s.style.map(|st| st.name()))
             .with("focus", s.focus.map(|k| k.def().key))
+            .with("opening", s.opening)
+            .with(
+                "prod_idle",
+                vec![s.prod_idle[0], s.prod_idle[1], s.prod_idle[2]],
+            )
     };
     Json::obj()
         .with("seed", g.seed)

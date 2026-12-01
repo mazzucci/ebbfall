@@ -237,10 +237,18 @@ pub struct SeatRec {
     /// The style its AI drew and its leaning unit (`World::ai_style`, `Diff::focus`; None: no AI, or a lab plan's seat).
     pub style: Option<Style>,
     pub focus: Option<UnitKind>,
+    /// The opening its AI drew (`World::ai_opening`; None: no AI, a level without openings, or a lab plan's seat).
+    pub opening: Option<&'static str>,
     /// What became of its AI's orders (`World::ai_hands`: actions charged, the most in a minute and a second, its first
     /// order at an enemy; None: no AI).
     pub hands: Option<endfall_sim::HandStats>,
+    /// Its production buildings' queues, sampled every `SAMPLE` ticks to `IDLE_UNTIL`: [finished production buildings
+    /// counted, those with an empty queue, those idle with the gold for the cheapest unit they train].
+    pub prod_idle: [u32; 3],
 }
+
+/// The production queues are sampled until this tick (15:00): the openings' part of a game.
+pub const IDLE_UNTIL: u32 = 15 * 60 * TPS;
 
 /// A seat's economy at one of `ECON_AT`'s minutes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -376,6 +384,9 @@ impl Tracker {
         self.waves(w);
         if tick.is_multiple_of(SAMPLE) {
             self.ground(w);
+            if tick <= IDLE_UNTIL {
+                self.production(w);
+            }
         }
         let now = standing(w);
         // (both lists by id: a merge finds what is new, what is gone and what was finished this tick)
@@ -494,6 +505,33 @@ impl Tracker {
         }
     }
 
+    /// The production queues (`SeatRec::prod_idle`): each finished building that trains units, headquarters left out,
+    /// and whether its queue is empty, and empty with the gold for the cheapest unit it trains.
+    fn production(&mut self, w: &World) {
+        for b in w
+            .bldgs
+            .iter()
+            .filter(|b| b.done && !b.kind.def().hq && !b.kind.def().trains.is_empty())
+        {
+            let Some(r) = self.seats.get_mut(b.team as usize) else {
+                continue;
+            };
+            r.prod_idle[0] += 1;
+            if b.queue.is_empty() {
+                r.prod_idle[1] += 1;
+                let cheapest = b
+                    .kind
+                    .def()
+                    .trains
+                    .iter()
+                    .map(|&k| w.unit_cost(b.team, k)[0])
+                    .min()
+                    .unwrap_or(0);
+                r.prod_idle[2] += (w.res[b.team as usize][0] >= cheapest) as u32;
+            }
+        }
+    }
+
     /// Where the armies' ground units stand (workers left out), every `SAMPLE` ticks.
     fn ground(&mut self, w: &World) {
         for u in w
@@ -521,6 +559,7 @@ impl Tracker {
             rec.stats = [st.built, st.lost, st.killed, st.razed];
             rec.style = w.ai_style(s as u8);
             rec.focus = w.tuning(s as u8).focus;
+            rec.opening = w.ai_opening(s as u8);
             rec.hands = w.ai_hands(s as u8);
         }
         self.seats

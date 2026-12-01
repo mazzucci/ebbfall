@@ -217,28 +217,16 @@ fn hard_s_kingdom_reinforces_a_wave_that_stands_at_the_foe_s_buildings() {
 }
 
 #[test]
-fn hard_gathers_like_the_player_for_the_kingdom_and_the_expedition_finishes_its_wins() {
-    // Hard's Kingdom gathers at the player's rate (1.10 until Dec 1: a hidden edge); its Expedition keeps it. Hard's
-    // Expedition finishes from 20:00 (`Diff::finish_from`: its idle fighters at home join a wave out once it has reached
-    // the foe), as Easy does: its won games ran to the 30-minute cap with one attacker left on its wave.
+fn hard_s_expedition_finishes_its_wins() {
+    // Hard's Expedition finishes from 20:00 (`Diff::finish_from`: its idle fighters at home join a wave out once a wave
+    // of its has reached the foe), as Easy does: its won games ran to the 30-minute cap with one attacker left on its
+    // wave. Hard's Kingdom does not finish so: it reinforces a winning wave instead (`Diff::reinforce_every`).
     let hard = DIFF[2];
-    assert_eq!(hard.for_people(BldgKind::Core).income, 1.0);
-    assert_eq!(hard.for_people(BldgKind::Conflux).income, 1.1);
     assert_eq!(hard.for_people(BldgKind::Conflux).finish_from, 1200.0);
     assert_eq!(hard.for_people(BldgKind::Core).finish_from, NEVER);
-    // The Kingdom on Hard gathers about as Medium's does now (both at 1.0), the same map and seed.
-    let gathered = |diff: usize| {
-        let mut w = World::new(17, diff);
-        w.disable_ai();
-        let start = w.res[ENEMY as usize][0];
-        run(&mut w, 90);
-        w.res[ENEMY as usize][0] - start
-    };
-    let (medium, hard) = (gathered(1), gathered(2));
-    assert!(
-        (hard - medium).abs() <= medium / 30,
-        "Hard's Kingdom {hard}, Medium's {medium}"
-    );
+    // (Hard's income stays 1.10 for both peoples: at 1.00 for the Kingdom alone, owner-v1 won 62% of its defended games
+    // against it, 4% before, and the Expedition's Hard all of its games against the Kingdom's on 96; the PR's lab)
+    assert_eq!(hard.income, 1.1);
 }
 
 #[test]
@@ -261,4 +249,88 @@ fn easy_and_medium_keep_their_tuning() {
     assert_eq!(easy.for_people(BldgKind::Core).wave, 5);
     assert_eq!(easy.for_people(BldgKind::Conflux).tech_at, easy.tech_at);
     assert_eq!(easy.for_people(BldgKind::Conflux).finish_from, 1200.0);
+}
+
+/// An Expedition AI (seat 1) playing `plan` against an idle Kingdom player for up to `secs`, on its own income: when it
+/// placed its first Factory and its first Lab, when its Uplink finished, and whether a combat machine of its stood by
+/// then.
+fn expedition_opening(seed: u32, plan: Diff, secs: f64) -> (f64, f64, f64, bool) {
+    let mut w = World::with_size(
+        seed,
+        2,
+        MapKind::Standard,
+        MapSize::square(96),
+        0,
+        &[&HUMANS, &VAEL],
+    );
+    for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
+        (b.hp, b.maxhp) = (1e9, 1e9);
+    }
+    assert!(w.set_ai_plans(&[None, Some(plan)]));
+    let placed = |w: &World, k: BldgKind| w.bldgs.iter().any(|b| b.team == ENEMY && b.kind == k);
+    let (mut factory, mut lab, mut uplink, mut machine) = (f64::MAX, f64::MAX, f64::MAX, false);
+    while w.time < secs && uplink == f64::MAX {
+        w.step();
+        w.events.clear();
+        if factory == f64::MAX && placed(&w, BldgKind::Kiln) {
+            factory = w.time;
+        }
+        if lab == f64::MAX && placed(&w, BldgKind::Loom) {
+            lab = w.time;
+        }
+        if w.bldgs
+            .iter()
+            .any(|b| b.team == ENEMY && b.kind == BldgKind::Uplink && b.done)
+        {
+            uplink = w.time;
+            machine = w.units.iter().any(|u| {
+                u.team == ENEMY
+                    && matches!(
+                        u.kind,
+                        UnitKind::Shrike | UnitKind::Scythe | UnitKind::Monolith | UnitKind::Umbra
+                    )
+            });
+        }
+    }
+    (factory, lab, uplink, machine)
+}
+
+#[test]
+fn with_its_factory_first_the_expedition_has_a_machine_when_its_uplink_stands() {
+    // `Diff::air_first` (a lab variant for Hard's Expedition, off on every level: the screen in the PR found it short of
+    // the bar): its Factory at the sooner of its Lab's time and its own, before the Lab, which waits for it; by the time
+    // its Uplink stands (its next building once the Lab does) a Drone stands by. Without it the Lab comes first and the
+    // Uplink at once after it, before any machine.
+    let hard = DIFF[2].for_people(BldgKind::Conflux);
+    for seed in [1, 2, 3] {
+        let (factory, lab, uplink, machine) = expedition_opening(
+            seed,
+            Diff {
+                air_first: true,
+                ..hard
+            },
+            720.0,
+        );
+        assert!(
+            factory < lab,
+            "seed {seed}: its Factory at {factory:.0} s before its Lab at {lab:.0} s"
+        );
+        assert!(
+            factory > hard.tech_at.min(hard.air_at - VAEL.ai.air_lead),
+            "seed {seed}: not before it is due"
+        );
+        assert!(
+            uplink < 720.0 && machine,
+            "seed {seed}: a machine by its Uplink at {uplink:.0} s"
+        );
+        let (factory, lab, uplink, machine) = expedition_opening(seed, hard, 720.0);
+        assert!(
+            lab < factory,
+            "seed {seed}, today's order: its Lab at {lab:.0} s, its Factory at {factory:.0} s"
+        );
+        assert!(
+            uplink < 720.0 && !machine,
+            "seed {seed}, today's order: no machine by its Uplink at {uplink:.0} s"
+        );
+    }
 }

@@ -68,8 +68,8 @@ impl World {
         ai.reinforced_at = t;
     }
 
-    /// Its hunt (`Diff::hunt`; the AI rework, Hard's Kingdom): an enemy expansion it knows of (a headquarters of the
-    /// foe's more than `SECOND_PRONG_GAP` from the foe's start, one it has not hunted yet) draws that many of its foot
+    /// Its hunt (`Diff::hunt`; the AI rework, Hard's Kingdom): an enemy expansion it sees (a headquarters of the foe's
+    /// more than `SECOND_PRONG_GAP` from the foe's start, one it has not hunted yet) draws that many of its foot
     /// units at home at once (walking fighters that hit the ground, no siege gun, raider or giant; the nearest it),
     /// if what it knows of the expansion's defense (`defense_near`: the units it sees there, the towers it has seen) is
     /// worth less than they are, and no foe is at its own buildings (`intruder`). Its wave out is left to its clock. Out
@@ -183,6 +183,8 @@ impl World {
                     && self.bldg(k.0).is_some()
                     && !hunted.contains(&k.0)
                     && dist(k.1, k.2, fx, fy) > SECOND_PRONG_GAP
+                    // (on sight: what defends it is seen with it, an army gathered there too)
+                    && self.ai_sees(k.1, k.2)
             })
             .min_by(|p, q| {
                 dist(p.1, p.2, rally.x, rally.y)

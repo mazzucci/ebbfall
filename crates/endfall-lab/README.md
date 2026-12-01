@@ -346,8 +346,15 @@ variant the script's wins of the decided games with their interval, timeouts and
 gain seed for seed (paired, both starts of a seed one unit); and the expansion and the push: when the expansion
 finished, whether and how soon after the Kingdom first hit something of the script's within 12 tiles of it (and how
 often within two minutes), whether it fell, the Bots lost there, the Kingdom's first hit anywhere, and when the script
-pushed with how many fighters and their worth. Each game's record is in the JSON (`games`): the expansion's placing,
-finishing, fall, first sighting of an armed foe and first hit, the push, Bots and turbines at 8:00.
+pushed with how many fighters and their worth. **The third base** (the AI rework's bar, Dec 1: Hard contests an
+undefended third within two minutes of its finishing in 60% of the games or more): of the games the script placed its
+third Data center in, those where the Kingdom hit something of the script's within 12 tiles of it by two minutes after
+it finished (or would have, its 80 s build after its placing, had it fallen while going up), with its interval; when
+it finished, how soon it was hit, how often it fell. The script's plan is unchanged: the third is measured, not
+played differently. Hard often wins before the third goes up (placed in about a quarter of the games), so run
+`--seeds 60` for that row. Each game's record is in the JSON (`games`): the expansion's placing, finishing, fall,
+first sighting of an armed foe and first hit, the push, Bots and turbines at 8:00, and the third's placing, finishing,
+fall and first hit.
 
 ### `tiers`
 

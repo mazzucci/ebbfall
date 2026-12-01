@@ -204,8 +204,6 @@ pub struct PeopleTune {
     pub wave: Option<usize>,
     /// When it raises its tech building (s, `Diff::tech_at`).
     pub tech_at: Option<f64>,
-    /// Its income (`Diff::income`).
-    pub income: Option<f64>,
     /// When it starts finishing (`Diff::finish_from`).
     pub finish_from: Option<f64>,
     /// Its air factory before its tech building (`Diff::air_first`).
@@ -226,7 +224,6 @@ impl PeopleTune {
             first: None,
             wave: None,
             tech_at: None,
-            income: None,
             finish_from: None,
             air_first: None,
             rescout: None,
@@ -245,7 +242,6 @@ impl Diff {
                 first: p.first.unwrap_or(self.first),
                 wave: p.wave.unwrap_or(self.wave),
                 tech_at: p.tech_at.unwrap_or(self.tech_at),
-                income: p.income.unwrap_or(self.income),
                 finish_from: p.finish_from.unwrap_or(self.finish_from),
                 air_first: p.air_first.unwrap_or(self.air_first),
                 rescout: p.rescout.unwrap_or(self.rescout),
@@ -455,7 +451,10 @@ pub const DIFF: [Diff; 4] = [
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
-        income: 1.1, // (Roster v2 balance pass: the ladder, Hard over Medium; Brutal has 1.3)
+        // (Roster v2 balance pass: the ladder, Hard over Medium; Brutal has 1.3. Kept on Dec 1, for both peoples: at 1.00
+        // for the Kingdom alone (the AI rework's proposal) owner-v1 beat it in 62% of its defended games, 4% before, and
+        // the Expedition's Hard won all of its games against it on 96, the lab, 30 seeds)
+        income: 1.1,
         wave: 8,
         wave_grow: 3,
         harv: 11,
@@ -533,7 +532,6 @@ pub const DIFF: [Diff; 4] = [
         // (its Expedition's Lab at 4:15, not 2:30: its Uplink follows at once since Nov 27, as Medium's)
         people: &[
             PeopleTune {
-                income: Some(1.0),
                 rescout: Some(60.0),
                 hunt: Some(3),
                 reinforce: Some((30.0, 4)),

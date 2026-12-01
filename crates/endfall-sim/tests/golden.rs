@@ -228,11 +228,12 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 ];
 
 // (re-pinned Dec 1, the AI's hands: both AI games now end, Medium's at 16:51 and the level 3's at 7:34, where both ran to
-// the 20-minute cap before; the scripted player's loss at 5:55, not 5:39)
+// the 20-minute cap before; the scripted player's loss at 5:55, not 5:39. Again Dec 1: the scripted player's loss three
+// ticks sooner, 5:55 still: a wave that knows no building of its foe's goes at the units it sees)
 const EXPECTED_RESULTS: [&str; 3] = [
     "59/13/56/12 lost_to 13 | 53/56/13/0 lost_to 56 | over true winner 0 conceded -1 at 30327",
     "41/16/51/7 lost_to 16 | 47/51/16/0 lost_to 51 | over true winner 0 conceded -1 at 13613",
-    "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 10655",
+    "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 10652",
 ];
 
 #[test]

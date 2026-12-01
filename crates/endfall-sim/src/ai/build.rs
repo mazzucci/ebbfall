@@ -352,7 +352,11 @@ impl World {
             .filter(|b| b.team == e)
             .flat_map(|b| b.queue.iter().copied())
             .filter(|k| line.contains(k));
-        units.chain(queued).map(|k| self.takes(e, k)).sum()
+        let held: i32 = line
+            .iter()
+            .map(|&k| self.takes(e, k) * self.ai_queuing(e, &|q| q == k) as i32)
+            .sum();
+        units.chain(queued).map(|k| self.takes(e, k)).sum::<i32>() + held
     }
 
     /// The most places `e`'s line takes: on a grid side (the Expedition, whose line is only part of its army) the AI's

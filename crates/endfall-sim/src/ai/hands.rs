@@ -37,7 +37,9 @@ pub(crate) enum Order {
     Move(Vec<(Id, f64, f64)>),
     /// Each unit attack-moving to its own spot; `true`: its machines march at its walkers' pace (`pace_machines`).
     AttackMove(Vec<(Id, f64, f64)>, bool),
-    Attack(Vec<Id>, Id),
+    /// Units at an enemy, and where it stood when the order was given (if it is out of sight when the order falls due,
+    /// they attack-move there instead: a click on the ground where it was).
+    Attack(Vec<Id>, Id, (f64, f64)),
     Gather(Vec<Id>, Id),
     Build(Id, Id),
     Repair(Id, Id),
@@ -52,6 +54,9 @@ pub(crate) enum Order {
     Rally(Id, f64, f64),
     CancelSite(Id),
 }
+
+/// An order that has waited this long (ticks) for the hands goes before the others, whatever its purpose.
+const AGED_TICKS: u32 = 60;
 
 /// Two spots this near (px) are one target: one group's click, and an order a unit already carries out.
 const SAME_SPOT: f64 = 6.0 * TILE;
@@ -73,11 +78,22 @@ impl Order {
         }
     }
 
+    /// Its kind as a player's hand gives it: going at the enemy (an attack or an attack-move), moving, working, or a
+    /// building's order.
+    fn class(&self) -> u8 {
+        match self {
+            Order::Attack(..) | Order::AttackMove(..) => 0,
+            Order::Move(_) => 1,
+            Order::Gather(..) | Order::Build(..) | Order::Repair(..) => 2,
+            _ => 3,
+        }
+    }
+
     /// The units it moves, in its order (none for a building's order; a placement's builder is its own).
     fn units(&self) -> Vec<Id> {
         match self {
             Order::Move(v) | Order::AttackMove(v, _) => v.iter().map(|s| s.0).collect(),
-            Order::Attack(v, _) | Order::Gather(v, _) => v.clone(),
+            Order::Attack(v, ..) | Order::Gather(v, _) => v.clone(),
             Order::Build(u, _) | Order::Repair(u, _) => vec![*u],
             Order::Place { builder, .. } => builder.iter().copied().collect(),
             _ => Vec::new(),
@@ -96,7 +112,7 @@ impl Order {
                     .find(|s| s.0 == id)
                     .map(|&(_, x, y)| Task::AMove { x, y, rejoin: None })
             }
-            Order::Attack(v, target) => v.contains(&id).then_some(Task::Attack {
+            Order::Attack(v, target, _) => v.contains(&id).then_some(Task::Attack {
                 target: *target,
                 back: None,
             }),
@@ -120,7 +136,7 @@ impl Order {
                 v.retain(|s| s.0 != id);
                 !v.is_empty()
             }
-            Order::Attack(v, _) | Order::Gather(v, _) => {
+            Order::Attack(v, ..) | Order::Gather(v, _) => {
                 v.retain(|&u| u != id);
                 !v.is_empty()
             }
@@ -159,7 +175,7 @@ impl Order {
         match (self, other) {
             (Order::Move(a), Order::Move(b)) => near(a, b),
             (Order::AttackMove(a, _), Order::AttackMove(b, _)) => near(a, b),
-            (Order::Attack(_, a), Order::Attack(_, b))
+            (Order::Attack(_, a, _), Order::Attack(_, b, _))
             | (Order::Gather(_, a), Order::Gather(_, b)) => a == b,
             _ => false,
         }
@@ -173,7 +189,7 @@ impl Order {
                 a.extend(b);
                 *pa |= pb;
             }
-            (Order::Attack(a, _), Order::Attack(b, _))
+            (Order::Attack(a, ..), Order::Attack(b, ..))
             | (Order::Gather(a, _), Order::Gather(b, _)) => a.extend(b),
             _ => {}
         }
@@ -273,7 +289,7 @@ impl Hands {
                         mix(jsmath::to_i32(s.2 * 16.0));
                     }
                 }
-                Order::Attack(_, t) | Order::Gather(_, t) => mix(*t as i32),
+                Order::Attack(_, t, _) | Order::Gather(_, t) => mix(*t as i32),
                 Order::Build(_, b) | Order::Repair(_, b) | Order::CancelSite(b) => mix(*b as i32),
                 Order::Place { kind, tx, ty, .. } => {
                     mix(kind.index() as i32);
@@ -523,12 +539,34 @@ impl World {
             if ours.is_empty() {
                 return false;
             }
+            // (nor those whose charged order of the same kind is about to land: a target changed in the meantime is
+            // looked at again once it has; a different kind of order, a retreat say, takes them at once)
+            let class = order.class();
+            let charged = |id: Id| {
+                self.ai()
+                    .hands
+                    .pending
+                    .iter()
+                    .any(|p| p.order.class() == class && p.order.task_for(id).is_some())
+            };
+            // (nor those a more urgent order took this tick: a wave sent off does not take the defenders from the fight
+            // at home they were just sent to)
+            let tick = self.tick;
+            let urgent = |id: Id| {
+                self.ai()
+                    .hands
+                    .backlog
+                    .iter()
+                    .any(|p| p.at == tick && p.why < why && p.order.task_for(id).is_some())
+            };
             keep = ours
                 .into_iter()
                 .filter(|&id| {
-                    order
-                        .task_for(id)
-                        .is_some_and(|want| !already(self.ai_task(id), want))
+                    !charged(id)
+                        && !urgent(id)
+                        && order
+                            .task_for(id)
+                            .is_some_and(|want| !already(self.ai_task(id), want))
                 })
                 .collect();
             for id in order.units() {
@@ -605,7 +643,8 @@ impl World {
         self.ai_order(why, Order::AttackMove(vec![(a, x, y)], false))
     }
     pub(crate) fn ai_attack(&mut self, why: Why, a: Id, target: Id) -> bool {
-        self.ai_order(why, Order::Attack(vec![a], target))
+        let at = self.geo(target).map_or((0.0, 0.0), |g| g.center());
+        self.ai_order(why, Order::Attack(vec![a], target, at))
     }
     pub(crate) fn ai_gather(&mut self, why: Why, a: Id, node: Id) -> bool {
         self.ai_order(why, Order::Gather(vec![a], node))
@@ -652,7 +691,7 @@ impl World {
 
     /// The seat taking its turn's hands, each tick: charge the orders in its backlog, the first purpose first (then
     /// in the order given), while its profile allows (`Profile::apm` a rolling minute, `burst` a second, `areas` at
-    /// once); each then waits out `delay`. An order whose area is not attended while its areas are full waits (the
+    /// once), the orders that have waited `AGED_TICKS` before any other, oldest first; each then waits out `delay`. An order whose area is not attended while its areas are full waits (the
     /// orders after it that touch no area may go; none that touches one: the hands turn to it once an area frees).
     /// An order that waited `PATIENCE_TICKS` is forgotten, one whose units are gone dropped.
     pub(crate) fn ai_charge(&mut self) {
@@ -704,9 +743,14 @@ impl World {
             {
                 break;
             }
-            // (the first purpose first, then the order given)
+            // (the orders that have waited `AGED_TICKS` first, oldest first; then the first purpose, then the order given:
+            // a fight does not starve its base for good)
             let mut ranked: Vec<usize> = (0..hands.backlog.len()).collect();
-            ranked.sort_by_key(|&i| (hands.backlog[i].why, hands.backlog[i].seq));
+            ranked.sort_by_key(|&i| {
+                let q = &hands.backlog[i];
+                let aged = tick.saturating_sub(q.at) >= AGED_TICKS;
+                (!aged, if aged { Why::Fight } else { q.why }, q.seq)
+            });
             let mut pick = None;
             let mut blocked = false;
             for i in ranked {
@@ -770,7 +814,7 @@ impl World {
             Order::Move(ref v) | Order::AttackMove(ref v, _) => {
                 v.first().map(|s| area_at(s.1, s.2))
             }
-            Order::Attack(_, t) => self.geo(t).map(|g| {
+            Order::Attack(_, t, _) => self.geo(t).map(|g| {
                 let (x, y) = g.center();
                 area_at(x, y)
             }),
@@ -807,7 +851,7 @@ impl World {
                 }
                 !v.is_empty()
             }
-            Order::Attack(v, target) => {
+            Order::Attack(v, target, (x, y)) => {
                 let seen = !due
                     || self.unit(target).is_some_and(|u| self.sees_unit(e, u))
                     || self.bldg(target).is_some_and(|b| {
@@ -816,12 +860,13 @@ impl World {
                                 .as_ref()
                                 .is_some_and(|a| a.known.iter().any(|k| k.0 == target))
                     });
-                if !seen {
-                    return false;
-                }
                 let v: Vec<Id> = v.into_iter().filter(|&id| mine(self, id)).collect();
                 for &id in &v {
-                    self.attack_ent(id, target);
+                    if seen {
+                        self.attack_ent(id, target);
+                    } else {
+                        self.attack_move(id, x, y); // (out of sight: where it was)
+                    }
                 }
                 !v.is_empty()
             }

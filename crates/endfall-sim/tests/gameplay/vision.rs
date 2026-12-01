@@ -218,8 +218,9 @@ fn in_two_against_two_each_ais_first_wave_goes_for_its_foe() {
     // 12:00 before any wave; seed 14 since Nov 15, when the reserve no longer kept a wave short of its count: its seat
     // 0 was overrun by two enemies' early waves before its own first wave; seed 9 since Nov 18, the Archer's quicker
     // draw: its seat 0 builds past 12:00 before any wave; seed 10 since Nov 27, the Uplink first and the Kingdom's quicker
-    // foot: a seat of it short of a wave within the 12 minutes.)
-    for seed in [15, 33, 21, 4] {
+    // foot: a seat of it short of a wave within the 12 minutes; seed 33 since Dec 1, the AI's hands: its seat 0 overrun
+    // by two enemies' first waves before its own.)
+    for seed in [15, 5, 21, 4] {
         let races = [&HUMANS, &VAEL, &HUMANS, &VAEL];
         let mut w = World::with_size(
             seed,

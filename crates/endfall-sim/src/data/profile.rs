@@ -28,7 +28,7 @@ pub const MINUTE_TICKS: u32 = 1800;
 pub const SECOND_TICKS: u32 = 30;
 /// How long (ticks) an order may wait for the hands before it is forgotten (the brain proposes it again if it still
 /// wants it): a backlog never grows stale.
-pub const PATIENCE_TICKS: u32 = 180;
+pub const PATIENCE_TICKS: u32 = 300;
 /// The length (s) of the windows a lapse is drawn in (`Profile::slip`).
 pub const SLIP_WINDOW: f64 = 60.0;
 

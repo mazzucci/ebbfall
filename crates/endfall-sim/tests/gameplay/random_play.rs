@@ -140,6 +140,8 @@ fn a_recorded_game_replays_to_the_same_state() {
         // A seat cannot order the other seat's units.
         let foe = w.units.iter().find(|u| u.team == ENEMY).map(|u| u.id);
         if let Some(id) = foe {
+            // (its own AI may be moving it: the order changes nothing)
+            let before = w.unit(id).unwrap().task;
             let _ = w.apply(
                 PLAYER,
                 &Command::Move {
@@ -148,8 +150,9 @@ fn a_recorded_game_replays_to_the_same_state() {
                     y: 100.0,
                 },
             );
-            assert!(
-                !matches!(w.unit(id).unwrap().task, Task::Move { .. }),
+            assert_eq!(
+                w.unit(id).unwrap().task,
+                before,
                 "an order for the other side is ignored"
             );
         }

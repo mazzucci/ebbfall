@@ -61,9 +61,10 @@ fn the_ai_uses_abilities_in_its_fights() {
     // Two AIs, the Kingdom against the Expedition: in their fights the Kingdom's Cannon drops anchor by itself.
     // (over a few games: whether an ability gets its moment depends on how a game goes; at Hard, whose Kingdom mixes in
     // its Cannons from 5:30: since the economy's second round Medium's rarely gets to them, and since Dec 1 Brutal's
-    // hunts and reinforced waves win its games by 9:00, before its Cannons meet a fight)
+    // hunts and reinforced waves win its games by 9:00, before its Cannons meet a fight; seed 10 since Dec 1, the AI's
+    // hands: seed 8's Kingdom wins by 8:00 now, its Cannon unbuilt)
     let mut cast: Vec<&str> = Vec::new();
-    for seed in [6u32, 7, 8, 9] {
+    for seed in [6u32, 7, 8, 9, 10] {
         let mut w = World::with_setup(seed, 2, MapKind::Standard, false, [&HUMANS, &VAEL]);
         w.set_ai_seats([true, true]);
         for _ in 0..30 * 60 * 15 {

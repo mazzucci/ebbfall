@@ -442,6 +442,7 @@ impl World {
                     .flat_map(|b| b.queue.iter())
                     .filter(|&&q| q == k)
                     .count()
+                + self.ai_queuing(e, &|q| q == k)
         };
         if self.ai_count(my_b, false, k2) == 0 {
             if self.tech2_wanted(e, my_b, t, k2) {
@@ -501,6 +502,7 @@ impl World {
                 .flat_map(|b| b.queue.iter())
                 .filter(|k| k.ai_tier() == 2)
                 .count()
+            + self.ai_queuing(e, &|k| k.ai_tier() == 2)
     }
 
     /// Seat `e`'s side's tech time (its techs, its second tech building): its people's
@@ -542,7 +544,8 @@ impl World {
                 .filter(|b| b.team == e)
                 .flat_map(|b| b.queue.iter())
                 .filter(|&&q| q == k)
-                .count();
+                .count()
+            + self.ai_queuing(e, &|q| q == k);
         (have < CAPITAL_AT.iter().filter(|&&at| t > at).count()).then_some(k)
     }
 

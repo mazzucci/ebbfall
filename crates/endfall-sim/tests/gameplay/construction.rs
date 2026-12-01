@@ -141,6 +141,9 @@ fn an_ai_mining_order_can_interrupt_the_walk_off_a_finished_site() {
         let (mut w, site, worker) = builder_at_back(people);
         w.res[PLAYER as usize] = [0, 0];
         assert!(w.set_ai_seats([true, false]));
+        // (the walk-off rule: an order within its first `AI_TURN` ticks; with its hands' delay the AI's comes later, and
+        // the walk off is under way when it lands)
+        w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
         w.bldgs.iter_mut().find(|b| b.id == site).unwrap().progress = 1.0 - f64::EPSILON;
         w.step();
         assert!(w.bldg(site).unwrap().done);

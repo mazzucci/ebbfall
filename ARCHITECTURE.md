@@ -352,7 +352,12 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       `top_max`; every seat's stalled-game push from 13:00 to 17:00, Hard's from 10:00 to 13:00; drawn at each AI seat's first turn
                       from the world's RNG, `World::draw_style` in ai/mod.rs, kept in its brain and read through
                       `World::tuning`; a lab plan's seat plays its plan; `World::set_ai_styles` forces one, the lab's
-                      only; never shown to the player),
+                      only; never shown to the player; since Dec 1 the style itself is the seat's opening draw,
+                      `World::seat_opening`, from the match's seeds and the seat, the six world-RNG draws kept),
+                      profile.rs (the AI's hands per level, `Diff::profile`: the bot league host's numbers,
+                      claude/bots/profile.mjs, 40/80/120/150 orders a rolling minute, 1/1/2/3 a second, 75/45/24/15 ticks
+                      to react, 1/1/2/3 attention areas of 24x16 tiles over 3 s, and the seeded lapses; `seat_draw`, a
+                      seat's own draws from the match's seeds, never the world's RNG),
                       tide.rs (the tide's cycle, levels, warning and sweep), radio.rs (the area's and the signal's
                       numbers: which machines need signal, the Data center's area, the Uplink's map-wide signal, the speed
                       with and without it), export.rs (the tables as
@@ -421,7 +426,19 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       allies) and Game.radioWide. The AI raises one Uplink at home as its next building once its Lab
                       stands, and again when it falls, `uplink_due` in ai/build.rs; its forward Uplinks went on Nov 27); economy.rs keeps each seat's places (`World::supply`, `recalc_supply`)
   src/ai/             scripted opponent: mod.rs (its turn every 16 ticks, each brain on a tick of its own, phase by phase),
-                      economy, build, research, produce, army, press, scouting. Hard's Kingdom (the AI rework, Dec 1;
+                      economy, build, research, produce, army, press, scouting, and hands.rs (Dec 1; Stelian: one brain, a
+                      profile per level, never pro speed): the phases never touch the world, every player-equivalent
+                      order goes through `World::ai_order`, waits in the seat's backlog, is charged against its level's
+                      profile in priority order (fight, army, economy, build, produce, scout; an order whose attention
+                      area is not free waits), waits out the reaction delay and is checked again when due (its units
+                      still the seat's, an enemy target still seen, still legal). Orders given on one tick with one
+                      purpose, verb and target are one action (one click); an order a unit already carries out costs
+                      nothing (`ai_task`: the task the brain counts on); a newer order for a unit replaces its waiting
+                      one; gold the held orders will spend is spoken for (`ai_afford`); an order not charged within 10 s
+                      is forgotten. Lapses (`World::lapse`): in a minute drawn from the match's seeds, production or
+                      scouting forgotten for a while (Easy often, Medium now and then, Hard and up rarely). The hands
+                      live in the seat's brain and are hashed; `World::set_ai_instant` (tests of the brain's decisions,
+                      the lab) carries orders out at once, exactly as before the hands. Hard's Kingdom (the AI rework, Dec 1;
                       Brutal too, sooner and more): its Balloon flies round the foe's likely expansions, the free mines
                       nearest the foe's start, one a minute (scouting.rs `tend_rescout`, `Diff::rescout`); an enemy
                       expansion it knows of draws three foot units from home at once unless the defense it knows of

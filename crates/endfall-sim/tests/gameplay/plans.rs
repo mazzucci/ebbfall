@@ -402,6 +402,9 @@ fn check_ins_tell_a_base_under_attack_and_never_go_dark() {
     // Seat 0's base and its six Guards fall to twenty Knights of seat 1's from 3:30: events say what fell, in its own words ("your main
     // base"), and the check-ins keep coming at least every 2:20 while it happens (an event never swallows them).
     let mut w = duel(1291, 96, [&HUMANS, &HUMANS], Some("1.w12"));
+    // (the check-ins' words: its orders carried out at once, as when the scene was written; with its hands' delays its
+    // Guards meet the Knights on their way out, a wave that came home, not an army wiped out at home)
+    w.set_ai_instant(true);
     let mut s = Summary::new(&w);
     s.check_in_for(Some(0));
     let mut digests: Vec<(u32, String)> = Vec::new();

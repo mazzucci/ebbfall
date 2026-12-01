@@ -70,6 +70,9 @@ pub struct World {
     /// A seat's AI style in place of the one it draws (`set_ai_styles`): the balance lab's per-style rows, set only from
     /// Rust, never by the menus, JS or the network, so not hashed. Empty outside the lab: every AI draws its own.
     pub ai_styles: Vec<Option<Style>>,
+    /// A seat's AI opening in place of the one it draws (`set_ai_openings`, an index into `OPENINGS`): the lab's and the
+    /// tests' per-opening games, as `ai_styles`. Empty outside them: every AI draws its own.
+    pub ai_openings: Vec<Option<usize>>,
     /// Each seat's plan (play against Claude; `set_plan`, `plan_delta`, data/plan.rs): Hard's AI with the fields a writer
     /// set. Single player only (the `Game` refuses it in lockstep); recorded with the game and hashed once any is set.
     /// Empty: no seat has one.
@@ -228,6 +231,7 @@ impl World {
             diffs: Vec::new(),
             ai_plans: Vec::new(),
             ai_styles: Vec::new(),
+            ai_openings: Vec::new(),
             seat_plans: Vec::new(),
             game_seed: None,
             rng_unseeded: None,
@@ -414,6 +418,33 @@ impl World {
         }
         self.ai_styles = styles.to_vec();
         true
+    }
+    /// Force each seat's AI opening by its name (`OPENINGS`; None: its own draw; empty: none forced) before play: the
+    /// lab's and the tests' per-opening games. Never from the menus, JS or the network. False (nothing changes) for a list
+    /// of another length or a name that is no opening of that seat's people; a level without openings ignores it.
+    pub fn set_ai_openings(&mut self, names: &[Option<&str>]) -> bool {
+        if !names.is_empty() && names.len() != self.seats() {
+            return false;
+        }
+        let mut out = Vec::new();
+        for (s, n) in names.iter().enumerate() {
+            let hq = self.factions[s].hq;
+            match n {
+                None => out.push(None),
+                Some(n) => match OPENINGS.iter().position(|o| o.name == *n && o.hq == hq) {
+                    Some(i) => out.push(Some(i)),
+                    None => return false,
+                },
+            }
+        }
+        self.ai_openings = out;
+        true
+    }
+    /// The opening seat `team`'s AI drew (its name; None: not an AI seat, before its first turn, or a level without
+    /// openings). The lab's and the tests'; never shown to the player.
+    pub fn ai_opening(&self, team: u8) -> Option<&'static str> {
+        let i = self.ai.get(team as usize)?.as_ref()?.opening?;
+        Some(OPENINGS[i].name)
     }
     /// Give each seat's AI a plan of its own before play, a whole `Diff` in place of its level's (None: its level's;
     /// empty: none), with fresh brains. The balance lab's only: never from the menus, JS or the network. False

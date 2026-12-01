@@ -83,7 +83,8 @@ fn scripted(w: &mut World, tick: u32) {
     }
 }
 
-// Re-pinned Nov 29: retired small-map games now play Dust Quarter (seed 1291, Standard) on four starts.
+// Re-pinned Nov 29: retired small-map games now play Dust Quarter (seed 1291, Standard) on four starts. Dec 1: the
+// two Easy games at 5:00 (its openings and its readability rules, the AI rework step 2).
 const GAMES: [(&str, usize, bool, bool); 7] = [
     ("dust-easy", 0, false, false),
     ("dust-medium-rotated", 1, true, false),
@@ -95,12 +96,12 @@ const GAMES: [(&str, usize, bool, bool); 7] = [
 ];
 
 const EXPECTED: [[u32; 3]; 7] = [
-    [2322280130, 2384037918, 1241947673],
+    [2322280130, 2384037918, 3869499037],
     [4169792112, 2462555609, 629888848],
     [2532853947, 1500319334, 4229087465],
     [2322280130, 1089320847, 1531515738],
     [3706767583, 1565340640, 4218802282],
-    [2463376426, 1681558589, 4211870220],
+    [2463376426, 1681558589, 956375920],
     [1210141878, 2795985481, 3418383653],
 ];
 

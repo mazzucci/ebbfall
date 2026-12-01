@@ -780,7 +780,7 @@ impl World {
         // the crushing shortcut nor a stalled game's push goes with fewer, unless it is at its cap)
         let later = ai.last_wave >= 0.0;
         let floor = if later { d.later_min } else { 0 };
-        let need = (ai.wave.max(floor) as f64 * scale).ceil() as usize;
+        let need = self.wave_need(ai.wave.max(floor));
         let floor = (floor as f64 * scale).ceil() as usize;
         let held = self.waves_held(t) || t < ai.hold_until; // (the guided first game: until the player is ready; a plan's hold)
         // (a plan's intent: its next wave goes now, with what it has)
@@ -987,6 +987,20 @@ impl World {
         }
     }
 
+    /// The fighters a wave of `wave` units (its count before its people's `AiScript::wave_scale`) takes: scaled, and on
+    /// a clumsy level (`Diff::wave_only`) its first wave's scaled count and a fighter more for each unit it has grown
+    /// since, so each of its waves is one fighter more (the Expedition's grew by its scale's 0.6 of one).
+    pub(crate) fn wave_need(&self, wave: usize) -> usize {
+        let d = self.level();
+        let scale = self.factions[self.seat() as usize].ai.wave_scale;
+        let scaled = |n: usize| (n as f64 * scale).ceil() as usize;
+        if d.wave_only {
+            scaled(d.wave) + wave.saturating_sub(d.wave)
+        } else {
+            scaled(wave)
+        }
+    }
+
     /// The worth of seat `e`'s army (armed units, workers left out).
     pub(crate) fn own_army_worth(&self, e: u8) -> f64 {
         self.units
@@ -1182,8 +1196,7 @@ impl World {
         }
         // (never the reserve alone keeping a wave short of its count: two passive Kingdoms each kept a quarter home,
         // each wave stayed short, and neither came for six minutes, each the other's passive foe)
-        let need =
-            (self.ai().wave as f64 * self.factions[seat as usize].ai.wave_scale).ceil() as usize;
+        let need = self.wave_need(self.ai().wave);
         if !self.ai().attacking && army.len() >= need && army.len() - reserve.len() < need {
             reserve.clear();
         }
@@ -1341,6 +1354,66 @@ impl World {
         army.into_iter().filter(|a| !guards.contains(a)).collect()
     }
 
+    /// One group (`Diff::one_group`, Easy): the wave's idle units go at one target together, never split: an enemy
+    /// fighter it sees within `CONTACT_NEAR` of one of them (the defenders it meets, the nearest to the group's middle),
+    /// else the known enemy building nearest that middle, else its goal (the sweep).
+    fn steer_one_group(&mut self, alive: &[Id], (gx, gy): (f64, f64)) {
+        let idle: Vec<Id> = alive
+            .iter()
+            .copied()
+            .filter(|&a| self.ai_task(a) == Task::Idle)
+            .collect();
+        if idle.is_empty() {
+            return;
+        }
+        let at: Vec<(f64, f64)> = alive.iter().map(|&a| (self.u(a).x, self.u(a).y)).collect();
+        let n = at.len() as f64;
+        let (mx, my) = at.iter().fold((0.0, 0.0), |(x, y), p| (x + p.0, y + p.1));
+        let (mx, my) = (mx / n, my / n);
+        let near = |x: f64, y: f64| at.iter().any(|p| dist(p.0, p.1, x, y) < CONTACT_NEAR);
+        let nearest = |p: (f64, f64, Id), q: (f64, f64, Id)| {
+            dist(p.0, p.1, mx, my)
+                .total_cmp(&dist(q.0, q.1, mx, my))
+                .then(p.2.cmp(&q.2))
+        };
+        let defender = self
+            .units
+            .iter()
+            .filter(|u| self.hostile(u.team) && u.kind.def().threat() && self.ai_sees_unit(u))
+            .filter(|u| near(u.x, u.y))
+            .map(|u| (u.x, u.y, u.id))
+            .min_by(|p, q| nearest(*p, *q));
+        let building = self
+            .ai()
+            .known
+            .iter()
+            .filter(|k| self.bldg(k.0).is_some())
+            .map(|k| (k.1, k.2, k.0))
+            .min_by(|p, q| nearest(*p, *q));
+        match (defender, building) {
+            (Some((_, _, d)), _) => {
+                for a in idle {
+                    self.ai_engage(Why::Fight, a, d);
+                }
+            }
+            (None, Some((bx, by, b))) if dist(mx, my, bx, by) < 700.0 => {
+                for a in idle {
+                    self.ai_engage(Why::Fight, a, b);
+                }
+            }
+            (None, Some((bx, by, _))) => {
+                for a in idle {
+                    self.ai_amove(Why::Fight, a, bx, by);
+                }
+            }
+            (None, None) => {
+                for a in idle {
+                    self.ai_amove(Why::Fight, a, gx, gy);
+                }
+            }
+        }
+    }
+
     /// A wave out: over when it is gone; home when most of it fell or it searched four minutes and found
     /// nothing; else its idle units go for the nearest enemy building it knows of (or sweep where it believes the
     /// enemy is).
@@ -1461,6 +1534,8 @@ impl World {
                     }
                 }
             }
+        } else if self.level().one_group && !self.guided {
+            self.steer_one_group(&alive, (gx, gy));
         } else {
             let known: Vec<(Id, f64, f64)> =
                 self.ai().known.iter().map(|k| (k.0, k.1, k.2)).collect();
@@ -2499,14 +2574,15 @@ mod tests {
             assert!(on_gun(&w, a), "{:?} goes for the Cannon", w.u(a).kind);
         }
         assert!(!on_gun(&w, wave[3]), "its Archer keeps to the wave");
-        // Easy does not adapt: its wave goes on as before.
+        // Easy does not adapt by kind: its wave is one group (`Diff::one_group`), all of it at the one defender it sees,
+        // its Archer too, never melee off one way and the rest another.
         let (mut w, wave, balloon, cannon) = wave_near_a_cannon(0);
         let army: Vec<Id> = wave.iter().copied().chain([balloon]).collect();
         army_turn(&mut w, &army);
         assert!(
             wave.iter()
-                .all(|&a| !matches!(w.u(a).task, Task::Attack { target, .. } if target == cannon)),
-            "Easy's wave does not dive"
+                .all(|&a| matches!(w.u(a).task, Task::Attack { target, .. } if target == cannon)),
+            "Easy's wave goes at what it sees together"
         );
     }
 

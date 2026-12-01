@@ -69,6 +69,8 @@ pub(crate) struct Ai {
     /// The early scout (a harvester), and whether it has been sent.
     pub scout: Option<Id>,
     pub scouted: bool,
+    /// When its last worker scout left (`Diff::scout_again`).
+    pub scout_at: f64,
     /// The raiders (the race's raider kind: Riders, Buggies) out raiding the player's harvesters.
     pub raiders: Vec<Id>,
     /// With no player building known: which point of the sweep (the player's start, then the shard fields
@@ -122,6 +124,8 @@ pub(crate) struct Ai {
     /// Its style for the game and its tuning played in it (`data::style`), drawn at its first turn (None until then: its
     /// level's tuning). Never shown to the player.
     pub style: Option<Style>,
+    /// Its opening (`data::opening`, an index into `OPENINGS`), drawn at its first turn on a level that has openings.
+    pub opening: Option<usize>,
     pub tuned: Option<Diff>,
     /// Its level's tuning as its style plays it, before a plan's fields (`World::plan_delta` applies a changed plan
     /// over it). None until its first turn.
@@ -144,6 +148,9 @@ pub(crate) struct Ai {
     pub hunted: Vec<Id>,
     /// When it last sent fighters to reinforce a winning wave (`Diff::reinforce_every`).
     pub reinforced_at: f64,
+    /// Since when its places have run out while its supply building comes late (`World::late_supply`), and which
+    /// supply building that is (the count it had).
+    pub blocked_since: Option<(u32, f64)>,
     /// Its hands (hands.rs): the orders its phases gave, charged against its level's profile and carried out after its
     /// reaction delay. Hashed.
     pub hands: Hands,
@@ -240,7 +247,7 @@ impl World {
             v.iter().filter(|&&id| self.unit(id).is_some()).count()
         });
         Some(format!(
-            "wave {} out {} ({left}/{}) last {:.0} ready {} seen {:.0}@{:.0} res {} grd {} raid {} siege {}",
+            "wave {} out {} ({left}/{}) last {:.0} ready {} seen {:.0}@{:.0} res {} grd {} raid {} siege {} known {}",
             a.wave,
             a.attacking,
             a.wave_size,
@@ -252,6 +259,7 @@ impl World {
             a.guards.len(),
             a.raiders.len(),
             a.siege_seen.0,
+            a.known.len(),
         ))
     }
 
@@ -297,6 +305,7 @@ impl World {
             seen_air_until: -1.0,
             scout: None,
             scouted: false,
+            scout_at: 0.0,
             raiders: Vec::new(),
             wave_size: 0,
             infantry_seen: (0, 0.0),
@@ -319,6 +328,7 @@ impl World {
             push: false,
             reached: false,
             style: None,
+            opening: None,
             tuned: None,
             sweep: 0,
             sweep_since: 0.0,
@@ -334,17 +344,20 @@ impl World {
             hunting: None,
             hunted: Vec::new(),
             reinforced_at: -1.0e9,
+            blocked_since: None,
             hands: Hands::default(),
         }
     }
 
-    /// The style of the seat taking its turn (PRD: AI styles and the level ladder), and its tuning played in it, at its
-    /// first turn. Its opening (the style) is the seat's own draw from the match's seeds and its seat (`seat_opening`),
-    /// so one seat's draw never moves another's; the world's RNG still gives the six draws it always did
-    /// (`data::style::StyleDraws`, in their order: the order is part of the rules), the first now unused, the others
-    /// its leaning unit, Easy's army and tiers and the stalled game's push. A seat the balance lab gave a plan
-    /// (`set_ai_plans`) plays that plan as it is; a style the lab forced (`set_ai_styles`) replaces the drawn one.
-    /// Nothing is emitted: the player never learns the style.
+    /// The opening or style of the seat taking its turn (PRD: AI styles and the level ladder), and its tuning played in
+    /// it, at its first turn. On a level with openings (`data::opening`; not the guided first game, whose opponent stays
+    /// as the guide was tuned with) the seat's own draw from the match's seeds and its seat (`seat_opening`) picks one,
+    /// each as likely, and its style is the opening's; elsewhere the draw picks the style (`style_of`). So one seat's draw
+    /// never moves another's; the world's RNG still gives the six draws it always did (`data::style::StyleDraws`, in
+    /// their order: the order is part of the rules), the first now unused, the others its leaning unit, Easy's army and
+    /// tiers and the stalled game's push. A seat the balance lab gave a plan (`set_ai_plans`) plays that plan as it is; a
+    /// style or an opening the lab forced (`set_ai_styles`, `set_ai_openings`) replaces the drawn one. Nothing is
+    /// emitted: the player never learns the opening or the style.
     fn draw_style(&mut self) {
         let e = self.seat();
         let mut r = [0.0; 6];
@@ -352,21 +365,37 @@ impl World {
             *v = self.rnd();
         }
         let level = self.diff_of(e);
+        let rows = if self.guided {
+            Vec::new()
+        } else {
+            Opening::eligible(self.factions[e as usize].hq, level)
+        };
+        let forced = self
+            .ai_openings
+            .get(e as usize)
+            .copied()
+            .flatten()
+            .map(|i| &OPENINGS[i])
+            .filter(|o| rows.iter().any(|r| r.name == o.name && r.hq == o.hq));
+        let opening = forced.or_else(|| Opening::pick(&rows, self.seat_opening(e)));
         let st = self
             .ai_styles
             .get(e as usize)
             .copied()
             .flatten()
+            .or(opening.map(|o| o.style))
             .unwrap_or_else(|| style_of(level, self.seat_opening(e)));
-        let mix = self.factions[e as usize].ai.mix;
-        // (its people's own opening at its level first, `Diff::people`; its style over that)
+        // (its people's own opening at its level first, `Diff::people`; its drawn opening over that; its style over both)
         let own = self.level_of_people(e);
-        let base = styled(own, level, st, mix, &StyleDraws(r));
+        let own = opening.map_or(own, |o| (o.tune)(own));
+        let mix = self.mix_of(e, &own);
+        let base = styled(own, level, st, &mix, &StyleDraws(r));
         // (a plan's fields over its style: what the plan leaves out is Hard as its style plays it)
         let tuned = self.plan_of(e).map_or(base, |p| p.apply(base));
         let planned = self.ai_plans.get(e as usize).copied().flatten().is_some();
         let a = self.ai_mut();
         a.style = Some(st);
+        a.opening = opening.map(|o| o.index());
         a.styled = Some(base);
         a.tuned = Some(tuned);
         if !planned {
@@ -375,8 +404,8 @@ impl World {
     }
 
     /// Seat `seat`'s opening draw, a float in [0, 1) (`data::seat_draw`): from the match's seeds (the map's and the game
-    /// seed's) and the seat alone, never the world's RNG. It picks the seat's style today (`style_of`); the league's
-    /// openings will draw from it too.
+    /// seed's) and the seat alone, never the world's RNG. It picks the seat's opening (`data::opening`), or its style
+    /// on a level without openings (`style_of`).
     pub fn seat_opening(&self, seat: u8) -> f64 {
         seat_draw(self.seed, self.game_seed, seat, DRAW_OPENING, 0)
     }

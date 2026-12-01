@@ -159,7 +159,14 @@ impl World {
     pub(crate) fn tend_scout(&mut self, harv: &[Id]) {
         let t = self.time;
         let ai = self.ai();
-        if !ai.scouted && t >= 70.0 {
+        // (a stalled milestone, `Diff::scout_again`: its scout gone and nothing of its foe's known, another worker goes)
+        let foe = self.foe();
+        let again = self.level().scout_again;
+        let lost = ai.scouted
+            && ai.scout.is_none_or(|s| self.unit(s).is_none())
+            && t - ai.scout_at >= again
+            && !ai.known.iter().any(|k| k.4 == foe);
+        if (!ai.scouted && t >= 70.0) || lost {
             let pick = harv.iter().copied().find(|&h| {
                 let u = self.unit(h).unwrap();
                 u.carry == 0 && !matches!(self.ai_task(h), Task::Build { .. } | Task::Repair { .. })
@@ -170,6 +177,7 @@ impl World {
                     let ai = self.ai_mut();
                     ai.scout = Some(h);
                     ai.scouted = true;
+                    ai.scout_at = t;
                 }
             }
             return;

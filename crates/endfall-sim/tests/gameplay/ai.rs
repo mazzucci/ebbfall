@@ -949,8 +949,11 @@ fn the_ai_is_not_alarmed_by_a_scout_but_answers_a_gunship() {
     // Unarmed Balloons, seen (a Turret of the AI's beside them), are no air threat: no Archers beyond its mix. Drones
     // in the same spot are (three of each: its answer is two anti-air per flyer, more than the mix covers).
     for (kind, lancers) in [(UnitKind::Observer, false), (UnitKind::Shrike, true)] {
+        // (its mixed company, `Gentle vanguard`: an Archer line trains Archers whatever it sees)
+        let vanguard = [None, Some("Gentle vanguard")];
         let mut w = World::new(31, 0);
-        run(&mut w, 150);
+        assert!(w.set_ai_openings(&vanguard));
+        run(&mut w, 240); // (150 before Dec 1: its Boom's worker more puts its Barracks later)
         let (cx, cy) = core(&w, ENEMY);
         let ids: Vec<Id> = (0..3)
             .map(|k| {
@@ -979,7 +982,8 @@ fn the_ai_is_not_alarmed_by_a_scout_but_answers_a_gunship() {
         let have = trained_over(&mut w, ENEMY, 80);
         // (against a control game: the same seed and set-up, no flyer; the mix trains Archers anyway)
         let mut control = World::new(31, 0);
-        run(&mut control, 150);
+        assert!(control.set_ai_openings(&vanguard));
+        run(&mut control, 240);
         if kind == UnitKind::Observer {
             control.make_building(BldgKind::Turret, ENEMY, cx - 5, cy + 7, true);
             control.step();
@@ -1580,8 +1584,9 @@ fn easy_plays_a_plain_game_and_only_brutal_gathers_faster() {
     assert_eq!(mine(f.hq), 2, "its natural, late");
     assert_eq!(air_at_9, 0, "no air factory before 9:00");
     // (two bases' crews, and the one spare a person's AI keeps for its builder)
+    // (its own crew as its opening plays it: a worker more in Boom)
     assert!(
-        harvesters(&w, ENEMY).len() <= DIFF[0].for_people(f.hq).harv + 5 + 1,
+        harvesters(&w, ENEMY).len() <= w.tuning(ENEMY).harv + 5 + 1,
         "few workers: {}",
         harvesters(&w, ENEMY).len()
     );
@@ -2132,46 +2137,49 @@ fn easy_game(seed: u32) -> World {
 fn easy_s_first_wave_is_three_or_four_units_however_big_its_army() {
     // Easy is clumsy (Stelian, Nov 13: "first attack only with 3-4 units"): with twenty fighters each at home from the
     // start, its first wave goes no sooner than 8:00 with five of the Kingdom's (four until Nov 27: its own opening,
-    // `Diff::people`) and three of the Expedition's (its `wave_scale`), the rest staying home.
-    let mut w = easy_game(4);
-    for s in 0..2u8 {
-        let (bx, by) = w.map.bases[s as usize];
-        let kind = if s == 0 {
-            UnitKind::Trooper
-        } else {
-            UnitKind::Prism
-        };
-        for i in 0..20 {
-            let (x, y) = (
-                (bx as f64 + 2.0) * 32.0 + 70.0 + (i % 5) as f64 * 22.0,
-                (by as f64 + 2.0) * 32.0 + 90.0 + (i / 5) as f64 * 22.0,
-            );
-            w.make_unit(kind, s, x, y);
-        }
-        w.recalc_supply(s);
-    }
-    let mut first: [Option<(f64, usize)>; 2] = [None; 2];
-    while w.time < 600.0 && first.iter().any(Option::is_none) && w.winner < 0 {
-        w.step();
-        w.events.clear();
+    // `Diff::people`) and three of the Expedition's (its `wave_scale`), the rest staying home; four of its motor pool's
+    // (its opening since Dec 1, at 9:30), five of the Archer line's (at 9:00).
+    for (openings, sizes) in [
+        (["Gentle vanguard", "Home sellswords"], (5, 3)),
+        (["Archer line", "Late motor pool"], (5, 4)),
+    ] {
+        let mut w = easy_game(4);
+        assert!(w.set_ai_openings(&openings.map(Some)));
         for s in 0..2u8 {
-            if first[s as usize].is_none()
-                && let Some(wave) = w.ai_wave_of(s)
-            {
-                first[s as usize] = Some((w.time, wave.len()));
+            let (bx, by) = w.map.bases[s as usize];
+            let kind = if s == 0 {
+                UnitKind::Trooper
+            } else {
+                UnitKind::Prism
+            };
+            for i in 0..20 {
+                let (x, y) = (
+                    (bx as f64 + 2.0) * 32.0 + 70.0 + (i % 5) as f64 * 22.0,
+                    (by as f64 + 2.0) * 32.0 + 90.0 + (i / 5) as f64 * 22.0,
+                );
+                w.make_unit(kind, s, x, y);
+            }
+            w.recalc_supply(s);
+        }
+        let mut first: [Option<(f64, usize)>; 2] = [None; 2];
+        while w.time < 660.0 && first.iter().any(Option::is_none) && w.winner < 0 {
+            w.step();
+            w.events.clear();
+            for s in 0..2u8 {
+                if first[s as usize].is_none()
+                    && let Some(wave) = w.ai_wave_of(s)
+                {
+                    first[s as usize] = Some((w.time, wave.len()));
+                }
             }
         }
+        let [(kt, kn), (et, en)] = first.map(|f| f.expect("a first wave"));
+        assert!(
+            kt >= 480.0 && et >= 480.0,
+            "{openings:?}: no sooner than 8:00: {kt:.0} s, {et:.0} s"
+        );
+        assert_eq!((kn, en), sizes, "{openings:?}");
     }
-    let [(kt, kn), (et, en)] = first.map(|f| f.expect("a first wave"));
-    assert!(
-        kt >= 480.0 && et >= 480.0,
-        "no sooner than 8:00: {kt:.0} s, {et:.0} s"
-    );
-    assert_eq!(
-        (kn, en),
-        (5, 3),
-        "five of the Kingdom's (its own opening since Nov 27, `Diff::people`), three of the Expedition's"
-    );
 }
 
 #[test]
@@ -2415,10 +2423,12 @@ fn easy_climbs_its_tier_late() {
     // the mid tier its style drew (10:00 to 13:00) and some within three minutes of it. The Kingdom trains no Rider or
     // Cannon before its own mid tier, and no Knight but in Boom, from 15:00.
     use endfall_sim::data::radio::needs_range;
-    // (seed 8 since Nov 27: on seed 3 the Easy Kingdom's bigger first wave wiped out the Expedition before its machines,
+    // (seed 8 from Nov 27: on seed 3 the Easy Kingdom's bigger first wave wiped out the Expedition before its machines,
     // its Uplink first at its mid tier; seed 3 since Nov 14: on seed 4 the grid at population scale left Easy's army at
     // its 14 Sellswords to 14:00, its cap by units, with no room for a machine)
-    let mut w = easy_game(8);
+    // (seed 11 since Dec 1, with the openings: on seed 8 the Kingdom's waves left this Expedition broke under its cap of
+    // four, with no Uplink, as on several other seeds before them)
+    let mut w = easy_game(11);
     for b in w.bldgs.iter_mut() {
         (b.hp, b.maxhp) = (1e9, 1e9);
     }

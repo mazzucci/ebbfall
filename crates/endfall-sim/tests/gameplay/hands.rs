@@ -40,6 +40,9 @@ fn hands(apm: usize, burst: usize, delay: u32, areas: usize) -> Profile {
         areas,
         slip: 0.0,
         slip_s: (0.0, 0.0),
+        late_supply: 0.0,
+        late_s: (0.0, 0.0),
+        queue: 2,
     }
 }
 
@@ -126,7 +129,8 @@ fn every_order_is_carried_out_after_the_reaction_delay_and_not_before() {
         let mut due_ticks: Vec<u32> = Vec::new();
         let mut handled = [0u32; 2];
         let mut orders = 0;
-        for _ in 0..5 * 60 * TPS {
+        // (six minutes since Dec 1: Easy's openings give 49 orders in its first five, the bound's 50 kept)
+        for _ in 0..6 * 60 * TPS {
             w.step();
             let tick = w.tick;
             for s in 0..2u8 {

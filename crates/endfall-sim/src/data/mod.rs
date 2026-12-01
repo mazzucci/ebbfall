@@ -9,6 +9,7 @@
 mod diff;
 mod export;
 mod humans;
+mod opening;
 mod plan;
 mod profile;
 pub mod radio;
@@ -21,6 +22,7 @@ pub use diff::*;
 pub use export::data_json;
 pub(crate) use export::{Obj, ToJson, array, quote};
 pub use humans::HUMANS;
+pub use opening::*;
 pub use plan::*;
 pub use profile::*;
 pub use style::*;
@@ -460,6 +462,13 @@ impl Faction {
     /// What a refusal for want of its money says (the client's announcer keys on "Not enough").
     pub fn not_enough(&self) -> String {
         format!("Not enough {}", self.money)
+    }
+    /// Whether one of the buildings on its Build list trains `k`.
+    pub fn trains(&self, k: UnitKind) -> bool {
+        self.build_basic
+            .iter()
+            .chain(self.build_advanced)
+            .any(|b| b.def().trains.contains(&k))
     }
     /// Index in FACTIONS (what the client is sent).
     pub fn index(&self) -> usize {

@@ -599,6 +599,12 @@ impl World {
         // (its tech building waits for a finished barracks, and the Kingdom's for its Market)
         let tech_ready = self.ai_count(&my_b, true, s.rax) >= 1
             && (payers > 0 || f.market.is_none_or(|m| m.def().per_hq > 1));
+        // Its air factory before its tech building (`Diff::air_first`): only where it fields its raiders (the
+        // Factory's Drones) and may raise the factory (its requirement standing).
+        let air_first = d.air_first
+            && d.air_at < NEVER
+            && self.level_allows(s.raider)
+            && self.has_req(e, s.air);
         // Its Uplink first (`uplink_due`: once its Lab stands, and whenever it falls), before supply, its army and its
         // natural: its machines stay at home until it stands (`World::held_machines`).
         let uplink = s.relay.filter(|_| self.uplink_due(e));
@@ -619,10 +625,20 @@ impl World {
             Some(s.rax)
         } else if let Some(k) = self.extra_rax(e, &my_b, rax_schedule) {
             Some(k)
+        } else if air_first
+            && tech_ready
+            && self.ai_count(&my_b, false, s.air) == 0
+            && t > d.tech_at
+        {
+            // (its air factory first, `Diff::air_first`: the Expedition's Factory in its Lab's place, a machine by the
+            // time its Uplink stands)
+            Some(s.air)
         } else if tech_ready
             // (the Kingdom's after its Market; the Expedition's turbines, cheap and several, hold nothing back)
             && self.ai_count(&my_b, false, s.tech) == 0
             && t > d.tech_at
+            // (and after its air factory, placed, when that comes first)
+            && (!air_first || self.ai_count(&my_b, false, s.air) >= 1)
         {
             Some(s.tech)
         } else if let Some(heavy) = s.heavy

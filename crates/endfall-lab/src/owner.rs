@@ -132,6 +132,12 @@ pub struct Rec {
     pub push_value: i32,
     pub bots_at_8: usize,
     pub turbines_at_8: usize,
+    /// The third Data center (the first one placed past the natural; measured, not part of the plan): placed,
+    /// finished, destroyed, and the foe's first hit on something of the script's within `AT_EXP` of it (once placed).
+    pub third_placed: Option<f64>,
+    pub third_done: Option<f64>,
+    pub third_lost: Option<f64>,
+    pub third_hit: Option<f64>,
 }
 
 /// The script's state through a game.
@@ -882,17 +888,23 @@ pub fn play(s: &Setup) -> Rec {
     let mut rec = Rec::default();
     // (the first expansion, the one the record is about: a later one replacing it is not)
     let mut first: Option<(Id, (f64, f64))> = None;
+    // (the third Data center, the first placed past the natural: what the AI's contest of it is measured on)
+    let mut third: Option<(Id, (f64, f64))> = None;
     let cap = s.cap_min * 60 * TPS as u32;
     while w.winner < 0 && w.tick < cap {
         w.step();
         let t = w.time;
         let exp_at = first.map(|f| f.1);
+        let third_at = third.map(|f| f.1);
         for e in &w.events {
             match e {
                 Event::Attacked { team, x, y, .. } if *team == me => {
                     rec.first_hit.get_or_insert(t);
                     if exp_at.is_some_and(|c| d(c, (*x, *y)) <= AT_EXP * TILE) {
                         rec.exp_hit.get_or_insert(t);
+                    }
+                    if third_at.is_some_and(|c| d(c, (*x, *y)) <= AT_EXP * TILE) {
+                        rec.third_hit.get_or_insert(t);
                     }
                 }
                 Event::Burst {
@@ -921,6 +933,17 @@ pub fn play(s: &Setup) -> Rec {
                 }
                 None => {
                     rec.exp_lost.get_or_insert(t);
+                }
+                _ => {}
+            }
+        }
+        if let Some((e, _)) = third {
+            match w.bldg(e) {
+                Some(b) if b.done => {
+                    rec.third_done.get_or_insert(t);
+                }
+                None => {
+                    rec.third_lost.get_or_insert(t);
                 }
                 _ => {}
             }
@@ -962,6 +985,13 @@ pub fn play(s: &Setup) -> Rec {
         {
             first = Some((e, at));
             rec.exp_placed = Some(t);
+        }
+        if third.is_none()
+            && let Some(e) = o.third
+            && let Some(at) = w.bldg(e).map(|b| (b.x, b.y))
+        {
+            third = Some((e, at));
+            rec.third_placed = Some(t);
         }
         if let Some((n, v)) = o.tend_army(&mut w) {
             rec.push_at = Some(t);
@@ -1050,6 +1080,14 @@ pub struct Figures {
     pub bots_lost: f64,
     pub first_hit: Option<f64>,
     pub push: (usize, Option<f64>, Option<f64>, Option<f64>),
+    /// The third Data center: games it finished in (and when), games the foe hit it (and how soon after it finished,
+    /// or after it was placed if it never did), how many within two minutes (`third_in_2`) and how many of those
+    /// among the games it finished in (`third_done_in_2`, the contest's rate), games it fell.
+    pub third_done: (usize, Option<f64>),
+    pub third_hit: (usize, Option<f64>),
+    pub third_in_2: usize,
+    pub third_done_in_2: usize,
+    pub third_lost: usize,
 }
 
 pub fn figures(recs: &[&Rec]) -> Figures {
@@ -1063,6 +1101,19 @@ pub fn figures(recs: &[&Rec]) -> Figures {
         .filter_map(|r| Some(r.exp_hit? - r.exp_done.or(r.exp_placed)?))
         .collect();
     let push = some(&|r| r.push_at);
+    let third_done = some(&|r| r.third_done);
+    let third_after: Vec<f64> = recs
+        .iter()
+        .filter_map(|r| Some(r.third_hit? - r.third_done.or(r.third_placed)?))
+        .collect();
+    let third_done_in_2 = recs
+        .iter()
+        .filter(|r| {
+            r.third_done
+                .zip(r.third_hit)
+                .is_some_and(|(done, hit)| hit - done <= 120.0)
+        })
+        .count();
     Figures {
         games: recs.len(),
         wins: recs.iter().filter(|r| r.won == Some(true)).count(),
@@ -1094,6 +1145,11 @@ pub fn figures(recs: &[&Rec]) -> Figures {
                 .map(|r| r.push_value as f64)
                 .collect()),
         ),
+        third_done: (third_done.len(), med(third_done)),
+        third_hit: (third_after.len(), med(third_after.clone())),
+        third_in_2: third_after.iter().filter(|&&s| s <= 120.0).count(),
+        third_done_in_2,
+        third_lost: recs.iter().filter(|r| r.third_lost.is_some()).count(),
     }
 }
 
@@ -1218,6 +1274,26 @@ impl OwnerRun {
                 );
             }
         }
+        s += "\n## The third base\n\nThe script's third Data center (from 8:00, once the natural stands; neither variant gathers its army there). *Done*: games it finished in, and when (median). *Contested within 2:00*: of the games it finished in, those where the Kingdom hit something of the script's within 12 tiles of it within two minutes of its finishing (the AI rework's bar: 60% on Hard), with its interval. *Hit*: games the Kingdom hit it at all, how soon after it finished (or was placed) (median). *Lost*: the Data center destroyed.\n\n| Level | Variant | Done | Contested within 2:00 | Hit | Lost |\n| --- | --- | --- | --- | --- | --- |\n";
+        for &level in &self.batch.levels {
+            for guard in Guard::ALL {
+                let f = figures(&self.recs(level, guard));
+                let _ = writeln!(
+                    s,
+                    "| {} | {} | {} of {} at {} | {} | {} after {} ({} within 2:00) | {} |",
+                    crate::batch::LEVELS[level],
+                    guard.name(),
+                    f.third_done.0,
+                    f.games,
+                    t(f.third_done.1),
+                    rate(f.third_done_in_2, f.third_done.0),
+                    f.third_hit.0,
+                    t(f.third_hit.1),
+                    f.third_in_2,
+                    f.third_lost,
+                );
+            }
+        }
         s
     }
 
@@ -1273,6 +1349,10 @@ pub fn rec_json(r: &Rec) -> Json {
         .with("push_value", r.push_value as i64)
         .with("bots_at_8", r.bots_at_8)
         .with("turbines_at_8", r.turbines_at_8)
+        .with("third_placed_s", r.third_placed)
+        .with("third_done_s", r.third_done)
+        .with("third_lost_s", r.third_lost)
+        .with("third_hit_s", r.third_hit)
 }
 
 #[cfg(test)]

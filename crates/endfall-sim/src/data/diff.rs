@@ -169,6 +169,22 @@ pub struct Diff {
     /// `later_min`, claude/PLAN_VOCAB.md): its later waves gather instead of trickling out, and neither its crushing
     /// shortcut nor a stalled game's push sends fewer, unless it is at its cap.
     pub later_min: usize,
+    /// Its air factory before its tech building (`AiScript::air`, the Expedition's Factory, before its Lab): from
+    /// `tech_at` its air factory is the build order's tech step, its tech building after it is placed, so a machine
+    /// stands by when its Uplink does (none: its tech building first, its air factory once that stands).
+    pub air_first: bool,
+    /// Its scout's rounds of the foe's likely expansions (`World::tend_rescout`, Hard and up's Kingdom): every this many
+    /// seconds its scout unit (the Balloon) looks at the next of the free mines nearest the foe's start (NEVER: it
+    /// looks once, at the foe's start, and no more).
+    pub rescout: f64,
+    /// Fighters it sends at once at a newly seen enemy expansion (`World::tend_hunt`): this many foot units from its
+    /// army at home, its wave out left to its clock (0: none; the wave's second prong alone, `prong`).
+    pub hunt: usize,
+    /// Reinforcing a winning wave (`World::reinforce_winning`): while its wave out stands at an enemy building it sees
+    /// and nothing threatens its own, its idle fighters at home join it, `reinforce_group` or more at a time, every
+    /// `reinforce_every` seconds at most (NEVER: never; Easy's finishing has its own, `finish_from`).
+    pub reinforce_every: f64,
+    pub reinforce_group: usize,
     /// A people's own opening at this level, by its headquarters' kind, over the level's (`PeopleTune`: its workers,
     /// its first wave's time and size, its tech building's time; none: every people the level's). Applied before its
     /// style (`Diff::for_people`, `World::draw_style`).
@@ -187,6 +203,17 @@ pub struct PeopleTune {
     pub wave: Option<usize>,
     /// When it raises its tech building (s, `Diff::tech_at`).
     pub tech_at: Option<f64>,
+    /// Its income (`Diff::income`).
+    pub income: Option<f64>,
+    /// When it starts finishing (`Diff::finish_from`).
+    pub finish_from: Option<f64>,
+    /// Its air factory before its tech building (`Diff::air_first`).
+    pub air_first: Option<bool>,
+    /// Its scout's rounds (`Diff::rescout`), its hunt (`Diff::hunt`) and its reinforcing of a winning wave
+    /// (`Diff::reinforce_every`, `reinforce_group`).
+    pub rescout: Option<f64>,
+    pub hunt: Option<usize>,
+    pub reinforce: Option<(f64, usize)>,
 }
 
 impl PeopleTune {
@@ -198,6 +225,12 @@ impl PeopleTune {
             first: None,
             wave: None,
             tech_at: None,
+            income: None,
+            finish_from: None,
+            air_first: None,
+            rescout: None,
+            hunt: None,
+            reinforce: None,
         }
     }
 }
@@ -211,6 +244,13 @@ impl Diff {
                 first: p.first.unwrap_or(self.first),
                 wave: p.wave.unwrap_or(self.wave),
                 tech_at: p.tech_at.unwrap_or(self.tech_at),
+                income: p.income.unwrap_or(self.income),
+                finish_from: p.finish_from.unwrap_or(self.finish_from),
+                air_first: p.air_first.unwrap_or(self.air_first),
+                rescout: p.rescout.unwrap_or(self.rescout),
+                hunt: p.hunt.unwrap_or(self.hunt),
+                reinforce_every: p.reinforce.map_or(self.reinforce_every, |r| r.0),
+                reinforce_group: p.reinforce.map_or(self.reinforce_group, |r| r.1),
                 ..self
             },
             None => self,
@@ -320,6 +360,11 @@ pub const DIFF: [Diff; 4] = [
         tech_from: NEVER,
         tech_not_before: 540.0,
         later_min: 0,
+        air_first: false,
+        rescout: NEVER,
+        hunt: 0,
+        reinforce_every: NEVER,
+        reinforce_group: 0,
         // (its Kingdom a little stronger (Stelian, Nov 27: the Easy Expedition won 85% of its games against it on 96 and
         // 94% on 128; 77% and 86% with the Kingdom's cheaper Castle, quicker Villagers and quicker foot and horse): a
         // first wave of five, still at 8:00, so a newcomer is never hit before then (71% and 75%, the lab, 12 seeds; eight
@@ -395,6 +440,11 @@ pub const DIFF: [Diff; 4] = [
         tech_from: NEVER,
         tech_not_before: 0.0,
         later_min: 0,
+        air_first: false,
+        rescout: NEVER,
+        hunt: 0,
+        reinforce_every: NEVER,
+        reinforce_group: 0,
         // (its Expedition's Lab at 3:30, not 2:30: since Nov 27 its Uplink follows its Lab at once, top priority, and the
         // two at once left its army thin when the Kingdom's first wave came; the lab, 12 seeds)
         people: &[PeopleTune {
@@ -474,11 +524,26 @@ pub const DIFF: [Diff; 4] = [
         tech_from: NEVER,
         tech_not_before: 0.0,
         later_min: 0,
+        air_first: false,
+        rescout: NEVER,
+        hunt: 0,
+        reinforce_every: NEVER,
+        reinforce_group: 0,
         // (its Expedition's Lab at 4:15, not 2:30: its Uplink follows at once since Nov 27, as Medium's)
-        people: &[PeopleTune {
-            tech_at: Some(255.0),
-            ..PeopleTune::of(super::BldgKind::Conflux)
-        }],
+        people: &[
+            PeopleTune {
+                income: Some(1.0),
+                rescout: Some(60.0),
+                hunt: Some(3),
+                reinforce: Some((30.0, 4)),
+                ..PeopleTune::of(super::BldgKind::Core)
+            },
+            PeopleTune {
+                tech_at: Some(255.0),
+                finish_from: Some(1200.0),
+                ..PeopleTune::of(super::BldgKind::Conflux)
+            },
+        ],
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 10%), and
     // building supply far enough ahead (two at a time) that the extra income becomes army, not a bank. Three
@@ -548,6 +613,16 @@ pub const DIFF: [Diff; 4] = [
         tech_from: NEVER,
         tech_not_before: 0.0,
         later_min: 0,
-        people: &[],
+        air_first: false,
+        rescout: NEVER,
+        hunt: 0,
+        reinforce_every: NEVER,
+        reinforce_group: 0,
+        people: &[PeopleTune {
+            rescout: Some(35.0),
+            hunt: Some(4),
+            reinforce: Some((20.0, 3)),
+            ..PeopleTune::of(super::BldgKind::Core)
+        }],
     },
 ];

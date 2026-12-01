@@ -238,15 +238,16 @@ fn hard_s_expedition_finishes_its_wins() {
 
 #[test]
 fn easy_and_medium_keep_their_tuning() {
-    // Stelian, Dec 1: Easy stays beginner friendly (no rushes, no early raids on miners; slow, forgiving, still attacks
-    // eventually): none of the rework's behaviors on Easy, nor on Medium, for either people.
+    // Stelian: Easy stays beginner friendly (no rushes, no early raids on miners; slow, forgiving, still attacks
+    // eventually). The Hard step's brief, Dec 1: none of the rework's behaviors on Easy, nor on Medium, for either people,
+    // but Medium's reinforcing of a winning wave (step 2, the PM, Dec 2).
     for level in [0, 1] {
         for hq in [BldgKind::Core, BldgKind::Conflux] {
             let d = DIFF[level].for_people(hq);
             assert_eq!(d.rescout, NEVER, "{level} {hq:?}");
             assert_eq!(d.hunt, 0, "{level} {hq:?}");
-            // (Medium's waves out grow from home in fives every minute since step 2 of the rework: its first waves
-            // later than 4:00, a stalled push of one survivor kept its army home for minutes)
+            // (Medium's waves out grow from home in fives every minute at most since step 2 of the rework, the PM's call,
+            // Dec 2: its first waves later than 4:00, a stalled push of one survivor kept its army home for minutes)
             let reinforce = if level == 1 { 60.0 } else { NEVER };
             assert_eq!(d.reinforce_every, reinforce, "{level} {hq:?}");
             assert!(!d.air_first, "{level} {hq:?}");

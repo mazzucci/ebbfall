@@ -17,6 +17,14 @@ pub struct Profile {
     pub areas: usize,
     pub slip: f64,
     pub slip_s: (f64, f64),
+    /// A late supply building (Easy, a newcomer's): the chance that one comes late, drawn per supply building it raises
+    /// (seeded per seat: `World::late_supply`); it is then placed only once the seat's places have run out, and up to
+    /// `late_s` seconds after (a newcomer who notices the block), so its places stay out for that and the building's time.
+    pub late_supply: f64,
+    pub late_s: (f64, f64),
+    /// The units it keeps queued at a production building (headquarters left out): Easy one at a time, as a newcomer
+    /// clicks, so a lapse leaves the building standing idle (to 12:00, `Diff::clumsy_until`; two after); the others two.
+    pub queue: usize,
 }
 
 /// The attention areas' size in tiles (the host's `attentionMap`), and how long one stays attended (3 s).
@@ -36,7 +44,8 @@ pub const SLIP_WINDOW: f64 = 60.0;
 /// one, two and three a second (Medium's burst holds it to 60 a minute in practice, as the host's does); 2.5, 1.5, 0.8
 /// and 0.5 s to react (75, 45, 24 and 15 ticks); one, one, two and three places at once. The slips are the sim's own (the
 /// host's bots make theirs): Easy forgets its production often, for 10 to 20 s (a newcomer's idle Barracks); Medium
-/// now and then misses a queue or a scouting round; Hard and the level 3 rarely.
+/// now and then misses a queue or a scouting round; Hard and the level 3 rarely. Easy also raises every other supply
+/// building or so late, once its places have run out (a newcomer's supply block).
 pub const PROFILES: [Profile; 4] = [
     Profile {
         apm: 40,
@@ -45,6 +54,9 @@ pub const PROFILES: [Profile; 4] = [
         areas: 1,
         slip: 0.4,
         slip_s: (10.0, 20.0),
+        late_supply: 0.5,
+        late_s: (0.0, 10.0),
+        queue: 1,
     },
     Profile {
         apm: 80,
@@ -53,6 +65,9 @@ pub const PROFILES: [Profile; 4] = [
         areas: 1,
         slip: 0.25,
         slip_s: (8.0, 15.0),
+        late_supply: 0.0,
+        late_s: (0.0, 0.0),
+        queue: 2,
     },
     Profile {
         apm: 120,
@@ -61,6 +76,9 @@ pub const PROFILES: [Profile; 4] = [
         areas: 2,
         slip: 0.1,
         slip_s: (6.0, 10.0),
+        late_supply: 0.0,
+        late_s: (0.0, 0.0),
+        queue: 2,
     },
     Profile {
         apm: 150,
@@ -69,6 +87,9 @@ pub const PROFILES: [Profile; 4] = [
         areas: 3,
         slip: 0.05,
         slip_s: (5.0, 8.0),
+        late_supply: 0.0,
+        late_s: (0.0, 0.0),
+        queue: 2,
     },
 ];
 
@@ -94,6 +115,7 @@ pub fn seat_draw(seed: u32, game_seed: Option<u32>, seat: u8, salt: u32, k: u32)
 /// The purposes of a seat's draws (`seat_draw`'s salt).
 pub const DRAW_OPENING: u32 = 1;
 pub const DRAW_SLIP: u32 = 2;
+pub const DRAW_LATE_SUPPLY: u32 = 3;
 
 #[cfg(test)]
 mod tests {

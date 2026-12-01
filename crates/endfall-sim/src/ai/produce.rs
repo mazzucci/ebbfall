@@ -114,15 +114,18 @@ impl World {
         };
         // (a plan's dare: with its line unit dared away, the mix counts its barracks' substitute as its line, and a raider
         // dared away counts as its raiders all out)
+        // (its line unit: its tuning's, `Diff::line`, else its people's)
         let (line, raiders_out) = {
             let s = &self.factions[e as usize].ai;
-            let line = if self.ai_banned(e, s.basic) {
-                self.ai_substitute(s.rax).unwrap_or(s.basic)
+            let basic = self.ai_line(e);
+            let line = if self.ai_banned(e, basic) {
+                self.ai_substitute(s.rax).unwrap_or(basic)
             } else {
-                s.basic
+                basic
             };
             (line, self.ai_banned(e, s.raider))
         };
+        let ai_mix = self.ai_mix(e);
         for &bid in &order {
             let Some(b) = self.bldg(bid) else { continue };
             if !b.done || b.kind.def().hq || b.kind.def().trains.is_empty() {
@@ -160,14 +163,12 @@ impl World {
             // its anti-air and what the mix calls for)
             let heavy = s.heavy == Some(b.kind) || (b.kind != s.rax && b.kind != s.air);
             // (only what its level trains: a mix above it leaves the factory to its other units)
-            let level = self.level();
             // (of the specialists this factory trains, the one furthest behind its ratio: the first by the mix's order
             // on a tie, so a factory training two (the Expedition's Rover and Drone) alternates rather than starving
             // the second)
-            let mixed = s
-                .mix
+            let mixed = ai_mix
                 .iter()
-                .map(|&m| level.mix_entry(m))
+                .copied()
                 .filter(|&(k, per, from)| {
                     if !self.level_allows(k) {
                         return false;
@@ -252,6 +253,8 @@ impl World {
                     Some(k) => k,
                     None => continue,
                 }
+            } else if b.kind == s.rax && b.kind.def().trains.contains(&line) {
+                line // (its line unit, `Diff::line`: the Archers of an Archer line)
             } else {
                 b.kind.def().trains[0]
             };
@@ -284,7 +287,14 @@ impl World {
             // (the guided first game: its army no bigger than `GUIDED_ARMY`, then `GUIDED_ARMY_AFTER`)
             // (and nothing past its level's most fighters, `Diff::army_max`: its gold banks; a worker or its scout still)
             let full = self.army_full(e) && !u.def().worker && u.def().armed();
-            if qlen < 2 && !saving && !self.guided_army_full(e, t) && !full {
+            // (its hands' queue, `Profile::queue`: Easy one at a time through its opening, to 12:00 (`Diff::clumsy_until`);
+            // never in the guided first game, tuned with two)
+            let depth = if self.guided || t >= self.level().clumsy_until {
+                2
+            } else {
+                self.level().profile.queue
+            };
+            if qlen < depth && !saving && !self.guided_army_full(e, t) && !full {
                 // (and the giant's supply: it needs several free places at once; the build order wants supply
                 // earlier meanwhile, see `ai_build`)
                 let [used, cap] = self.sup(e);
@@ -321,10 +331,8 @@ impl World {
         if !idle {
             return 0;
         }
-        let level = self.level();
-        s.mix
-            .iter()
-            .map(|&m| level.mix_entry(m))
+        self.ai_mix(e)
+            .into_iter()
             .filter(|&(k, _, from)| {
                 heavy.def().trains.contains(&k)
                     && t >= from
@@ -354,11 +362,9 @@ impl World {
         else {
             return 0;
         };
-        let level = self.level();
-        let due = s
-            .mix
-            .iter()
-            .map(|&m| level.mix_entry(m))
+        let due = self
+            .ai_mix(e)
+            .into_iter()
             .any(|(m, _, from)| m == k && t >= from);
         let idle = my_b
             .iter()
@@ -394,11 +400,9 @@ impl World {
                 .filter(|u| u.team == e && u.kind == k)
                 .count()
         };
-        let level = self.level();
-        let next = s
-            .mix
-            .iter()
-            .map(|&m| level.mix_entry(m))
+        let next = self
+            .ai_mix(e)
+            .into_iter()
             .filter(|&(k, _, from)| {
                 trains.contains(&k) && self.level_allows(k) && self.time >= from
             })
@@ -421,11 +425,9 @@ impl World {
     pub(crate) fn elite_reserve(&self, e: u8, my_b: &[Id], t: f64) -> i32 {
         let s = &self.factions[e as usize].ai;
         let Some(k2) = s.tech2 else { return 0 };
-        let level = self.level();
-        let Some((k, per, _)) = s
-            .mix
-            .iter()
-            .map(|&m| level.mix_entry(m))
+        let Some((k, per, _)) = self
+            .ai_mix(e)
+            .into_iter()
             .find(|&(k, _, _)| k2.def().trains.contains(&k) && self.level_allows(k))
         else {
             return 0;
@@ -451,16 +453,48 @@ impl World {
                 0
             }
         } else if (mine(k) + 1) * per
-            <= mine(if self.ai_banned(e, s.basic) {
-                self.ai_substitute(s.rax).unwrap_or(s.basic)
+            <= mine(if self.ai_banned(e, self.ai_line(e)) {
+                self.ai_substitute(s.rax).unwrap_or(self.ai_line(e))
             } else {
-                s.basic
+                self.ai_line(e)
             })
         {
             self.takes(e, k)
         } else {
             0
         }
+    }
+
+    /// Seat `e`'s mix as tuning `d` plays it: its people's (`AiScript::mix`) with `d`'s entries over it
+    /// (`Diff::mix_entry`, its leaning unit's too), its line unit (`Diff::line`) left out, then `d`'s entries of the
+    /// kinds its people trains that its mix lacks (`Diff::mix_over`), in their order.
+    pub(crate) fn mix_of(&self, e: u8, d: &Diff) -> Vec<(UnitKind, usize, f64)> {
+        let f = self.factions[e as usize];
+        let line = d.line;
+        let mut out: Vec<(UnitKind, usize, f64)> =
+            f.ai.mix
+                .iter()
+                .map(|&m| d.mix_entry(m))
+                .filter(|m| Some(m.0) != line)
+                .collect();
+        for &o in d.mix_over {
+            if !f.ai.mix.iter().any(|m| m.0 == o.0) && Some(o.0) != line && f.trains(o.0) {
+                out.push(d.mix_entry(o));
+            }
+        }
+        out
+    }
+
+    /// Seat `e`'s mix as it plays it now (`mix_of` its tuning).
+    pub(crate) fn ai_mix(&self, e: u8) -> Vec<(UnitKind, usize, f64)> {
+        self.mix_of(e, &self.tuning(e))
+    }
+
+    /// Seat `e`'s line unit: its tuning's (`Diff::line`), else its people's (`AiScript::basic`).
+    pub(crate) fn ai_line(&self, e: u8) -> UnitKind {
+        self.tuning(e)
+            .line
+            .unwrap_or(self.factions[e as usize].ai.basic)
     }
 
     /// What a factory of the AI taking its turn trains in place of a unit its plan's dare bars: the first of

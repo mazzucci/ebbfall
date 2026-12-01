@@ -50,24 +50,46 @@ fn each_ai_seat_draws_its_style_at_its_first_turn_the_same_for_the_same_seed() {
 }
 
 #[test]
-fn every_level_plays_each_of_its_styles_over_many_games_and_easy_never_pressure() {
+fn every_level_plays_each_of_its_openings_or_styles_over_many_games_and_easy_never_pressure() {
+    // A level with openings (`data::opening`; Easy since Dec 1) draws one per seat, each as likely, and plays the
+    // style its opening names (Easy: never Pressure); a level without draws its style.
     for level in 0..3 {
         let mut seen = [0usize; 3];
+        let mut openings: Vec<(&str, usize)> = Vec::new();
         for seed in 1..=40 {
             let mut w = duel(seed, level, [&HUMANS, &VAEL]);
             past_first_turns(&mut w);
             for s in 0..2 {
-                seen[w.ai_style(s).unwrap().index()] += 1;
+                let st = w.ai_style(s).unwrap();
+                seen[st.index()] += 1;
+                if let Some(o) = w.ai_opening(s) {
+                    let row = OPENINGS.iter().find(|r| r.name == o).unwrap();
+                    assert_eq!(st, row.style, "{o}: its style");
+                    match openings.iter_mut().find(|p| p.0 == o) {
+                        Some(p) => p.1 += 1,
+                        None => openings.push((o, 1)),
+                    }
+                }
             }
         }
-        if level == 0 {
-            assert_eq!(seen[Style::Pressure.index()], 0, "Easy: no Pressure");
-            assert!(
-                seen[1] > 20 && seen[2] > 20,
-                "Easy: Timing and Boom: {seen:?}"
-            );
-        } else {
+        let rows: Vec<&str> = OPENINGS
+            .iter()
+            .filter(|o| o.levels.contains(&level))
+            .map(|o| o.name)
+            .collect();
+        if rows.is_empty() {
+            assert!(openings.is_empty());
             assert!(seen.iter().all(|&n| n > 5), "level {level}: {seen:?}");
+        } else {
+            assert_eq!(
+                seen[Style::Pressure.index()],
+                0,
+                "level {level}: no Pressure"
+            );
+            for o in rows {
+                let n = openings.iter().find(|p| p.0 == o).map_or(0, |p| p.1);
+                assert!((10..=30).contains(&n), "level {level}: {o} {n} of 40");
+            }
         }
     }
 }
@@ -335,11 +357,14 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
                         "seed {seed} level {level} seat {s}: its Lab's time"
                     );
                     if level == 0 {
-                        let boom = w.ai_style(s) == Some(Style::Boom);
-                        let (harv, first) = if boom {
-                            (harv + 1, first + 60.0)
-                        } else {
-                            (harv, first)
+                        // (its opening over it, since Dec 1: Easy's Boom a worker more and its first wave a minute
+                        // later, the Kingdom's company still at 8:00, the motor pool's four at 9:30)
+                        let (harv, first, wave) = match w.ai_opening(s).unwrap() {
+                            "Gentle vanguard" => (harv + 1, first, wave),
+                            "Archer line" => (harv + 1, first + 60.0, wave),
+                            "Home sellswords" => (harv, first, wave),
+                            "Late motor pool" => (harv + 1, 570.0, 6),
+                            o => panic!("{o}"),
                         };
                         assert_eq!(
                             (d.harv, d.first, d.wave),

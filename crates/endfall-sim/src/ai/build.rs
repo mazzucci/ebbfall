@@ -483,23 +483,17 @@ impl World {
 
     /// Whether the side's second tech building `k` is wanted by time `t` (`tech2_due`'s terms).
     pub(crate) fn tech2_wanted(&self, e: u8, my_b: &[Id], t: f64, k: BldgKind) -> bool {
-        let s = &self.factions[e as usize].ai;
         // (a unit it unlocks: once a factory of its own that trains it is placed, or it would unlock nothing)
         let trained = |u: UnitKind| {
             my_b.iter()
                 .filter_map(|&id| self.bldg(id))
                 .any(|b| b.kind.def().trains.contains(&u))
         };
-        let level = self.level();
-        let unlocks = s
-            .mix
-            .iter()
-            .map(|&m| level.mix_entry(m))
-            .any(|(u, _, from)| {
-                (k.def().trains.contains(&u) || (u.def().req == Some(k) && trained(u)))
-                    && self.level_allows(u)
-                    && t > from - k.def().build
-            });
+        let unlocks = self.ai_mix(e).into_iter().any(|(u, _, from)| {
+            (k.def().trains.contains(&u) || (u.def().req == Some(k) && trained(u)))
+                && self.level_allows(u)
+                && t > from - k.def().build
+        });
         let d = self.level();
         let techs = d.abilities
             && t > d.research_from.min(self.tech_time(e))
@@ -620,6 +614,7 @@ impl World {
         } else if cap - used <= supply_margin
             && cap < self.sup_max(e)
             && supply_rising < d.supply_at_once
+            && !self.late_supply(e, t, &my_b, supply_margin - self.places(e, d.supply_ahead))
         {
             Some(f.supply)
         } else if behind {
@@ -725,10 +720,14 @@ impl World {
                             .or_else(|| {
                                 // (not while the natural is due and the bank cannot pay for both; its Uplink
                                 // comes before the natural)
-                                (!expansion_due
-                                    || uplink.is_some()
-                                    || self
-                                        .ai_afford(e, [0, 1].map(|i| w.def().cost[i] + hq_cost[i])))
+                                // (never out past its main's room on a level that builds at home, `Diff::home_only`)
+                                (!d.home_only
+                                    && (!expansion_due
+                                        || uplink.is_some()
+                                        || self.ai_afford(
+                                            e,
+                                            [0, 1].map(|i| w.def().cost[i] + hq_cost[i]),
+                                        )))
                                 .then(|| self.find_far_spot(w, fx, fy, 3.5))
                                 .flatten()
                             })
@@ -805,6 +804,40 @@ impl World {
         notes.tower = tower;
         // (Held back from unit production only if it can be built at all: its requirement stands.)
         brain.want = want.filter(|&w| self.has_req(e, w));
+    }
+
+    /// Whether seat `e`'s supply building, due now, comes late (`Profile::late_supply`, Easy: a newcomer's supply
+    /// block). Drawn per supply building from the match's seeds and the seat (`seat_draw`; the k-th it has, standing
+    /// or going up): a late one waits until its places have run out (all but `kept`), then up to `late_s` seconds more,
+    /// and the build order goes on to its next want meanwhile. Through its opening only, to 12:00 (`Diff::clumsy_until`),
+    /// never in the guided first game.
+    pub(crate) fn late_supply(&mut self, e: u8, t: f64, my_b: &[Id], kept: i32) -> bool {
+        let p = self.tuning(e).profile;
+        let k = self.ai_count(my_b, false, self.factions[e as usize].supply) as u32;
+        let draw =
+            |w: &World, j: u32| seat_draw(w.seed, w.game_seed, e, DRAW_LATE_SUPPLY, k * 2 + j);
+        if p.late_supply <= 0.0
+            || self.guided
+            || t >= self.tuning(e).clumsy_until
+            || draw(self, 0) >= p.late_supply
+        {
+            return false;
+        }
+        // (out of places: none free beyond those it keeps for its elite or its capital unit, `kept`, which nothing else
+        // would ever fill)
+        if self.room(e) > kept {
+            self.ai_mut().blocked_since = None;
+            return true; // (not out of places yet: it waits)
+        }
+        let since = match self.ai().blocked_since {
+            Some((n, at)) if n == k => at,
+            _ => {
+                self.ai_mut().blocked_since = Some((k, t));
+                t
+            }
+        };
+        let (lo, hi) = p.late_s;
+        t - since < lo + draw(self, 1) * (hi - lo)
     }
 
     /// A second base (saved up for), then tending sites and the scout; drops buildings that are gone.

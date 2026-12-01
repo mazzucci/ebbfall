@@ -122,6 +122,7 @@ fn report(args: &[String]) {
             "--no-ladder" => batch.ladder = false,
             "--ladder" => batch.ladder = true,
             "--no-cross" => batch.cross = false,
+            "--cross-every-size" => batch.cross_every_size = true,
             "--no-mirrors" => batch.mirrors = false,
             "--tide" => batch.tide = true,
             "--threads" => threads = val().parse().unwrap_or_else(|_| die("--threads N")),

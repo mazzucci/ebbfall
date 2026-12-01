@@ -59,6 +59,7 @@ screen also compares with a 30-seed baseline from seed 1, on the seeds both play
 | `--levels Easy,Medium,Hard,Hard3` | the levels played ("Brutal" reads as Hard3) |
 | `--ladder` | each level against the one below it too, each race a mirror, the higher level in either seat |
 | `--no-cross` | without the cross cells between the levels |
+| `--cross-every-size` | the cross cells on every size of the batch, not 96x96 alone: `--sizes 128 --cross-every-size --no-mirrors` is the ladder's steps on 128x128 |
 | `--no-mirrors` | each level's Kingdom against the Expedition alone, without the two mirrors: half the games, and the same games in those cells |
 | `--threads N` | parallel games (default: every core); the JSON is the same whatever N |
 | `--length-band 10-15` | Medium's aimed median length, in minutes (reported, not gated) |
@@ -103,7 +104,9 @@ turbines: `World::payers`), the share the seat with more won. Each cell's table 
 What a game records: units trained (not the starting workers) and lost, and buildings finished (not the starting
 headquarters) and destroyed, both by kind (a construction site the AI cancels is counted apart, not as lost); gold
 mined and spent (the sim's `ledger`), and the bank and gold mined at 2, 3, 5, 8, 10 and 15 minutes; peak supply; the
-sim's own stats; the paying buildings each seat held at 5:00; the first attack and the mines that ran dry.
+sim's own stats; the paying buildings each seat held at 5:00; the first attack and the mines that ran dry; and each AI
+seat's hands (`hands`: actions charged, the most in a minute and a second, orders refused when due or forgotten, and its
+first order at an enemy, `first_hostile_tick`).
 
 ### The AI styles
 

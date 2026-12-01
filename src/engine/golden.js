@@ -6,22 +6,22 @@
 export const CHECKS = [300, 2700, 9000];
 // The tide switch is native-only. golden.rs runs this companion to vael-ai-vs-human-ai
 // with the tide enabled, re-pinned on Dust Quarter on Nov 29.
-export const NATIVE_TIDE_HASHES = [338165424, 3967179477, 2268016554];
+export const NATIVE_TIDE_HASHES = [2585615260, 370617716, 2265841873];
 
 /** Each: golden.rs's label, the setup (map: index into MapKind::ALL; factions: index into FACTIONS; ai: the seats
  *  the scripted opponent plays; teams and size, when not a duel's) and the hashes at CHECKS. */
 // Nov 29: all retired-map fixtures now play Dust Quarter (1291, Standard, 96 tiles).
 export const GOLDEN = [
-  { name: 'dust-easy', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [228875092, 3618237097, 1970303037] },
-  { name: 'dust-medium-rotated', seed: 1291, diff: 1, map: 0, side: 1, factions: [0, 0], ai: [0, 1], want: [3527949186, 1515560126, 3935180031] },
-  { name: 'dust-hard', seed: 1291, diff: 2, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3460586233, 3481631699, 343413446] },
-  { name: 'dust-medium', seed: 1291, diff: 1, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [228875092, 2427349387, 3355816174] },
-  { name: 'dust-hard-scripted', seed: 1291, diff: 2, map: 0, side: 1, factions: [0, 0], ai: [0, 1], scripted: true, want: [3889296445, 3148347837, 2532714995] },
-  { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [2893236796, 2060451759, 2289766997] },
-  { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [4119708168, 3502360379, 3609810003] },
-  { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [209819783, 2915181352, 4067743114] },
-  { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [1551445057, 2648773962, 553950717] },
-  { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [1387331421, 3903805656, 451609593] }, // (re-pinned Nov 18)
+  { name: 'dust-easy', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2322280130, 2384037918, 1241947673] },
+  { name: 'dust-medium-rotated', seed: 1291, diff: 1, map: 0, side: 1, factions: [0, 0], ai: [0, 1], want: [4169792112, 2462555609, 629888848] },
+  { name: 'dust-hard', seed: 1291, diff: 2, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2532853947, 1500319334, 4229087465] },
+  { name: 'dust-medium', seed: 1291, diff: 1, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2322280130, 1089320847, 1531515738] },
+  { name: 'dust-hard-scripted', seed: 1291, diff: 2, map: 0, side: 1, factions: [0, 0], ai: [0, 1], scripted: true, want: [3706767583, 1565340640, 4218802282] },
+  { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [2463376426, 1681558589, 4211870220] },
+  { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1210141878, 2795985481, 3418383653] },
+  { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [3804293065, 2893132792, 1280610090] },
+  { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [163323197, 3785121915, 2084490259] },
+  { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [663005197, 3145206933, 2157243225] }, // (re-pinned Nov 18)
   { name: 'builder-steps-off', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 0], build: ['depot', 84, 13, 110], want: [2494479886, 1865040041, 430314886] },
 ];
 

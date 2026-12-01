@@ -369,6 +369,9 @@ fn ai_raiders_raid_the_players_harvesters() {
     // (seed 42 since the mines moved out to four tiles from their headquarters, Nov 15: on 43's the raiders met the guard
     // with most harvesters inside the mine and hurt them 90)
     let mut w = World::new(42, 1);
+    // (whom its raiders pick: with its hands' 1.5 s reaction its Riders reach the mine, but the workers duck inside and the
+    // Knight's guard kills them, 40 hurt in the minute; the lab measures the raids it makes)
+    w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
     run(&mut w, 120); // scouting done
     // A soldier stands among the player's harvesters: the raiders go for the harvesters anyway.
     let mine: Vec<&Unit> = w
@@ -1084,6 +1087,8 @@ fn the_kingdom_ai_raises_its_market_early_then_the_stables_one_market_a_castle()
     for seed in [3, 21] {
         for f in [&HUMANS] {
             let mut w = World::with_setup(seed, 1, MapKind::Standard, false, [&HUMANS, f]);
+            // (the order of its build order: with its hands' reaction delays seed 21's Market stands at 2:56)
+            w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
             // (its level's own plan: a Boom seat holds its natural's price first, seed 3's Blacksmith at 10:14)
             assert!(w.set_ai_styles(&[None, Some(Style::Timing)]));
             // (the idle player's base stands: since the arc the Blacksmith comes after Medium's first waves)
@@ -1182,6 +1187,8 @@ fn the_ai_finds_room_for_its_factories_in_a_walled_main() {
     ] {
         let mut w = World::with_setup(seed, 1, kind, false, races);
         w.set_ai_seats([true, true]);
+        // (where it finds room: with its hands' delays seed 3's Expedition places its third factory just after 6:00)
+        w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
         w.hold_waves = true; // (a factory lost to a wave is not a factory with no room; held until 6:00)
         for _ in 0..30 * 355 {
             w.step();
@@ -2084,6 +2091,8 @@ fn a_seat_s_plan_replaces_its_level_s_tuning() {
         })
     };
     assert!(w.set_ai_plans(&[plan(quick, 2), plan(late, DIFF[1].wave)]));
+    // (the plans' times: with its hands' delays the quick plan's two fighters stand only at 4:02)
+    w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
     assert_eq!(w.tuning(0).first, quick);
     assert_eq!(w.tuning(1).first, late);
     let mut launched = [None::<f64>; 2];

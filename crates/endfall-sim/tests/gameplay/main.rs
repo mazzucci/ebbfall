@@ -14,6 +14,7 @@ mod economy;
 mod expedition;
 mod firm;
 mod guided;
+mod hands;
 mod hard;
 mod jitter;
 mod leash;

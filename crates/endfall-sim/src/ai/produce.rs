@@ -35,6 +35,7 @@ impl World {
                     .flat_map(|b| b.queue.iter())
                     .filter(|&&q| q == k)
                     .count()
+                + w.ai_queuing(e, &|q| q == k)
         };
         // A capital unit due: the other factories keep its price back too, or the army spends every coin and the
         // giant never comes. What is held back (for it, and for the building the build order wants next) only
@@ -204,12 +205,12 @@ impl World {
                 && let Some(c) = capital
                 && mine(self, c) < allowance
             {
-                let (idle, rallied) = (b.queue.is_empty(), b.rally.is_some());
+                let (idle, rallied) = (self.ai_queue_len(bid) == 0, b.rally.is_some());
                 if !rallied {
-                    self.set_rally(bid, rally.x, rally.y, None);
+                    self.ai_order(Why::Produce, Order::Rally(bid, rally.x, rally.y));
                 }
-                if idle && !saving && self.can_afford(e, self.unit_cost(e, c)) {
-                    let _ = self.queue_unit(bid, c);
+                if idle && !saving && self.ai_afford(e, self.unit_cost(e, c)) {
+                    self.ai_order(Why::Produce, Order::Queue(bid, c));
                 }
                 continue;
             }
@@ -240,7 +241,7 @@ impl World {
                         && (mine(self, k) <= mine(self, s.raider)
                             || raiders_out
                             || mine(self, s.raider) >= 6)
-                        && (raiders_out || mine(self, s.raider) >= 6 || self.can_afford(e, need(k)))))
+                        && (raiders_out || mine(self, s.raider) >= 6 || self.ai_afford(e, need(k)))))
             {
                 k
             } else if (b.kind == s.air && (raiders_out || mine(self, s.raider) >= 6)) || heavy {
@@ -274,9 +275,9 @@ impl World {
             {
                 continue;
             }
-            let (qlen, bkind) = (b.queue.len(), b.kind);
+            let (qlen, bkind) = (self.ai_queue_len(bid), b.kind);
             if b.rally.is_none() {
-                self.set_rally(bid, rally.x, rally.y, None);
+                self.ai_order(Why::Produce, Order::Rally(bid, rally.x, rally.y));
             }
             // Units wait while the money is spoken for by the building the build order wants next (supply, a
             // factory, the tech, the air factory): otherwise the army spends every shard as it comes in.
@@ -296,8 +297,8 @@ impl World {
                     || (capital_due.is_none_or(|k| cap - used >= takes + self.takes(e, k))
                         && elite_room);
                 if room
-                    && self.can_afford(e, need(u))
-                    && self.queue_unit(bid, u).is_ok()
+                    && self.ai_afford(e, need(u))
+                    && self.ai_order(Why::Produce, Order::Queue(bid, u))
                     && Some(u) == scout
                 {
                     wanted_scout = None; // (one: not one from every factory that trains it this turn)
@@ -441,6 +442,7 @@ impl World {
                     .flat_map(|b| b.queue.iter())
                     .filter(|&&q| q == k)
                     .count()
+                + self.ai_queuing(e, &|q| q == k)
         };
         if self.ai_count(my_b, false, k2) == 0 {
             if self.tech2_wanted(e, my_b, t, k2) {
@@ -500,6 +502,7 @@ impl World {
                 .flat_map(|b| b.queue.iter())
                 .filter(|k| k.ai_tier() == 2)
                 .count()
+            + self.ai_queuing(e, &|k| k.ai_tier() == 2)
     }
 
     /// Seat `e`'s side's tech time (its techs, its second tech building): its people's
@@ -541,7 +544,8 @@ impl World {
                 .filter(|b| b.team == e)
                 .flat_map(|b| b.queue.iter())
                 .filter(|&&q| q == k)
-                .count();
+                .count()
+            + self.ai_queuing(e, &|q| q == k);
         (have < CAPITAL_AT.iter().filter(|&&at| t > at).count()).then_some(k)
     }
 

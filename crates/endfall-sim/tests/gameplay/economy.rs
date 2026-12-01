@@ -496,9 +496,12 @@ fn the_ai_sends_its_new_workers_and_its_builders_to_the_mine() {
             .count();
     }
     assert!(trained >= 8, "both AIs trained workers: {trained}");
+    // (two of its turns, as before its hands (Dec 1), and now its reaction delay and the wait for its attention to turn
+    // to that mine: an order to a worker lands at least the delay after the turn that gave it)
+    let most = 2 * 16 + DIFF[1].profile.delay + ATTENTION_TICKS;
     assert!(
-        longest <= 2 * 16,
-        "no AI worker idle for more than two of its turns: {longest} ticks"
+        longest <= most,
+        "no AI worker idle for more than two of its turns, its reaction and its attention: {longest} ticks ({most})"
     );
 }
 

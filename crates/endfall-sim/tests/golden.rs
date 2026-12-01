@@ -95,13 +95,13 @@ const GAMES: [(&str, usize, bool, bool); 7] = [
 ];
 
 const EXPECTED: [[u32; 3]; 7] = [
-    [228875092, 3618237097, 1970303037],
-    [3527949186, 1515560126, 3935180031],
-    [3460586233, 3481631699, 343413446],
-    [228875092, 2427349387, 3355816174],
-    [3889296445, 3148347837, 2532714995],
-    [2893236796, 2060451759, 2289766997],
-    [4119708168, 3502360379, 3609810003],
+    [2322280130, 2384037918, 1241947673],
+    [4169792112, 2462555609, 629888848],
+    [2532853947, 1500319334, 4229087465],
+    [2322280130, 1089320847, 1531515738],
+    [3706767583, 1565340640, 4218802282],
+    [2463376426, 1681558589, 4211870220],
+    [1210141878, 2795985481, 3418383653],
 ];
 
 #[test]
@@ -131,7 +131,7 @@ fn golden_hashes_pin_behaviour_during_refactors() {
 
 /// An Expedition player (the AI on the Kingdom): pinned like the others; an Expedition rule change updates it on
 /// purpose.
-const EXPECTED_VAEL: [u32; 3] = [209819783, 2915181352, 4067743114];
+const EXPECTED_VAEL: [u32; 3] = [3804293065, 2893132792, 1280610090];
 
 #[test]
 fn golden_hashes_pin_a_vael_game() {
@@ -155,7 +155,7 @@ fn golden_hashes_pin_a_vael_game() {
 /// The two AIs, the Expedition against the Kingdom: pins the Expedition's units, their AI and the matchup's balance in
 /// play.
 // Re-pinned Nov 29 on Dust Quarter alongside the Expedition player game.
-const EXPECTED_VAEL_AI: [u32; 3] = [1551445057, 2648773962, 553950717];
+const EXPECTED_VAEL_AI: [u32; 3] = [163323197, 3785121915, 2084490259];
 
 #[test]
 fn golden_hashes_pin_a_vael_ai_against_the_human_ai() {
@@ -196,7 +196,7 @@ fn golden_hashes_pin_the_tide_on_dust_quarter() {
         }
         w.state_hash()
     });
-    assert_eq!(got, [338165424, 3967179477, 2268016554]);
+    assert_eq!(got, [2585615260, 370617716, 2265841873]);
 }
 
 /// What the state hash does not cover, pinned too: each seat's end-card stats (built, lost, killed, razed), what it
@@ -226,10 +226,12 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
     (1291, 2, MapKind::Standard, true),
 ];
 
+// (re-pinned Dec 1, the AI's hands: both AI games now end, Medium's at 16:51 and the level 3's at 7:34, where both ran to
+// the 20-minute cap before; the scripted player's loss at 5:55, not 5:39)
 const EXPECTED_RESULTS: [&str; 3] = [
-    "79/48/49/0 lost_to 48 | 86/49/48/0 lost_to 49 | over false winner -1 conceded -1 at 36000",
-    "160/137/146/0 lost_to 137 | 183/146/137/3 lost_to 146 | over false winner -1 conceded -1 at 36000",
-    "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 10158",
+    "59/13/56/12 lost_to 13 | 53/56/13/0 lost_to 56 | over true winner 0 conceded -1 at 30327",
+    "41/16/51/7 lost_to 16 | 47/51/16/0 lost_to 51 | over true winner 0 conceded -1 at 13613",
+    "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 10655",
 ];
 
 #[test]
@@ -264,7 +266,7 @@ fn golden_results_pin_stats_and_victory() {
 /// vision and the AIs' play with allies. Its WASM copy is "teams-2v2-ai" in src/engine/golden.js.
 // (re-pinned Nov 18: no Archer slow, its reload 2.2 s, the Drone at 4, the Ballista 24/56 every 2.4 s, the Buggy
 // shoots flyers)
-const EXPECTED_TEAMS_AI: [u32; 3] = [1387331421, 3903805656, 451609593];
+const EXPECTED_TEAMS_AI: [u32; 3] = [663005197, 3145206933, 2157243225];
 
 #[test]
 fn golden_hashes_pin_two_against_two_ais() {

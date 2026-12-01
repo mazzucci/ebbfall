@@ -157,7 +157,7 @@ fn golden_hashes_pin_a_vael_game() {
 /// The two AIs, the Expedition against the Kingdom: pins the Expedition's units, their AI and the matchup's balance in
 /// play.
 // Re-pinned Nov 29 on Dust Quarter alongside the Expedition player game.
-const EXPECTED_VAEL_AI: [u32; 3] = [163323197, 3785121915, 2733806737];
+const EXPECTED_VAEL_AI: [u32; 3] = [163323197, 3785121915, 2639033846];
 
 #[test]
 fn golden_hashes_pin_a_vael_ai_against_the_human_ai() {
@@ -198,7 +198,7 @@ fn golden_hashes_pin_the_tide_on_dust_quarter() {
         }
         w.state_hash()
     });
-    assert_eq!(got, [2585615260, 370617716, 3055727848]);
+    assert_eq!(got, [2585615260, 370617716, 682651641]);
 }
 
 /// What the state hash does not cover, pinned too: each seat's end-card stats (built, lost, killed, razed), what it
@@ -229,10 +229,10 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 ];
 
 // (re-pinned Dec 1, the AI's hands: both AI games now end, Medium's at 16:51 and the level 3's at 7:34, where both ran to
-// the 20-minute cap before; the scripted player's loss at 5:55, not 5:39. Again Dec 1, Medium's openings: its game ends
-// at 12:32)
+// the 20-minute cap before; the scripted player's loss at 5:55, not 5:39. Again Dec 1, Medium's openings: its game runs
+// to the cap again, its two Medium seats' first pushes in their windows and their mirror long)
 const EXPECTED_RESULTS: [&str; 3] = [
-    "51/27/41/11 lost_to 27 | 38/41/27/0 lost_to 41 | over true winner 0 conceded -1 at 22554",
+    "92/60/59/0 lost_to 60 | 84/59/60/0 lost_to 59 | over false winner -1 conceded -1 at 36000",
     "41/16/51/7 lost_to 16 | 47/51/16/0 lost_to 51 | over true winner 0 conceded -1 at 13613",
     "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 10655",
 ];
@@ -269,7 +269,7 @@ fn golden_results_pin_stats_and_victory() {
 /// vision and the AIs' play with allies. Its WASM copy is "teams-2v2-ai" in src/engine/golden.js.
 // (re-pinned Nov 18: no Archer slow, its reload 2.2 s, the Drone at 4, the Ballista 24/56 every 2.4 s, the Buggy
 // shoots flyers)
-const EXPECTED_TEAMS_AI: [u32; 3] = [663005197, 3145206933, 343073238];
+const EXPECTED_TEAMS_AI: [u32; 3] = [663005197, 3145206933, 3761483807];
 
 #[test]
 fn golden_hashes_pin_two_against_two_ais() {

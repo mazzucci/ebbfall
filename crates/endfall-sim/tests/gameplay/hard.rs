@@ -207,13 +207,9 @@ fn wave_grew(level: usize, secs: f64, opening: Option<&str>) -> bool {
 #[test]
 fn hard_s_kingdom_reinforces_a_wave_that_stands_at_the_foe_s_buildings() {
     // `Diff::reinforce_every`: with its wave out at an enemy building it sees, not outmatched, and no foe at home, its
-    // idle fighters at home join it four or more at a time, every 30 s at most; Medium's wave goes on alone.
+    // idle fighters at home join it four or more at a time, every 30 s at most; Medium's too since step 2 of the
+    // rework, in fives every minute at most (`easy_and_medium_keep_their_tuning`).
     assert!(wave_grew(2, 480.0, None), "Hard's wave grew");
-    // (Medium's Castle watch's goes on alone; its Vanguard's grows in fives, its opening's, Dec 1)
-    assert!(
-        !wave_grew(1, 600.0, Some("Castle watch")),
-        "Medium's watch did not"
-    );
     assert!(
         wave_grew(1, 600.0, Some("Vanguard")),
         "Medium's Vanguard did"
@@ -249,7 +245,10 @@ fn easy_and_medium_keep_their_tuning() {
             let d = DIFF[level].for_people(hq);
             assert_eq!(d.rescout, NEVER, "{level} {hq:?}");
             assert_eq!(d.hunt, 0, "{level} {hq:?}");
-            assert_eq!(d.reinforce_every, NEVER, "{level} {hq:?}");
+            // (Medium's waves out grow from home in fives every minute since step 2 of the rework: its first waves
+            // later than 4:00, a stalled push of one survivor kept its army home for minutes)
+            let reinforce = if level == 1 { 60.0 } else { NEVER };
+            assert_eq!(d.reinforce_every, reinforce, "{level} {hq:?}");
             assert!(!d.air_first, "{level} {hq:?}");
             assert_eq!(d.income, 1.0, "{level} {hq:?}");
             assert!(!d.raids || level > 0, "no raids on Easy");

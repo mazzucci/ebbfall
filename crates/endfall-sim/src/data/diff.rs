@@ -217,8 +217,9 @@ pub struct Diff {
     /// round the foe's start, a minute a spot, and never found the base its scout had died on the way to.
     pub scout_again: f64,
     /// Its second tech building (`AiScript::tech2`, the Portal) right after its first in its build order, before its
-    /// vehicle bay, towers, air factory and turbines, and once it stands idle its other buildings but supply wait for the
-    /// price of its next elite as its factories do (`World::gate_hold`): an opening built on its gate.
+    /// vehicle bay, towers, air factory and turbines, and once it stands idle, until its first wave, its other buildings
+    /// but supply wait for the price of its next elite as its factories do (`World::gate_hold`): an opening built on its
+    /// gate.
     pub gate_first: bool,
 }
 
@@ -479,8 +480,11 @@ pub const DIFF: [Diff; 4] = [
         air_first: false,
         rescout: NEVER,
         hunt: 0,
-        reinforce_every: NEVER,
-        reinforce_group: 0,
+        // (a wave out at the foe's buildings grows from home, five or more at a time every minute at most (Dec 1, its
+        // openings): with its first waves later than 4:00, a stalled game's push of one survivor kept its whole army home
+        // for minutes, and its mirrors ran to the cap)
+        reinforce_every: 60.0,
+        reinforce_group: 5,
         // (its Expedition's Lab at 3:30, not 2:30: since Nov 27 its Uplink follows its Lab at once, top priority, and the
         // two at once left its army thin when the Kingdom's first wave came; the lab, 12 seeds)
         people: &[PeopleTune {

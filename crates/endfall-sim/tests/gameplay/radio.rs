@@ -684,9 +684,10 @@ fn the_expedition_ai_keeps_its_machines_home_until_its_uplink_stands_then_sends_
     // people go out; after, by 15:00 a machine of a wave is out of the area, with the signal (its Uplink stands).
     for seed in [1, 2, 3] {
         let mut w = uplink_game(seed);
-        // (its motor pool: with no Lab its Buggies never come, and its first wave goes at the end of its window, 8:00;
-        // the scene's 7:00 before Dec 1)
-        openings(&mut w, "Vanguard", "Motor pool");
+        // (the Expedition's level's own plan, no opening: an opening's first wave waits for its machine or its Rover,
+        // which need the Lab this scene razes, Dec 1; the Kingdom's Castle watch, whose first push comes at 7:00)
+        assert!(w.set_ai_openings(&[Some("Castle watch"), None]));
+        assert!(w.set_ai_plans(&[None, Some(DIFF[1].for_people(VAEL.hq))]));
         let hq = w
             .bldgs
             .iter()
@@ -704,7 +705,7 @@ fn the_expedition_ai_keeps_its_machines_home_until_its_uplink_stands_then_sends_
         w.recalc_supply(ENEMY);
         w.res[ENEMY as usize][0] += 1000;
         let mut hired_out = false;
-        while w.time < 540.0 && !w.over {
+        while w.time < 420.0 && !w.over {
             w.step();
             // (no Lab: none it starts is let stand)
             let labs: Vec<Id> = w

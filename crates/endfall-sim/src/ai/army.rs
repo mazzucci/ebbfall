@@ -891,6 +891,10 @@ impl World {
             None
         };
         let ai = self.ai_mut();
+        // (an opening that lasts until its first wave: its level's own play from now, `Opening::until_first`)
+        if let Some(after) = ai.after.take() {
+            ai.tuned = Some(after);
+        }
         ai.ready_since = None;
         ai.cover = None;
         ai.staging = stage.map(|(x, y)| (x, y, t));

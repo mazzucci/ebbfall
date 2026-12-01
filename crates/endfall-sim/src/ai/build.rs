@@ -700,8 +700,10 @@ impl World {
         } else {
             hold
         };
-        // (an opening built on its gate, `Diff::gate_first`: its buildings but supply wait for its idle Portal's elite too)
-        let hold = if d.gate_first && want != Some(f.supply) && uplink.is_none() {
+        // (an opening built on its gate, `Diff::gate_first`: until its first wave its buildings but supply wait for its idle
+        // Portal's elite too)
+        let opening = self.ai().last_wave < 0.0;
+        let hold = if d.gate_first && opening && want != Some(f.supply) && uplink.is_none() {
             [hold[0] + self.gate_hold(e, &my_b), hold[1]]
         } else {
             hold
@@ -868,10 +870,12 @@ impl World {
         // Out-expanding a passive foe (`Diff::passive_expand`): its natural taken, nothing of the enemy's armed at its
         // buildings for a while and its last base not just placed, it takes another, up to `max_bases`.
         let ai = self.ai();
+        // (not before its opening's first wave, `Diff::first_by`: a quiet map then is its own plan's, not a passive foe)
         let passive = hqs >= 2
             && hqs < d.max_bases
             && t - ai.attacked_at > d.passive_expand
-            && t - ai.last_base_at > PASSIVE_BASE_GAP;
+            && t - ai.last_base_at > PASSIVE_BASE_GAP
+            && (d.first_by == NEVER || ai.last_wave >= 0.0);
         // Every base's mines running dry: another base, up to `max_bases` (a mine pays out faster than a field's
         // crystals did at the AI's crews, and two bases' gold ran out with the game still on).
         let all_dry = hqs >= 2

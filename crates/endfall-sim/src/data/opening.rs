@@ -7,14 +7,16 @@
 use super::{BldgKind, Diff, NEVER, Style, UnitKind};
 
 /// One opening: its name (the lab's and the tests'), the people that plays it (by its headquarters' kind), the levels
-/// that may draw it (`DIFF`'s index), the style its level's draws are made in (`styled`), and its numbers over the
-/// level's (as that people plays it, `Diff::for_people`, before the style).
+/// that may draw it (`DIFF`'s index), the style its level's draws are made in (`styled`), its numbers over the
+/// level's (as that people plays it, `Diff::for_people`, before the style), and whether they hold only until its first
+/// wave leaves (`until_first`: an opening proper, its level's own play after it, in the same style) or the whole game.
 pub struct Opening {
     pub name: &'static str,
     pub hq: BldgKind,
     pub levels: &'static [usize],
     pub style: Style,
     pub tune: fn(Diff) -> Diff,
+    pub until_first: bool,
 }
 
 impl Opening {
@@ -62,6 +64,7 @@ pub static OPENINGS: &[Opening] = &[
             first: d.first - 60.0,
             ..d
         },
+        until_first: false,
     },
     // Easy, the Kingdom: a line of Archers with a Guard in front of each two, a worker more, its first company a
     // minute later, one or two of its top tier late (its style, Boom).
@@ -75,6 +78,7 @@ pub static OPENINGS: &[Opening] = &[
             mix_over: &[(UnitKind::Trooper, 2, 0.0)],
             ..d
         },
+        until_first: false,
     },
     // Easy, the Expedition: hired Sellswords that wait at home, three at 8:00 (the level's own opening).
     Opening {
@@ -83,6 +87,7 @@ pub static OPENINGS: &[Opening] = &[
         levels: &[0],
         style: Style::Timing,
         tune: |d| d,
+        until_first: false,
     },
     // Easy, the Expedition: four Sellswords at 9:30 (its style, Boom, a minute after 8:30), then a motor pool: once its
     // mid tier comes (drawn, 10:00 to 13:00, as every Easy seat's) a Buggy beside each Sellsword.
@@ -97,9 +102,10 @@ pub static OPENINGS: &[Opening] = &[
             mix_over: &[(UnitKind::Scythe, 1, 0.0)],
             ..d
         },
+        until_first: false,
     },
-    // Medium, the Kingdom: one base and a company of Guards and Archers, five and five, out between 5:00 and 8:00, fives
-    // more after a winning company; its natural a minute and a half later than its level's.
+    // Medium, the Kingdom: one base and a company of Guards and Archers, five and five, out between 5:00 and 8:00 (fives
+    // more after a winning company, as every Medium wave), its natural a minute and a half later than its level's.
     Opening {
         name: "Vanguard",
         hq: KINGDOM,
@@ -109,21 +115,20 @@ pub static OPENINGS: &[Opening] = &[
             first: 300.0,
             first_by: 480.0,
             wave: 10,
-            reinforce_every: 45.0,
-            reinforce_group: 5,
             expand_shift: d.expand_shift + 90.0,
             ..d
         },
+        until_first: true,
     },
-    // Medium, the Kingdom: an early pair of Watchtowers at home, one Barracks and its Blacksmith soon, then the Workshop
-    // and a Ballista for each four of its line: twelve with a Ballista out between 7:00 and 10:00.
+    // Medium, the Kingdom: an early Watchtower at home, one Barracks and its Blacksmith soon, then the Workshop and a
+    // Ballista for each two Guards, its Stables later: twelve with a Ballista out between 7:00 and 10:00.
     Opening {
         name: "Castle watch",
         hq: KINGDOM,
         levels: &[1],
         style: Style::Timing,
         tune: |d| Diff {
-            towers: &[140.0, 300.0],
+            towers: &[140.0, 480.0],
             rax: 1,
             tech_at: 120.0,
             air_at: 600.0,
@@ -134,9 +139,10 @@ pub static OPENINGS: &[Opening] = &[
             wave: 12,
             ..d
         },
+        until_first: true,
     },
-    // Medium, the Expedition: its Factory before its Lab, a Buggy beside each Sellsword, its natural sooner (its style,
-    // Boom), seven out with its Buggies between 5:30 and 8:00.
+    // Medium, the Expedition: its Factory and its Lab at 2:30, the Factory first, a Buggy beside each Sellsword, its
+    // natural sooner (its style, Boom), seven out with its Buggies between 5:30 and 8:00.
     Opening {
         name: "Motor pool",
         hq: EXPEDITION,
@@ -144,7 +150,8 @@ pub static OPENINGS: &[Opening] = &[
         style: Style::Boom,
         tune: |d| Diff {
             air_first: true,
-            air_at: 210.0,
+            air_at: 180.0,
+            tech_at: 150.0,
             mix_over: &[(UnitKind::Scythe, 1, 0.0)],
             first: 330.0,
             first_by: 480.0,
@@ -152,10 +159,11 @@ pub static OPENINGS: &[Opening] = &[
             wave: 9,
             ..d
         },
+        until_first: true,
     },
     // Medium, the Expedition: a Sentry mast by its mine, its Lab early and its Portal next for a Rover per two Sellswords (its
     // Androids and Bruisers fewer and later, its Factory and its natural later, the energy saved for it), its top tier
-    // from 4:30:
+    // from 4:00:
     // a Rover and its escort out between 7:00 and 10:00.
     Opening {
         name: "Portal",
@@ -168,7 +176,7 @@ pub static OPENINGS: &[Opening] = &[
             gate_first: true,
             air_at: 540.0,
             expand_shift: d.expand_shift + 120.0,
-            tier_at: [270.0, NEVER],
+            tier_at: [240.0, NEVER],
             mix_over: &[
                 (UnitKind::Monolith, 2, 0.0),
                 (UnitKind::Umbra, 6, 480.0),
@@ -180,6 +188,7 @@ pub static OPENINGS: &[Opening] = &[
             wave: 7,
             ..d
         },
+        until_first: true,
     },
 ];
 

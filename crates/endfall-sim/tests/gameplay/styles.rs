@@ -355,10 +355,10 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
                     // (its style over it: Easy's Boom a worker more and its first wave a minute later; Medium's and
                     // Hard's Pressure and Boom move their first wave and its size)
                     let d = w.tuning(s);
-                    // (Medium's Portal raises its Lab at 2:30 and its Castle watch its Blacksmith at 2:00, their
-                    // openings', Dec 1)
+                    // (Medium's Portal and motor pool raise their Lab at 2:30 and its Castle watch its Blacksmith at
+                    // 2:00, their openings', Dec 1)
                     let tech_at = match w.ai_opening(s) {
-                        Some("Portal") => 150.0,
+                        Some("Portal") | Some("Motor pool") => 150.0,
                         Some("Castle watch") => 120.0,
                         _ => tech_at,
                     };

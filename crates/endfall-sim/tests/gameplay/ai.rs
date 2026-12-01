@@ -580,7 +580,9 @@ fn a_beaten_attack_wave_falls_back() {
             ((u.x - home.0).powi(2) + (u.y - home.1).powi(2)).sqrt()
         })
         .sum();
-    run(&mut w, 8);
+    // (12 s: with its hands' reaction and one place attended at a time its order lands within about 4 s, 8 s before Dec 1;
+    // Medium's survivors go by its mine, `Diff::cover_mine`, its start's)
+    run(&mut w, 12);
     let d1: f64 = survivors
         .iter()
         .filter_map(|&s| w.unit(s))
@@ -1300,7 +1302,13 @@ fn each_level_trains_only_its_own_mix() {
             let mut first = [None::<f64>; 3]; // when it first had a unit of each tier, queued ones too
             let mut kinds: Vec<UnitKind> = Vec::new();
             let mut raised: Vec<(BldgKind, f64)> = Vec::new();
+            // (the time its tier rises as its opening plays it, at its first turn: an opening proper gives way to its
+            // level's own play after its first wave, Dec 1)
+            let mut rise = None;
             while w.time < 600.0 {
+                if rise.is_none() && w.ai_turns()[ENEMY as usize] > 0 {
+                    rise = Some(w.tuning(ENEMY).tier_at[0]);
+                }
                 w.res[ENEMY as usize] = [2000, 1000];
                 if w.tick.is_multiple_of(30 * TPS) {
                     make_room(&mut w, ENEMY, 6); // (its army loses some, as in a game)
@@ -1342,7 +1350,7 @@ fn each_level_trains_only_its_own_mix() {
                 "level {diff} {name}: no Shield Wall"
             );
             // (the times its style drew: Easy's mid tier between 10:00 and 13:00, Medium's top tier by its style)
-            let rise = w.tuning(ENEMY).tier_at[0];
+            let rise = rise.unwrap();
             if diff == 0 {
                 assert!(
                     first[1].is_none_or(|t| t >= rise) && first[2].is_none(),
@@ -2071,8 +2079,9 @@ fn the_ai_raises_its_first_tower_at_two_and_a_half_minutes() {
     // against an idle player, on Medium.
     for f in [&HUMANS, &VAEL] {
         let mut w = World::with_setup(5, 1, MapKind::Standard, false, [&HUMANS, f]);
-        // (the openings that keep their level's towers: the Castle watch and the Portal raise theirs sooner, Dec 1)
-        openings(&mut w, "Vanguard", "Motor pool");
+        // (its level's own plan, no opening: the Castle watch and the Portal raise their towers sooner, the motor pool its
+        // Factory and Lab first, Dec 1)
+        assert!(w.set_ai_plans(&[None, Some(DIFF[1].for_people(f.hq))]));
         for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
             (b.hp, b.maxhp) = (1e9, 1e9);
         }

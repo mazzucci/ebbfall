@@ -12,6 +12,10 @@ const RESCOUT_SITES: usize = 3;
 const RESCOUT_TRIP: f64 = 60.0;
 /// A trip is over once its scout is this near (px) the mine it went to look at.
 const RESCOUT_THERE: f64 = 3.0 * TILE;
+/// The sweep (`World::sweep_point`) moves on once a unit of its is this near (px) its current stop, or after this long (s)
+/// of trying to get there (a stop it cannot reach).
+const SWEEP_THERE: f64 = 3.0 * TILE;
+const SWEEP_GIVE_UP: f64 = 240.0;
 
 impl World {
     /// Whether the AI can see a point right now (it plays with fog of war like the player).
@@ -98,12 +102,19 @@ impl World {
         if air_seen {
             ai.seen_air_until = t + 90.0;
         }
-        // Nothing known: once the current sweep point is in view (and still nothing turned up), or after a
-        // minute of trying to get there, move on.
+        // Nothing known: once a unit of its has reached the current sweep point (`SWEEP_THERE`; and still nothing turned
+        // up), or after `SWEEP_GIVE_UP` of trying to get there, move on. (Until Dec 2: once the point was in view, or after a
+        // minute, so a wave on its way was sent on before it got there, and an idle foe's last workers by a far edge,
+        // within sight of a stop but never of the units walking to it, lived past the cap.)
         if self.ai().known.is_empty() {
             let (x, y) = self.sweep_point();
+            let seat = self.seat();
+            let there = self
+                .units
+                .iter()
+                .any(|u| u.team == seat && dist(u.x, u.y, x, y) < SWEEP_THERE);
             let ai = self.ai();
-            if self.ai_sees(x, y) || t - ai.sweep_since > 60.0 {
+            if there || t - ai.sweep_since > SWEEP_GIVE_UP {
                 let ai = self.ai_mut();
                 ai.sweep += 1;
                 ai.sweep_since = t;

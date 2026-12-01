@@ -25,6 +25,44 @@ fn the_ai_finishes_games_on_every_difficulty() {
 }
 
 #[test]
+fn a_wave_that_knows_no_building_sweeps_the_map_to_the_last_hidden_workers() {
+    // The sweep (Dec 2): with nothing of its foe's known, a stop of it is done once a unit of its has got there (or after
+    // four minutes of trying), not once it is in sight from afar or after a minute. An idle seat with no building left
+    // and its four workers by the far edge (where `the_ai_plays_either_seat`'s seed 4 left three alive past 20:00) is
+    // found and beaten.
+    let mut w = World::new(4, 1);
+    w.set_ai_seats([true, false]);
+    let theirs: Vec<Id> = w
+        .bldgs
+        .iter()
+        .filter(|b| b.team == ENEMY)
+        .map(|b| b.id)
+        .collect();
+    for id in theirs {
+        w.damage(id, 1e9, None);
+    }
+    let workers: Vec<Id> = harvesters(&w, ENEMY);
+    for (i, &id) in workers.iter().enumerate() {
+        let u = w.units.iter_mut().find(|u| u.id == id).unwrap();
+        (u.x, u.y) = (
+            (4.5 + (i % 2) as f64) * TILE,
+            (11.5 + (i / 2) as f64) * TILE,
+        );
+        u.task = Task::Idle;
+    }
+    while !w.over && w.time < 1200.0 {
+        w.step();
+        w.events.clear();
+    }
+    assert!(
+        w.over && w.winner == PLAYER as i32,
+        "the hidden workers found by 20:00 (t={:.0}, {} left)",
+        w.time,
+        w.units.iter().filter(|u| u.team == ENEMY).count()
+    );
+}
+
+#[test]
 fn the_ai_plays_either_seat() {
     // On seat 0 against an idle seat 1, it wins the same way (it knows its own base and its foe's from its seat).
     for seed in [1u32, 4] {

@@ -133,8 +133,9 @@ pub struct Diff {
     /// build order ran dry, whatever its time).
     pub natural_first: bool,
     /// Entries of a race's mix (`AiScript::mix`: kind, one per that many line units, from that many seconds) this level
-    /// plays differently, matched by kind (Brutal: the Kingdom's Cannons sooner and more of them). A kind of the
-    /// other race leaves that race's mix as it is.
+    /// plays differently, matched by kind (Brutal: the Kingdom's Cannons sooner and more of them). A kind its race
+    /// trains that its mix lacks is added after it (an opening's: the Guard behind a line of Archers); a kind of the
+    /// other race leaves that race's mix as it is (`World::ai_mix`).
     pub mix_over: &'static [(super::UnitKind, usize, f64)],
     /// The most grid its line takes on a grid side (the Expedition's mercenaries, only part of its army), below the AI's
     /// share `line_grid` (0: that share), on 64x64 (as many more on a bigger map as that share has). Easy keeps the 15
@@ -193,6 +194,28 @@ pub struct Diff {
     /// Its hands (`super::Profile`, data/profile.rs): orders a minute and a second, reaction delay, attention and slips,
     /// the bot league host's numbers for the level. Every order the AI gives is charged against it (ai/hands.rs).
     pub profile: super::Profile,
+    /// It builds at home (Easy, readable for a newcomer): every building within its headquarters' room
+    /// (`World::find_spot`), never out past it where a crowded main sent one (`find_far_spot`), maybe on the foe's way.
+    pub home_only: bool,
+    /// One group (Easy): its wave out goes at one target together, the enemy fighters it sees by the group or else the
+    /// known enemy building nearest the group, never split between several (`World::ai_steer_wave`).
+    pub one_group: bool,
+    /// Its first wave leaves by this time (s) at the latest, with what it has (half its count at least) whatever its
+    /// strength check: the end of its opening's window (NEVER: none).
+    pub first_by: f64,
+    /// Its first wave waits for one of these in its army (its opening's push: siege, machines) until `first_by`.
+    pub first_needs: Option<super::UnitKind>,
+    /// Its main factory's line unit, the one it trains by default and counts its mix against (None: its people's
+    /// `AiScript::basic`). The people's own line unit is then one more mix entry (`mix_over`).
+    pub line: Option<super::UnitKind>,
+    /// It covers its mine before it goes again (Medium): a wave that regroups (it gave up, or pulled back outmatched)
+    /// gathers by its main's mine with the army at home, and the next leaves once most of it stands there
+    /// (`World::covering`).
+    pub cover_mine: bool,
+    /// A stalled milestone (Easy and Medium): with its worker scout gone and nothing of its foe's known, another worker
+    /// goes to look this many seconds after the last left (NEVER: it scouts once). Its waves otherwise searched the map
+    /// round the foe's start, a minute a spot, and never found the base its scout had died on the way to.
+    pub scout_again: f64,
 }
 
 /// A people's own opening at a level (`Diff::people`), matched by its headquarters' kind: each field set replaces the
@@ -374,6 +397,13 @@ pub const DIFF: [Diff; 4] = [
             ..PeopleTune::of(super::BldgKind::Core)
         }],
         profile: super::PROFILES[0],
+        home_only: true,
+        one_group: true,
+        first_by: NEVER,
+        first_needs: None,
+        line: None,
+        cover_mine: false,
+        scout_again: 120.0,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -453,6 +483,13 @@ pub const DIFF: [Diff; 4] = [
             ..PeopleTune::of(super::BldgKind::Conflux)
         }],
         profile: super::PROFILES[1],
+        home_only: false,
+        one_group: false,
+        first_by: NEVER,
+        first_needs: None,
+        line: None,
+        cover_mine: false,
+        scout_again: NEVER,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -549,6 +586,13 @@ pub const DIFF: [Diff; 4] = [
             },
         ],
         profile: super::PROFILES[2],
+        home_only: false,
+        one_group: false,
+        first_by: NEVER,
+        first_needs: None,
+        line: None,
+        cover_mine: false,
+        scout_again: NEVER,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 10%), and
     // building supply far enough ahead (two at a time) that the extra income becomes army, not a bank. Three
@@ -630,5 +674,12 @@ pub const DIFF: [Diff; 4] = [
             ..PeopleTune::of(super::BldgKind::Core)
         }],
         profile: super::PROFILES[3],
+        home_only: false,
+        one_group: false,
+        first_by: NEVER,
+        first_needs: None,
+        line: None,
+        cover_mine: false,
+        scout_again: NEVER,
     },
 ];

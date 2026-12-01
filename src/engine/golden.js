@@ -12,12 +12,12 @@ export const NATIVE_TIDE_HASHES = [2585615260, 370617716, 2265841873];
  *  the scripted opponent plays; teams and size, when not a duel's) and the hashes at CHECKS. */
 // Nov 29: all retired-map fixtures now play Dust Quarter (1291, Standard, 96 tiles).
 export const GOLDEN = [
-  { name: 'dust-easy', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2322280130, 2384037918, 1241947673] },
+  { name: 'dust-easy', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2322280130, 2384037918, 3869499037] },
   { name: 'dust-medium-rotated', seed: 1291, diff: 1, map: 0, side: 1, factions: [0, 0], ai: [0, 1], want: [4169792112, 2462555609, 629888848] },
   { name: 'dust-hard', seed: 1291, diff: 2, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2532853947, 1500319334, 4229087465] },
   { name: 'dust-medium', seed: 1291, diff: 1, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2322280130, 1089320847, 1531515738] },
   { name: 'dust-hard-scripted', seed: 1291, diff: 2, map: 0, side: 1, factions: [0, 0], ai: [0, 1], scripted: true, want: [3706767583, 1565340640, 4218802282] },
-  { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [2463376426, 1681558589, 4211870220] },
+  { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [2463376426, 1681558589, 956375920] },
   { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1210141878, 2795985481, 3418383653] },
   { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [3804293065, 2893132792, 1280610090] },
   { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [163323197, 3785121915, 2084490259] },

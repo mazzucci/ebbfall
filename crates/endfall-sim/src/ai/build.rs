@@ -628,10 +628,10 @@ impl World {
         } else if air_first
             && tech_ready
             && self.ai_count(&my_b, false, s.air) == 0
-            && t > d.tech_at
+            && t > d.tech_at.min(d.air_at - s.air_lead)
         {
-            // (its air factory first, `Diff::air_first`: the Expedition's Factory in its Lab's place, a machine by the
-            // time its Uplink stands)
+            // (its air factory first, `Diff::air_first`: the Expedition's Factory at the sooner of its Lab's time and its
+            // own, not waiting for the Lab, which waits for it: a machine by the time its Uplink stands)
             Some(s.air)
         } else if tech_ready
             // (the Kingdom's after its Market; the Expedition's turbines, cheap and several, hold nothing back)

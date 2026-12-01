@@ -71,8 +71,8 @@ impl World {
     /// Its hunt (`Diff::hunt`; the AI rework, Hard's Kingdom): an enemy expansion it knows of (a headquarters of the
     /// foe's more than `SECOND_PRONG_GAP` from the foe's start, one it has not hunted yet) draws that many of its foot
     /// units at home at once (walking fighters that hit the ground, no siege gun, raider or giant; the nearest it),
-    /// if what it sees of the expansion's defense (`outmatched`'s, within `CONTACT_NEAR` of the expansion) is worth
-    /// less than they are, and no foe is at its own buildings (`intruder`). Its wave out is left to its clock. Out
+    /// if what it knows of the expansion's defense (`defense_near`: the units it sees there, the towers it has seen) is
+    /// worth less than they are, and no foe is at its own buildings (`intruder`). Its wave out is left to its clock. Out
     /// there they hit the workers they see within `HUNT_NEAR` of it first, then its buildings there; the hunt is over
     /// (they go home and rejoin the army) when nothing of the enemy's it knows of is left there, all of them fell,
     /// they are outmatched (`outmatched`), or after `HUNT_FOR` seconds. Returns the rest of the army.
@@ -238,27 +238,28 @@ impl World {
         army.into_iter().filter(|a| !hunters.contains(a)).collect()
     }
 
-    /// The worth of what it sees of the enemy's defense within `CONTACT_NEAR` of (x, y): armed units (workers left
-    /// out) and working armed buildings (`outmatched`'s measure).
+    /// The worth of the enemy's defense it knows of within `CONTACT_NEAR` of (x, y): the armed units it sees there
+    /// (workers left out) and the finished armed buildings it has seen there and not seen gone (a tower stays where it
+    /// stood: its scout's look at an expansion counts once it has flown on).
     fn defense_near(&self, x: f64, y: f64) -> f64 {
         let near = |px: f64, py: f64| dist(px, py, x, y) < CONTACT_NEAR;
-        self.units
+        let units: f64 = self
+            .units
             .iter()
             .filter(|u| self.hostile(u.team) && !u.kind.def().worker && u.kind.def().armed())
             .filter(|u| self.ai_sees_unit(u) && near(u.x, u.y))
             .map(|u| army_worth(u.kind))
-            .sum::<f64>()
-            + self
-                .bldgs
-                .iter()
-                .filter(|b| {
-                    self.hostile(b.team)
-                        && b.done
-                        && b.kind.def().weapon.is_some()
-                        && self.ai_sees(b.x, b.y)
-                        && near(b.x, b.y)
-                })
-                .map(|b| b.kind.def().cost[0] as f64)
-                .sum::<f64>()
+            .sum();
+        let towers: f64 = self
+            .ai()
+            .known
+            .iter()
+            .filter_map(|k| self.bldg(k.0))
+            .filter(|b| {
+                self.hostile(b.team) && b.done && b.kind.def().weapon.is_some() && near(b.x, b.y)
+            })
+            .map(|b| b.kind.def().cost[0] as f64)
+            .sum();
+        units + towers
     }
 }

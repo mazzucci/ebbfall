@@ -10,6 +10,8 @@ const SIEGE_MEMORY: f64 = 300.0;
 /// start), and the longest a trip to one lasts (s) before it gives up on it.
 const RESCOUT_SITES: usize = 3;
 const RESCOUT_TRIP: f64 = 60.0;
+/// A trip is over once its scout is this near (px) the mine it went to look at.
+const RESCOUT_THERE: f64 = 3.0 * TILE;
 
 impl World {
     /// Whether the AI can see a point right now (it plays with fog of war like the player).
@@ -197,8 +199,8 @@ impl World {
     /// Its scout's rounds of the foe's likely expansions (`Diff::rescout`; the AI rework, Hard's Kingdom): every that many
     /// seconds its scout unit (`AiScript::scout`, the Balloon), when it has one not out looking at the foe's army
     /// (`Diff::look_for`), flies to the next of the likely expansions (`rescout_sites`), in turn; the trip ends once it
-    /// sees the spot (what it saw there is known as any building it sees: `update_knowledge`) or after `RESCOUT_TRIP`
-    /// seconds, and it flies back to its rally (`rally`). A spot it sees an expansion at drops out of its rounds
+    /// stands over the mine (`RESCOUT_THERE`; what it saw there is known as any building it sees: `update_knowledge`)
+    /// or after `RESCOUT_TRIP` seconds, and it flies back to its rally (`rally`). A spot it sees an expansion at drops out of its rounds
     /// (`rescout_sites`): its waves and its hunt (`tend_hunt`) know of it.
     pub(crate) fn tend_rescout(&mut self, rally: Pt) {
         let d = self.level();
@@ -213,7 +215,11 @@ impl World {
         if let Some((id, x, y, since)) = self.ai().rescouting {
             let alive = self.unit(id).is_some();
             let looking = self.ai().looking.is_some_and(|l| l.0 == id);
-            if alive && !looking && !self.ai_sees(x, y) && t - since <= RESCOUT_TRIP {
+            // (over the mine itself: its sight then takes in every site round it, 6 to 12 tiles out)
+            let there = self
+                .unit(id)
+                .is_some_and(|u| dist(u.x, u.y, x, y) < RESCOUT_THERE || u.task == Task::Idle);
+            if alive && !looking && !there && t - since <= RESCOUT_TRIP {
                 return;
             }
             self.ai_mut().rescouting = None;

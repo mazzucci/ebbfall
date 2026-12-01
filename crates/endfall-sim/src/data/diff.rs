@@ -169,9 +169,10 @@ pub struct Diff {
     /// `later_min`, claude/PLAN_VOCAB.md): its later waves gather instead of trickling out, and neither its crushing
     /// shortcut nor a stalled game's push sends fewer, unless it is at its cap.
     pub later_min: usize,
-    /// Its air factory before its tech building (`AiScript::air`, the Expedition's Factory, before its Lab): from
-    /// `tech_at` its air factory is the build order's tech step, its tech building after it is placed, so a machine
-    /// stands by when its Uplink does (none: its tech building first, its air factory once that stands).
+    /// Its air factory before its tech building (`AiScript::air`, the Expedition's Factory, before its Lab): from the
+    /// sooner of `tech_at` and its air time (`air_at`, less its script's `air_lead`) its air factory is the build
+    /// order's tech step, not waiting for its tech building, which waits for it to be placed: a machine stands by when
+    /// its Uplink does (false: its tech building first, its air factory once that stands).
     pub air_first: bool,
     /// Its scout's rounds of the foe's likely expansions (`World::tend_rescout`, Hard and up's Kingdom): every this many
     /// seconds its scout unit (the Balloon) looks at the next of the free mines nearest the foe's start (NEVER: it

@@ -126,9 +126,9 @@ pub(super) const LANCER: UnitDef = UnitDef {
     }),
     ..UNIT
 };
-/// The Cannon: back-line siege. Deployed (`Deploy`), it outranges everything on the ground and splashes hard, but
-/// cannot hit what comes within its blind ring, nor flyers, and its reach is past its own sight: it fires on what its
-/// side sees. Packed up it has no weapon.
+/// The Cannon: back-line siege. Deployed (`Deploy`), it outranges everything on the ground but the Rover and splashes
+/// hard, but cannot hit what comes within its blind ring, nor flyers, and its reach is past its own sight: it fires on
+/// what its side sees. Packed up it has no weapon.
 pub(super) const SIEGE_TANK: UnitDef = UnitDef {
     key: "siegeTank",
     name: "Cannon",

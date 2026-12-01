@@ -115,6 +115,15 @@ test('How to play: its figures are the data\'s (the Market\'s rate, the caps, th
   assert.ok(html.includes(`Data center: ${C.RADIO.areas.conflux} tiles`) && html.includes('Uplink: the whole map'), 'the signal diagram');
 });
 
+test('the Kingdom page claims no reach for its siege the data does not back (the Rover outranges the Cannon)', { skip }, () => {
+  const html = page('/docs/kingdom/');
+  const trained = (f) => [...new Set([f.hq, ...f.buildBasic, ...f.buildAdvanced])].flatMap(b => C.BUILDINGS[b].trains || []);
+  const reach = (f, siege) => Math.max(0, ...trained(f).map(k => C.UNITS[k]).filter(u => !u.air && u.weapon && (!siege || u.weapon.siege)).map(u => u.weapon.range));
+  const ours = reach(C.FACTIONS.humans, true), theirs = reach(C.FACTIONS.vael, false);
+  assert.ok(ours > 0 && theirs > 0, `ranges read: ${ours}, ${theirs}`);
+  if (theirs >= ours) assert.doesNotMatch(html, /siege outranges (anything|everything)/, `the Expedition reaches ${theirs} tiles on the ground, the Kingdom's siege ${ours}`);
+});
+
 test('every figure token names a figure, every diagram and screenshot exists (an unknown one fails the build)', { skip }, () => {
   assert.throws(() => P.fill('{{n nope}}', {}), /no figure/);
   assert.throws(() => P.fill('{{nope}}', {}), /unknown token/);

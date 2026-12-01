@@ -246,8 +246,8 @@ pub struct HandStats {
     pub done: u32,
     pub refused: u32,
     pub forgotten: u32,
-    /// The tick of its first order at an enemy (an attack, or a move or attack-move within 24 tiles of an enemy
-    /// building it knows): the earliest hostile order (0: none yet).
+    /// The tick its first order at the enemy was charged (`World::hostile_order`: its army sent away from its start at
+    /// an enemy or at an enemy building it knows): the earliest hostile order (0: none yet).
     pub first_hostile: u32,
     /// The most actions charged in any rolling minute and in any second so far.
     pub most_minute: u32,
@@ -698,7 +698,15 @@ impl World {
         let e = self.seat();
         let tick = self.tick;
         let p = self.tuning(e).profile;
-        let foe_known: Vec<(f64, f64)> = self.ai().known.iter().map(|k| (k.1, k.2)).collect();
+        // (what it knows of the enemy, and the foe's start: `hostile_order`)
+        let (fx, fy) = self.foe_base();
+        let foe_known: Vec<(f64, f64)> = self
+            .ai()
+            .known
+            .iter()
+            .map(|k| (k.1, k.2))
+            .chain([(fx * TILE, fy * TILE)])
+            .collect();
         // (forget what waited too long or lost every unit or building it named)
         let gone = |w: &World, o: &Order| match *o {
             Order::Queue(b, _)
@@ -765,7 +773,7 @@ impl World {
                 blocked |= !attended;
             }
             let Some((i, area)) = pick else { break };
-            let hostile = self.hostile_order(&self.ai().hands.backlog[i].order, &foe_known);
+            let hostile = self.hostile_order(&self.ai().hands.backlog[i], &foe_known);
             let hands = &mut self.ai_mut().hands;
             let mut q = hands.backlog.remove(i);
             hands.acts.push(tick);
@@ -793,18 +801,29 @@ impl World {
         }
     }
 
-    /// Whether an order is at an enemy (`HandStats::first_hostile`): an attack on an enemy, or a march within 24 tiles
-    /// of an enemy building the AI knows.
-    fn hostile_order(&self, o: &Order, known: &[(f64, f64)]) -> bool {
-        match o {
-            Order::Attack(..) => true,
-            Order::Move(v) | Order::AttackMove(v, _) => v.first().is_some_and(|s| {
-                known
-                    .iter()
-                    .any(|&(x, y)| dist(x, y, s.1, s.2) < 24.0 * TILE)
-            }),
-            _ => false,
+    /// Whether an order goes at the enemy (`HandStats::first_hostile`): its army (a fight's or a wave's order, no scout's
+    /// and no worker's) sent more than `AWAY` tiles from its start, at an enemy or to within that of an enemy building it
+    /// knows or the foe's start. Defending its own base is not one.
+    fn hostile_order(&self, p: &Planned, known: &[(f64, f64)]) -> bool {
+        const AWAY: f64 = 24.0 * TILE;
+        let (bx, by) = self.map.bases[self.seat() as usize];
+        let home = ((bx as f64 + 2.0) * TILE, (by as f64 + 2.0) * TILE);
+        let army = p.order.units().iter().any(|&u| {
+            self.unit(u)
+                .is_some_and(|u| !u.kind.def().worker && u.kind.def().armed())
+        });
+        if !matches!(p.why, Why::Fight | Why::Army) || !army {
+            return false;
         }
+        let at = match &p.order {
+            Order::Attack(_, t, at) => self.geo(*t).map_or(*at, |g| g.center()),
+            Order::Move(v) | Order::AttackMove(v, _) => match v.first() {
+                Some(s) if known.iter().any(|&(x, y)| dist(x, y, s.1, s.2) < AWAY) => (s.1, s.2),
+                _ => return false,
+            },
+            _ => return false,
+        };
+        dist(at.0, at.1, home.0, home.1) > AWAY
     }
 
     /// The attention area an order touches (the host's `attentionMap`): where it sends its units, its target, the mine,

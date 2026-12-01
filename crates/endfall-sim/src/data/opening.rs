@@ -112,7 +112,7 @@ pub static OPENINGS: &[Opening] = &[
         levels: &[1],
         style: Style::Timing,
         tune: |d| Diff {
-            first: 300.0,
+            first: 360.0,
             first_by: 480.0,
             wave: 10,
             expand_shift: d.expand_shift + 90.0,
@@ -149,14 +149,13 @@ pub static OPENINGS: &[Opening] = &[
         levels: &[1],
         style: Style::Boom,
         tune: |d| Diff {
-            air_first: true,
-            air_at: 180.0,
-            tech_at: 150.0,
+            air_at: 210.0,
+            tech_at: 120.0,
             mix_over: &[(UnitKind::Scythe, 1, 0.0)],
             first: 330.0,
-            first_by: 480.0,
-            first_needs: Some(UnitKind::Scythe),
-            wave: 9,
+            first_by: 450.0,
+            first_needs: Some(UnitKind::Shrike),
+            wave: 7,
             ..d
         },
         until_first: true,

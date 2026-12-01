@@ -580,8 +580,9 @@ impl World {
         // Uplink, first of all) until it
         // has caught up (Hard's Kingdom, its army beaten at home, spent its income on a fifth Barracks, a Workshop, the
         // Stables and a tower, and stood six minutes with no army while Medium's waves came).
-        let behind =
-            d.army_first && t >= d.stall_from && self.own_army_worth(e) < self.ai().army_seen.0;
+        let behind = d.army_first
+            && (t >= d.stall_from || (d.cover_mine && self.ai().last_wave >= 0.0))
+            && self.own_army_worth(e) < self.ai().army_seen.0;
         // Its towers by the clock (its plan's times, else `Diff::towers`), sites counted.
         let tower_times = self.tower_times(e);
         let towers_wanted = (tower_times.iter().filter(|&&a| t > a).count()

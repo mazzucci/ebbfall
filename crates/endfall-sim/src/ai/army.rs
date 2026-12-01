@@ -891,15 +891,17 @@ impl World {
             None
         };
         let ai = self.ai_mut();
-        // (an opening that lasts until its first wave: its level's own play from now, `Opening::until_first`)
-        if let Some(after) = ai.after.take() {
-            ai.tuned = Some(after);
-        }
         ai.ready_since = None;
         ai.cover = None;
         ai.staging = stage.map(|(x, y)| (x, y, t));
         ai.last_wave = t;
         ai.wave = (ai.wave + d.wave_grow).min(d.wave_max);
+        // (an opening that lasts until its first wave: its level's own play from now, `Opening::until_first`, its next
+        // wave its level's second, not its opening's push grown: Dec 2, a Vanguard of ten waited for sixteen for minutes)
+        if let Some(after) = ai.after.take() {
+            ai.wave = (after.wave + after.wave_grow).min(after.wave_max);
+            ai.tuned = Some(after);
+        }
         ai.attacking = true;
         ai.wave_size = army.len();
         ai.push = ai.stall;

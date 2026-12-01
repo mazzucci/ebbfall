@@ -446,11 +446,11 @@ pub const DIFF: [Diff; 4] = [
         all_in_after: 300.0, // (since the arc: with caps of 100 and more the cap rarely sends it all in, and a margin-bound wave could wait for ever)
         stall_from: 900.0,
         push_all: false,
-        army_first: false,
+        army_first: true,
         stall_window: 300.0,
         stage: 12.0,
         stage_wait: 30.0,
-        passive_expand: 180.0,
+        passive_expand: 600.0,
         max_bases: 4,
         reserve: 0.25,
         retreat_below: 1.0,

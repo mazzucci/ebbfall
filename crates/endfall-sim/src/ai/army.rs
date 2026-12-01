@@ -1433,11 +1433,12 @@ impl World {
         army.into_iter().filter(|a| !guards.contains(a)).collect()
     }
 
-    /// The enemy unit the seat taking its turn sees nearest (x, y), any kind, workers too (ties to the lower id).
+    /// The enemy unit the seat taking its turn sees nearest (x, y) that is no fighter (a worker, a scout: its fighters
+    /// its waves meet on their attack-moves), ties to the lower id.
     fn nearest_seen_enemy(&self, x: f64, y: f64) -> Option<Id> {
         self.units
             .iter()
-            .filter(|u| self.hostile(u.team) && self.ai_sees_unit(u))
+            .filter(|u| self.hostile(u.team) && !u.kind.def().threat() && self.ai_sees_unit(u))
             .min_by(|p, q| {
                 dist(p.x, p.y, x, y)
                     .total_cmp(&dist(q.x, q.y, x, y))
@@ -1448,8 +1449,7 @@ impl World {
 
     /// One group (`Diff::one_group`, Easy): the wave's idle units go at one target together, never split: an enemy
     /// fighter it sees within `CONTACT_NEAR` of one of them (the defenders it meets, the nearest to the group's middle),
-    /// else the known enemy building nearest that middle, else whatever of the enemy's it sees (its last workers), else
-    /// its goal (the sweep).
+    /// else the known enemy building nearest that middle, else the enemy's workers it sees, else its goal (the sweep).
     fn steer_one_group(&mut self, alive: &[Id], (gx, gy): (f64, f64)) {
         let idle: Vec<Id> = alive
             .iter()
@@ -1483,7 +1483,7 @@ impl World {
             .filter(|k| self.bldg(k.0).is_some())
             .map(|k| (k.1, k.2, k.0))
             .min_by(|p, q| nearest(*p, *q));
-        // (no building of the foe's known: whatever of the enemy's it sees, its last workers too, so it finishes)
+        // (no building of the foe's known: the enemy's workers it sees too, so it finishes)
         let defender = defender.or_else(|| {
             building
                 .is_none()
@@ -1664,8 +1664,8 @@ impl World {
                     Some(&(_, bx, by)) => {
                         self.ai_amove(Why::Fight, a, bx, by);
                     }
-                    // Nothing known left: whatever of the enemy's it sees (its last workers: Dec 1, a few hid by
-                    // their mine past the cap), else sweep the enemy's start, then the shard fields around it.
+                    // Nothing known left: the workers of the enemy's it sees (Dec 1: a few hid by their mine past the
+                    // cap), else sweep the enemy's start, then the shard fields around it.
                     None => match self.nearest_seen_enemy(ux, uy) {
                         Some(o) => self.ai_engage(Why::Fight, a, o),
                         None => {

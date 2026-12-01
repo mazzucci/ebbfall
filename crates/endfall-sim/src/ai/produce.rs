@@ -287,8 +287,9 @@ impl World {
             // (the guided first game: its army no bigger than `GUIDED_ARMY`, then `GUIDED_ARMY_AFTER`)
             // (and nothing past its level's most fighters, `Diff::army_max`: its gold banks; a worker or its scout still)
             let full = self.army_full(e) && !u.def().worker && u.def().armed();
-            // (its hands' queue, `Profile::queue`: Easy one at a time; never in the guided first game, tuned with two)
-            let depth = if self.guided {
+            // (its hands' queue, `Profile::queue`: Easy one at a time through its opening, to 12:00 (`Diff::clumsy_until`);
+            // never in the guided first game, tuned with two)
+            let depth = if self.guided || t >= self.level().clumsy_until {
                 2
             } else {
                 self.level().profile.queue

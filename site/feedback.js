@@ -3,25 +3,29 @@
 // contact@ebbfall.com through Cloudflare Email Sending (the `send_email` binding FEEDBACK_EMAIL, wrangler.toml: it may
 // mail that one address only). The email is the only record: nothing of a message is stored, only counters.
 //
-// What a request must pass, cheapest first, so that junk never wakes the counter or the mail: a POST from the site's own
-// pages (Origin, JSON: a form on another site can send neither without the browser asking first), at most MAX_BODY bytes,
-// a filled honeypot answered as a success and dropped, the page open MIN_MS at least (the client's own count since the
-// page loaded: a speed bump for a script that posts at once, not a proof; the counters below are the guard), every field
-// checked (the text 1 to MAX_TEXT characters, a kind of KINDS, an optional email, the page's details each short and of
-// their shape); then the Workers Rate Limiting binding FEEDBACK_LIMIT (PER_MINUTE a minute per address, no storage),
-// then one Durable Object, FeedbackBudget, for what a minute's binding cannot count (Rate Limiting periods are 10 or 60
-// seconds): PER_HOUR an hour per address, and PER_DAY a UTC day from everyone, so a flood costs at most PER_DAY emails a
-// day. It holds counters only: an address as a short hash of its key (an IPv4 address, an IPv6 /64), with the times of
-// its sends of the last hour, and the day's count; nothing older than an hour per address. Pure but for the binding
-// calls: test/site-feedback.test.js runs it with them faked.
-import { addressKey } from '../relay/limits.js';
+// What a request must pass, cheapest first, so junk costs little to drop. A POST from the site's own pages must
+// carry their Origin and a JSON content type (a browser asks before sending cross-origin JSON). Before reading the
+// body, FEEDBACK_LIMIT counts 2 attempts a minute per address (IPv4 or IPv6 /64) and FEEDBACK_WIDE_LIMIT counts
+// 8 per IPv6 /48, so switching /64s on one network cannot buy a fresh quota each time.
+// Read at most MAX_BODY bytes before parsing JSON. A filled honeypot is answered as a success and dropped. The page
+// must have been open for MIN_MS (the client's own count since it loaded, a speed bump for scripts that post at once).
+// Check the raw text length against MAX_TEXT before spending time cleaning it, then require some text to remain.
+// Check the kind against KINDS and the optional email as a reply address. Keep only short page details of their shape.
+//
+// Only then ask one Durable Object, FeedbackBudget, for what a minute's binding cannot count (Rate Limiting periods
+// are 10 or 60 seconds). It allows 3 sends per address and 12 per IPv6 /48 in the last hour.
+// Each send counts once toward PER_DAY for everyone in a UTC day, so even a flood across networks costs at most that
+// many emails. One record holds the day's count and the last hour's send times under short hashes of the address and
+// /48 keys. Pure but for the binding calls, which test/site-feedback.test.js fakes.
+import { addressKey, wideKey } from '../relay/limits.js';
+import { readCapped } from './body.js';
 
 export const FEEDBACK_PATH = '/api/feedback';
 /** Where it goes, and from whom (an address of ebbfall.com, the domain onboarded to Email Sending). */
 export const TO = 'contact@ebbfall.com';
 export const FROM = { email: 'feedback@ebbfall.com', name: 'Ebbfall feedback' };
 export const KINDS = ['Bug', 'Idea', 'Other'];
-/** The longest message (the form's maxlength, in UTF-16 code units, a line break one). */
+/** The form's maxlength in UTF-16 code units, checked on the submitted text before normalizing line breaks. */
 export const MAX_TEXT = 2000;
 /** The largest request body: the text at four bytes a character in JSON's escapes would not fit, but the text as typed
  *  (a few bytes a character at most, line breaks two) and the details do. */
@@ -33,6 +37,7 @@ export const PER_MINUTE = 2, PER_HOUR = 3, PER_DAY = 200;
 /** The words of the message the subject repeats. */
 export const SUBJECT_WORDS = 8;
 
+export const WIDE_PER_MINUTE = 4 * PER_MINUTE, WIDE_PER_HOUR = 4 * PER_HOUR;
 const HOUR = 3600 * 1000;
 /** Characters that never reach the email: C0 and C1 controls (but a line break and a tab in the message), the line and
  *  paragraph separators, and bidirectional overrides (text that reads differently from what it is). */
@@ -41,7 +46,7 @@ const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u2
 export const oneLine = (s) => String(s).replace(CONTROLS, ' ').replace(/[\t\n\r]/g, ' ').replace(/\s+/g, ' ').trim();
 /** The message as it goes in the body: line breaks as \n, no other control, no trailing spaces, at most two blank lines
  *  in a row, trimmed. */
-export const cleanText = (s) => String(s).replace(/\r\n?/g, '\n').replace(CONTROLS, '').replace(/[ \t]+$/gm, '').replace(/\n{4,}/g, '\n\n\n').trim();
+export const cleanText = (s) => String(s).replace(/\r\n?/g, '\n').replace(CONTROLS, '').split('\n').map(line => line.trimEnd()).join('\n').replace(/\n{4,}/g, '\n\n\n').trim();
 
 /** A reply address: one plain mailbox (no name, no spaces, no quotes or brackets, no second address), at most 254
  *  characters, a domain with a dot. Nothing in it can end a header. */
@@ -68,9 +73,9 @@ export function check(body) {
   if (typeof body.website === 'string' && body.website !== '') return { honeypot: true };
   if (typeof body.elapsed !== 'number' || !Number.isFinite(body.elapsed) || body.elapsed < MIN_MS) return { error: 'too fast', status: 400 };
   if (typeof body.text !== 'string') return { error: 'no message', status: 400 };
+  if (body.text.length > MAX_TEXT) return { error: 'too long', status: 413 };
   const text = cleanText(body.text);
   if (!text) return { error: 'no message', status: 400 };
-  if (body.text.replace(/\r\n/g, '\n').length > MAX_TEXT || text.length > MAX_TEXT) return { error: 'too long', status: 413 };
   if (!KINDS.includes(body.kind)) return { error: 'bad kind', status: 400 };
   const email = body.email === undefined || body.email === null ? '' : body.email;
   if (typeof email !== 'string') return { error: 'bad email', status: 400 };
@@ -115,8 +120,8 @@ export function message({ text, kind, email, details }, now = new Date()) {
 
 /** A short hash of an address's key (relay/limits.js addressKey: an IPv4 address, an IPv6 /64), the only form in which
  *  the counter sees it. */
-export async function addressHash(ip) {
-  const key = addressKey(ip) || 'unknown';
+export const addressHash = ip => hashKey(addressKey(ip) || 'unknown');
+async function hashKey(key) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`ebbfall-feedback:${key}`));
   return [...new Uint8Array(d).slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
@@ -127,17 +132,18 @@ export async function addressHash(ip) {
  * hour) or 'day' (everyone's PER_DAY this UTC day); the state with the send counted when ok, and every time older than an
  * hour forgotten either way.
  */
-export function take(state, key, now) {
+export function take(state, key, now, wide = '') {
   const day = new Date(now).toISOString().slice(0, 10);
   const s = state && state.day === day ? { day, count: state.count | 0, hits: {} } : { day, count: 0, hits: {} };
   for (const [k, ts] of Object.entries(state?.hits || {})) {
     const kept = (Array.isArray(ts) ? ts : []).filter(t => typeof t === 'number' && t > now - HOUR && t <= now);
     if (kept.length) s.hits[k] = kept;
   }
-  if ((s.hits[key] || []).length >= PER_HOUR) return { ok: false, why: 'hour', state: s };
+  if ((s.hits[key] || []).length >= PER_HOUR || (wide && (s.hits[wide] || []).length >= WIDE_PER_HOUR)) return { ok: false, why: 'hour', state: s };
   if (s.count >= PER_DAY) return { ok: false, why: 'day', state: s };
   s.count++;
   s.hits[key] = [...(s.hits[key] || []), now];
+  if (wide) s.hits[wide] = [...(s.hits[wide] || []), now];
   return { ok: true, state: s };
 }
 
@@ -148,34 +154,16 @@ export class FeedbackBudget {
   constructor(state) { this.storage = state.storage; }
   async fetch(req) {
     const key = req.headers.get('X-Key') || '';
-    if (req.method !== 'POST' || !/^[0-9a-f]{16}$/.test(key)) return Response.json({ ok: false, why: 'bad' }, { status: 400 });
-    const r = take(await this.storage.get('state'), key, Date.now());
+    const wide = req.headers.get('X-Wide-Key') || '';
+    const hash = /^[0-9a-f]{16}$/;
+    if (req.method !== 'POST' || !hash.test(key) || (wide && !hash.test(wide))) return Response.json({ ok: false, why: 'bad' }, { status: 400 });
+    const r = take(await this.storage.get('state'), key, Date.now(), wide);
     await this.storage.put('state', r.state);
     return Response.json(r.ok ? { ok: true } : { ok: false, why: r.why });
   }
 }
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
-
-/** The body, at most MAX_BODY bytes (null past that, whatever Content-Length says). */
-async function readCapped(req) {
-  const len = Number(req.headers.get('Content-Length'));
-  if (Number.isFinite(len) && len > MAX_BODY) return null;
-  if (!req.body) return '';
-  const reader = req.body.getReader(), chunks = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BODY) { reader.cancel().catch(() => {}); return null; }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(size);
-  let at = 0;
-  for (const c of chunks) { all.set(c, at); at += c.byteLength; }
-  return new TextDecoder('utf-8', { fatal: true }).decode(all);
-}
 
 /** The binding's verdict for `key`: false only when it says no (none bound, or an error: yes; the budget still counts). */
 async function withinMinute(binding, key) {
@@ -185,10 +173,10 @@ async function withinMinute(binding, key) {
 
 /** The budget's verdict: { ok } or { ok: false, why }; null when it cannot be asked (then nothing is sent: it fails
  *  closed, the form offers the email address instead). */
-async function askBudget(env, key) {
+async function askBudget(env, key, wide) {
   try {
     const ns = env.FEEDBACK_BUDGET;
-    const res = await ns.get(ns.idFromName('budget')).fetch(new Request('https://budget/take', { method: 'POST', headers: { 'X-Key': key } }));
+    const res = await ns.get(ns.idFromName('budget')).fetch(new Request('https://budget/take', { method: 'POST', headers: { 'X-Key': key, 'X-Wide-Key': wide } }));
     const r = await res.json();
     return typeof r?.ok === 'boolean' ? r : null;
   } catch { return null; }
@@ -203,8 +191,12 @@ export async function feedback(req, env = {}, url = new URL(req.url)) {
   if (req.method !== 'POST') return new Response(JSON.stringify({ ok: false, error: 'method' }), { status: 405, headers: { Allow: 'POST', 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
   if (req.headers.get('Origin') !== url.origin) return json(403, { ok: false, error: 'origin' });
   if (!/^application\/json\s*(;|$)/i.test(req.headers.get('Content-Type') || '')) return json(415, { ok: false, error: 'type' });
+  const key = addressKey(req.headers.get('CF-Connecting-IP')) || 'unknown', wide = wideKey(key);
+  if (!await withinMinute(env.FEEDBACK_LIMIT, key) || (wide && !await withinMinute(env.FEEDBACK_WIDE_LIMIT, wide))) {
+    return json(429, { ok: false, error: 'limit' });
+  }
   let raw;
-  try { raw = await readCapped(req); } catch { return json(400, { ok: false, error: 'bad request' }); }
+  try { raw = await readCapped(req, MAX_BODY); } catch { return json(400, { ok: false, error: 'bad request' }); }
   if (raw === null) return json(413, { ok: false, error: 'too large' });
   let body;
   try { body = JSON.parse(raw); } catch { return json(400, { ok: false, error: 'bad request' }); }
@@ -212,9 +204,7 @@ export async function feedback(req, env = {}, url = new URL(req.url)) {
   if (c.honeypot) return json(200, { ok: true });
   if (c.error) return json(c.status, { ok: false, error: c.error });
   if (!env.FEEDBACK_EMAIL || !env.FEEDBACK_BUDGET) return json(503, { ok: false, error: 'unavailable' });
-  const ip = req.headers.get('CF-Connecting-IP') || '';
-  if (!(await withinMinute(env.FEEDBACK_LIMIT, addressKey(ip) || 'unknown'))) return json(429, { ok: false, error: 'limit' });
-  const budget = await askBudget(env, await addressHash(ip));
+  const budget = await askBudget(env, await hashKey(key), wide ? await hashKey(wide) : '');
   if (!budget) return json(503, { ok: false, error: 'unavailable' });
   if (!budget.ok) return json(429, { ok: false, error: budget.why === 'day' ? 'busy' : 'limit' });
   try {

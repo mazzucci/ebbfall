@@ -81,6 +81,7 @@ export const CSP_HEADER = 'Content-Security-Policy';
  * never a camera, a microphone, the location, the motion sensors, payment, USB or screen capture.
  */
 export const SECURITY = {
+  'Strict-Transport-Security': 'max-age=31536000',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'accelerometer=(), autoplay=(self), camera=(), clipboard-write=(self), display-capture=(), fullscreen=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()', // (sharing, the Web Share API, is the page's own by default: naming `web-share` only made Chromium log "Unrecognized feature" on every page)

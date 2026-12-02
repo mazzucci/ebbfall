@@ -9,13 +9,16 @@
 // The Worker's front door (the codes, the limits, which object a request goes to) is relay/edge.js; this file is the
 // entry module, which may export only handlers and classes.
 import { Room, TURN_MS, MAX_SEATS, QUIET_SAY, QUIET_CLOSE } from './room.js';
+import { Usage } from './usage.js';
 import { BenchStore } from './bench.js';
-import { Limits, addressKey, messageBucket, MSG_CLOSE, LEASE_MS, BEAT_MS, LEASE_SLACK, MSG_REPORT, ROOM_HEADER, HOLD_HEADER, MSGS_HEADER, CLAIM_HEADER, END_HEADER } from './limits.js';
+import { Limits, addressKey, messageBucket, MSG_CLOSE, LEASE_MS, BEAT_MS, LEASE_SLACK, MSG_REPORT } from './limits.js';
 import { relay, CLOUDFLARE, send, ROOM_IDLE_MS } from './edge.js';
 
 export default relay();
 
 const HELLO_MS = 10000; // a connection that has not said hello by then is closed
+const MAX_PENDING = 16;
+const utf8 = new TextEncoder();
 const MAX_MSG = 64 * 1024;
 const SAVE_MS = 1000; // storage writes of a room's record at most this often (the last change is always written)
 const random = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -67,7 +70,7 @@ export class RoomObject {
     this.lastUsed = 0; this.counted = true; this.phase = null; // (the phase the record was last brought up to date for)
     this.saved = ''; this.savedAt = 0; this.saveTimer = null; // (the record last written, when; a write waiting)
     this.alarmAt = null; this.awake = false; this.waking = null;
-    this.code = null; this.heldUntil = 0; this.claim = ''; this.msgs = 0; // (the spend ceiling: `tell`)
+    this.code = null; this.heldUntil = 0; this.claim = ''; this.opener = ''; this.usage = null; this.nextBeat = 0; this.msgs = 0; // (the spend ceiling: `tell`)
   }
 
   /** No timer pending: the runtime may hibernate this object (the tests' fake runtime asserts it before it does). */
@@ -86,9 +89,12 @@ export class RoomObject {
       const inUse = this.room ? this.conns.size || now - this.lastUsed < ROOM_IDLE_MS : recent;
       if (inUse) return new Response('Taken', { status: 409 });
       this.open(code);
-      this.claim = q.get('lease') || ''; this.heldUntil = 0; this.tell(LEASE_MS); // (its slot: the lease its opening reserved, now its code's)
+      this.claim = q.get('lease') || ''; this.opener = addressKey(req.headers.get('CF-Connecting-IP'));
+      this.usage = null; this.heldUntil = 0; this.tell(LEASE_MS); // (its slot: the lease its opening reserved, now its code's)
     } else if (!this.room && recent && !saved.started) this.open(code, saved.lobby); // (an evicted lobby: back, its seats held)
     if (!this.room) return new Response('No room', { status: 404 }); // (the Worker says so, and counts the miss)
+    // Count the runtime's adopted sockets too, so waking a room does not reset its handshake limit.
+    if ([...this.conns].filter(c => !c.att.seated).length >= MAX_PENDING) return new Response('Too many pending joins', { status: 429 });
     const [client, ws] = this.platform.pair();
     this.accept(ws, addressKey(req.headers.get('CF-Connecting-IP') || ''));
     return this.platform.respond(client);
@@ -117,6 +123,7 @@ export class RoomObject {
     const [rec, alarm] = await Promise.all([this.storage?.get('room'), this.storage?.getAlarm?.()]);
     const now = Date.now(), sockets = this.state?.getWebSockets?.() || [];
     this.alarmAt = alarm ?? null; this.lastUsed = Math.max(this.lastUsed, Number(rec?.used) || 0);
+    this.claim = rec?.lease || ''; this.opener = rec?.opener || '';
     if (typeof rec?.code === 'string') this.code = rec.code; // (also a game's, gone: its slot given back when the record goes)
     if (rec && !rec.started && (sockets.length || now - rec.used < ROOM_IDLE_MS)) this.open(rec.code, rec.lobby);
     else if (rec?.over) {
@@ -124,6 +131,7 @@ export class RoomObject {
       try { if (r.restoreOver(rec.over, now)) { this.room = r; this.phase = 'over'; } } catch { /* a bad record: no room */ }
     }
     if (this.room) {
+      this.opener ||= this.room.bySpot(0)?.from || ''; // Best available key in lobbies kept before leases recorded the opener.
       this.counted = rec.counted ?? true;
       this.saved = JSON.stringify({ started: rec.started, counted: rec.counted, lobby: rec.lobby, over: rec.over });
       this.room.active = Number(rec.active) || Number(rec.used) || now;
@@ -191,7 +199,7 @@ export class RoomObject {
     const rec = this.record();
     if (rec === this.saved) return;
     this.saved = rec; this.savedAt = Date.now();
-    this.storage?.put('room', { code: room.code, used: Date.now(), active: room.active, ...JSON.parse(rec) }).catch(() => { this.saved = ''; }); // (failed: written again with the next change)
+    this.storage?.put('room', { code: room.code, lease: this.claim, opener: this.opener, used: Date.now(), active: room.active, ...JSON.parse(rec) }).catch(() => { this.saved = ''; }); // (failed: written again with the next change)
     // (a record always has its alarm, so none outlives its room: also when the object is reset with people in it, and
     // `gone` never runs)
     this.schedule(true);
@@ -213,8 +221,8 @@ export class RoomObject {
   clock() {
     const on = this.room?.phase === 'game' && this.conns.size > 0;
     if (on && !this.timer) {
-      const room = this.room; room.tick(Date.now()); this.beat();
-      this.timer = setInterval(() => { room.tick(Date.now()); this.beat(); if (room.phase !== 'game') this.after(); }, TURN_MS / 4);
+      const room = this.room; room.tick(Date.now()); this.nextBeat = 0; this.beat();
+      this.timer = setInterval(() => { room.tick(Date.now()); this.beat(); if (room.endReason) this.shut(room.endReason); else if (room.phase !== 'game') this.after(); }, TURN_MS / 4);
     } else if (!on && this.timer) { clearInterval(this.timer); this.timer = null; }
   }
   /** Each socket's attachment as the room has it now (written only when it changed). */
@@ -270,10 +278,12 @@ export class RoomObject {
       this.lastUsed = last;
     }
     this.after(); this.schedule(true);
+    await this.usage?.sending; // The new lease must cover the sleep until the next alarm.
   }
   /** A quiet room closes: everyone told why, every socket closed (QUIET_CLOSE), the record and the alarm gone. */
-  async shut() {
-    for (const c of [...this.conns]) this.drop(c, QUIET_SAY, QUIET_CLOSE);
+  async shut(reason = QUIET_SAY) {
+    if (this.room) this.room.endReason = reason;
+    for (const c of [...this.conns]) this.drop(c, reason, QUIET_CLOSE);
     await this.forget();
   }
   /** A word to the limits object about this room's slot in the spend ceiling (relay/limits.js Ceiling, a lease charged
@@ -281,27 +291,32 @@ export class RoomObject {
    *  reserved), or given back (`end`). Not waited for; a word lost: the lease runs out by itself, paid to its end. */
   tell(hold, end = false) {
     const ns = this.env?.ROOMS, code = this.code;
-    if (!code) return;
+    if (!code || !ns) return;
     this.heldUntil = end ? 0 : Math.max(this.heldUntil, Date.now() + hold);
-    const headers = { [ROOM_HEADER]: code, [HOLD_HEADER]: String(Math.max(0, Math.round(hold))), [MSGS_HEADER]: String(this.msgs) };
-    if (this.claim) headers[CLAIM_HEADER] = this.claim;
-    if (end) headers[END_HEADER] = '1';
-    this.msgs = 0; this.claim = '';
-    try { ns?.get(ns.idFromName('limits')).fetch(new Request('https://limits/beat', { method: 'POST', headers })).catch(() => {}); } catch { /* not told */ }
+    const room = this.room;
+    this.usage ||= new Usage(ns, code, this.claim, this.opener, reason => {
+      if (this.room === room && room) return this.shut(reason);
+    });
+    const sent = this.usage.tell(hold, this.msgs, end);
+    this.state?.waitUntil?.(sent);
+    this.msgs = 0;
   }
   /** The slot held at least until `end` (a word only when the lease held ends sooner; after a wake, the first is sent:
    *  what was held is not kept). */
   holdTo(end) { if (end > this.heldUntil) this.tell(end - Date.now()); }
   /** A game's clock: the slot renewed, LEASE_MS ahead, every BEAT_MS. */
-  beat() { if (Date.now() + LEASE_MS - BEAT_MS >= this.heldUntil) this.tell(LEASE_MS); }
+  beat() {
+    if (Date.now() < this.nextBeat) return;
+    this.nextBeat = Date.now() + BEAT_MS; this.tell(LEASE_MS);
+  }
 
   /** The room gone from memory and storage (its slot in the spend ceiling given back). */
   async forget() {
-    this.tell(0, true); this.code = null;
+    this.tell(0, true); this.code = null; this.usage = null;
     clearTimeout(this.saveTimer); this.saveTimer = null; clearInterval(this.timer); this.timer = null;
     this.room = null; this.saved = ''; this.phase = null; this.lastUsed = 0;
-    await this.storage?.deleteAll?.();
-    await this.storage?.deleteAlarm?.()?.catch?.(() => {});
+    this.alarmAt = null;
+    await Promise.all([this.storage?.deleteAll?.(), this.storage?.deleteAlarm?.()]);
   }
   /** A socket out of a room that is not there (any more): told so, closed, and done with. */
   drop(c, msg, code = 1000) {
@@ -339,7 +354,8 @@ export class RoomObject {
     const c = this.connOf(ws), room = this.room;
     if (!c) { try { ws.close(1000); } catch { /* closed */ } return; } // (one this side is done with)
     if (!room) { this.drop(c, 'The room is gone: this game is over'); return; }
-    if (typeof data !== 'string' || data.length > MAX_MSG) { this.kick(c); return; }
+    // UTF-8 uses at most three bytes per UTF-16 code unit. Encode only frames near the limit.
+    if (typeof data !== 'string' || data.length > MAX_MSG || (data.length > MAX_MSG / 3 && utf8.encode(data).byteLength > MAX_MSG)) { this.kick(c); return; }
     if (!c.take()) { this.kick(c, MSG_CLOSE); return; } // (a flood: the client reconnects by itself, relay/limits.js)
     if (++this.msgs >= MSG_REPORT) this.tell(0); // (a flood is charged as it comes: relay/limits.js MSGS_PER_ROOM_HOUR)
     let msg; try { msg = JSON.parse(data); } catch { return; }
@@ -367,7 +383,7 @@ export class RoomObject {
     this.after();
     if (!this.conns.size && this.saveTimer) this.write(); // (nobody here: the record now, and goes once idle long enough)
     if (!this.conns.size) this.schedule();
-    if (!this.conns.size && !this.counted) this.tell(0, true); // (a room nobody sat in, left: its slot free)
+    if (!this.conns.size && !this.counted) this.forget(); // (a room nobody sat in, left: its slot free)
   }
   /** Close a connection (the clean-up after the room's own call has finished: Room.connect kicks a replaced socket
    *  mid-way; closing a socket from this side need not fire its close event). */

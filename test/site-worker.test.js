@@ -298,6 +298,7 @@ test('a CSP report: logged (2 KB at most) and answered 204, never stored or serv
 });
 
 test('security headers: nosniff, the referrer policy, the device powers and the CSP, on every file (_headers) and every Worker answer', async () => {
+  assert.equal(SECURITY['Strict-Transport-Security'], 'max-age=31536000');
   const policy = SECURITY['Permissions-Policy'];
   for (const powers of ['fullscreen=(self)', 'autoplay=(self)', 'clipboard-write=(self)', 'camera=()', 'microphone=()', 'geolocation=()', 'payment=()']) assert.ok(policy.split(', ').includes(powers), powers);
   assert.ok(!policy.includes('web-share'), 'no web-share: the page may share by default, and Chromium logs the name as an unrecognized feature');
@@ -341,6 +342,8 @@ test('wrangler.toml: dist/ as the assets, the pages at their canonical addresses
   assert.doesNotMatch(toml, /custom_domain/, 'routes over the proxied records: a custom domain needs the records gone first');
   assert.doesNotMatch(toml, /relay\.ebbfall\.com/, "the relay's domain is the relay Worker's");
   assert.match(toml, /^workers_dev = false/m);
+  assert.match(toml, /\[limits\]\ncpu_ms = 50/);
+  assert.match(toml, /name = "FEEDBACK_WIDE_LIMIT"\nnamespace_id = "1102"\nsimple = \{ limit = 8, period = 60 \}/);
   // The feedback form's bindings: the email to one address only, ours; a minute's limit per address, its namespace not
   // the relay's; the budget object, its class exported by worker.js.
   assert.match(toml, /\[\[send_email\]\]\nname = "FEEDBACK_EMAIL"\ndestination_address = "contact@ebbfall\.com"\n/);
@@ -412,4 +415,15 @@ test("with dist/ built: the deploy's build step writes the beacon into every pag
     assert.equal(readFileSync(join(copy, '_headers'), 'utf8'), headersFile(), '_headers written');
   } finally { rmSync(copy, { recursive: true, force: true }); }
   assert.doesNotMatch(readFileSync(new URL('index.html', dist), 'utf8'), /cloudflareinsights/, "the build job's dist/ as it was tested: no beacon");
+});
+
+test('CSP reports stop reading at 8 KiB even if Content-Length understates the body', async () => {
+  let cancelled = false, chunks = 0;
+  const body = new ReadableStream({
+    pull(c) { chunks++; c.enqueue(new Uint8Array(4096)); },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 });
+  const req = new Request(ORIGIN + CSP_REPORT, { method: 'POST', body, duplex: 'half', headers: { 'Content-Length': '99' } });
+  assert.equal((await worker.fetch(req)).status, 413);
+  assert.ok(cancelled); assert.equal(chunks, 3);
 });

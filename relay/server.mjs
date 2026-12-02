@@ -106,9 +106,9 @@ export function startRelay({ port = 8788, latency = 0, jitter = 0, build = null,
     const now = Date.now();
     for (const [c, r] of rooms) {
       r.tick(now);
-      if (r.sockets.size && r.idle(now)) { // (quiet: closed, as on the Worker)
+      if (r.endReason || (r.sockets.size && r.idle(now))) { // (quiet: closed, as on the Worker)
         rooms.delete(c);
-        for (const ws of r.sockets) { send(ws, { t: 'error', code: 'noroom', msg: QUIET_SAY }); kick(ws, QUIET_CLOSE, 'Room closed'); }
+        for (const ws of r.sockets) { send(ws, { t: 'error', code: 'noroom', msg: r.endReason || QUIET_SAY }); kick(ws, QUIET_CLOSE, 'Room closed'); }
       } else if (r.seats.every(s => !s.conn) && now - r.lastUsed > ROOM_IDLE_MS) rooms.delete(c);
     }
   }, TURN_MS / 4);

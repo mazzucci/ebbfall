@@ -204,7 +204,7 @@ function connect(room) {
       resume: (s) => { if (!online.hold) return; online.hold = null; waitLine(); if (online.playing) game?.resume(s); },
       desync: () => fatal('Out of sync: the game cannot go on'),
       error: (m) => {
-        if (online.playing) { fatal(m.code === 'noroom' ? 'The room is gone: this game is over' : String(m.msg || 'The connection was lost')); return; }
+        if (online.playing) { fatal(String(m.msg || (m.code === 'noroom' ? 'The room is gone: this game is over' : 'The connection was lost'))); return; }
         status(m.code === 'version' ? 'Your Ebbfall and your friend\'s don\'t match. Tap UPDATE, then JOIN again' : String(m.msg || ''));
         roomInUrl(''); leaveRoom(); loadName(); $('onlineJoin').hidden = false; $('onlineRoom').hidden = true; $('btnOnlineReady').hidden = true; $('btnOnlineReload').hidden = m.code !== 'version' && m.code !== 'update'; // (another build: UPDATE)
       },

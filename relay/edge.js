@@ -14,7 +14,7 @@
 // object cannot reserve its lease (the spend ceiling fails closed; a game running never asks it first).
 import { benchRequest } from './bench.js';
 import { versionRequest } from './version.js';
-import { addressKey, wideKey, netKey, KEY_HEADER, MISSES_HEADER, SCAN_HEADER, LEASE_HEADER, MISS_COST, MISS_FLUSH_MS, MISS_BATCH, MINUTE, SAY } from './limits.js';
+import { addressKey, wideKey, netKey, KEY_HEADER, MISSES_HEADER, SCAN_HEADER, LEASE_HEADER, ROOM_HEADER, CLAIM_HEADER, END_HEADER, MISS_COST, MISS_FLUSH_MS, MISS_BATCH, MINUTE, SAY } from './limits.js';
 import { newCode as makeCode, parseCode, oldCode } from '../src/net/roomcode.js';
 
 export const ROOM_IDLE_MS = 10 * 60 * 1000; // a room nobody has been in this long is free for a new one with its code
@@ -111,6 +111,8 @@ export function relay(platform = CLOUDFLARE, now) {
           const res = await room(newCode(), true, lease);
           if (res.status !== 409) return res; // (409: that code is in use, another one)
         }
+        // Every candidate explicitly declined the reservation, so the opener can reuse its slot immediately.
+        await limitsObject(env, '/beat', { [ROOM_HEADER]: lease, [CLAIM_HEADER]: lease, [END_HEADER]: '1' });
         return new Response('No free room code', { status: 503 });
       }
       const typed = q.get('room') || '';
@@ -141,7 +143,8 @@ async function budget(env, key) {
     const res = await limitsObject(env, '/open', { [KEY_HEADER]: key });
     if (res?.status === 429) return { no: await res.text(), lease: '' };
     if (res?.status !== 204) return { no: SAY.full, lease: '' };
-    return { no: '', lease: res.headers.get(LEASE_HEADER) || '' };
+    const lease = res.headers.get(LEASE_HEADER);
+    return lease ? { no: '', lease } : { no: SAY.full, lease: '' };
   } catch { return { no: SAY.full, lease: '' }; }
 }
 

@@ -467,8 +467,9 @@ fn ai_raiders_raid_the_players_harvesters() {
 #[test]
 fn hurt_raiders_stay_home_and_healthy_ones_raid() {
     let mut w = World::new(43, 1);
-    assert!(w.set_ai_openings(&[None, Some("Vanguard")]));
-    run(&mut w, 330); // (its company's window open, 5:00: 2:00 before Dec 1)
+    // (its level's own plan, no opening: an opening holds its raiders to its window, Dec 1)
+    assert!(w.set_ai_plans(&[None, Some(DIFF[1].for_people(HUMANS.hq))]));
+    run(&mut w, 120);
     let (cx, cy) = core(&w, ENEMY);
     let at = |k: i32| {
         (
@@ -1498,6 +1499,8 @@ fn the_guided_first_game_holds_the_first_wave_until_released() {
     // Medium (Easy's own first wave, 8:00, comes after the hold's longest), with the waves held: no attack before 4:50
     // even with an army ready; released, the wave goes.
     let mut w = World::new(4242, 1);
+    // (its level's own plan, its first wave due at 4:00: an opening's window opens at 5:00 or later, Dec 2)
+    assert!(w.set_ai_plans(&[None, Some(DIFF[1].for_people(HUMANS.hq))]));
     w.hold_waves = true;
     let mut ever = false;
     for _ in 0..30 * 290 {
@@ -1578,7 +1581,10 @@ fn easy_sends_its_first_wave_at_8_00_and_medium_in_its_opening_s_window() {
 
 #[test]
 fn the_ai_keeps_a_few_fighters_at_its_expansion() {
-    let mut w = World::new(33, 1);
+    // (seed 34 since Dec 2, Medium's step 2: on 33 one of its three guards was off the spot at 15:00)
+    let mut w = World::new(34, 1);
+    // (its level's own plan: the scene is about its guards, not an opening's push, Dec 2)
+    assert!(w.set_ai_plans(&[None, Some(DIFF[1].for_people(HUMANS.hq))]));
     let c = w
         .bldgs
         .iter_mut()

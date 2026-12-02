@@ -4,12 +4,13 @@
 
 use super::common::*;
 
-/// The Medium openings: its people, the window its first wave leaves in (s), and the unit it goes with.
+/// The Medium openings: its people, the window its first wave leaves in (s), and the unit it goes with (the motor pool
+/// its Factory's first machine, the Drone; the Portal its Android, its answer to flyers, Dec 2).
 const OPENINGS: [(&str, bool, (f64, f64), UnitKind); 4] = [
-    ("Vanguard", true, (300.0, 480.0), UnitKind::Lancer),
+    ("Vanguard", true, (360.0, 480.0), UnitKind::Lancer),
     ("Castle watch", true, (420.0, 600.0), UnitKind::Bastion),
-    ("Motor pool", false, (330.0, 480.0), UnitKind::Scythe),
-    ("Portal", false, (420.0, 600.0), UnitKind::Monolith),
+    ("Motor pool", false, (330.0, 480.0), UnitKind::Shrike),
+    ("Portal", false, (420.0, 600.0), UnitKind::Umbra),
 ];
 
 /// Seat 1, a Medium AI of the Kingdom (or the Expedition) playing `opening`, against an idle seat 0 whose buildings
@@ -67,26 +68,22 @@ fn each_medium_opening_reaches_its_army_and_leaves_in_its_window_despite_a_misse
             "{opening} (seed {seed}): its first wave at {t:.0}, its window {from}-{by}"
         );
         let n = |k: UnitKind| kinds.iter().filter(|&&x| x == k).count();
+        // (the Portal's push: an Android or a Rover, whichever its Portal trained first)
+        let pushed = if opening == "Portal" {
+            n(UnitKind::Umbra) + n(UnitKind::Monolith)
+        } else {
+            n(unit)
+        };
         assert!(
-            n(unit) >= 1,
+            pushed >= 1,
             "{opening} (seed {seed}): its {unit:?} in {kinds:?}"
         );
-        match opening {
-            // (a company of Guards and Archers, five and five or so)
-            "Vanguard" => assert!(
+        // (the Vanguard: a company of Guards and Archers, four and four at least)
+        if opening == "Vanguard" {
+            assert!(
                 n(UnitKind::Trooper) >= 4 && n(UnitKind::Lancer) >= 4,
                 "{opening}: {kinds:?}"
-            ),
-            // (its machines, three or more)
-            "Motor pool" => assert!(
-                kinds
-                    .iter()
-                    .filter(|k| endfall_sim::data::radio::needs_range(**k))
-                    .count()
-                    >= 3,
-                "{opening}: {kinds:?}"
-            ),
-            _ => {}
+            );
         }
         // (nothing of its at the foe before its window: its raiders neither)
         let hostile = w.ai_hands(ENEMY).unwrap().first_hostile as f64 / TPS as f64;

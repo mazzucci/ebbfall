@@ -6,7 +6,7 @@
 export const CHECKS = [300, 2700, 9000];
 // The tide switch is native-only. golden.rs runs this companion to vael-ai-vs-human-ai
 // with the tide enabled, re-pinned on Dust Quarter on Nov 29.
-export const NATIVE_TIDE_HASHES = [2585615260, 370617716, 682651641];
+export const NATIVE_TIDE_HASHES = [2585615260, 370617716, 2447449478];
 
 /** Each: golden.rs's label, the setup (map: index into MapKind::ALL; factions: index into FACTIONS; ai: the seats
  *  the scripted opponent plays; teams and size, when not a duel's) and the hashes at CHECKS. */
@@ -20,8 +20,8 @@ export const GOLDEN = [
   { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [2463376426, 1681558589, 956375920] },
   { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1210141878, 2795985481, 3418383653] },
   { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [3804293065, 2893132792, 490385014] },
-  { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [163323197, 3785121915, 2639033846] },
-  { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [663005197, 3145206933, 3761483807] }, // (re-pinned Nov 18)
+  { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [163323197, 3785121915, 3729358592] },
+  { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [663005197, 3145206933, 4192414402] }, // (re-pinned Nov 18)
   { name: 'builder-steps-off', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 0], build: ['depot', 84, 13, 110], want: [2494479886, 1865040041, 430314886] },
 ];
 

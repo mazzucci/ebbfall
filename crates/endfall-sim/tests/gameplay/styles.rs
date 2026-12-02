@@ -210,15 +210,17 @@ fn plan_of(level: usize, st: Style, secs: f64) -> (Option<f64>, Option<f64>) {
 
 #[test]
 fn pressure_attacks_first_and_expands_last_boom_expands_first() {
-    // The styles' plans on Medium (a style the lab forced over its opening, one opening: Dec 1), the same game: Pressure's first wave goes sooner than its level's own (Timing) and
-    // its natural later; Boom's first wave later (it waits for a bigger one) and its natural due first (`expand_time`;
-    // when it stands is the economy's too: a crew and the price saved).
+    // The styles' plans on Medium (a style the lab forced over its opening, one opening: Dec 1), the same game:
+    // Pressure's first wave goes sooner than its level's own (Timing) and its natural later; Boom's natural is due first
+    // (`expand_time`; when it stands is the economy's too: a crew and the price saved). Boom's first wave no sooner than
+    // Timing's: it waits for a bigger one, but since Dec 2 a Medium opening's first push leaves at its window's start with
+    // its whole army once that count is there, so the two may leave together.
     let (p_wave, p_base) = plan_of(1, Style::Pressure, 900.0);
     let (t_wave, t_base) = plan_of(1, Style::Timing, 900.0);
     let (b_wave, b_base) = plan_of(1, Style::Boom, 900.0);
     let (p_wave, t_wave, b_wave) = (p_wave.unwrap(), t_wave.unwrap(), b_wave.unwrap());
     assert!(
-        p_wave < t_wave && t_wave < b_wave,
+        p_wave < t_wave && t_wave <= b_wave,
         "first waves: Pressure {p_wave:.0}, Timing {t_wave:.0}, Boom {b_wave:.0}"
     );
     // (Boom's natural: due sooner, below; in this game it stands when Timing's does, its crew and price the limit)
@@ -355,11 +357,11 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
                     // (its style over it: Easy's Boom a worker more and its first wave a minute later; Medium's and
                     // Hard's Pressure and Boom move their first wave and its size)
                     let d = w.tuning(s);
-                    // (Medium's Portal and motor pool raise their Lab at 2:30 and its Castle watch its Blacksmith at
-                    // 2:00, their openings', Dec 1)
+                    // (Medium's Portal raises its Lab at 2:30, its motor pool its Lab and its Castle watch its
+                    // Blacksmith at 2:00, their openings', Dec 2)
                     let tech_at = match w.ai_opening(s) {
-                        Some("Portal") | Some("Motor pool") => 150.0,
-                        Some("Castle watch") => 120.0,
+                        Some("Portal") => 150.0,
+                        Some("Castle watch") | Some("Motor pool") => 120.0,
                         _ => tech_at,
                     };
                     assert_eq!(

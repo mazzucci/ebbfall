@@ -185,7 +185,9 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   contact, an affordable queue paused in a lapse then training again, a Cottage now and then late and placed within 15 s
   of the block, a lost scout and razed Barracks recovered), Medium's plans (`medium`: each opening's army in its window
   despite a missed cycle, nothing at the foe before it, a wave below 40% regrouping by its mine and the next leaving
-  from there), Hard's AI (`hard`: the Kingdom's Balloon over the foe's likely expansion
+  from there), Hard's Expedition's plans (`hard_expedition`: each opening's army in its window, nothing at the foe
+  before it; four Sellswords meeting six Guards come home and return with eight and a Bruiser), Hard's AI (`hard`: the
+  Kingdom's Balloon over the foe's likely expansion
   within 3:20 on Hard and never near it on Medium, three of six Guards sent at a newly seen undefended expansion and
   hitting it, none at one whose masts and Sellswords outweigh them nor on Medium, a wave out at the foe's buildings
   growing from home on Hard and not on Medium, Hard's Expedition finishing from 20:00, the Expedition's Factory first
@@ -364,8 +366,13 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       opening.rs (the AI's openings as data over a level's tuning, `OPENINGS`: per people and level, each
                       with the style its draws are made in; Easy's gentle company or Archer line and home Sellswords or
                       late motor pool, Medium's Vanguard or Castle watch and Motor pool or Portal, each with its window,
-                      `Diff::first` to `first_by`, and its push's unit, `first_needs`; drawn with equal weights by the seat's
-                      opening draw, `World::set_ai_openings` forces one, the lab's and the tests' only; never shown),
+                      `Diff::first` to `first_by`, and its push's unit, `first_needs`; Hard's Expedition's Four sellswords,
+                      Motor pool or Portal, each from one Recruiting post, followed up its own way after its first wave,
+                      `Opening::then`: the Sellswords' recall, `Diff::recall_at`, a wave that meets more fighters than it
+                      has left coming home to return with eight and a Bruiser, and every wave rallying home when visibly
+                      outmatched; the Portal's Uplink after its first elite, `Diff::relay_after_gate`; drawn with equal
+                      weights by the seat's opening draw, `World::set_ai_openings` forces one by its name among its level's
+                      rows, the lab's and the tests' only; never shown),
                       profile.rs (the AI's hands per level, `Diff::profile`: the bot league host's numbers,
                       claude/bots/profile.mjs, 40/80/120/150 orders a rolling minute, 1/1/2/3 a second, 75/45/24/15 ticks
                       to react, 1/1/2/3 attention areas of 24x16 tiles over 3 s, and the seeded lapses; `seat_draw`, a

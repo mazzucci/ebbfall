@@ -54,7 +54,10 @@ const EXPEDITION: BldgKind = BldgKind::Conflux;
 
 /// Every opening, by people and level. Easy's are gentle (its readability rules are its level's: `Diff::home_only`,
 /// `one_group`, `wave_only`; no first wave before 8:00); Medium's each follow one plan to a first push in a window of
-/// its own (`Diff::first` to `first_by`).
+/// its own (`Diff::first` to `first_by`); Hard's Expedition presses between 3:30 and 6:30 (its Sellswords, its motor
+/// pool) or techs to its Portal and goes between 6:00 and 9:00, each from one Recruiting post (Hard's three starting
+/// posts left its army four Sellswords strong when the Kingdom's first wave came), and follows it up its own way
+/// (`Opening::then`). Hard's Kingdom has none yet: it draws a style.
 pub static OPENINGS: &[Opening] = &[
     // Easy, the Kingdom: a small mixed company of Guards and Archers at 8:00 (the level's own), a worker more and one
     // or two of its top tier late (its style, Boom, its first wave a minute sooner than that style's own).
@@ -199,10 +202,10 @@ pub static OPENINGS: &[Opening] = &[
         until_first: true,
         then: |d| d,
     },
-    // Hard, the Expedition: four Sellswords hired at once from its one Recruiting post, out between 3:30 and 5:00 (its
-    // Lab and its masts after them). After that wave, a wave that meets five fighters or more, more than it has left,
-    // comes home and returns with eight and a Bruiser (`Diff::recall_at`; its top tier from 5:00 for it), and every
-    // wave of its rallies home when visibly outmatched (`Diff::retreat_any`).
+    // Hard, the Expedition: four Sellswords hired at once from its one Recruiting post, out between 3:30 and 5:00, its Lab
+    // and its masts after them. After that wave, a wave that meets five fighters or more, more than it has left, comes
+    // home and returns with eight and a Bruiser (`Diff::recall_at`; its top tier from 5:00 for it), every wave of its
+    // rallies home when visibly outmatched (`Diff::retreat_any`), and two masts stand at home by 4:00.
     Opening {
         name: "Four sellswords",
         hq: EXPEDITION,
@@ -224,11 +227,13 @@ pub static OPENINGS: &[Opening] = &[
             recall_needs: Some(UnitKind::Bruiser),
             retreat_any: true,
             tier_at: [300.0, NEVER],
+            towers: &[150.0, 240.0, 480.0],
             ..d
         },
     },
     // Hard, the Expedition: one Recruiting post, its Factory first at 2:00 and its Lab after it (`Diff::air_first`:
-    // Drones first, then a Buggy beside each Sellsword): eight out with a Buggy among them between 5:00 and 6:30.
+    // Drones first, then a Buggy beside each Sellsword), masts at 2:30 and 4:00: twelve out with a Buggy among them
+    // between 5:00 and 6:30; every wave of its rallies home when visibly outmatched.
     Opening {
         name: "Motor pool",
         hq: EXPEDITION,
@@ -236,6 +241,7 @@ pub static OPENINGS: &[Opening] = &[
         style: Style::Timing,
         tune: |d| Diff {
             rax: 1,
+            towers: &[150.0, 240.0],
             air_first: true,
             air_at: 150.0,
             tech_at: 150.0,
@@ -252,9 +258,11 @@ pub static OPENINGS: &[Opening] = &[
             ..d
         },
     },
-    // Hard, the Expedition: one Recruiting post, a Sentry mast by its mine, its Lab early and its Portal next once five
-    // escorts stand (`Diff::gate_first`), an Android per two Sellswords and a Rover per two (its top tier from 4:00, its
-    // Factory and its natural later): five with an Android out between 6:00 and 9:00.
+    // Hard, the Expedition: one Recruiting post, a Sentry mast by its mine and another at 4:00, its Lab early and its
+    // Portal next once five escorts stand (`Diff::gate_first`), its Uplink only after the Portal's first elite
+    // (`Diff::relay_after_gate`), a Rover per two Sellswords and an Android per three (its top tier from 4:00, its
+    // Factory and its natural later): eight with a Rover out between 6:00 and 9:00; every wave of its rallies home when
+    // visibly outmatched.
     Opening {
         name: "Portal",
         hq: EXPEDITION,
@@ -262,16 +270,17 @@ pub static OPENINGS: &[Opening] = &[
         style: Style::Timing,
         tune: |d| Diff {
             rax: 1,
-            towers: &[100.0, 480.0],
+            towers: &[100.0, 240.0],
             tech_at: 150.0,
             gate_first: true,
+            relay_after_gate: true,
             air_at: 540.0,
             expand_shift: d.expand_shift + 120.0,
             tier_at: [240.0, NEVER],
-            mix_over: &[(UnitKind::Umbra, 2, 0.0), (UnitKind::Monolith, 2, 0.0)],
+            mix_over: &[(UnitKind::Monolith, 2, 0.0), (UnitKind::Umbra, 3, 0.0)],
             first: 360.0,
             first_by: 540.0,
-            first_needs: Some(UnitKind::Umbra),
+            first_needs: Some(UnitKind::Monolith),
             wave: 8,
             ..d
         },
@@ -328,6 +337,51 @@ mod tests {
                     o.name
                 );
             }
+        }
+    }
+
+    #[test]
+    fn hard_s_expedition_presses_from_3_30_to_6_30_or_techs_from_6_00_to_10_00_and_its_kingdom_draws_a_style()
+     {
+        let rows = Opening::eligible(VAEL.hq, 2);
+        assert_eq!(rows.len(), 3);
+        for o in rows {
+            let d = styled(
+                (o.tune)(DIFF[2].for_people(VAEL.hq)),
+                2,
+                o.style,
+                VAEL.ai.mix,
+                &StyleDraws([0.5; 6]),
+            );
+            // (the Portal's push is its tech's; the others press)
+            let (lo, hi) = if d.gate_first {
+                (360.0, 600.0)
+            } else {
+                (210.0, 390.0)
+            };
+            assert!(
+                d.first >= lo && d.first_by <= hi && d.first < d.first_by,
+                "{}: {}-{}",
+                o.name,
+                d.first,
+                d.first_by
+            );
+            assert_eq!(d.rax, 1, "{}: one Recruiting post to start", o.name);
+            assert_eq!(d.income, DIFF[2].income, "{}: skill, not a bonus", o.name);
+        }
+        assert!(Opening::eligible(HUMANS.hq, 2).is_empty());
+        assert!(Opening::eligible(VAEL.hq, 3).is_empty(), "Brutal: its own");
+    }
+
+    #[test]
+    fn a_forced_opening_is_its_level_s_row_of_that_name() {
+        for level in [1, 2] {
+            let o = Opening::eligible(VAEL.hq, level)
+                .into_iter()
+                .find(|o| o.name == "Portal")
+                .unwrap();
+            assert!(o.levels.contains(&level));
+            assert!(std::ptr::eq(&OPENINGS[o.index()], o), "its own index");
         }
     }
 

@@ -2066,7 +2066,9 @@ fn the_vael_ai_raises_its_air_factory_sooner_than_the_humans() {
     let mut medians = Vec::new();
     for f in [&VAEL, &HUMANS] {
         let due = air_at - f.ai.air_lead;
-        let mut times: Vec<f64> = (1..=10u32)
+        // (each map's time, and when it was due there: its level's, or its opening's own if it drew one, Hard's motor
+        // pool raising its Factory first, at 2:00)
+        let timed: Vec<(f64, f64)> = (1..=10u32)
             .map(|seed| {
                 let mut w = World::with_setup(seed, 2, MapKind::Standard, false, [&HUMANS, f]);
                 for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
@@ -2074,7 +2076,16 @@ fn the_vael_ai_raises_its_air_factory_sooner_than_the_humans() {
                 }
                 let mut placed = None;
                 let mut full = false;
+                let mut due = due;
                 while w.time < 900.0 && placed.is_none() {
+                    if w.ai_opening(ENEMY).is_some() && w.time < 2.0 {
+                        let d = w.tuning(ENEMY);
+                        due = if d.air_first {
+                            d.tech_at.min(d.air_at - f.ai.air_lead)
+                        } else {
+                            d.air_at - f.ai.air_lead
+                        };
+                    }
                     w.res[ENEMY as usize] = [2000, 1000];
                     full = w.line_capped(ENEMY);
                     w.step();
@@ -2086,23 +2097,27 @@ fn the_vael_ai_raises_its_air_factory_sooner_than_the_humans() {
                         .then_some(w.time);
                 }
                 // (placed with its hired places full: due then, whatever the clock)
-                placed.map_or(f64::MAX, |at| if full { due + 1.0 } else { at })
+                let at = placed.map_or(f64::MAX, |at| if full { due + 1.0 } else { at });
+                (at, due)
             })
             .collect();
         assert!(
-            times.iter().all(|&at| at > due && at < 900.0),
-            "{}: its {:?} on every map, never before {due:.0} s: {times:?}",
+            timed.iter().all(|&(at, due)| at > due && at < 900.0),
+            "{}: its {:?} on every map, never before it is due: {timed:?}",
             f.name,
             f.ai.air
         );
-        let late = times.iter().filter(|&&at| at > air_at + 60.0).count();
+        let late = timed
+            .iter()
+            .filter(|&&(at, due)| at > due + f.ai.air_lead + 60.0)
+            .count();
         assert!(
             late <= 1,
-            "{}: its {:?} by {:.0} s on all maps but one at most: {times:?}",
+            "{}: its {:?} within a minute of its time on all maps but one at most: {timed:?}",
             f.name,
-            f.ai.air,
-            air_at + 60.0
+            f.ai.air
         );
+        let mut times: Vec<f64> = timed.iter().map(|t| t.0).collect();
         times.sort_by(|a, b| a.partial_cmp(b).unwrap());
         medians.push((times[4] + times[5]) / 2.0);
     }

@@ -1370,7 +1370,10 @@ impl World {
             .iter()
             .filter(|u| self.hostile(u.team) && !u.kind.def().worker && u.kind.def().armed())
             .filter(|u| self.ai_sees_unit(u))
-            .filter(|u| ours.iter().any(|&(x, y)| dist(x, y, u.x, u.y) < CONTACT_NEAR))
+            .filter(|u| {
+                ours.iter()
+                    .any(|&(x, y)| dist(x, y, u.x, u.y) < CONTACT_NEAR)
+            })
             .count();
         seen >= at && seen > alive.len()
     }

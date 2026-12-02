@@ -1,0 +1,144 @@
+//! Hard's Expedition follows its drawn opening (the AI rework, step 3): each of its three openings (`data::opening`)
+//! reaches the army it is built for and sends it in its window, and the Sellswords' recall (`Diff::recall_at`) brings a
+//! wave that meets more fighters than it has left home, to return bigger with a Bruiser.
+
+use super::common::*;
+
+/// The Hard Expedition openings: the window its first wave leaves in (s), and the units its wave must hold.
+const OPENINGS: [(&str, (f64, f64)); 3] = [
+    ("Four sellswords", (210.0, 300.0)),
+    ("Motor pool", (300.0, 390.0)),
+    ("Portal", (360.0, 540.0)),
+];
+
+/// Seat 1, a Hard AI of the Expedition playing `opening`, against an idle Kingdom at seat 0 whose buildings never
+/// fall, on 96x96.
+fn against_idle(seed: u32, opening: &str) -> World {
+    let mut w = World::with_size(
+        seed,
+        2,
+        MapKind::Standard,
+        MapSize::square(96),
+        0,
+        &[&HUMANS, &VAEL],
+    );
+    assert!(w.set_ai_seats([false, true]));
+    assert!(w.set_ai_openings(&[None, Some(opening)]));
+    for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
+        (b.hp, b.maxhp) = (1e9, 1e9);
+    }
+    w
+}
+
+/// Its first wave: when it left and the kinds of its units.
+fn first_wave(w: &mut World, until: f64) -> Option<(f64, Vec<UnitKind>)> {
+    while w.time < until {
+        w.step();
+        w.events.clear();
+        if let Some(v) = w.ai_wave_of(ENEMY) {
+            let kinds = v
+                .iter()
+                .filter_map(|&id| w.unit(id))
+                .map(|u| u.kind)
+                .collect();
+            return Some((w.time, kinds));
+        }
+    }
+    None
+}
+
+#[test]
+fn each_hard_expedition_opening_reaches_its_army_and_leaves_in_its_window() {
+    for seed in [1, 2] {
+        for (opening, (from, by)) in OPENINGS {
+            let mut w = against_idle(seed, opening);
+            let (t, kinds) = first_wave(&mut w, by + 60.0)
+                .unwrap_or_else(|| panic!("{opening} (seed {seed}): a wave by {by}"));
+            assert_eq!(w.ai_opening(ENEMY), Some(opening));
+            assert!(
+                t >= from && t <= by + 1.0,
+                "{opening} (seed {seed}): its first wave at {t:.0}, its window {from}-{by}"
+            );
+            let n = |k: UnitKind| kinds.iter().filter(|&&x| x == k).count();
+            match opening {
+                // (four Sellswords, hired at once)
+                "Four sellswords" => assert!(n(UnitKind::Prism) >= 4, "{opening}: {kinds:?}"),
+                // (its machines: a Buggy, its Factory's Drones beside it)
+                "Motor pool" => assert!(n(UnitKind::Scythe) >= 1, "{opening}: {kinds:?}"),
+                // (the Portal's elite: its Android, or a Rover)
+                _ => assert!(
+                    n(UnitKind::Umbra) + n(UnitKind::Monolith) >= 1,
+                    "{opening}: {kinds:?}"
+                ),
+            }
+            // (nothing of its at the foe before its window: its raiders neither)
+            let hostile = w.ai_hands(ENEMY).unwrap().first_hostile as f64 / TPS as f64;
+            assert!(
+                hostile == 0.0 || hostile >= from,
+                "{opening} (seed {seed}): an order at the foe at {hostile:.0}"
+            );
+        }
+    }
+}
+
+#[test]
+fn four_sellswords_meeting_more_fighters_come_home_and_return_with_eight_and_a_bruiser() {
+    let mut w = against_idle(1, "Four sellswords");
+    let (_, kinds) = first_wave(&mut w, 360.0).expect("its four out");
+    assert!(kinds.len() >= 4, "{kinds:?}");
+    let wave = w.ai_wave_of(ENEMY).unwrap().to_vec();
+    // (on its way: six Guards of the foe's stand in its path, in its sight)
+    for _ in 0..10 * TPS {
+        w.step();
+        w.events.clear();
+    }
+    let lead = wave
+        .iter()
+        .find_map(|&id| w.unit(id))
+        .map(|u| (u.x, u.y))
+        .unwrap();
+    let guards: Vec<Id> = (0..6)
+        .map(|i| {
+            w.make_unit(
+                UnitKind::Trooper,
+                PLAYER,
+                lead.0 + 40.0 + i as f64 * 12.0,
+                lead.1 + 20.0,
+            )
+        })
+        .collect();
+    w.recalc_supply(PLAYER);
+    let mut recalled = false;
+    for _ in 0..3 * TPS {
+        w.step();
+        w.events.clear();
+        if w.ai_wave_of(ENEMY).is_none() {
+            recalled = true;
+            break;
+        }
+    }
+    assert!(recalled, "six fighters, more than its four: home");
+    // (they go home once its hands carry the order out: a move, not a fight)
+    let mut home = 0;
+    for _ in 0..2 * TPS {
+        w.step();
+        w.events.clear();
+        home = home.max(
+            wave.iter()
+                .filter_map(|&id| w.unit(id))
+                .filter(|u| matches!(u.task, Task::Move { .. }))
+                .count(),
+        );
+    }
+    assert!(home >= 1, "its survivors walk home");
+    for g in guards {
+        w.damage(g, 1e9, None);
+    }
+    // Its next wave: eight at least, a Bruiser among them.
+    let (t, kinds) = first_wave(&mut w, 900.0).expect("a next wave");
+    let bruisers = kinds.iter().filter(|&&k| k == UnitKind::Bruiser).count();
+    assert!(
+        kinds.len() >= 8 && bruisers >= 1,
+        "its return at {t:.0}: {kinds:?}"
+    );
+}

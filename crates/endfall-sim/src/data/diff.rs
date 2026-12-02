@@ -228,8 +228,9 @@ pub struct Diff {
     pub recall_at: usize,
     pub recall_wave: usize,
     pub recall_needs: Option<super::UnitKind>,
-    /// Its Uplink only once its gate (`AiScript::tech2`, the Portal) is placed, not at once when its Lab stands
-    /// (`World::uplink_due`): an opening built on its gate spends on it first (its machines stay home meanwhile).
+    /// Its Uplink only once its gate (`AiScript::tech2`, the Portal) trains its first elite, not at once when its Lab
+    /// stands (`World::uplink_due`): an opening built on its gate spends on the gate and its elite first, which defend at
+    /// home meanwhile (the Uplink's 275 before the Portal left Hard's Portal with seven Sellswords when the Kingdom came).
     pub relay_after_gate: bool,
 }
 

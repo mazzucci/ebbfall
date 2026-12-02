@@ -396,7 +396,8 @@ function view() {
 
 test('advance() then one read of G is the same as step() after step(): the same world, every tick\'s events, the dead let go', { skip }, () => {
   const setup = () => E.resetGameSeats(77, 2, 0, 0, ['humans', 'vael', 'vael', 'humans'], [], [true, true, true, true], 0, 96);
-  const runs = [], TICKS = 30 * 360, chunk = (k) => 1 + (k * 5) % 7; // (1 to 7 ticks between reads)
+  // (8 minutes: since step 3b Hard's Kingdom seats play their drawn openings, and none of their fights came by 6:00)
+  const runs = [], TICKS = 30 * 480, chunk = (k) => 1 + (k * 5) % 7; // (1 to 7 ticks between reads)
   // Eagerly mirrored: a step, its events; the world and the events since the last read at each read of the other run.
   setup();
   let events = [];

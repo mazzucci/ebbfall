@@ -1,0 +1,503 @@
+--- a/crates/endfall-lab/src/batch.rs
++++ b/crates/endfall-lab/src/batch.rs
+@@ -628,4 +628,5 @@
+     let jobs: Vec<(usize, u32)> = (0..cells.len())
+         .flat_map(|c| (first..first + seeds).map(move |s| (c, s)))
++        .filter(|&(c, s)| crate::measure::feasible(cells[c].map, cells[c].size, s, 0))
+         .collect();
+     let slots: Vec<Mutex<Option<GameRec>>> = jobs.iter().map(|_| Mutex::new(None)).collect();
+--- a/crates/endfall-lab/src/bets.rs
++++ b/crates/endfall-lab/src/bets.rs
+@@ -197,4 +197,11 @@
+         }
+     }
++    jobs.retain(|j| {
++        let (seed, side) = match *j {
++            Job::Bet(_, seed) => (seed, 0),
++            Job::Expand(_, seed, swap) => (seed, owner::swap_side(b.size, swap)),
++        };
++        crate::measure::feasible(MapKind::Standard, b.size, seed, side)
++    });
+     let played = play_jobs(
+         &jobs,
+--- a/crates/endfall-lab/src/duel.rs
++++ b/crates/endfall-lab/src/duel.rs
+@@ -179,7 +179,12 @@
+ /// The parity gate (the PR's): for each cell (`Duel` with its seed set per game), seeds 1..=`seeds`, seat 0 plain Hard
+ /// and then Hard with an empty plan, the same seed: how often seat 0 won each way, and how many games' winners differ.
+-pub fn gate(cells: &[Duel], seeds: u32, threads: usize) -> Vec<GateCell> {
++pub fn gate(cells: &[Duel], seeds: &[u32], threads: usize) -> Vec<GateCell> {
+     let jobs: Vec<(usize, u32, bool)> = (0..cells.len())
+-        .flat_map(|c| (1..=seeds).flat_map(move |s| [(c, s, false), (c, s, true)]))
++        .flat_map(|c| {
++            seeds
++                .iter()
++                .copied()
++                .flat_map(move |s| [(c, s, false), (c, s, true)])
++        })
+         .collect();
+     let slots: Vec<Mutex<Option<i32>>> = jobs.iter().map(|_| Mutex::new(None)).collect();
+--- a/crates/endfall-lab/src/human.rs
++++ b/crates/endfall-lab/src/human.rs
+@@ -256,5 +256,11 @@
+     for f in FACTIONS {
+         for &size in sizes {
+-            let ops: Vec<Opening> = (1..=SEEDS).map(|s| play(f, s, size)).collect();
++            let ops: Vec<Opening> = (1..=SEEDS)
++                .filter(|&s| crate::measure::feasible(MapKind::Standard, size, s, 0))
++                .map(|s| play(f, s, size))
++                .collect();
++            if ops.is_empty() {
++                continue;
++            }
+             out.push((f.name, size, figures(&ops)));
+         }
+@@ -266,5 +272,5 @@
+ pub fn markdown(rows: &[(&'static str, i32, Figures)]) -> String {
+     let mut s = format!(
+-        "\n## A human's opening\n\nA plain scripted player alone (no AI, no foe moving), {SEEDS} map seeds a people and size: workers to its crew, supply when short, a production building from 1:00, a second once the first stands, then units from each, one at a time, saving for the first thing it cannot pay for. Over 2:00-6:00: its bank (median, most), the share of the time it waits for gold, and the share of its production buildings' time busy; then its bank each minute. The target: one production building busy or a second one built, not both, and no bank piling up while doing one.\n\n| People | Size | Bank 2-6 (median, most) | Waiting for gold | Production busy | Second placed | Workers at 6:00 | Bank at 1:00 ... 8:00 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n"
++        "\n## A human's opening\n\nA plain scripted player alone (no AI, no foe moving), up to {SEEDS} feasible map seeds a people and size: workers to its crew, supply when short, a production building from 1:00, a second once the first stands, then units from each, one at a time, saving for the first thing it cannot pay for. Over 2:00-6:00: its bank (median, most), the share of the time it waits for gold, and the share of its production buildings' time busy; then its bank each minute. The target: one production building busy or a second one built, not both, and no bank piling up while doing one.\n\n| People | Size | Bank 2-6 (median, most) | Waiting for gold | Production busy | Second placed | Workers at 6:00 | Bank at 1:00 ... 8:00 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+     );
+     for (p, size, f) in rows {
+--- a/crates/endfall-lab/src/lib.rs
++++ b/crates/endfall-lab/src/lib.rs
+@@ -12,4 +12,5 @@
+ pub mod human;
+ pub mod json;
++pub mod measure;
+ pub mod minutes;
+ pub mod model;
+--- a/crates/endfall-lab/src/main.rs
++++ b/crates/endfall-lab/src/main.rs
+@@ -3,4 +3,5 @@
+ use endfall_lab::batch::{Batch, LEVELS};
+ use endfall_lab::json::Json;
++use endfall_lab::measure;
+ use endfall_lab::{compare, run_report, sheet, trace};
+ use endfall_sim::data::FACTIONS;
+@@ -12,5 +13,5 @@
+ 
+ fn out_dir() -> PathBuf {
+-    PathBuf::from(env!("EBBFALL_PRICE_OUTPUT"))
++    PathBuf::from(std::env::var_os("EBBFALL_MAP_OUTPUT").expect("map output directory"))
+ }
+ 
+@@ -20,4 +21,5 @@
+ 
+ fn priced_report(json: Json) -> String {
++    let json = json.with("map_sheet", measure::metadata());
+     match Json::parse(include_str!("prices.json")).expect("generated price sheet") {
+         Json::Null => json.write(),
+@@ -159,4 +161,5 @@
+     };
+     let r = run_report(batch.clone(), band, &commit, threads, &progress);
++    let total = r.games.iter().map(Vec::len).sum::<usize>();
+     let secs = t0.elapsed().as_secs_f64();
+     let path = out.unwrap_or_else(|| out_dir().join(format!("report-{commit}.json")));
+@@ -198,5 +201,5 @@
+         path.display()
+     );
+-    print!("{}", r.markdown(&header));
++    print!("{}{}", r.markdown(&header), measure::markdown());
+ }
+ 
+@@ -260,4 +263,5 @@
+     };
+     let r = plans::run(batch.clone(), &commit, threads, &progress);
++    let total = r.games.len() + 2 * r.check.len();
+     let secs = t0.elapsed().as_secs_f64();
+     let kind = if batch.plant { "plant" } else { "plans" };
+@@ -278,5 +282,5 @@
+             format!(
+                 ", the planted control with a direct check of {} setups",
+-                batch.check.min(batch.games)
++                r.check.len()
+             )
+         } else {
+@@ -285,5 +289,5 @@
+         path.display()
+     );
+-    print!("{}", r.markdown(&header));
++    print!("{}{}", r.markdown(&header), measure::markdown());
+ }
+ 
+@@ -343,4 +347,5 @@
+     };
+     let r = bets::run(b.clone(), &commit, &progress);
++    let total = r.games.len() + r.expand.len();
+     let path = out.unwrap_or_else(|| out_dir().join(format!("bets-{commit}.json")));
+     if let Some(dir) = path.parent() {
+@@ -360,5 +365,5 @@
+         path.display()
+     );
+-    print!("{}", r.markdown(&header));
++    print!("{}{}", r.markdown(&header), measure::markdown());
+ }
+ 
+@@ -416,4 +421,5 @@
+     };
+     let r = owner::run(b.clone(), &commit, &progress);
++    let total = r.games.len();
+     let path = out.unwrap_or_else(|| out_dir().join(format!("owner-{commit}.json")));
+     if let Some(dir) = path.parent() {
+@@ -438,5 +444,5 @@
+         path.display()
+     );
+-    print!("{}", r.markdown(&header));
++    print!("{}{}", r.markdown(&header), measure::markdown());
+ }
+ 
+@@ -495,4 +501,5 @@
+     };
+     let r = tiers::run(b.clone(), &commit, &progress);
++    let total = r.games.len();
+     let path = out.unwrap_or_else(|| out_dir().join(format!("tiers-{commit}.json")));
+     if let Some(dir) = path.parent() {
+@@ -512,5 +519,5 @@
+         path.display()
+     );
+-    print!("{}", r.markdown(&header));
++    print!("{}{}", r.markdown(&header), measure::markdown());
+ }
+ 
+@@ -585,4 +592,5 @@
+     };
+     let r = turtle::run(batch.clone(), &commit, threads, &progress);
++    let total = r.games.len();
+     let secs = t0.elapsed().as_secs_f64();
+     let kind = if batch.raids {
+@@ -630,5 +638,5 @@
+         path.display()
+     );
+-    print!("{}", r.markdown(&header));
++    print!("{}{}", r.markdown(&header), measure::markdown());
+ }
+ 
+@@ -644,5 +652,8 @@
+ fn trace(args: &[String]) {
+     let (s, cap, every) = setup(args, 96, true);
+-    print!("{}", trace::trace(&s, cap, every));
++    if measure::single(&s) {
++        print!("{}", trace::trace(&s, cap, every));
++    }
++    println!("{}", measure::metadata().write());
+ }
+ 
+@@ -661,5 +672,10 @@
+     }
+     let (s, cap, _) = setup(&rest, 96, false);
+-    let json = trace::summary(&s, cap);
++    let result = if measure::single(&s) {
++        Json::parse(&trace::summary(&s, cap)).unwrap()
++    } else {
++        Json::obj()
++    };
++    let json = priced_report(result);
+     if let Some(path) = out {
+         std::fs::write(&path, &json).unwrap_or_else(|e| die(&format!("cannot write {path}: {e}")));
+@@ -743,4 +759,12 @@
+     let plan = plan.unwrap_or_else(|| die("duel --plan CODE"));
+     let start = Instant::now();
++    if !measure::feasible(g.map, g.size, g.seed, 0) {
++        let json = priced_report(Json::obj());
++        if let Some(path) = out {
++            std::fs::write(path, &json).unwrap();
++        }
++        println!("{json}");
++        return;
++    }
+     let p = duel::play(&g, &plan, answers.as_deref(), delay)
+         .unwrap_or_else(|e| die(&format!("the plan: {e}")));
+@@ -769,5 +793,5 @@
+         std::process::exit(3);
+     }
+-    let summary = p.summary.unwrap_or_default();
++    let summary = priced_report(Json::parse(&p.summary.unwrap()).unwrap());
+     match out {
+         Some(o) => {
+@@ -821,5 +845,10 @@
+     }
+     let start = Instant::now();
+-    let res = duel::gate(&cells, seeds, threads);
++    let valid: Vec<_> = (1..=seeds)
++        .filter(|&s| measure::feasible(MapKind::Standard, 96, s, 0))
++        .collect();
++    let res = duel::gate(&cells, &valid, threads);
++    let seeds = valid.len();
++    println!("{}", measure::metadata().write());
+     println!("| Seat 0 (Hard) | Against | Plain Hard won | Empty plan won | Games that differ |");
+     println!("| --- | --- | --- | --- | --- |");
+@@ -913,7 +942,13 @@
+         std::process::exit(status.code().unwrap_or(1));
+     }
++    if args.first().map(String::as_str) != Some("--lab-price-data") {
++        measure::install();
++    }
+     match args.first().map(String::as_str) {
+         Some("--lab-price-data") => println!("{}", endfall_sim::data::data_json()),
+-        Some("portal-check") => portal_check::run(),
++        Some("portal-check") => {
++            portal_check::run();
++            println!("{}", measure::metadata().write());
++        }
+         Some("report") => report(&args[1..]),
+         Some("plans") => plans(&args[1..]),
+--- a/crates/endfall-lab/src/owner.rs
++++ b/crates/endfall-lab/src/owner.rs
+@@ -860,12 +860,16 @@
+ }
+ 
++pub(super) fn swap_side(size: i32, swap: bool) -> u32 {
++    if swap {
++        (max_starts(MapSize::square(size)) / 2) as u32
++    } else {
++        0
++    }
++}
++
+ /// Play one game: the script in seat 0, the foe's AI in seat 1.
+ pub fn play(s: &Setup) -> Rec {
+     let size = MapSize::square(s.size);
+-    let side = if s.swap {
+-        (max_starts(size) / 2) as u32
+-    } else {
+-        0
+-    };
++    let side = swap_side(s.size, s.swap);
+     let mut w = World::with_size(
+         s.seed,
+@@ -1038,4 +1042,7 @@
+         }
+     }
++    jobs.retain(|&(_, _, seed, swap)| {
++        crate::measure::feasible(MapKind::Standard, b.size, seed, swap_side(b.size, swap))
++    });
+     let recs = crate::plans::play_jobs(
+         &jobs,
+--- a/crates/endfall-lab/src/plans.rs
++++ b/crates/endfall-lab/src/plans.rs
+@@ -301,11 +301,14 @@
+     progress: &(dyn Fn(usize, usize) + Sync),
+ ) -> PlanRun {
+-    let setups = setups(&batch);
++    let requested = setups(&batch);
++    let feasible = |s: &&Setup| crate::measure::feasible(s.map, 96, s.map_seed, 0);
++    let setups: Vec<_> = requested.iter().filter(feasible).copied().collect();
+     let mut jobs: Vec<(Setup, bool)> = setups.iter().map(|&s| (s, batch.plant)).collect();
+     // The direct check: the first `check` setups with seat 0 planted and seat 1 not, with the bonus on and off.
+     let checks: Vec<Setup> = if batch.plant {
+-        setups
++        requested
+             .iter()
+             .take(batch.check)
++            .filter(feasible)
+             .map(|s| {
+                 let mut c = *s;
+--- a/crates/endfall-lab/src/portal_check.rs
++++ b/crates/endfall-lab/src/portal_check.rs
+@@ -6,4 +6,7 @@
+ pub fn run() {
+     for seed in 1..=3 {
++        if !endfall_lab::measure::feasible(MapKind::Standard, 96, seed, 0) {
++            continue;
++        }
+         let mut w = World::with_size(
+             seed,
+--- a/crates/endfall-lab/src/tiers.rs
++++ b/crates/endfall-lab/src/tiers.rs
+@@ -213,4 +213,5 @@
+         .into_iter()
+         .flat_map(|c| (1..=b.seeds).map(move |s| (c, s)))
++        .filter(|&(_, seed)| crate::measure::feasible(MapKind::Standard, b.size, seed, 0))
+         .collect();
+     let played = play_jobs(
+--- a/crates/endfall-lab/src/turtle.rs
++++ b/crates/endfall-lab/src/turtle.rs
+@@ -178,5 +178,6 @@
+     progress: &(dyn Fn(usize, usize) + Sync),
+ ) -> TurtleRun {
+-    let cells = cells(&batch);
++    let mut cells = cells(&batch);
++    cells.retain(|c| crate::measure::feasible(c.map, batch.size, c.map_seed, 0));
+     let cap = batch.cap_min;
+     let (mut games, mut waves, mut mins) = (vec![], vec![], vec![]);
+--- a/crates/endfall-sim/src/map.rs
++++ b/crates/endfall-sim/src/map.rs
+@@ -4,4 +4,7 @@
+ use crate::jsmath::{self, PI};
+ use crate::rng::Mulberry32;
++
++#[path = "lab_terrain.rs"]
++pub mod lab;
+ 
+ pub type Id = u32;
+@@ -114,4 +117,5 @@
+ 
+ pub struct Map {
++    pub lab: lab::Geometry,
+     /// Width and height in tiles; every grid below is `w * h`, row by row.
+     pub w: i32,
+@@ -625,4 +629,5 @@
+             bases: vec![(9, size.h - 10), (size.w - 10, 9)],
+             expansions: Vec::new(),
++            lab: lab::Geometry::default(),
+         }
+     }
+@@ -770,4 +775,13 @@
+         let more = (mw.min(mh) - [64, 96, 128][k / 4]).max(0);
+         let ring = centre_mines(sym, c0);
++        let sheet = lab::SHEET.get().expect("map sheet installed");
++        // Only a new site layout needs a new default center draw. Changing just
++        // rock, chokes, gold or seats keeps the original sites and center paired.
++        let new_sites = sheet.distance.is_some() || sheet.pocket;
++        let early_center = sheet
++            .center
++            .or_else(|| new_sites.then(|| f() < 0.55 && kind != MapKind::EtherStorm));
++        let reserve_field = early_center.unwrap_or(kind != MapKind::EtherStorm);
++        let reserve_shaft = kind == MapKind::EtherStorm && !reserve_field;
+         // (where the mines planned before the expansions lie: each main's to either flank, its ramp not chosen yet, and
+         // the center's)
+@@ -784,5 +798,5 @@
+                 })
+                 .collect();
+-            if kind != MapKind::EtherStorm {
++            if reserve_field {
+                 v.extend(ring.iter().copied());
+             }
+@@ -801,8 +815,21 @@
+             // (more than two starts: the first, the natural, within the duel's 32 tiles)
+             let far = if k > 2 && sites.is_empty() { 32.0 } else { far };
+-            let ok = (18.0..=far).contains(&d(p, c0)) // (an expansion, not part of the main base)
++            let distance = d(p, c0);
++            let in_range = match (sheet.distance, sites.first()) {
++                (Some((lo, hi)), None) => (lo..=hi).contains(&distance),
++                (Some((_, hi)), Some(_)) => distance > hi && distance <= far.max(hi + 16.0),
++                _ => (18.0..=far).contains(&distance),
++            };
++            let fits_pocket = !sheet.pocket
++                || if let Some(&first) = sites.first() {
++                    distance > d(first, c0) && (0..k).all(|g| d(p, sym.point(g, first)) > 19.0)
++                } else {
++                    lab::pocket_fits(sym, p, &cores)
++                };
++            let ok = in_range && fits_pocket
++                && sheet.distance.is_none_or(|(_, hi)| cores[1..].iter().all(|&c| d(p, c) > hi))
+                 && cores[1..].iter().all(|&c| d(p, c) > d(p, c0) + 6.0)
+                 && d(p, centre) > 7.0
+-                && (kind != MapKind::EtherStorm || d(p, centre) >= SHAFT_CLEAR)
++                && (!reserve_shaft || d(p, centre) >= SHAFT_CLEAR)
+                 && (1..k).all(|g| d(p, sym.point(g, p)) > 12.0)
+                 && sites
+@@ -811,5 +838,5 @@
+                 // (the HQ room on its near side off the center's mines, whether or not the map has them: they are
+                 // drawn after the sites)
+-                && (kind == MapKind::EtherStorm || ring.iter().all(|&q| d(p, q) >= EXP_CLEAR + 2.0));
++                && (!reserve_field || ring.iter().all(|&q| d(p, q) >= EXP_CLEAR + 2.0));
+             // (its mine `MINE_APART` from every other planned; an `EtherStorm`'s out beyond the center's vent by
+             // `SHAFT_SALT` and room for the clump)
+@@ -817,5 +844,5 @@
+                 let e = exp_mine(p, a);
+                 exp_mine_apart(sym, e, &planned, &cores)
+-                    && (kind != MapKind::EtherStorm || d(e, centre) >= SHAFT_SALT + 4.0)
++                    && (!reserve_shaft || d(e, centre) >= SHAFT_SALT + 4.0)
+             });
+             if let (true, Some(out)) = (ok, out) {
+@@ -835,5 +862,6 @@
+         let pocket = kind != MapKind::OpenPlains;
+         let ramp_dir = jsmath::atan2(natural.1 - c0.1, natural.0 - c0.0);
+-        let middle = f() < 0.55; // a contested field in the center
++        let centre_field =
++            early_center.unwrap_or_else(|| f() < 0.55 && kind != MapKind::EtherStorm);
+         let scale = 6.0 + f() * 4.5; // rock feature size, in tiles
+         // Each main's gold to one flank of its Core: the side farther from its ramp (the front stays free to build).
+@@ -849,5 +877,7 @@
+         // expansions' crystals leave it no room, which the choice of sites makes rare, it holds nothing); the other kinds'
+         // a field (`middle`) and no vent.
+-        let centre_field = middle && kind != MapKind::EtherStorm;
++        if centre_field {
++            m.lab.center_mines = ring.clone();
++        }
+         // The open shafts: where they may go (and where every crystal will lie, for their ideal spots).
+         let ramp_of = |g: usize| {
+@@ -864,8 +894,7 @@
+                 })
+             };
+-            let mut salt = salt_with(kind == MapKind::EtherStorm);
+-            let centre_vent =
+-                kind == MapKind::EtherStorm && salt.iter().all(|&s| d(s, centre) >= SHAFT_SALT);
+-            if kind == MapKind::EtherStorm && !centre_vent {
++            let mut salt = salt_with(reserve_shaft);
++            let centre_vent = reserve_shaft && salt.iter().all(|&s| d(s, centre) >= SHAFT_SALT);
++            if reserve_shaft && !centre_vent {
+                 salt = salt_with(false);
+             }
+@@ -994,11 +1023,17 @@
+         // Rock where the noise is above the threshold: higher means more open ground. Raised until the bases can
+         // walk to each other and every field can be reached (with the fields in place: a crystal may plug a gap).
+-        let mut thr = match kind {
++        if sheet.pocket && !sites.is_empty() {
++            m.lab.pockets = lab::pockets(sym, natural, c0);
++            lab::stamp_pockets(&m, &m.lab.pockets, &mut fixed, &mut clear);
++        }
++        m.lab.passes = lab::passes(&m, sym, c0, sheet.chokes, &mut fixed, &mut clear);
++        let mut thr = sheet.threshold.unwrap_or(match kind {
+             MapKind::OpenPlains => 0.74,
+             MapKind::Labyrinth => 0.5,
+             _ => 0.6,
+-        };
++        });
+         let id0 = *next_id;
+         for _ in 0..16 {
++            m.lab.threshold = thr;
+             for i in 0..tiles {
+                 m.shade[i] = nv[i] as f32;
+@@ -1034,4 +1069,7 @@
+                 break;
+             }
++            if sheet.threshold.is_some() {
++                break;
++            }
+             thr += 0.03;
+         }
+@@ -1065,5 +1103,20 @@
+             n.amount = jsmath::round(n.amount as f64 * if n.vent { ether } else { shard }) as i32;
+         }
++        // Temporary crystals clear the tile underneath them. Restore walls before
++        // mine_spot searches the final footprints and their walkable approaches.
++        if sheet.pocket || sheet.chokes > 0 {
++            for (rock, &wall) in m.rock.iter_mut().zip(&fixed) {
++                if wall {
++                    *rock = 1;
++                }
++            }
++        }
+         m.lay_mines(sym, next_id);
++        if let Some(gold) = sheet.gold {
++            for n in &mut m.nodes {
++                n.amount = gold;
++                n.total = gold;
++            }
++        }
+         m
+     }
+--- a/crates/endfall-sim/src/world/mod.rs
++++ b/crates/endfall-sim/src/world/mod.rs
+@@ -330,5 +330,17 @@
+         // The seats onto the starts, then the starts nobody took.
+         let ring = std::mem::take(&mut self.map.bases);
+-        let order = crate::map::team_starts(starts, &self.teams, self.side);
++        let order = if let Some(adjacent) = crate::map::lab::SHEET.get().and_then(|s| s.adjacent)
++            && self.seats() == 2
++            && matches!(starts, 4 | 8)
++        {
++            let first = self.side as usize % starts;
++            let second = (first + if adjacent { 1 } else { starts / 2 }) % starts;
++            [first, second]
++                .into_iter()
++                .chain((0..starts).filter(|&i| i != first && i != second))
++                .collect()
++        } else {
++            crate::map::team_starts(starts, &self.teams, self.side)
++        };
+         self.map.bases = order.iter().map(|&i| ring[i]).collect();
+         // (the tide's first cycle before the starts are dealt: they are placed at its high water; each seat retreats)

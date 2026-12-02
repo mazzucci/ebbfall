@@ -1,7 +1,7 @@
 # Balance lab
 
 Plays fixed batches of AI-vs-AI games natively on the sim, compares two batches, and prints a formula sheet from the
-game's own tables. Price sheets change definitions only in a private native build. Lab results go to stdout
+game's own tables. Price and map sheets run experiments in a private native build. Lab results go to stdout
 (Markdown) and `target/lab/` (JSON, CSV; gitignored).
 
 ## Commands
@@ -125,6 +125,50 @@ Only timings taken with `--threads 1` are comparable.
   stratum and records each first launch and target. Strata use initial squared base distance in tiles, whether
   the focal seat is nearest or tied nearest, its partner status (`attacker ^ 1`), and whether `foe_of` picks it.
   Partners are allies in consecutive 4v4 teams, so the partner stratum is empty for these games.
+
+### Native map sheets
+
+Append `--map-sheet FILE` to a lab run. Combine it with `--prices FILE` to change both the map and the economy.
+The launcher reads both paths relative to the caller. For example, this sheet requests the same starting gold in
+every mine, a protected natural and a contested center.
+
+```json
+{"gold_per_mine":6000,"natural_distance":[26,32],"natural_pocket":true,"rock_threshold":0.7,"chokes":1,"center_field":"on","duel_starts":"adjacent"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `gold_per_mine` | Absolute integer gold, 0 through 2,147,483,647. Sets both remaining and initial gold on every final mine after kind modifiers. |
+| `natural_distance` | Inclusive nonnegative `[min,max]` in tiles, measured from the starting HQ center to the nearest expansion clearing center. Each other site must be beyond the upper bound. |
+| `natural_pocket` | `true` encloses the natural mine and HQ room with rock and one three-tile pass toward the main. `false` leaves the natural open to ordinary terrain generation. |
+| `rock_threshold` | Absolute noise cutoff in [0,1]. Higher values leave more open ground. The cutoff stays fixed when requested. Omit it to use the map kind's cutoff and ordinary connectivity retries. |
+| `chokes` | Nonnegative integer number of extra three-tile passes **per start**, placed in symmetric sets on unreserved ground. One set on an eight-start map has eight passages. Counts cover these added passes, independently of pocket mouths and incidental gaps in noise rock. |
+| `center_field` | `"on"` reserves the center mine ring, including on EtherStorm, where it takes the center shaft's place. `"off"` omits the field. Omission keeps the 55% draw on eligible kinds. |
+| `duel_starts` | `"adjacent"` or `"across"` on a four- or eight-start map with two seats. Seat 0 takes the ring index given by `side`. Seat 1 is one step or half a turn away. |
+
+The staged map binary is reusable across map sheets with the same price treatment. An empty map sheet uses the
+original generator, RNG order and report format. A gold-only or seating-only treatment also preserves the terrain draw.
+
+Before games begin, the runner surveys each distinct map, size, seed and side. It checks starting footprints,
+a legal HQ site at each occupied start's natural, walkable access to every start and mine, pocket walls and mouths,
+and the realized choke passages. The HQ-to-HQ path is the shortest four-neighbor walk in tiles between two
+walkable HQ edges with both buildings and all mines in place. Infeasible maps are listed with the reason and
+skipped in every matching cell. A skip contributes neither a game nor a timeout.
+
+Treated batch JSON includes `map_sheet.manifest`, the pinned revision, `realized` values and `skipped` seeds.
+Each realized entry gives natural distances in seat order followed by unused starts, choke count per start and in
+total, final threshold, center-field presence, pocket exits per natural, active HQ top-left tiles, gold per mine in node ID order, and
+`hq_path_tiles`. The Markdown shows the measurements and skips. Default output goes under
+`target/lab/maps/<hash-of-both-sheets>/`. For the paired rush-distance check, run from the workspace root.
+
+```sh
+for starts in adjacent across; do
+  nice -n 15 npm run lab -- report --map-sheet "crates/endfall-lab/maps/$starts.json" \
+    --sizes 128 --levels Medium --no-mirrors --no-cross --seeds 1 --cap 0 --threads 1
+done
+```
+
+On Standard 128, seed 1, side 0, the HQ-to-HQ walk measured **133 tiles adjacent** and **200 tiles across**.
 
 ### `report`
 

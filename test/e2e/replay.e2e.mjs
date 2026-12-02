@@ -35,9 +35,10 @@ test('a local sparring log plays to its recorded result at 8×', { timeout: 3000
     await page.waitForTimeout(250);
     assert.equal(await page.locator('#clock').textContent(), paused);
     await page.getByRole('button', { name: 'Play', exact: true }).click();
-    // (the fixture's game runs to 18:41 since Dec 1, the AI's hands: about 140 s at 8× on a headless desktop)
+    // (the fixture's game runs to 8:37 since Dec 2, Hard's buildings clear of its own crowds (18:41 from Dec 1): about 65 s
+    // at 8× on a headless desktop)
     await page.getByText('Recorded result', { exact: false }).waitFor({ timeout: 220000 });
-    assert.match(await page.locator('#result').textContent(), /Defeat at 18:41\. Final state hash matches/);
+    assert.match(await page.locator('#result').textContent(), /Defeat at 08:37\. Final state hash matches/);
     assert.equal(await rows.last().getAttribute('aria-current'), 'step');
     await rows.nth(1).click();
     await page.waitForFunction(() => document.querySelector('#clock').textContent.startsWith('00:30'));
@@ -63,12 +64,12 @@ test('a dropped version-mismatched trace can seek and finish with a hash warning
     assert.ok(list.y >= stage.y + stage.height, 'timeline below the battlefield on a phone');
     assert.ok(await page.locator('#result').isHidden());
     await page.locator('#timeline button').last().click();
-    // (a jump replays from the start: to 9:30 takes about 25 s on a headless phone)
-    await page.waitForFunction(() => document.querySelector('#clock').textContent.startsWith('09:30'), null, { timeout: 90000 });
+    // (a jump replays from the start: to 8:30, its last decision since Dec 2, takes about 25 s on a headless phone)
+    await page.waitForFunction(() => document.querySelector('#clock').textContent.startsWith('08:30'), null, { timeout: 90000 });
     await page.getByLabel('Speed').selectOption('8');
     await page.getByRole('button', { name: 'Play', exact: true }).click();
-    // (from 9:30 to the game's end at 18:41, since Dec 1: over a minute at 8×)
+    // (from 8:30 to the game's end at 8:37, since Dec 2)
     await page.getByText(/Final state hash differs/).waitFor({ timeout: 180000 });
-    assert.match(await page.locator('#result').textContent(), /Defeat at 18:41/);
+    assert.match(await page.locator('#result').textContent(), /Defeat at 08:37/);
   } finally { await ctx.close(); }
 });

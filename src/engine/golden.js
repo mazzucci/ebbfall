@@ -14,7 +14,7 @@ export const NATIVE_TIDE_HASHES = [2585615260, 370617716, 2447449478];
 export const GOLDEN = [
   { name: 'dust-easy', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2322280130, 2384037918, 3869499037] },
   { name: 'dust-medium-rotated', seed: 1291, diff: 1, map: 0, side: 1, factions: [0, 0], ai: [0, 1], want: [4169792112, 2462555609, 1709222647] },
-  { name: 'dust-hard', seed: 1291, diff: 2, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2532853947, 1500319334, 4229087465] },
+  { name: 'dust-hard', seed: 1291, diff: 2, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2532853947, 1500319334, 2762235137] }, // (re-pinned Dec 2: Hard's buildings clear of its own crowds)
   { name: 'dust-medium', seed: 1291, diff: 1, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2322280130, 1089320847, 3125824822] },
   { name: 'dust-hard-scripted', seed: 1291, diff: 2, map: 0, side: 1, factions: [0, 0], ai: [0, 1], scripted: true, want: [3706767583, 1565340640, 4218802282] },
   { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [2463376426, 1681558589, 956375920] },

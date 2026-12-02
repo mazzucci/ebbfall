@@ -293,6 +293,10 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
 ## Layout
 
 ```
+claude/bots/league.mjs  the pipe bot league CLI. league-schedule.mjs builds cross and mirror fixtures, including paired
+                      starts. options.mjs resolves menu and lab maps. league-survey.mjs computes map summaries, mirror
+                      grids and start fairness. league-report.mjs writes the tables. test/index.js runs the host and
+                      league.test.mjs suites with node --test claude/bots/test/.
 replay.html           the unlisted /replay page for local agent sparring logs. Under src/client/replay/, log.js reads
                       the JSONL and playback.js applies the seed, opening plan and accepted changes at their ticks.
                       viewer.js handles files and the replay clock, battle.js uses the game's renderer and camera,

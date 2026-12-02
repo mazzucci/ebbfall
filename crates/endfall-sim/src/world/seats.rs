@@ -56,6 +56,7 @@ impl World {
         self.army_log.clear();
         self.lost_to.clear();
         self.ledger.clear();
+        self.income_frac.clear();
         self.upgrades.clear();
         for _ in 0..self.seats() {
             self.push_seat();
@@ -74,6 +75,7 @@ impl World {
         self.army_log.push(Vec::new());
         self.lost_to.push(Vec::new());
         self.ledger.push(Ledger::default());
+        self.income_frac.push(0.0);
         self.upgrades.push([0; UPGRADES.len()]);
     }
 

@@ -101,20 +101,39 @@ impl World {
         best
     }
 
+    /// A seat's income multiplier: an AI seat's `Diff::income` (Hard's and Brutal's above 1.0), 1.0 for a person.
+    /// It applies once to everything the seat earns: each load a worker brings home (`bonus_load`) and a paying
+    /// building's rate (`pay_out`); a trip takes as long as anyone's.
+    pub(crate) fn income_of(&self, team: u8) -> f64 {
+        if self.is_ai(team) {
+            self.tuning(team).income
+        } else {
+            1.0
+        }
+    }
+
+    /// The gold a load of `carry` banks for `team` at multiplier `income`: `carry × income`, rounded (`jsmath::round`),
+    /// with what the rounding left (at most half a gold either way) kept for the seat's next load (`income_frac`,
+    /// hashed). So over many loads a seat banks exactly its multiplier's share, with no step: x1.05 on a Villager's 7 is
+    /// 7.35 a load on average, where rounding each load alone (before Dec 2) kept it at 7. At 1.0 the load as it is.
+    pub fn bonus_load(&mut self, team: u8, carry: i32, income: f64) -> i32 {
+        let frac = &mut self.income_frac[team as usize];
+        let exact = carry as f64 * income + *frac;
+        let gain = jsmath::round(exact);
+        *frac = exact - gain;
+        gain as i32
+    }
+
     /// A finished building that pays (`BldgDef::pays`: the Kingdom's Market, the Expedition's Wind turbine) pays its
     /// owner with no workers, its rate a second, banked a whole gold (or energy) at a time from its own fraction
-    /// (`Bldg::earned`, hashed). An AI's income multiplier counts here as at a field (Brutal's x1.3: its edge is its
+    /// (`Bldg::earned`, hashed). An AI's income multiplier counts here as at a mine (`income_of`: Brutal's x1.3 is its
     /// whole economy's).
     pub(crate) fn pay_out(&mut self, bid: Id, dt: f64) {
         let (team, rate) = {
             let b = self.bldg(bid).unwrap();
             (b.team, b.kind.def().pays)
         };
-        let income = if self.is_ai(team) {
-            self.tuning(team).income
-        } else {
-            1.0
-        };
+        let income = self.income_of(team);
         // (Trade: the Kingdom's Market research, `TRADE_RATE` by level)
         let trade = TRADE_RATE[self.effect_level(team, Effect::PumpRate).min(2) as usize];
         let b = self.bm(bid).unwrap();
@@ -203,21 +222,15 @@ impl World {
     /// A worker's gather task, phase by phase: walk to the mine (or wait at its side while it is full), go inside
     /// (`Phase::Mine`: hidden, `Unit::inside`), come out with a load and carry it home.
     pub(crate) fn update_gather(&mut self, uid: Id, node: Id, phase: Phase, timer: f64, dt: f64) {
-        let team = self.u(uid).team;
         let n = self.map.node(node).cloned();
         let usable = n.as_ref().is_some_and(|n| n.amount > 0);
         let Some(n) = n.filter(|_| usable) else {
             return self.gather_elsewhere(uid, node, phase, timer);
         };
-        let income = if self.is_ai(team) {
-            self.tuning(team).income
-        } else {
-            1.0
-        };
         match phase {
-            Phase::Go | Phase::Wait => self.gather_arrive(uid, &n, phase, timer, income, dt),
+            Phase::Go | Phase::Wait => self.gather_arrive(uid, &n, phase, timer, dt),
             Phase::Mine => self.gather_mine(uid, &n, timer - dt),
-            Phase::Return => self.gather_return(uid, node, timer, income, dt),
+            Phase::Return => self.gather_return(uid, node, timer, dt),
         }
     }
 
@@ -250,8 +263,9 @@ impl World {
     }
 
     /// Walking to the mine, or waiting at its side: in when there is room (fewer inside, whoever they are, than its own
-    /// kind's `UnitDef::mine_cap`: eight Villagers or five Bots), else try a less crowded mine nearby.
-    fn gather_arrive(&mut self, uid: Id, n: &Node, phase: Phase, timer: f64, income: f64, dt: f64) {
+    /// kind's `UnitDef::mine_cap`: eight Villagers or five Bots), else try a less crowded mine nearby. Inside for its
+    /// kind's `mine_time`, whoever it plays for (an AI's income multiplier shortened it too before Dec 2: `income_of`).
+    fn gather_arrive(&mut self, uid: Id, n: &Node, phase: Phase, timer: f64, dt: f64) {
         let (team, r) = (self.u(uid).team, self.u(uid).r);
         let node = n.id;
         if !self.approach_settled(uid, n.geo(), r + 6.0, SETTLE, dt) {
@@ -264,7 +278,7 @@ impl World {
             Task::Gather {
                 node,
                 phase: Phase::Mine,
-                timer: self.u(uid).kind.mine_time() / income,
+                timer: self.u(uid).kind.mine_time(),
             }
         } else if phase == Phase::Go || timer <= 0.0 {
             // Full: try a less crowded mine close by (checked on arrival, then every half second while waiting).
@@ -361,8 +375,9 @@ impl World {
         }
     }
 
-    /// Carrying a load to the nearest drop-off (idle without one), then back to the mine.
-    fn gather_return(&mut self, uid: Id, node: Id, timer: f64, income: f64, dt: f64) {
+    /// Carrying a load to the nearest drop-off (idle without one), then back to the mine. The load banks with the
+    /// seat's income multiplier (`bonus_load`).
+    fn gather_return(&mut self, uid: Id, node: Id, timer: f64, dt: f64) {
         let (ux, uy, team, r) = {
             let u = self.u(uid);
             (u.x, u.y, u.team, u.r)
@@ -372,8 +387,9 @@ impl World {
             return;
         };
         if self.approach_settled(uid, drop, r + 6.0, SETTLE, dt) {
+            let income = self.income_of(team);
+            let gain = self.bonus_load(team, self.u(uid).carry, income);
             let u = self.um(uid);
-            let gain = jsmath::round(u.carry as f64 * income) as i32;
             u.carry = 0;
             u.task = Task::Gather {
                 node,

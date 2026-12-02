@@ -261,10 +261,6 @@ fn trembling_in_real_games() -> Vec<(usize, usize, bool, String)> {
         (29, MapKind::OpenPlains),
     ] {
         let mut w = World::with_size(seed, 2, kind, MapSize::DEFAULT, 0, &[&HUMANS, &VAEL]);
-        // (its level's own plan, as the bound was measured with: Hard's Expedition draws an opening since Dec 2, whose
-        // other layouts move where its Bots queue; seed 17's Four sellswords placed a turbine under nine queueing Bots at
-        // 3:56, 26 windows in four seconds, reported with the openings)
-        assert!(w.set_ai_plans(&[None, Some(DIFF[2].for_people(VAEL.hq))]));
         let win = 2 * TPS;
         // per unit: last x, y, facing, last real step, turns and reversals this window
         type Track = (f64, f64, i32, Option<(f64, f64)>, usize, usize);

@@ -19,6 +19,9 @@ const ROOM: f64 = 15.0;
 const ROOM_FAR: f64 = 26.0;
 /// How far (tiles) from the middle of another start the AI keeps its far buildings: past that start's pocket.
 const POCKET_ROOM: f64 = 16.0;
+/// Its own ground units on a spot or its walkway ring from which a level that keeps clear of its crowds
+/// (`Diff::clear_crowds`) passes the spot over.
+pub(crate) const CROWD: usize = 3;
 
 impl World {
     pub(crate) fn find_spot(&mut self, kind: BldgKind, cx: f64, cy: f64) -> Option<(i32, i32)> {
@@ -37,6 +40,26 @@ impl World {
     ) -> Option<(i32, i32)> {
         let d = kind.def();
         let a0 = self.rnd() * PI * 2.0;
+        // (its own ground units, where it keeps clear of its crowds: `Diff::clear_crowds`)
+        let crowd: Vec<(f64, f64)> = if self.level().clear_crowds {
+            let me = self.seat();
+            self.units
+                .iter()
+                .filter(|u| u.team == me && !u.kind.def().air)
+                .map(|u| (u.x / TILE, u.y / TILE))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let crowded = |tx: i32, ty: i32| {
+            let (x0, y0) = (tx as f64 - 1.0, ty as f64 - 1.0);
+            let (x1, y1) = (tx as f64 + d.w as f64 + 1.0, ty as f64 + d.h as f64 + 1.0);
+            crowd
+                .iter()
+                .filter(|&&(x, y)| x >= x0 && x < x1 && y >= y0 && y < y1)
+                .count()
+                >= CROWD
+        };
         let mut r = from;
         while r < room {
             for k in 0..20 {
@@ -45,6 +68,7 @@ impl World {
                 let ty = jsmath::round(cy + jsmath::sin(a) * r - d.h as f64 / 2.0) as i32;
                 if !self.can_place(kind, tx, ty, self.seat())
                     || !self.walkway_around(tx, ty, d.w, d.h)
+                    || crowded(tx, ty)
                 {
                     continue;
                 }

@@ -232,6 +232,9 @@ pub struct Diff {
     /// stands (`World::uplink_due`): an opening built on its gate spends on the gate and its elite first, which defend at
     /// home meanwhile (the Uplink's 275 before the Portal left Hard's Portal with seven Sellswords when the Kingdom came).
     pub relay_after_gate: bool,
+    /// Its buildings clear of its own crowds (Hard): a spot with `CROWD` or more of its own ground units on it or its
+    /// walkway ring is passed over (`World::find_spot_within`): a turbine placed under nine queueing Bots jammed them.
+    pub clear_crowds: bool,
 }
 
 /// A people's own opening at a level (`Diff::people`), matched by its headquarters' kind: each field set replaces the
@@ -425,6 +428,7 @@ pub const DIFF: [Diff; 4] = [
         recall_wave: 0,
         recall_needs: None,
         relay_after_gate: false,
+        clear_crowds: false,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -520,6 +524,7 @@ pub const DIFF: [Diff; 4] = [
         recall_wave: 0,
         recall_needs: None,
         relay_after_gate: false,
+        clear_crowds: false,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -628,6 +633,7 @@ pub const DIFF: [Diff; 4] = [
         recall_wave: 0,
         recall_needs: None,
         relay_after_gate: false,
+        clear_crowds: true,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 10%), and
     // building supply far enough ahead (two at a time) that the extra income becomes army, not a bank. Three
@@ -721,5 +727,6 @@ pub const DIFF: [Diff; 4] = [
         recall_wave: 0,
         recall_needs: None,
         relay_after_gate: false,
+        clear_crowds: false,
     },
 ];

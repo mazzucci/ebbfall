@@ -7,6 +7,8 @@ use super::*;
 const CAPITAL_AT: [f64; 2] = [450.0, 660.0];
 /// Enemy siege units seen at once from which a level that adapts answers them (`World::siege_answered`).
 pub(crate) const SIEGE_SEEN: usize = 2;
+/// The escorts an opening built on its gate hires before it saves for its Portal (`World::escorts_due`).
+const GATE_ESCORTS: usize = 5;
 
 impl World {
     /// Production: the right unit from each building, rally points, nothing while saving.
@@ -47,10 +49,10 @@ impl World {
         let held = {
             let r = want.map_or([0, 0], |w| {
                 let c = w.def().cost;
-                // (an opening built on its gate, `Diff::gate_first`: its Portal waits for spare money, its escorts are not
-                // starved for it)
+                // (its tech building: half its price held; the Portal of an opening built on its gate, `Diff::gate_first`:
+                // nothing held until its escorts are hired, `escorts_due`, then all of it)
                 if self.level().gate_first && Some(w) == self.factions[e as usize].ai.tech2 {
-                    [0, 0]
+                    if self.escorts_due(e) { [0, 0] } else { c }
                 } else if w == tech {
                     c.map(|g| g / 2)
                 } else {
@@ -391,6 +393,20 @@ impl World {
         } else {
             0
         }
+    }
+
+    /// Whether seat `e`, an opening built on its gate (`Diff::gate_first`), still hires the escorts its Portal is raised
+    /// behind (`GATE_ESCORTS` of its line): until then nothing is held back for the Portal (Dec 2: a Portal of three
+    /// Sellswords fell to every push at 6:00; with nothing ever held, its Portal never came).
+    pub(crate) fn escorts_due(&self, e: u8) -> bool {
+        let line = self.ai_line(e);
+        self.tuning(e).gate_first
+            && self
+                .units
+                .iter()
+                .filter(|u| u.team == e && u.kind == line)
+                .count()
+                < GATE_ESCORTS
     }
 
     /// The gold `e`'s other factories hold back for its gate's elite (`gate_hold` in `ai_produce`): the price of the unit

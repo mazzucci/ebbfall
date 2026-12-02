@@ -114,7 +114,7 @@ pub static OPENINGS: &[Opening] = &[
         tune: |d| Diff {
             first: 360.0,
             first_by: 480.0,
-            wave: 10,
+            wave: 8,
             expand_shift: d.expand_shift + 90.0,
             ..d
         },
@@ -132,7 +132,7 @@ pub static OPENINGS: &[Opening] = &[
             rax: 1,
             tech_at: 120.0,
             air_at: 600.0,
-            mix_over: &[(UnitKind::Bastion, 2, 0.0)],
+            mix_over: &[(UnitKind::Bastion, 3, 0.0)],
             first: 420.0,
             first_by: 600.0,
             first_needs: Some(UnitKind::Bastion),
@@ -153,9 +153,9 @@ pub static OPENINGS: &[Opening] = &[
             tech_at: 120.0,
             mix_over: &[(UnitKind::Scythe, 1, 0.0)],
             first: 330.0,
-            first_by: 450.0,
+            first_by: 480.0,
             first_needs: Some(UnitKind::Shrike),
-            wave: 7,
+            wave: 9,
             ..d
         },
         until_first: true,
@@ -177,13 +177,13 @@ pub static OPENINGS: &[Opening] = &[
             expand_shift: d.expand_shift + 120.0,
             tier_at: [240.0, NEVER],
             mix_over: &[
-                (UnitKind::Monolith, 2, 0.0),
-                (UnitKind::Umbra, 6, 480.0),
+                (UnitKind::Umbra, 2, 0.0),
+                (UnitKind::Monolith, 3, 0.0),
                 (UnitKind::Bruiser, 8, 600.0),
             ],
             first: 420.0,
             first_by: 600.0,
-            first_needs: Some(UnitKind::Monolith),
+            first_needs: Some(UnitKind::Umbra),
             wave: 7,
             ..d
         },

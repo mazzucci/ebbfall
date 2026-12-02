@@ -143,6 +143,8 @@ impl World {
         };
         let ai_mix = self.ai_mix(e);
         let gate_first = self.level().gate_first;
+        // (the heavy a recalled wave returns with, `recall_due`: at its own price)
+        let recall = self.recall_due(e);
         for &bid in &order {
             let Some(b) = self.bldg(bid) else { continue };
             if !b.done || b.kind.def().hq || b.kind.def().trains.is_empty() {
@@ -165,7 +167,7 @@ impl World {
             let need = |k: UnitKind| {
                 let cost = World::cost_at(k, energy);
                 // (an opening built on its gate, `Diff::gate_first`: its buildings wait for the gate, not it for them)
-                if Some(k) == scout || siege_bay || (at_gate && gate_first) {
+                if Some(k) == scout || siege_bay || (at_gate && gate_first) || Some(k) == recall {
                     cost
                 } else if at_gate {
                     need(cost)
@@ -407,6 +409,27 @@ impl World {
                 .filter(|u| u.team == e && u.kind == line)
                 .count()
                 < GATE_ESCORTS
+    }
+
+    /// The heavy seat `e`'s wave returning from a recall waits for (`Diff::recall_needs`), while it waits for it (for its
+    /// `all_in_after` since the recall), none of it stands or is queued, its level fields it and its requirement stands:
+    /// its buildings but supply hold its price back, and its factory trains it at its own price (a recalled company
+    /// spent its income on its Uplink, a Factory and turbines, and returned without its Bruiser).
+    pub(crate) fn recall_due(&self, e: u8) -> Option<UnitKind> {
+        let d = self.tuning(e);
+        let at = self.ai.get(e as usize)?.as_ref()?.recalled?;
+        let k = d.recall_needs?;
+        let have = self.units.iter().any(|u| u.team == e && u.kind == k)
+            || self
+                .bldgs
+                .iter()
+                .any(|b| b.team == e && b.queue.contains(&k))
+            || self.ai_queuing(e, &|q| q == k) > 0;
+        (self.time - at < d.all_in_after
+            && !have
+            && self.level_allows(k)
+            && k.def().req.is_none_or(|r| self.has_bldg(e, r)))
+        .then_some(k)
     }
 
     /// The gold `e`'s other factories hold back for its gate's elite (`gate_hold` in `ai_produce`): the price of the unit

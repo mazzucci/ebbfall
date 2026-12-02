@@ -153,6 +153,8 @@ pub(crate) struct Ai {
     pub reinforced_at: f64,
     /// Since when it covers its mine after a regroup (`Diff::cover_mine`; None: not covering).
     pub cover: Option<f64>,
+    /// Since when its last wave was recalled (`Diff::recall_at`; None: its next wave is no return from a recall).
+    pub recalled: Option<f64>,
     /// Since when its places have run out while its supply building comes late (`World::late_supply`), and which
     /// supply building that is (the count it had).
     pub blocked_since: Option<(u32, f64)>,
@@ -352,6 +354,7 @@ impl World {
             reinforced_at: -1.0e9,
             blocked_since: None,
             cover: None,
+            recalled: None,
             hands: Hands::default(),
         }
     }
@@ -382,8 +385,8 @@ impl World {
             .get(e as usize)
             .copied()
             .flatten()
-            .map(|i| &OPENINGS[i])
-            .filter(|o| rows.iter().any(|r| r.name == o.name && r.hq == o.hq));
+            // (by its name among the rows its level may draw: Medium and Hard each have a Motor pool and a Portal)
+            .and_then(|i| rows.iter().copied().find(|r| r.name == OPENINGS[i].name));
         let opening = forced.or_else(|| Opening::pick(&rows, self.seat_opening(e)));
         let st = self
             .ai_styles
@@ -398,9 +401,11 @@ impl World {
         let mix = self.mix_of(e, &own);
         let base = styled(own, level, st, &mix, &StyleDraws(r));
         // (an opening that lasts until its first wave, `Opening::until_first`: its level's own play after it, in its style)
-        let after = opening.filter(|o| o.until_first).map(|_| {
-            let mix = self.mix_of(e, &plain);
-            styled(plain, level, st, &mix, &StyleDraws(r))
+        // (and its own follow-up over that, `Opening::then`)
+        let after = opening.filter(|o| o.until_first).map(|o| {
+            let then = (o.then)(plain);
+            let mix = self.mix_of(e, &then);
+            styled(then, level, st, &mix, &StyleDraws(r))
         });
         // (a plan's fields over its style: what the plan leaves out is Hard as its style plays it)
         let tuned = self.plan_of(e).map_or(base, |p| p.apply(base));

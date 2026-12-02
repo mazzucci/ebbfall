@@ -473,9 +473,24 @@ impl World {
         let Some(r) = self.factions[e as usize].ai.relay else {
             return false;
         };
+        // (an opening built on its gate that raises its Uplink after it, `Diff::relay_after_gate`: not before its gate
+        // trains its first elite; its machines defend at home meanwhile)
+        let gate = self.factions[e as usize]
+            .ai
+            .tech2
+            .filter(|_| self.tuning(e).relay_after_gate);
         self.factions[e as usize].builds(r)
             && self.has_req(e, r)
             && !self.bldgs.iter().any(|b| b.team == e && b.kind == r)
+            && gate.is_none_or(|g| {
+                self.units
+                    .iter()
+                    .any(|u| u.team == e && g.def().trains.contains(&u.kind))
+                    || self
+                        .bldgs
+                        .iter()
+                        .any(|b| b.team == e && b.kind == g && !b.queue.is_empty())
+            })
             && UNIT_KINDS
                 .iter()
                 .any(|&k| crate::data::radio::needs_range(k) && self.level_allows(k))
@@ -706,6 +721,13 @@ impl World {
             [hold[0] + self.gate_hold(e, &my_b), hold[1]]
         } else {
             hold
+        };
+        // (a wave returning from a recall waits for its heavy, `World::recall_due`: its buildings but supply hold its price)
+        let hold = match self.recall_due(e) {
+            Some(k) if want != Some(f.supply) && uplink.is_none() => {
+                [hold[0] + self.unit_cost(e, k)[0], hold[1]]
+            }
+            _ => hold,
         };
         let placeable = want.filter(|&w| {
             building.len() + self.ai_places_held(e) < d.supply_at_once + 1 // (two at once; three where supply goes up in pairs)

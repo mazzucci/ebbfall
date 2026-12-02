@@ -829,6 +829,11 @@ impl World {
             && t < d.first_by
             && d.first_needs
                 .is_some_and(|k| !army.iter().any(|&a| self.u(a).kind == k));
+        // (a wave returning from a recall, `Diff::recall_needs`: it waits for its heavy, for its `all_in_after` at most)
+        let lacks = lacks
+            || ai.recalled.is_some_and(|at| t - at < d.all_in_after)
+                && d.recall_needs
+                    .is_some_and(|k| !army.iter().any(|&a| self.u(a).kind == k));
         let short = (short || lacks) && !due_by;
         // (covering its mine after a regroup, `Diff::cover_mine`: the next wave leaves once most of the army stands by it)
         let covering = !first_out && !self.covered(army, t);
@@ -893,6 +898,7 @@ impl World {
         let ai = self.ai_mut();
         ai.ready_since = None;
         ai.cover = None;
+        ai.recalled = None;
         ai.staging = stage.map(|(x, y)| (x, y, t));
         ai.last_wave = t;
         ai.wave = (ai.wave + d.wave_grow).min(d.wave_max);
@@ -1351,6 +1357,27 @@ impl World {
         mine < below * theirs
     }
 
+    /// Whether a wave out is recalled (`Diff::recall_at`): at least that many enemy fighters (armed units, workers left
+    /// out) in its sight within `CONTACT_NEAR` of one of its units, and more of them than it has left.
+    fn recalls(&self, alive: &[Id]) -> bool {
+        let at = self.level().recall_at;
+        if at == 0 {
+            return false;
+        }
+        let ours: Vec<(f64, f64)> = alive.iter().map(|&a| (self.u(a).x, self.u(a).y)).collect();
+        let seen = self
+            .units
+            .iter()
+            .filter(|u| self.hostile(u.team) && !u.kind.def().worker && u.kind.def().armed())
+            .filter(|u| self.ai_sees_unit(u))
+            .filter(|u| {
+                ours.iter()
+                    .any(|&(x, y)| dist(x, y, u.x, u.y) < CONTACT_NEAR)
+            })
+            .count();
+        seen >= at && seen > alive.len()
+    }
+
     /// Where a wave gathers before it goes in (`Diff::stage`): `tiles` short of its goal on the way from its rally
     /// point, on ground a walker may stand on; None when its rally point is that close to the goal already.
     fn stage_point(&self, (gx, gy): (f64, f64), tiles: f64) -> Option<(f64, f64)> {
@@ -1596,6 +1623,23 @@ impl World {
             ai.attacking = false;
             ai.attackers = None;
             ai.last_wave = t;
+        } else if !push && self.recalls(&alive) {
+            // Recalled (`Diff::recall_at`): more enemy fighters in sight than it has left, home to its rally, and its next
+            // wave returns bigger, with its heavy (`recall_wave`, `recall_needs`).
+            self.ai_mut().notes.ended = Some(crate::world::WaveEnd::Outmatched);
+            for a in alive {
+                let ox = (self.rnd() - 0.5) * 120.0;
+                let oy = (self.rnd() - 0.5) * 120.0;
+                self.ai_move(Why::Fight, a, rally.x + ox, rally.y + oy);
+            }
+            let d = self.level();
+            let ai = self.ai_mut();
+            ai.attacking = false;
+            ai.attackers = None;
+            ai.staging = None;
+            ai.last_wave = t;
+            ai.recalled = Some(t);
+            ai.wave = ai.wave.max(d.recall_wave);
         } else if !push
             && (self.level().retreat_any || self.passive_foe(t))
             && self.outmatched(&alive)

@@ -20,6 +20,8 @@ npm run sim        # scripted 10-minute game per difficulty on the Rust sim, pri
 npm run lab -- report   # the balance lab (crates/endfall-lab/README.md): a fixed batch of AI-vs-AI games natively,
                         # win rates with 95% intervals, target checks (PASS/WARN), key figures; JSON in target/lab/
 npm run lab -- compare A.json B.json   # two reports cell by cell: what moved, and whether more than the noise
+npm run lab -- report --prices sheet.json   # a native build of HEAD with a local price sheet, cached under target/lab/builds/
+sh crates/endfall-lab/prices/screen.sh      # current, Android 450 and Portal 250/78s on 12 paired seeds at Medium and Hard
 npm run lab -- sheet    # the formula sheet: every unit's numbers, DPS, cost-weighted efficiency, time to kill
 npm run lab -- plans    # games with random AI plans (workers, first wave, expansion; a placebo and a planted coin):
                         # a logistic model of what wins, win rates by setting; --plant runs the planted control;
@@ -362,7 +364,10 @@ crates/endfall-lab/   the balance lab (README.md): a binary on the sim as a libr
                       finishing), tiers.rs
                       (attack now or invest further: a committer at each layer, basic, mid or top, against a teching
                       opponent, the bets' tech plan or the greedy human),
-                      model.rs (logistic regression by IRLS, deterministic)
+                      model.rs (logistic regression by IRLS, deterministic).
+                      experiment.mjs pins and caches the native price-sheet build. price-sheet.mjs resolves the
+                      manifest against its control and generates the typed definition overrides. prices/ holds the
+                      staged CLI patch, the Portal queue check and the three sheets for the paired screen
 crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Builds natively for cargo test.
   src/data/           the only source of game numbers: mod.rs (constants, kinds declared once by `kinds!`, the shape
                       of definitions and factions), humans.rs and vael.rs (each race's units, buildings and faction: the

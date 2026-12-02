@@ -1,7 +1,7 @@
 # Balance lab
 
 Plays fixed batches of AI-vs-AI games natively on the sim, compares two batches, and prints a formula sheet from the
-game's own tables. Nothing here changes the game: the sim is only stepped and read. All output goes to stdout
+game's own tables. Price sheets change definitions only in a private native build. Lab results go to stdout
 (Markdown) and `target/lab/` (JSON, CSV; gitignored).
 
 ## Commands
@@ -28,6 +28,58 @@ npm run lab -- duel --plan 1.w14.f9m.m24 --seed 7 --out s.json   # play against 
 npm run lab -- duel --plan-file p --answers a --digest d.json --delay 15   # with check-ins answered from a file
 npm run lab -- plan-gate --seeds 30   # plain Hard against Hard with an empty plan, seed for seed (8 cells, ~18 min)
 ```
+
+### Native price sheets
+
+Append `--prices FILE` to any lab command. The file is local JSON, with the sim's internal keys.
+For example, this sheet combines three changes (the first screen below tests the two purchases separately).
+
+```json
+{"units":{"umbra":{"cost":450}},"bldgs":{"eclipse":{"cost":250,"time_x":1.3}},"upgrades":{"weapons":{"cost":[100,150,200]}}}
+```
+
+| Field | Units and buildings | Upgrades |
+| --- | --- | --- |
+| `cost` | Base gold, integer 0–1,000,000. Energy efficiency still discounts machines. | One gold value per active level, in order from level 1. |
+| `supply` | Integer 0–1,000. Units draw it while queued and alive. Finished buildings provide it. | Unsupported. |
+| `time` | Positive finite seconds to train or build. | One research duration per active level. |
+| `time_x` | Multiply the original duration by this positive finite factor. | One multiplier per active level. |
+
+Choose either `time` or `time_x` per kind. Resolved seconds must also be positive and finite.
+The checked-in sheets in `prices/` are `current.json` ({}), `android-450.json` (525 → 450 base gold)
+and `portal-250.json` (350 → 250 gold, 60 → 78 seconds).
+
+Run the first paired screen from the workspace root.
+
+```sh
+sh crates/endfall-lab/prices/screen.sh
+```
+
+This plays seeds 1–12 on the default Standard cells at Medium and Hard (96 and 128, mirrors and both seatings,
+including Hard vs Medium on 96). It writes three reports in `target/lab/price-screen-<commit>/` and runs
+`compare` twice against the same control. Each sheet plays 288 games.
+
+With `--prices`, `experiment.mjs` pins HEAD and extracts the locked Rust workspace into a temporary directory under
+`target/lab/builds/`. Uncommitted gameplay or batch changes are outside that revision. A native control build
+supplies the original tables. `price-sheet.mjs` validates the manifest and generates typed replacements at
+the unit, building and upgrade definition lookups in that copy. The runner checks the entire compiled data export
+against the expected changes before caching the binary by revision, generator and canonical manifest. A source
+patch mismatch stops the build. The regular npm entry point, WASM and the shipped game's build inputs stay independent.
+
+Each treated batch JSON has a `prices` object with the full revision, manifest and resolved old/new values
+(`time` in seconds). Default treatment outputs go to `target/lab/prices/<manifest-hash>/`. Use `--out` to choose another
+path. The empty sheet preserves the ordinary report layout and default output path.
+
+```sh
+npm run lab -- portal-check --prices crates/endfall-lab/prices/portal-250.json
+node --test crates/endfall-lab/*.test.mjs
+```
+
+The opening check follows a Medium Expedition AI playing its Portal opening against an idle Kingdom seat on
+96 Standard, seeds 1–3. The idle HQ has extra health so even a Rover-led first wave leaves time to observe the
+next purchase. The check watches each tick for a finished Portal and an Android in its queue, for up to 25 game
+minutes. The integration test runs the same seeds with both the control and Portal sheets, checks the empty
+sheet's tiny report byte for byte against an ordinary run, and verifies a treatment's recorded prices.
 
 ### `report`
 

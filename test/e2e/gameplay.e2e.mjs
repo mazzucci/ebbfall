@@ -4727,7 +4727,7 @@ test('desktop: OPTIONS on the menu\'s first page; the choice is remembered acros
     await page.goto(baseUrl(), { waitUntil: 'networkidle' });
     await page.locator('#btnOptions').click();
     assert.ok(await page.locator('#options').isVisible() && await page.locator('#cornerSound').isVisible(), 'OPTIONS over the menu, the corner whole');
-    assert.deepEqual(await page.locator('#options .setting .lbl').allTextContents(), ['CONTROLS', 'MOUSE']);
+    assert.deepEqual(await page.locator('#options .setting .lbl').allTextContents(), ['CONTROLS', 'MOUSE', 'GAME COUNTS']);
     await page.locator('#options [data-k="controls:wasd"]').click();
     await page.locator('#btnOptionsClose').click();
     assert.ok(await page.locator('#options').isHidden() && await page.locator('#menuHome').isVisible(), 'BACK: the menu again');

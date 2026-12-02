@@ -51,7 +51,7 @@ fn today() -> String {
 
 fn die(msg: &str) -> ! {
     eprintln!(
-        "lab: {msg}\n\nAppend --prices FILE to run a command with a local price sheet.\n\nUsage: npm run lab -- report [--quick] [--seeds N] [--seed-start S] [--cap MIN] [--sizes 96,128] [--maps OpenPlains,...]\n       [--levels Easy,Medium,...] [--ladder] [--no-mirrors] [--no-cross] [--tide] [--threads N] [--length-band 10-20] [--out FILE]\n       npm run lab -- compare A.json B.json\n       npm run lab -- sheet\n       npm run lab -- plans [--games N] [--maps Standard,Labyrinth] [--seed S] [--plant] [--check N] [--first-max M:SS] [--tide] [--cap MIN] [--threads N] [--out FILE]
+        "lab: {msg}\n\nAppend --prices FILE and/or --map-sheet FILE for a staged native experiment.\n\nUsage: npm run lab -- report [--quick] [--seeds N] [--seed-start S] [--cap MIN] [--sizes 96,128] [--maps OpenPlains,...]\n       [--levels Easy,Medium,...] [--ladder] [--no-mirrors] [--no-cross] [--tide] [--threads N] [--length-band 10-20] [--out FILE]\n       npm run lab -- compare A.json B.json\n       npm run lab -- sheet\n       npm run lab -- plans [--games N] [--maps Standard,Labyrinth] [--seed S] [--plant] [--check N] [--first-max M:SS] [--tide] [--cap MIN] [--threads N] [--out FILE]
        npm run lab -- many [--formats ffa8,teams4v4,teams2v2,idle] [--levels Easy,Medium,Hard] [--mixed] [--peoples Kingdom,Expedition] [--seeds N] [--seed-start S] [--cap MIN] [--response-seconds N] [--threads N] [--out FILE]
        npm run lab -- bets [--seeds N] [--size 96] [--level Hard] [--no-expand] [--cap MIN] [--threads N] [--out FILE]
        npm run lab -- owner [--seeds N] [--size 96] [--levels Easy,Medium,Hard] [--cap MIN] [--threads N] [--out FILE]
@@ -1012,12 +1012,12 @@ fn setup(args: &[String], size: i32, every_flag: bool) -> (trace::Setup, u32, u3
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--prices") {
+    if args.iter().any(|a| a == "--prices" || a == "--map-sheet") {
         let status = std::process::Command::new("node")
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/experiment.mjs"))
             .args(&args)
             .status()
-            .unwrap_or_else(|e| die(&format!("cannot start the price-sheet runner: {e}")));
+            .unwrap_or_else(|e| die(&format!("cannot start the experiment runner: {e}")));
         std::process::exit(status.code().unwrap_or(1));
     }
     match args.first().map(String::as_str) {

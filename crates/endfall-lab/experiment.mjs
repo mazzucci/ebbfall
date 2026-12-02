@@ -1,4 +1,4 @@
-// Entry point for the native CLI's --prices flag. Only Cargo inputs from the
+// Entry point for the native CLI's --prices and --map-sheet flags. Only Cargo inputs from the
 // pinned git tree and the lab's experiment generator enter a staged build.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -6,6 +6,7 @@ import { deepStrictEqual } from 'node:assert';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolveMapSheet } from './map-sheet.mjs';
 import { expectedData, overrideLookup, resolveSheet } from './price-sheet.mjs';
 
 const lab = dirname(fileURLToPath(import.meta.url));
@@ -38,8 +39,8 @@ function patchDefinitions(stage, resolved) {
   }
 }
 
-function build(ctx, manifest, resolved, expected) {
-  const hash = sha(JSON.stringify(manifest));
+function build(ctx, manifest, resolved, expected, maps = false) {
+  const hash = sha(JSON.stringify(maps ? [manifest, 'maps'] : manifest));
   const directory = join(ctx.cache, hash);
   const binary = join(directory, executable);
   if (existsSync(binary)) return binary;
@@ -56,10 +57,16 @@ function build(ctx, manifest, resolved, expected) {
 
     const src = join(stage, 'crates/endfall-lab/src');
     // Apply only to the extracted files. The real worktree surrounds target/.
-    execFileSync('git', ['apply', '--no-index', join(lab, 'prices/staged.patch')], {
+    const apply = file => execFileSync('git', ['apply', '--no-index', join(lab, file)], {
       cwd: stage, stdio: 'inherit', env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(stage) },
     });
+    apply('prices/staged.patch');
     copyFileSync(join(lab, 'prices/portal_check.rs'), join(src, 'portal_check.rs'));
+    if (maps) {
+      apply('maps/staged.patch');
+      copyFileSync(join(lab, 'maps/terrain.rs'), join(stage, 'crates/endfall-sim/src/lab_terrain.rs'));
+      copyFileSync(join(lab, 'maps/measure.rs'), join(src, 'measure.rs'));
+    }
     const active = Object.keys(manifest).length > 0;
     const metadata = active ? { revision: ctx.revision, manifest, resolved } : null;
     writeFileSync(join(src, 'prices.json'), JSON.stringify(metadata));
@@ -95,29 +102,41 @@ function catalog(binary) {
   return JSON.parse(execFileSync(binary, ['--lab-price-data'], capture));
 }
 
-function run(args) {
-  const at = args.indexOf('--prices');
-  if (at < 0 || at !== args.lastIndexOf('--prices') || !args[at + 1] || args[at + 1].startsWith('--')) {
-    throw new Error('expected one --prices FILE');
+function takeSheet(args, flag) {
+  const at = args.indexOf(flag);
+  if (at < 0) return {};
+  if (at !== args.lastIndexOf(flag) || !args[at + 1] || args[at + 1].startsWith('--')) {
+    throw new Error('expected one ' + flag + ' FILE');
   }
   const [, path] = args.splice(at, 2);
-  const sheet = JSON.parse(read(path));
+  return JSON.parse(read(path));
+}
+
+function run(args) {
+  const sheet = takeSheet(args, '--prices');
+  const maps = resolveMapSheet(takeSheet(args, '--map-sheet'));
+  const mapped = Object.keys(maps).length > 0;
   const revision = git('rev-parse', 'HEAD');
   const short = git('rev-parse', '--short', revision);
-  const generator = ['experiment.mjs', 'price-sheet.mjs', 'prices/staged.patch', 'prices/portal_check.rs']
+  const generator = ['experiment.mjs', 'price-sheet.mjs', 'prices/staged.patch', 'prices/portal_check.rs',
+    'map-sheet.mjs', 'maps/staged.patch', 'maps/terrain.rs', 'maps/measure.rs']
     .map(file => sha(readFileSync(join(lab, file)))).join('');
   const cache = join(root, 'target/lab/builds', revision, sha(generator + process.platform + process.arch));
   mkdirSync(cache, { recursive: true });
   const ctx = { revision, short, cache };
-  const base = build(ctx, {}, {}, null);
-  const data = catalog(base);
+  const data = Object.keys(sheet ?? {}).length ? catalog(build(ctx, {}, {}, null)) : {};
   const { manifest, resolved } = resolveSheet(sheet, data);
   const active = Object.keys(manifest).length > 0;
-  const binary = active ? build(ctx, manifest, resolved, expectedData(data, resolved)) : base;
+  const binary = build(ctx, manifest, resolved, active ? expectedData(data, resolved) : null, mapped);
   const env = { ...process.env };
+  if (mapped) {
+    env.EBBFALL_MAP_SHEET = JSON.stringify(maps);
+    env.EBBFALL_MAP_OUTPUT = join(root, 'target/lab/maps', sha(JSON.stringify([maps, manifest])));
+    env.EBBFALL_MAP_REVISION = revision;
+  }
   // Match the ordinary CLI's existing commit field in the empty control, even
   // while developing the lab in a worktree with tracked edits.
-  env.EBBFALL_PRICE_LABEL = !active && git('status', '--porcelain', '--untracked-files=no') ? short + '+dirty' : short;
+  env.EBBFALL_PRICE_LABEL = !active && !mapped && git('status', '--porcelain', '--untracked-files=no') ? short + '+dirty' : short;
   const child = spawnSync(binary, args, { stdio: 'inherit', env });
   if (child.error) throw child.error;
   return child.status ?? 1;

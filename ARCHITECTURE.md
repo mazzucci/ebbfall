@@ -22,6 +22,7 @@ npm run lab -- report   # the balance lab (crates/endfall-lab/README.md): a fixe
 npm run lab -- many --levels Easy,Medium --seeds 10 --threads 1   # many-seat completion, tick timing, reinforcement,
                         # allied wave overlap and paired idle-seat targeting on the named maps
 npm run lab -- compare A.json B.json   # two reports cell by cell: what moved, and whether more than the noise
+npm run lab -- report --map-sheet map.json --prices sheet.json   # combine native terrain and price experiments
 npm run lab -- report --prices sheet.json   # a native build of HEAD with a local price sheet, cached under target/lab/builds/
 sh crates/endfall-lab/prices/screen.sh      # current, Android 450 and Portal 250/78s on 12 paired seeds at Medium and Hard
 npm run lab -- sheet    # the formula sheet: every unit's numbers, DPS, cost-weighted efficiency, time to kill
@@ -376,7 +377,12 @@ crates/endfall-lab/   the balance lab (README.md): a binary on the sim as a libr
                       model.rs (logistic regression by IRLS, deterministic).
                       experiment.mjs pins and caches the native price-sheet build. price-sheet.mjs resolves the
                       manifest against its control and generates the typed definition overrides. prices/ holds the
-                      staged CLI patch, the Portal queue check and the three sheets for the paired screen
+                      staged CLI patch, the Portal queue check and the three sheets for the paired screen.
+                      map-sheet.mjs validates local generator and duel settings. maps/staged.patch connects the native
+                      map generator, start assignment and lab job lists. maps/terrain.rs places symmetric features.
+                      maps/measure.rs checks the finished map before play and records measurements and skipped seeds.
+                      An empty map sheet bypasses the map patch. Active sheets share a binary per price treatment
+                      and write separate reports under target/lab/maps/ keyed by both manifests
 crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Builds natively for cargo test.
   src/data/           the only source of game numbers: mod.rs (constants, kinds declared once by `kinds!`, the shape
                       of definitions and factions), humans.rs and vael.rs (each race's units, buildings and faction: the

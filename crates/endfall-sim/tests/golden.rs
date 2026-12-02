@@ -85,7 +85,9 @@ fn scripted(w: &mut World, tick: u32) {
 
 // Re-pinned Nov 29: retired small-map games now play Dust Quarter (seed 1291, Standard) on four starts. Dec 1: the
 // two Easy games at 5:00 (its openings and its readability rules, the AI rework step 2), then the two Medium games at
-// 5:00 (its openings), as the Expedition, two-against-two and tide games below, each with a Medium AI.
+// 5:00 (its openings), as the Expedition, two-against-two and tide games below, each with a Medium AI. Dec 2: dust-hard
+// at its third check, Hard's buildings clear of its own crowds (`Diff::clear_crowds`): its Kingdom places a building
+// elsewhere than on a clump of its own units.
 const GAMES: [(&str, usize, bool, bool); 7] = [
     ("dust-easy", 0, false, false),
     ("dust-medium-rotated", 1, true, false),
@@ -99,7 +101,7 @@ const GAMES: [(&str, usize, bool, bool); 7] = [
 const EXPECTED: [[u32; 3]; 7] = [
     [2322280130, 2384037918, 3869499037],
     [4169792112, 2462555609, 1709222647],
-    [2532853947, 1500319334, 4229087465],
+    [2532853947, 1500319334, 2762235137],
     [2322280130, 1089320847, 3125824822],
     [3706767583, 1565340640, 4218802282],
     [2463376426, 1681558589, 956375920],
@@ -231,11 +233,12 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // (re-pinned Dec 1, the AI's hands: both AI games now end, Medium's at 16:51 and the level 3's at 7:34, where both ran to
 // the 20-minute cap before; the scripted player's loss at 5:55, not 5:39. Dec 2, Medium's openings: its game runs to the
 // cap, its seats' first pushes in their windows and their mirror long; the scripted player's loss 24 ticks sooner, 5:54:
-// a wave that knows no building of its foe's goes at the workers it sees, and its sweep reaches each stop)
+// a wave that knows no building of its foe's goes at the workers it sees, and its sweep reaches each stop; Dec 2 again,
+// Hard's buildings clear of its own crowds: the scripted player's loss to Hard 2 ticks later)
 const EXPECTED_RESULTS: [&str; 3] = [
     "79/62/68/0 lost_to 62 | 90/68/62/0 lost_to 68 | over false winner -1 conceded -1 at 36000",
     "41/16/51/7 lost_to 16 | 47/51/16/0 lost_to 51 | over true winner 0 conceded -1 at 13613",
-    "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 10631",
+    "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 10633",
 ];
 
 #[test]

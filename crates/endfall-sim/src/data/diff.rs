@@ -588,7 +588,9 @@ pub const DIFF: [Diff; 4] = [
         line_max: 0,
         tech_at: 150.0,
         towers: &[150.0, 480.0],
-        tower_max: &[],
+        // (two Sentry masts at most, as ever: the Four sellswords' follow-up asks for a third at 8:00, `Opening::then`,
+        // whose site its own queueing Bots jammed until its buildings kept clear of its crowds, `clear_crowds`)
+        tower_max: &[(super::BldgKind::Ward, 2)],
         // (the Expedition's natural at 7:00 on both sizes, as Medium's (5:30 before Nov 18, 4:30 in Boom): with its
         // Data center at 5:00 its army stood still while the Kingdom's grew. The Kingdom's at 7:00 on 96 too since Nov
         // 19 (8:00 before): its line army beat Medium 94% of its games there, Hard's 92% step over Medium past the

@@ -3,7 +3,31 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { limits } from './limits.mjs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+
+export function sparringFolder() {
+  return resolve(process.env.EBBFALL_SPARRING || '/home/mazzucci/projects/ebbfall-sparring');
+}
+
+function archiveDirectory(out) {
+  mkdirSync(out, { recursive: true });
+  let privateRoot;
+  try { privateRoot = realpathSync(sparringFolder()); }
+  catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'EACCES'].includes(error.code)) return null;
+    throw error;
+  }
+  function inside(path) {
+    const rel = relative(privateRoot, path);
+    return rel !== '..' && !rel.startsWith('..' + sep);
+  }
+  const output = realpathSync(out);
+  if (!inside(output)) return null;
+  const sources = join(output, 'sources');
+  mkdirSync(sources, { recursive: true });
+  const archives = realpathSync(sources);
+  return inside(archives) ? archives : null;
+}
 
 export function prepare(command, snapshot, out) {
   // A command is an argv list, never a shell program. JSON argv supports spaces in paths and arguments.
@@ -41,13 +65,14 @@ export function prepare(command, snapshot, out) {
   copy('');
   const archive = JSON.stringify(files);
   const sourceHash = createHash('sha256').update(archive).digest('hex');
-  const archives = join(out, 'sources');
-  mkdirSync(archives, { recursive: true });
-  const tmp = join(archives, randomUUID());
-  writeFileSync(tmp, archive);
-  try { linkSync(tmp, join(archives, sourceHash + '.json')); }
-  catch (e) { if (e.code !== 'EEXIST') throw e; }
-  finally { unlinkSync(tmp); }
+  const archives = archiveDirectory(out);
+  if (archives) {
+    const tmp = join(archives, randomUUID());
+    writeFileSync(tmp, archive, { flag: 'wx' });
+    try { linkSync(tmp, join(archives, sourceHash + '.json')); }
+    catch (e) { if (e.code !== 'EEXIST') throw e; }
+    finally { unlinkSync(tmp); }
+  }
   let commit = null;
   try { commit = execFileSync('git', ['-C', folder, 'rev-parse', '--verify', 'HEAD'], { encoding: 'utf8', stdio: ['ignore','pipe','ignore'] }).trim(); } catch {}
   const guestEntry = '/bot/' + basename(entry);
@@ -56,5 +81,5 @@ export function prepare(command, snapshot, out) {
   const runtimeVersion = interpreter ? execFileSync(executable,['--version'], {
     encoding:'utf8', stdio:['ignore','pipe','ignore'], env:{PATH:'/usr/bin:/bin'}
   }).trim() : null;
-  return { snapshot, executable, args, version: { path:entry, command, commit, sourceHash, executable, runtimeVersion, started_tick:0 } };
+  return { snapshot, executable, args, version: { path:entry, command, commit, sourceHash, sourceArchived:!!archives, executable, runtimeVersion, started_tick:0 } };
 }

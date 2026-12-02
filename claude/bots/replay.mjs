@@ -9,6 +9,9 @@ lines.close();
 input.destroy();
 const match = JSON.parse(line);
 if (match.name !== 'ebbfall.match' || match.build_id !== build.wasmSha256) throw Error('Replay requires the recorded WASM build');
+if (match.bot_versions?.some(v => v.sourceArchived === false)) {
+  console.warn('Source archive was skipped for this run. Replaying recorded commands.');
+}
 const game = createGame(match);
 function advance(tick) {
   if (!Number.isSafeInteger(tick) || tick < game.tick() || tick > match.terminal_tick) throw Error('Invalid command tick');

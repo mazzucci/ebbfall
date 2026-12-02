@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createHash } from 'node:crypto';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,11 +27,13 @@ async function match(t, mode, options = {}) {
   return {result,header,turns};
 }
 
-function cli(t, script, args) {
+function cli(t, script, args, env = {}) {
   const dir = temp(t);
   const stdout = openSync(join(dir,'stdout'),'w'), stderr = openSync(join(dir,'stderr'),'w');
   try {
-    const run = spawnSync(process.execPath,[path(script),...args],{stdio:['ignore',stdout,stderr]});
+    const run = spawnSync(process.execPath,[path(script),...args],{
+      stdio:['ignore',stdout,stderr], env:{...process.env,EBBFALL_SPARRING:dir,...env}
+    });
     assert.ifError(run.error);
     return {status:run.status, stdout:readFileSync(join(dir,'stdout'),'utf8'), stderr:readFileSync(join(dir,'stderr'),'utf8')};
   } finally {
@@ -39,8 +43,79 @@ function cli(t, script, args) {
 }
 
 function batch(t, ...args) {
+  const out = temp(t);
   return cli(t,'../run.mjs',['--bot','node ' + path('fixture/bot.cjs') + ' state',
-    '--ticks','64','--deadline','2000','--out',temp(t),...args]);
+    '--ticks','64','--deadline','2000','--out',out,...args],{EBBFALL_SPARRING:out});
+}
+
+test('archives follow the real output and sources directories and preserve the replay hash', t => {
+  const dir = temp(t), privateRoot = join(dir,'sparring'), outside = join(dir,'sparring-lab');
+  const env = {EBBFALL_SPARRING:privateRoot,TMPDIR:temp(t)};
+  const entry = path('fixture/bot.cjs');
+  const args = ['--bot','node '+entry+' pass','--opponent','node '+entry+' concede','--ticks','32','--deadline','2000'];
+  const privateOut = join(privateRoot,'runs');
+  mkdirSync(privateOut,{recursive:true});
+  mkdirSync(outside);
+  const alias = join(privateRoot,'lab');
+  symlinkSync(outside,alias);
+  const redirected = join(privateRoot,'redirected');
+  mkdirSync(redirected);
+  symlinkSync(outside,join(redirected,'sources'));
+  let sourceHash;
+  for (const out of [privateOut,outside,alias,redirected]) {
+    const archived = out === privateOut;
+    const run = cli(t,'../run.mjs',archived ? args : [...args,'--out',out],env);
+    assert.equal(run.status,0,run.stderr+run.stdout);
+    assert.equal(run.stderr,archived ? '' : 'Source archive was skipped for output folder '+JSON.stringify(out)+'\n');
+    const result = JSON.parse(run.stdout.split('\n')[0]);
+    const header = JSON.parse(readFileSync(result.path,'utf8').split('\n')[0]);
+    for (const version of header.bot_versions) {
+      sourceHash ??= version.sourceHash;
+      assert.equal(version.sourceHash,sourceHash);
+      assert.equal(version.sourceArchived,archived);
+    }
+    const replay = cli(t,'../replay.mjs',[result.path]);
+    assert.equal(replay.status,0,replay.stderr);
+    assert.equal(JSON.parse(replay.stdout).hash,header.state_hash);
+    assert.equal(replay.stderr.includes('Source archive was skipped'),!archived);
+    assert.deepEqual(readdirSync(env.TMPDIR),[]);
+  }
+  const archive = readFileSync(join(privateOut,'sources',sourceHash+'.json'));
+  assert.equal(createHash('sha256').update(archive).digest('hex'),sourceHash);
+  assert.equal(JSON.parse(archive).find(f => f.path === 'bot.cjs').base64,readFileSync(entry,'base64'));
+  assert.equal(existsSync(join(outside,'sources')),false);
+  assert.equal(existsSync(join(outside,sourceHash+'.json')),false);
+});
+
+test('a preparation error removes the partially prepared batch', t => {
+  const tmp = temp(t), out = temp(t);
+  const run = cli(t,'../run.mjs',['--bot','node '+path('fixture/bot.cjs'),'--opponent','node '+join(out,'missing.cjs'),
+    '--out',out],{TMPDIR:tmp,EBBFALL_SPARRING:out});
+  assert.equal(run.status,1);
+  assert.match(run.stderr,/ENOENT.*missing\.cjs/);
+  assert.deepEqual(readdirSync(tmp),[]);
+});
+
+for (const [signal,code] of [['SIGINT',130],['SIGTERM',143]]) {
+  test(signal+' removes only the active batch snapshot', {timeout:10000}, async t => {
+    const tmp = temp(t), neighbor = 'ebbfall-source-neighbor';
+    mkdirSync(join(tmp,neighbor));
+    const watcher = watch(tmp);
+    t.after(() => watcher.close());
+    const created = once(watcher,'change');
+    const child = spawn(process.execPath,[path('../run.mjs'),'--bot','node '+path('fixture/bot.cjs'),
+      '--games','100','--parallel','1','--out',temp(t)],{
+      env:{...process.env,TMPDIR:tmp,EBBFALL_SPARRING:temp(t)},stdio:'ignore'
+    });
+    t.after(() => child.kill('SIGKILL'));
+    const closed = once(child,'close');
+    const [,name] = await created;
+    assert.match(name,/^ebbfall-source-/);
+    assert.equal(readdirSync(tmp).filter(n => n.startsWith('ebbfall-source-')).length,2);
+    child.kill(signal);
+    assert.deepEqual(await closed,[code,null]);
+    assert.deepEqual(readdirSync(tmp).filter(n => n.startsWith('ebbfall-source-')),[neighbor]);
+  });
 }
 
 function checkReplay(t, file, hash) {

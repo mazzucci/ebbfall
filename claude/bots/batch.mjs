@@ -1,7 +1,7 @@
 // Share frozen sources across jobs. Each worker owns one WASM instance and one game at a time.
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { on } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepare } from './source.mjs';
@@ -9,16 +9,31 @@ import { effectiveApm } from './profile.mjs';
 
 export async function batch(jobs, parallel, out, onMatch = () => {}) {
   mkdirSync(out,{recursive:true});
-  const root = mkdtempSync(join(tmpdir(),'ebbfall-source-'));
   const sources = new Map();
   const matches = [];
   const pool = [];
   let stopping = false;
+  // Only remove the exact directory allocated by this batch, even on process exit.
+  let root;
+  function cleanup() {
+    if (root === undefined) return;
+    rmSync(root,{recursive:true,force:true});
+    root = undefined;
+  }
+  const interrupt = () => process.exit(130);
+  const terminate = () => process.exit(143);
+  process.once('exit',cleanup);
+  process.once('SIGINT',interrupt);
+  process.once('SIGTERM',terminate);
   try {
+    root = mkdtempSync(join(realpathSync(tmpdir()),'ebbfall-source-'));
     for (const job of jobs) {
       for (const cmd of [job.command,job.opponent]) {
         if (cmd && !sources.has(cmd)) sources.set(cmd,prepare(cmd,mkdtempSync(join(root,'bot-')),out));
       }
+    }
+    if ([...sources.values()].some(source => !source.version.sourceArchived)) {
+      console.warn('Source archive was skipped for output folder ' + JSON.stringify(out));
     }
     const pending = jobs.entries();
     for (let i = 0; i < Math.min(parallel,jobs.length); i++) {
@@ -33,7 +48,8 @@ export async function batch(jobs, parallel, out, onMatch = () => {}) {
         w.once('exit',code => code ? reject(Error('Worker exited ' + code)) : resolve());
         w.on('message',({index,result}) => {
           matches[index] = result;
-          onMatch(result,index);
+          try { onMatch(result,index); }
+          catch (error) { stopping = true; reject(error); }
           next();
         });
         next();
@@ -44,7 +60,10 @@ export async function batch(jobs, parallel, out, onMatch = () => {}) {
   } finally {
     stopping = true;
     await Promise.allSettled(pool);
-    rmSync(root,{recursive:true,force:true});
+    cleanup();
+    process.off('exit',cleanup);
+    process.off('SIGINT',interrupt);
+    process.off('SIGTERM',terminate);
   }
 }
 

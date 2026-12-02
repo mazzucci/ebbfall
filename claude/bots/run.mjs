@@ -1,8 +1,9 @@
 import { parseArgs } from 'node:util';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DEFAULT_MAP, mapById } from '../../src/client/maps.js';
 import { integer, resolveBotMap, matchOptions, profileName } from './options.mjs';
 import { batch, summary } from './batch.mjs';
+import { sparringFolder } from './source.mjs';
 
 function options() {
   const flags = ['bot','opponent','as','vs','profile','opponent-profile','games','seeds','seed','map','maps','parallel','deadline','ticks','out'];
@@ -24,7 +25,7 @@ function options() {
   return { ...common, opponentProfile:profileName(v['opponent-profile'] ?? common.profile),
     mirror:v.mirror, opponent:v.opponent, command:v.bot, faction, vs, maps, parallel:integer(v.parallel ?? 4,1,256),
     seeds:v.seeds ? seeds : Array.from({length:games},(_,i) => (seeds[0] + i) >>> 0),
-    out:resolve(v.out ?? '/home/mazzucci/projects/ebbfall-sparring/runs') };
+    out:resolve(v.out ?? join(sparringFolder(),'runs')) };
 }
 
 const {command, opponent, parallel, seeds, maps, out, ...settings} = options();

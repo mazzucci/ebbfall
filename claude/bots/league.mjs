@@ -4,6 +4,7 @@ import { setPriority } from 'node:os';
 import { parseArgs } from 'node:util';
 import { DEFAULT_MAP, mapById } from '../../src/client/maps.js';
 import { batch } from './batch.mjs';
+import { sparringFolder } from './source.mjs';
 import { botMapLabel, integer, resolveBotMap, matchOptions } from './options.mjs';
 import { scheduleLeague } from './league-schedule.mjs';
 import { surveyTables } from './league-survey.mjs';
@@ -40,7 +41,7 @@ const games = integer(v.games ?? 1,1,100000);
 const seedStart = integer(v['seed-start'] ?? 42,0,0xffffffff);
 const parallel = integer(v.parallel ?? 4,1,256);
 const settings = matchOptions(v);
-const out = resolve(v.out ?? '/home/mazzucci/projects/ebbfall-sparring/runs/league');
+const out = resolve(v.out ?? join(sparringFolder(),'runs','league'));
 const jobs = scheduleLeague({kingdom,expedition,maps,games,seedStart,settings,computer:v.computer,mirror:v.mirror});
 const results = await batch(jobs,parallel,out);
 const matches = results.map(({result,tick,path,seats,starts},i) => {

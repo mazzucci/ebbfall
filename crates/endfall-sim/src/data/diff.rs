@@ -221,6 +221,16 @@ pub struct Diff {
     /// but supply wait for the price of its next elite as its factories do (`World::gate_hold`): an opening built on its
     /// gate.
     pub gate_first: bool,
+    /// The recall (Hard's Sellswords): a wave out that sees at least this many enemy fighters near it (within
+    /// `CONTACT_NEAR` of one of its units), more of them than it has left, comes home to its rally (0: never), and its
+    /// next wave waits for `recall_wave` units (before its people's `wave_scale`) with one of `recall_needs` among them,
+    /// for its `all_in_after` since the recall at most.
+    pub recall_at: usize,
+    pub recall_wave: usize,
+    pub recall_needs: Option<super::UnitKind>,
+    /// Its Uplink only once its gate (`AiScript::tech2`, the Portal) is placed, not at once when its Lab stands
+    /// (`World::uplink_due`): an opening built on its gate spends on it first (its machines stay home meanwhile).
+    pub relay_after_gate: bool,
 }
 
 /// A people's own opening at a level (`Diff::people`), matched by its headquarters' kind: each field set replaces the
@@ -410,6 +420,10 @@ pub const DIFF: [Diff; 4] = [
         cover_mine: false,
         scout_again: 120.0,
         gate_first: false,
+        recall_at: 0,
+        recall_wave: 0,
+        recall_needs: None,
+        relay_after_gate: false,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -501,6 +515,10 @@ pub const DIFF: [Diff; 4] = [
         cover_mine: true,
         scout_again: NEVER,
         gate_first: false,
+        recall_at: 0,
+        recall_wave: 0,
+        recall_needs: None,
+        relay_after_gate: false,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -605,6 +623,10 @@ pub const DIFF: [Diff; 4] = [
         cover_mine: false,
         scout_again: NEVER,
         gate_first: false,
+        recall_at: 0,
+        recall_wave: 0,
+        recall_needs: None,
+        relay_after_gate: false,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 10%), and
     // building supply far enough ahead (two at a time) that the extra income becomes army, not a bank. Three
@@ -694,5 +716,9 @@ pub const DIFF: [Diff; 4] = [
         cover_mine: false,
         scout_again: NEVER,
         gate_first: false,
+        recall_at: 0,
+        recall_wave: 0,
+        recall_needs: None,
+        relay_after_gate: false,
     },
 ];

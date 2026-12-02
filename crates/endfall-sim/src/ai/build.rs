@@ -473,9 +473,13 @@ impl World {
         let Some(r) = self.factions[e as usize].ai.relay else {
             return false;
         };
+        // (an opening built on its gate that raises its Uplink after it, `Diff::relay_after_gate`: not before its gate
+        // is placed)
+        let gate = self.factions[e as usize].ai.tech2.filter(|_| self.tuning(e).relay_after_gate);
         self.factions[e as usize].builds(r)
             && self.has_req(e, r)
             && !self.bldgs.iter().any(|b| b.team == e && b.kind == r)
+            && gate.is_none_or(|g| self.bldgs.iter().any(|b| b.team == e && b.kind == g))
             && UNIT_KINDS
                 .iter()
                 .any(|&k| crate::data::radio::needs_range(k) && self.level_allows(k))

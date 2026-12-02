@@ -340,9 +340,8 @@ pub static OPENINGS: &[Opening] = &[
         },
     },
     // Hard, the Kingdom: its second Castle from 3:00, two Barracks, a Watchtower at 2:30 and 5:00, fourteen Villagers a
-    // base and three more, its Blacksmith at 4:00 (its whole price held, `Diff::tech_held`), its Stables and Workshop
-    // after it, a Cannon and a Knight per four of its line (its top tier from 7:00), its army before its buildings while
-    // it has less than the foe's it last saw
+    // base and three more, its Blacksmith at 4:00, its Stables and Workshop after it, a Cannon and a Knight per four of
+    // its line (its top tier from 7:00), its army before its buildings while it has less than the foe's it last saw
     // (`Diff::cover_mine`'s rule): sixteen out with a Cannon among them between 8:00 and 12:00, and every wave of its
     // rallying home when visibly outmatched. The answer to a Portal: its Cannons outrange the masts and its Knights dive
     // the Rovers (`AiScript::dive`).
@@ -365,7 +364,6 @@ pub static OPENINGS: &[Opening] = &[
             first_needs: Some(UnitKind::SiegeTank),
             wave: 16,
             cover_mine: true,
-            tech_held: true,
             ..d
         },
         until_first: true,
@@ -378,10 +376,10 @@ pub static OPENINGS: &[Opening] = &[
         },
     },
     // Hard, the Kingdom: a Watchtower by its mine at 2:00, another at 5:00 and 8:00, each before its other buildings but
-    // its Barracks (`Diff::towers_first`), two Barracks and its Blacksmith from 2:00 (its whole price held,
-    // `Diff::tech_held`), then the Workshop, a Cannon and a Ballista per four of its line: fourteen out between 7:00 and
-    // 9:00, its Workshop's first siege among them when it has come; every wave of its rallies home when visibly
-    // outmatched.
+    // its Barracks (`Diff::towers_first`), two Barracks and its Blacksmith from 2:00, then the Workshop and a Ballista per
+    // four of its line (a Cannon per four from 8:00): fourteen out between 7:00 and 9:00, waiting for a Ballista until
+    // 9:00 (its two Barracks spend as the gold comes: its Blacksmith and Workshop come late, and its first Ballista most
+    // often after its push); every wave of its rallies home when visibly outmatched.
     Opening {
         name: "Castle watch",
         hq: KINGDOM,
@@ -391,12 +389,12 @@ pub static OPENINGS: &[Opening] = &[
             rax: 2,
             towers: &[120.0, 300.0, 480.0],
             towers_first: true,
-            tech_held: true,
             tech_at: 120.0,
             air_at: 600.0,
-            mix_over: &[(UnitKind::SiegeTank, 4, 0.0), (UnitKind::Bastion, 4, 0.0)],
+            mix_over: &[(UnitKind::Bastion, 4, 0.0), (UnitKind::SiegeTank, 4, 480.0)],
             first: 420.0,
             first_by: 540.0,
+            first_needs: Some(UnitKind::Bastion),
             wave: 14,
             ..d
         },

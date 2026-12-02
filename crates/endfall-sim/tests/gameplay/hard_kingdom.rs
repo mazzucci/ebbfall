@@ -1,5 +1,6 @@
 //! Hard's Kingdom follows its drawn opening (the AI rework, step 3b): each of its four openings (`data::opening`) reaches
-//! the army it is built for and sends it in its window, nothing of its at the foe before then.
+//! the army it is built for and sends it in its window, nothing of its at the foe before then; the Castle watch builds its
+//! Watchtower before its Blacksmith (`Diff::towers_first`).
 
 use super::common::*;
 
@@ -88,9 +89,18 @@ fn each_hard_kingdom_opening_reaches_its_army_and_leaves_in_its_window() {
                     "{opening} (seed {seed}, {size}): its first wave at {t:.0}, its window {from}-{by}"
                 );
                 let n = |k: UnitKind| kinds.iter().filter(|&&x| x == k).count();
+                // (its push's unit among them, or it waited for it to its window's end: the Castle watch's Ballista
+                // most often comes after its push)
                 if let Some(k) = needs {
-                    assert!(n(k) >= 1, "{opening} (seed {seed}, {size}): {kinds:?}");
+                    assert!(
+                        n(k) >= 1 || t >= by - 1.0,
+                        "{opening} (seed {seed}, {size}): at {t:.0}, {kinds:?}"
+                    );
                 }
+                assert!(
+                    kinds.len() >= 10,
+                    "{opening} (seed {seed}, {size}): {kinds:?}"
+                );
                 match opening {
                     // (a company of Guards and Archers)
                     "Vanguard" => assert!(
@@ -111,5 +121,31 @@ fn each_hard_kingdom_opening_reaches_its_army_and_leaves_in_its_window() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn the_castle_watch_raises_its_watchtower_by_3_30_before_its_blacksmith() {
+    // (`Diff::towers_first`: before it, its two Barracks spending as the gold came, its first Watchtower waited on its
+    // Blacksmith's 300 and came at 7:00)
+    for seed in [1, 2] {
+        let mut w = against_idle(seed, "Castle watch", 96);
+        let first = |w: &World, k: BldgKind| {
+            w.bldgs
+                .iter()
+                .filter(|b| b.team == ENEMY && b.kind == k)
+                .map(|b| b.id)
+                .min()
+        };
+        while w.time < 210.0 {
+            w.step();
+            w.events.clear();
+        }
+        let (tower, forge) = (first(&w, BldgKind::Turret), first(&w, BldgKind::Forge));
+        assert!(tower.is_some(), "seed {seed}: a Watchtower by 3:30");
+        assert!(
+            forge.is_none_or(|f| tower < Some(f)),
+            "seed {seed}: placed before its Blacksmith"
+        );
     }
 }

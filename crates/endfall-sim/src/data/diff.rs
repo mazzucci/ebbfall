@@ -235,6 +235,14 @@ pub struct Diff {
     /// Its buildings clear of its own crowds (Hard): a spot with `CROWD` or more of its own ground units on it or its
     /// walkway ring is passed over (`World::find_spot_within`): a turbine placed under nine queueing Bots jammed them.
     pub clear_crowds: bool,
+    /// Its towers by the clock (`towers`) before its tech building, its gate and its vehicle bay in its build order, not
+    /// after them (an opening built on its watch, Hard's Castle watch: with two Barracks spending every coin, its tech
+    /// building waited on a bank of 300 and its first Watchtower came at 7:00, not 2:00).
+    pub towers_first: bool,
+    /// Its tech building's whole price held back from its factories while its build order wants it, not half (an opening
+    /// built on its tech, Hard's two Castles and Castle watch: at half, two or three Barracks spent as the gold came and
+    /// its Blacksmith waited until 7:30).
+    pub tech_held: bool,
 }
 
 /// A people's own opening at a level (`Diff::people`), matched by its headquarters' kind: each field set replaces the
@@ -429,6 +437,8 @@ pub const DIFF: [Diff; 4] = [
         recall_needs: None,
         relay_after_gate: false,
         clear_crowds: false,
+        towers_first: false,
+        tech_held: false,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -525,6 +535,8 @@ pub const DIFF: [Diff; 4] = [
         recall_needs: None,
         relay_after_gate: false,
         clear_crowds: false,
+        towers_first: false,
+        tech_held: false,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -636,6 +648,8 @@ pub const DIFF: [Diff; 4] = [
         recall_needs: None,
         relay_after_gate: false,
         clear_crowds: true,
+        towers_first: false,
+        tech_held: false,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 10%), and
     // building supply far enough ahead (two at a time) that the extra income becomes army, not a bank. Three
@@ -730,5 +744,7 @@ pub const DIFF: [Diff; 4] = [
         recall_needs: None,
         relay_after_gate: false,
         clear_crowds: false,
+        towers_first: false,
+        tech_held: false,
     },
 ];

@@ -18,6 +18,7 @@ mod guided;
 mod hands;
 mod hard;
 mod hard_expedition;
+mod hard_kingdom;
 mod jitter;
 mod leash;
 mod lockstep;

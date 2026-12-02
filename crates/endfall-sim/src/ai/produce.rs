@@ -53,7 +53,7 @@ impl World {
                 // nothing held until its escorts are hired, `escorts_due`, then all of it)
                 if self.level().gate_first && Some(w) == self.factions[e as usize].ai.tech2 {
                     if self.escorts_due(e) { [0, 0] } else { c }
-                } else if w == tech {
+                } else if w == tech && !self.level().tech_held {
                     c.map(|g| g / 2)
                 } else {
                     c

@@ -222,7 +222,7 @@ fn the_opening_and_the_lapses_are_each_seats_own_draws_from_the_match_seed() {
         assert_eq!(d.ai_opening(s), Some(o.name));
         assert_eq!(d.ai_style(s), Some(o.style));
     }
-    // (Hard: its Expedition's openings since Dec 2, its Kingdom still a style)
+    // (Hard: its Expedition's openings since Dec 2, its Kingdom's since step 3b; a people without rows would draw a style)
     let mut h = game(11, 2, None);
     run(&mut h, 2);
     for s in 0..2u8 {

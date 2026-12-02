@@ -536,7 +536,10 @@ pub const DIFF: [Diff; 4] = [
     Diff {
         // (Roster v2 balance pass: the ladder, Hard over Medium; Brutal has 1.3. Kept on Dec 1, for both peoples: at 1.00
         // for the Kingdom alone (the AI rework's proposal) owner-v1 beat it in 62% of its defended games, 4% before, and
-        // the Expedition's Hard won all of its games against it on 96, the lab, 30 seeds)
+        // the Expedition's Hard won all of its games against it on 96, the lab, 30 seeds. Kept again in step 3b, the
+        // Kingdom's openings in: Hard over Medium fell from 92% and 85% (96, 128) at 1.10 to 58% and 51% at 1.05 and 27%
+        // and 30% at 1.00, the lab, 12 seeds. A worker's load is rounded (`World::gather_return`): at 1.05 a Villager's
+        // 7 and a Bot's 9 stay 7 and 9, its trips 5% shorter only, where 1.10 brings 8 and 10 a trip)
         income: 1.1,
         wave: 8,
         wave_grow: 3,

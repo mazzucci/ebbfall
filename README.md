@@ -7,6 +7,12 @@ all or in teams of any shape, or friends over the Internet with AIs in the empty
 (for up to four or eight players, any of them for fewer: a duel on an eight-player map too; a random one of each
 size). Pre-alpha.
 
+<img src="public/docs/img/shots/shot-desktop-hud-2000.webp" width="1000" alt="Ebbfall on a desktop: a castle and an army of knights and archers on a sandy map, with the minimap and the command card">
+
+**How it was built:** in about six weeks, by a team of AI agents (a product manager, a coder, and helpers for art,
+balance and review), with one engineer setting the direction and deciding what ships. The simulation is deterministic
+Rust compiled to WebAssembly, so the same game runs in lockstep for every player.
+
 **Play in your browser:** https://ebbfall.com/ (desktop or phone in landscape, nothing to install).
 Every merge to `main` is built and published there by GitHub Actions. **Offline:** once the page has been opened, the
 game keeps working with no connection (a service worker stores every file; PLAY OFFLINE on the menu says whether

@@ -215,7 +215,9 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   of the block, a lost scout and razed Barracks recovered), Medium's plans (`medium`: each opening's army in its window
   despite a missed cycle, nothing at the foe before it, a wave below 40% regrouping by its mine and the next leaving
   from there), Hard's Expedition's plans (`hard_expedition`: each opening's army in its window, nothing at the foe
-  before it; four Sellswords meeting six Guards come home and return with eight and a Bruiser), Hard's AI (`hard`: the
+  before it; four Sellswords meeting six Guards come home and return with eight and a Bruiser), the AI's placement
+  (`placement`: Hard places no building on three or more of its own ground units, `Diff::clear_crowds`, where seed 17's
+  turbine went under nine queueing Bots), Hard's AI (`hard`: the
   Kingdom's Balloon over the foe's likely expansion
   within 3:20 on Hard and never near it on Medium, three of six Guards sent at a newly seen undefended expansion and
   hitting it, none at one whose masts and Sellswords outweigh them nor on Medium, a wave out at the foe's buildings

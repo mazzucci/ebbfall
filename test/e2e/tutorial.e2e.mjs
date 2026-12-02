@@ -22,19 +22,25 @@ for (const [name, device] of [['desktop', DESKTOP], ['landscape phone', PHONE]])
         await point(mm.x + x / (96 * 32) * mm.width, mm.y + y / (96 * 32) * mm.height);
       };
       const selectBot = async () => {
+        let last = [];
         for (let i = 0; i < 8; i++) {
           await d.skipUntil(() => endfall.G.units.some(u => u.team === 0 && u.d.worker && !u.inside &&
             (u.task.t === 'idle' || u.task.phase === 'return')), null, { seconds: 20, step: 0.25 });
-          const bot = await d.eval(() => {
-            const bots = endfall.G.units.filter(u => u.team === 0 && u.d.worker && !u.inside);
-            const u = bots.find(u => u.task.t === 'idle') ?? bots.find(u => u.task.phase === 'return') ?? bots[0];
-            return u && [u.x, u.y - Math.min(14, endfall.unitTop(u.type) / 2)];
+          // (a Bot standing clear of the others first; picked, centered and tapped in one round trip by `clickEntity`,
+          // since a returning Bot walks on between separate reads of its position and the tap on a slow runner)
+          const id = await d.eval(() => {
+            const all = endfall.G.units.filter(u => !u.inside);
+            const bots = all.filter(u => u.team === 0 && u.d.worker);
+            const clear = (u) => all.every(o => o === u || Math.hypot(o.x - u.x, o.y - u.y) > 22);
+            const rank = (u) => (u.task.t === 'idle' ? 0 : u.task.phase === 'return' ? 1 : 2) + (clear(u) ? 0 : 3);
+            return bots.sort((a, b) => rank(a) - rank(b) || a.id - b.id)[0]?.id;
           });
-          if (bot) { await clickMinimap(bot[0], bot[1]); await clickMap(...bot); } // (the camera onto it first: a phone's view may not show it)
-          if ((await d.selection()).some(u => u.type === 'lumen')) return;
+          if (id != null) await d.clickEntity(id);
+          last = await d.selection();
+          if (last.some(u => u.type === 'lumen')) return;
           await d.skip(0.3);
         }
-        assert.fail('Could not select a Bot by the home mine');
+        assert.fail('Could not select a Bot by the home mine; the last tap selected ' + JSON.stringify(last));
       };
       const building = async (kind) => {
         await clickMinimap((hq.x + node.x) / 2, (hq.y + node.y) / 2);

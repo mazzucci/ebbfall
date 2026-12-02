@@ -27,6 +27,7 @@ mod mines;
 mod orders;
 mod paths;
 mod peoples;
+mod placement;
 mod plans;
 mod radio;
 mod random_play;

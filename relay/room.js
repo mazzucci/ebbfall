@@ -54,7 +54,7 @@
 // or an over game's grace running out, the room going quiet), for an adapter that keeps no clock then.
 //
 // A quiet room closes (QUIET_MS): a lobby, or a room whose game is over, where nobody has done anything for half an hour
-// (`active`: a hello, or a message but a ping or an ack; the end card's heartbeats are acks) is closed by the adapter,
+// (`active`: a hello, or a checked player action; the end card's heartbeats are acks) is closed by the adapter,
 // everyone told `error {code: 'noroom', msg: QUIET_SAY}` (a client of PROTO 7 shows the words and stays closed) and
 // their sockets closed with QUIET_CLOSE. A game in progress never is: its clock and its away budget are its own.
 //
@@ -66,6 +66,8 @@ import { retiredMap, DEFAULT_MAP, fits, fitMap } from '../src/client/maps.js';
 
 export const PROTO = 7; // (2: hello carries the sim build; 3: seat counts, AI seats, teams; 4: the sides board: side, add, drop, a level per AI seat; 5: fixed spots, arranged at the start; 6: the Shore maps, map indices 12 and 13, which a client of 5 does not know; 7: six-letter codes (src/net/roomcode.js), the limits' error `limit`, the host's remove) // the protocol's version: a client of another version is told to update
 export const TURN_MS = 100;
+export const MAX_TURNS = 90 * 60 * 1000 / TURN_MS;
+const REPLAY_CHUNK = 64;
 const MAX_BARRED = 64; // addresses a room bars at most (the host's REMOVE; a room's record keeps them)
 export const TICKS_PER_TURN = 3;
 export const DELAY = 2; // turns between an order arriving and the turn it runs on
@@ -114,6 +116,7 @@ export class Room {
    *  -1 (it was told why). */
   connect(conn, hello, addr = '') {
     if (hello?.proto !== PROTO) { this.send(conn, { t: 'error', code: 'update', msg: 'Ebbfall has an update. Tap UPDATE to get it' }); return -1; }
+    if (hello.t !== undefined && hello.t !== 'hello') return -1; // Older callers identify the initial hello by its fields.
     if (this.seats.some(s => s.conn === conn)) return -1; // (a second hello on one connection)
     // One sim build per room: that of the seats holding a place (a seat given up frees the room for another build).
     // Another build would compute another game (out of sync at once): it is turned away, and the seated are told.
@@ -157,13 +160,41 @@ export class Room {
     // Back in a game: every turn from the next one it expects, then on as before, and who else is away or gone.
     const from = Number.isInteger(hello.next) && hello.next >= 0 ? hello.next : 0;
     this.send(conn, { t: 'start', seat, setup: this.setup, delay: DELAY, from, left: this.pausesLeft() });
-    for (const b of this.log) if (b.n >= from) this.send(conn, { t: 'turn', ...b });
+    s.replayNext = from;
+    this.replay(s);
     this.seats.forEach((x, i) => { if (x.left) this.send(conn, { t: 'left', seat: i }); else if (x.awaySince && i !== seat) this.send(conn, this.awayMsg(i)); });
     // (it is back once its acks show it has caught up)
     s.goneSince = 0;
     this.send(conn, this.hold ? this.pauseMsg() : { t: 'resume', seat: -2 }); // (told whether a pause is on: one may have ended while it was gone)
     if (this.seats.some(x => x.rematch)) this.rematchState(); // (who wants a rematch; perhaps everyone, now it is back)
     return this.num(s);
+  }
+
+  /** Send one chunk per game tick. After the game the clock stops, so send the remaining turns together. */
+  replay(s) {
+    const paced = this.phase === 'game', first = s.replayNext;
+    const stop = paced ? Math.min(this.log.length, first + REPLAY_CHUNK) : this.log.length;
+    let words = 0;
+    while (s.replayNext < stop) {
+      const turn = this.log[s.replayNext];
+      if (paced) {
+        for (const [, order] of turn.o) words += order.length;
+        if (words > MAX_ORDER_WORDS * 2 && s.replayNext !== first) break; // Even a large turn travels whole.
+      }
+      this.send(s.conn, { t: 'turn', ...turn });
+      s.replayNext++;
+      if (paced && words >= MAX_ORDER_WORDS * 2) break;
+    }
+    if (s.replayNext >= this.log.length) s.replayNext = null;
+  }
+
+  replaySeats() {
+    for (const s of this.seats) if (s.conn && s.replayNext != null) this.replay(s);
+  }
+
+  finishGame() {
+    this.phase = 'over'; this.hold = null; this.active = this.now;
+    this.replaySeats();
   }
 
   /** A message from a connection (already parsed JSON). */
@@ -173,46 +204,34 @@ export class Room {
     const seat = this.seats.findIndex(s => s.conn === conn);
     if (seat < 0) return;
     const s = this.seats[seat];
-    if (msg.t !== 'ack') this.active = this.now; // (someone did something; acks are heartbeats, also on the end card)
     if (this.phase === 'lobby') {
-      const host = s.spot === 0; // (the seats a lobby message names are spots)
-      if (msg.t === 'race' && RACES.includes(msg.race)) { s.race = msg.race; s.ready = false; this.lobby(); }
-      else if (msg.t === 'map' && host && (retiredMap(msg.map) || fits(msg.map, this.seats.length))) { this.map = fitMap(msg.map, this.seats.length); this.unready(); } // (a map without a start for every seat: refused)
-      else if (msg.t === 'ai' && host) this.aiSeat(msg);
-      else if (msg.t === 'side' && host) this.side(msg.seat, msg.team);
-      else if (msg.t === 'add' && host) this.add(msg);
-      else if (msg.t === 'drop' && host) this.drop(msg.seat);
-      else if (msg.t === 'sit' && !host) this.sit(s, msg.seat, msg.team);
-      else if (msg.t === 'free' && host) this.free(msg.seat);
-      else if (msg.t === 'remove' && host) this.remove(msg.seat);
-      else if (msg.t === 'leave') { this.open(s); this.lobby(); } // (given up on purpose: open at once, no hold, on its spot and side)
-      else if (msg.t === 'ready') { s.ready = !!msg.ready; this.lobby(); if (this.seats.every(x => x.ai || (x.conn && x.ready)) && new Set(this.seats.map(x => x.team)).size > 1) this.start(); } // (everyone on one side: nobody to fight, no start)
+      if (this.lobbyAction(s, msg)) this.active = this.now;
       return;
     }
-    if (msg.t === 'leave' && this.phase !== 'lobby') { this.leave(seat); return; } // (its player left the game, or the room after it: no waiting for it)
-    if (msg.t === 'rematch' && this.phase !== 'lobby' && !s.left) { s.rematch = !!msg.want; this.rematchState(); return; }
+    if (msg.t === 'leave' && !s.left) { this.active = this.now; this.leave(seat); return; } // (its player left the game, or the room after it: no waiting for it)
+    if (msg.t === 'rematch' && !s.left && typeof msg.want === 'boolean') { this.active = this.now; s.rematch = msg.want; this.rematchState(); return; }
     // Its game is over (the clients know; the relay does not): once every seat's is, the clock stops and nobody is
     // away any more, only here or gone (a rematch waits for the seats still here).
     if (msg.t === 'over' && this.phase === 'game' && !s.left && this.running) { // (no game can be over before the clock: a client that says so is not heard)
-      s.over = true; if (s.awaySince) this.back(seat); // (out and watching: nobody waits for it)
-      if (this.seats.every(x => x.ai || x.left || x.over)) { this.phase = 'over'; this.hold = null; this.active = this.now; for (const x of this.seats) if (x.awaySince) this.back(this.seats.indexOf(x)); }
+      this.active = this.now; s.over = true; if (s.awaySince) this.back(seat); // (out and watching: nobody waits for it)
+      if (this.seats.every(x => x.ai || x.left || x.over)) { this.finishGame(); for (const x of this.seats) if (x.awaySince) this.back(this.seats.indexOf(x)); }
       return;
     }
     if (this.phase !== 'game' || s.left) return; // (a seat that left is not heard)
     if (msg.t === 'pause') {
       if (this.hold || !this.running || s.over || s.pauses >= PAUSES) return;
-      s.pauses++; this.hold = { seat, until: this.now + PAUSE_MS };
+      this.active = this.now; s.pauses++; this.hold = { seat, until: this.now + PAUSE_MS };
       for (const x of this.seats) if (x.awaySince) { x.away += Math.max(0, this.now - x.awaySince); x.awaySince = this.now; } // (away before the pause: counted; during it: not)
       this.each(this.pauseMsg()); return;
     }
-    if (msg.t === 'resume') { if (this.hold?.seat === seat) this.unhold(seat); return; } // (only who paused: when they are ready)
-    if (msg.t === 'loaded') { s.loaded = true; s.lastAck = this.now; if (s.awaySince && !this.running) this.back(seat); return; } // (waited for while it loaded: here now)
+    if (msg.t === 'resume') { if (this.hold?.seat === seat) { this.active = this.now; this.unhold(seat); } return; } // (only who paused: when they are ready)
+    if (msg.t === 'loaded') { this.active = this.now; s.loaded = true; s.lastAck = this.now; if (s.awaySince && !this.running) this.back(seat); return; } // (waited for while it loaded: here now)
     if (msg.t === 'orders') {
       if (!Array.isArray(msg.w) || !msg.w.every(w => Number.isFinite(w) && Math.abs(w) <= MAX_WORD)) return;
       if (s.turnMsgs >= MAX_ORDER_MSGS || s.turnWords + msg.w.length > MAX_ORDER_WORDS) return; // (too much this turn)
       s.turnMsgs++; s.turnWords += msg.w.length; s.words += msg.w.length;
       if (s.words > MAX_GAME_WORDS) { this.leave(seat); return; } // (far past any game's: as good as gone)
-      this.inbox.push([seat, msg.w]);
+      this.active = this.now; this.inbox.push([seat, msg.w]);
     } else if (msg.t === 'ack' && Number.isInteger(msg.turn)) {
       s.acked = Math.max(s.acked, Math.min(msg.turn, this.turn + DELAY)); // (no further than turns that exist)
       s.lastAck = this.now; s.loaded = true;
@@ -222,11 +241,29 @@ export class Room {
     }
   }
 
+  /** Only an accepted action moves the lobby's quiet deadline. Seat-specific checks live with each operation. */
+  lobbyAction(s, msg) {
+    const host = s.spot === 0; // (the seats a lobby message names are spots)
+    if (msg.t === 'race' && RACES.includes(msg.race)) { s.race = msg.race; s.ready = false; this.lobby(); }
+    else if (msg.t === 'map' && host && (retiredMap(msg.map) || fits(msg.map, this.seats.length))) { this.map = fitMap(msg.map, this.seats.length); this.unready(); } // (a map without a start for every seat: refused)
+    else if (msg.t === 'ai' && host) return this.aiSeat(msg);
+    else if (msg.t === 'side' && host) return this.side(msg.seat, msg.team);
+    else if (msg.t === 'add' && host) return this.add(msg);
+    else if (msg.t === 'drop' && host) return this.drop(msg.seat);
+    else if (msg.t === 'sit' && !host) return this.sit(s, msg.seat, msg.team);
+    else if (msg.t === 'free' && host) return this.free(msg.seat);
+    else if (msg.t === 'remove' && host) return this.remove(msg.seat);
+    else if (msg.t === 'leave') { this.open(s); this.lobby(); } // (given up on purpose: open at once, no hold, on its spot and side)
+    else if (msg.t === 'ready' && typeof msg.ready === 'boolean') { s.ready = msg.ready; this.lobby(); if (this.seats.every(x => x.ai || (x.conn && x.ready)) && new Set(this.seats.map(x => x.team)).size > 1) this.start(); } // (everyone on one side: nobody to fight, no start)
+    else return false;
+    return true;
+  }
+
   /** A connection is gone. */
   close(conn) {
     const seat = this.seats.findIndex(s => s.conn === conn);
     if (seat < 0) return;
-    const s = this.seats[seat]; s.conn = null;
+    const s = this.seats[seat]; s.conn = null; s.replayNext = null;
     if (this.phase === 'lobby') { s.ready = false; s.goneSince = this.now || 1; this.lobby(); } // (a lobby seat is held, away, LOBBY_HOLD_MS)
     else if (this.phase === 'game') this.away(seat);
     else if (!s.left) s.goneSince = this.now || 1; // (over: back within the grace, or gone)
@@ -238,6 +275,11 @@ export class Room {
     if (this.phase === 'lobby') { this.release(now); return; }
     if (this.phase === 'over') { this.seats.forEach((s, i) => { if (!s.conn && !s.left && s.goneSince && now - s.goneSince > OVER_GRACE_MS) this.leave(i); }); return; }
     if (this.phase !== 'game') return;
+    this.tickGame(now);
+    if (!this.endReason) this.replaySeats(); // Include newly bundled turns. A paused game still ticks for replay.
+  }
+
+  tickGame(now) {
     if (!this.running) {
       // The clock starts once every seat has its game set up (or has left). A seat still loading after AWAY_AFTER_MS,
       // or gone before it loaded, is away (the others are told whom they wait for), within its budget for the game:
@@ -392,7 +434,7 @@ export class Room {
       if (s.ai && s.race === next.race && s.diff === next.diff) return;
       Object.assign(s, { ai: true, name: '' }, next);
     } else return;
-    this.unready();
+    this.unready(); return true;
   }
   /** The host moves the seat at spot `seat` (anyone's: its own, a person's, the AI's, an open one) to team `team`; a
    *  team no seat has is a side of its own. Nobody moves: its token keeps its spot, and the team keeps its number (the
@@ -400,30 +442,30 @@ export class Room {
   side(seat, team) {
     const s = this.bySpot(seat);
     if (!s || !validSpot(team) || s.team === team) return;
-    s.team = team; this.unready();
+    s.team = team; this.unready(); return true;
   }
   /** The host adds a seat at the lowest empty spot, on team `team` (a number no seat has: a side of its own), open for
    *  a friend or the AI's (`ai`, its `race` and `diff` as `ai` takes them), MAX_SEATS at most. A map without a start
    *  for it gives way to the smallest that has (`fitRoom`: the lobby's `map` says so). */
   add({ team, ai, race, diff }) {
-    if (this.seats.length >= MAX_SEATS || !validSpot(team)) return;
+    if (this.seats.length >= MAX_SEATS || !validSpot(team) || typeof ai !== 'boolean') return;
     const s = this.empty(team, this.freeSpot());
     if (ai) Object.assign(s, { ai: true, race: RACES.includes(race) ? race : 'random', diff: validDiff(diff) ? diff : 1 });
-    this.seats.push(s); this.sortBySpot(); this.fitRoom(); this.unready();
+    this.seats.push(s); this.sortBySpot(); this.fitRoom(); this.unready(); return true;
   }
   /** The host drops an open or AI seat (never spot 0, never one a person holds, never below two seats): its spot is
    *  empty, nobody else moves. */
   drop(seat) {
     const s = seat !== 0 ? this.bySpot(seat) : null;
     if (!s || s.token || this.seats.length <= 2) return;
-    this.seats.splice(this.seats.indexOf(s), 1); this.unready();
+    this.seats.splice(this.seats.indexOf(s), 1); this.unready(); return true;
   }
   /** The host frees the held seat at spot `seat`, whose player is away (back on another browser, without its token,
    *  they can sit again): open at once, not after the hold. Never a seat whose player is here, nor an AI seat. */
   free(seat) {
     const s = seat !== 0 ? this.bySpot(seat) : null;
     if (!s || !s.token || s.conn) return;
-    this.open(s); this.lobby();
+    this.open(s); this.lobby(); return true;
   }
   /** The host removes the person at spot `seat` (here or away; never spot 0, never an AI or open seat): they are told
    *  so and closed, the seat is open again (its spot and side), and their address may not join this room again while it
@@ -433,7 +475,7 @@ export class Room {
     if (!s || !s.token) return;
     if (s.from && this.barred.size < MAX_BARRED) this.barred.add(s.from);
     if (s.conn) { this.send(s.conn, { t: 'error', code: 'removed', msg: 'The host removed you from this room' }); this.kick(s.conn); }
-    this.open(s); this.unready();
+    this.open(s); this.unready(); return true;
   }
   /** A person (`s`, not the host) moves to the open seat at spot `to`, taking its spot and side, its race and name
    *  along (to spot 0 only if the host has left: it is the host then); the spot it left is an open seat, on its side,
@@ -446,7 +488,7 @@ export class Room {
     const left = this.empty(s.team, s.spot);
     this.seats[this.seats.indexOf(s)] = left; this.seats[this.seats.indexOf(t)] = Object.assign(s, { spot: t.spot, team: t.team });
     this.tell(s);
-    this.unready();
+    this.unready(); return true;
   }
   /** The game's seats: each team one run of consecutive seats, spot 0's team first, then the teams in the order they
    *  first appear by spot, each team's seats in spot order (seats.js `arrange`, by spot); the teams numbered 0, 1, ...
@@ -483,7 +525,7 @@ export class Room {
     this.each({ t: 'rematch', seats: this.seats.map(s => !!s.rematch) });
     if (!this.seats.every(s => s.ai || (s.conn && !s.left && s.rematch))) return;
     Object.assign(this, { phase: 'lobby', turn: 0, log: [], inbox: [], next: 0, paused: false, running: false, setup: null, hold: null, checked: -1, lost: false, active: this.now });
-    for (const s of this.seats) Object.assign(s, { ready: false, loaded: false, acked: -1, lastAck: this.now, hashes: new Map(), away: 0, awaySince: 0, rematch: false, over: false, goneSince: 0, pauses: 0, turnMsgs: 0, turnWords: 0, words: 0 });
+    for (const s of this.seats) Object.assign(s, { replayNext: null, ready: false, loaded: false, acked: -1, lastAck: this.now, hashes: new Map(), away: 0, awaySince: 0, rematch: false, over: false, goneSince: 0, pauses: 0, turnMsgs: 0, turnWords: 0, words: 0 });
     const was = new Map(this.seats.map((s, i) => [s, i]));
     this.sortBySpot();
     for (const s of this.seats) if (s.conn && was.get(s) !== s.spot) this.tell(s);
@@ -494,8 +536,15 @@ export class Room {
     for (const s of this.seats) { s.turnMsgs = 0; s.turnWords = 0; }
     this.bundle(n, orders);
     this.turn++;
+    if (n + 1 >= MAX_TURNS) {
+      this.phase = 'over'; this.endReason = 'This room closed after 90 minutes of game turns';
+    }
   }
-  bundle(n, o) { const b = { n, o }; this.log.push(b); this.each({ t: 'turn', ...b }); }
+  bundle(n, o) {
+    const b = { n, o };
+    this.log.push(b);
+    for (const s of this.seats) if (s.conn && s.replayNext == null) this.send(s.conn, { t: 'turn', ...b });
+  }
   away(seat) { const s = this.seats[seat]; if (s.awaySince || s.left || s.over) return; // (a seat whose game is over is not waited for)
     s.awaySince = this.now || 1; this.each(this.awayMsg(seat)); }
   /** A seat is away (`loading`: its game is not set up yet, before the clock runs). */
@@ -518,7 +567,7 @@ export class Room {
     const here = this.seats.filter(s => !s.left && !s.ai);
     const hs = here.map(s => s.hashes.get(turn));
     if (hs.some(h => h === undefined)) return;
-    if (hs.some(h => h !== hs[0])) { this.phase = 'over'; this.hold = null; this.active = this.now; this.each({ t: 'desync', turn }); }
+    if (hs.some(h => h !== hs[0])) { this.finishGame(); this.each({ t: 'desync', turn }); }
     this.checked = turn;
     // (checkpoints every seat has passed are done with)
     for (const s of this.seats) for (const t of s.hashes.keys()) if (t <= turn) s.hashes.delete(t);

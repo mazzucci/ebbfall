@@ -43,6 +43,8 @@ export const SAY = {
   minute: 'Too many tries: wait a minute and try again',
   hour: 'Too many new rooms from here: try again in an hour',
   busy: 'Lots of rooms are opening right now: wait a minute and try again',
+  slots: 'Too many open rooms from this network. Close a room and try again',
+  spent: 'This room closed because multiplayer reached its monthly budget',
   full: 'Multiplayer is busy, try again in a few minutes', // (the spend ceiling: too many rooms at once, or the month's room-hours spent)
 };
 /** The headers of a request to the limits object: its address's key; a report's misses; the answer's scan (1 or 0). */
@@ -59,7 +61,7 @@ export const KEY_HEADER = 'X-Limit-Key', MISSES_HEADER = 'X-Misses', SCAN_HEADER
 /** Rooms at once: a new room past this many is refused (SAY.full); joins and reconnects to a room never are. */
 export const MAX_ROOMS = 10;
 /** Room-hours a UTC month (wall time from a room's opening to its closing, a hibernated lobby's too: overcounted, never
- *  under): once spent, new rooms are refused (SAY.full) until the 1st of the next month; rooms open go on. */
+ *  under): once spent, new rooms are refused (SAY.full) until the 1st of the next month. Open rooms close on their next report. */
 export const ROOM_HOURS_PER_MONTH = 6000;
 /** Messages into rooms that cost what a room-hour does ($0.005625 / ($0.15 / 20 per million)): charged to the month too,
  *  so a flood (MSG_RATE from every seat of every room) spends the budget sooner rather than costing beyond it. A real
@@ -75,7 +77,17 @@ export const MSG_REPORT = 2000;
 /** The headers of a room's word to the limits object (POST /beat): its code, the ms to hold its slot from now, the
  *  messages since its last word, the lease its opening reserved (once), and that it closed (1); /open's answer's lease. */
 export const ROOM_HEADER = 'X-Room', HOLD_HEADER = 'X-Hold', MSGS_HEADER = 'X-Msgs', CLAIM_HEADER = 'X-Claim', END_HEADER = 'X-End', LEASE_HEADER = 'X-Lease';
+export const REPORT_HEADER = 'X-Report', CLOSE_HEADER = 'X-Close-Reason';
 const CEILING_KEY = 'ceiling'; // (the limits object's one record: the month, its usage, the leases)
+// A room sends numbered reports in order. Keep one receipt per live lease, including across ledger restarts.
+function alreadyCounted(last, id) {
+  if (!last || !id) return false;
+  if (last === id) return true;
+  const [writer, sequence] = id.split(':');
+  const [previous, through] = last.split(':');
+  return writer === previous && Number(sequence) <= Number(through);
+}
+
 const monthOf = (t) => new Date(t).toISOString().slice(0, 7); // (a UTC month, 'YYYY-MM')
 
 /** The spend ceiling (the limits object's; see MAX_ROOMS above): the rooms open now, each by a lease, and the month's
@@ -85,24 +97,33 @@ const monthOf = (t) => new Date(t).toISOString().slice(0, 7); // (a UTC month, '
  *  never says it closed is charged to the end of its lease and then not counted: nothing leaks. */
 export class Ceiling {
   constructor(storage, now = () => Date.now()) {
-    this.storage = storage; this.now = now; this.state = null; this.loading = null; this.seq = 0;
+    this.storage = storage; this.now = now; this.state = null; this.loading = null; this.perAddress = 2; this.perNetwork = 4;
     this.max = MAX_ROOMS; this.hoursMax = ROOM_HOURS_PER_MONTH; // (the tests of other limits lift them)
   }
   /** The record, read once (null storage or none kept: a fresh month). */
   async load() {
     if (this.state) return;
-    await (this.loading ||= (async () => {
-      let s = null;
-      try { s = await this.storage?.get(CEILING_KEY); } catch { /* unreadable: a fresh one */ }
-      const ok = s && typeof s === 'object' && typeof s.month === 'string' && Number.isFinite(s.used) && s.leases && typeof s.leases === 'object';
-      this.state ||= ok ? s : { month: monthOf(this.now()), used: 0, leases: {} };
-    })());
+    this.loading ||= (async () => {
+      const s = await this.storage?.get(CEILING_KEY);
+      if (s != null && (typeof s.month !== 'string' || !Number.isFinite(s.used) || !s.leases || typeof s.leases !== 'object')) {
+        throw new Error('Invalid room ledger');
+      }
+      this.state = s ? structuredClone(s) : { month: monthOf(this.now()), used: 0, leases: {} };
+    })();
+    try { await this.loading; } finally { this.loading = null; }
   }
-  async save() { try { await this.storage?.put(CEILING_KEY, this.state); } catch { /* written with the next change */ } }
+  async save() {
+    try { await this.storage?.put(CEILING_KEY, this.state); }
+    catch (err) { this.state = null; throw err; } // The write may have committed. Read its actual outcome before retrying.
+  }
   /** The state brought to now: a new month starts at nothing; leases past their end are gone. */
   fresh() {
     const now = this.now(), s = this.state, m = monthOf(now);
-    if (s.month !== m) { s.month = m; s.used = 0; }
+    if (s.month !== m) {
+      s.month = m; s.exhausted = false;
+      const start = Date.parse(m + '-01T00:00:00Z');
+      s.used = Object.values(s.leases).reduce((ms, l) => ms + Math.max(0, l.paid - start), 0);
+    }
     for (const [k, l] of Object.entries(s.leases)) if (!(l.until > now)) delete s.leases[k];
     return now;
   }
@@ -114,41 +135,58 @@ export class Ceiling {
   /** Is a new room refused (MAX_ROOMS open, or the month's room-hours spent)? After `load`. */
   full() {
     this.fresh();
-    return Object.keys(this.state.leases).length >= this.max || this.state.used >= this.hoursMax * HOUR;
+    return Object.keys(this.state.leases).length >= this.max || this.spent();
+  }
+  spent() { return this.state.exhausted || this.state.used >= this.hoursMax * HOUR; }
+  slotsFull(key) {
+    const leases = Object.values(this.state.leases);
+    return leases.filter(l => l.key === key).length >= this.perAddress ||
+      leases.filter(l => netKey(l.key) === netKey(key)).length >= this.perNetwork;
   }
   /** May a new room open? '' (a lease reserved for it: `this.reserved`, its id, until the room claims it), or what to
    *  say (nothing counted). */
-  async open() {
+  async open(key = '', budget) {
     await this.load();
     if (this.full()) return SAY.full;
-    const now = this.now(), id = `+${now.toString(36)}${(this.seq++).toString(36)}`; // (never a room code: six capitals)
-    const l = this.state.leases[id] = { until: now + LEASE_MS, paid: now };
+    if (this.slotsFull(key)) return SAY.slots;
+    const no = budget?.open(key);
+    if (no) return no;
+    const now = this.now(), id = '+' + crypto.randomUUID(); // (never a room code: six capitals)
+    const l = this.state.leases[id] = { id, key, until: now + LEASE_MS, paid: now };
     this.charge(l, l.until);
     this.reserved = id;
     await this.save();
     return '';
   }
-  /** A room's word (never refused: a room open goes on): its lease held `hold` ms from now (taking over the one its opening
-   *  reserved, `claim`), its messages charged, or (`end`) the lease given back with what it paid ahead. */
-  async beat(code, { hold = 0, msgs = 0, claim = '', end = false } = {}) {
+  /** Reports from a room arrive in order, one outstanding at a time. Keep the last receipt with the lease.
+   *  A released lease cannot be claimed a second time, including by a delayed final report. */
+  async beat(code, { hold = 0, msgs = 0, claim = '', report = '', key = '', end = false } = {}) {
     await this.load();
     const now = this.fresh(), s = this.state;
+    const reservation = claim.startsWith('+') && s.leases[claim];
+    let lease = reservation || s.leases[code];
+    if (claim && !reservation && lease?.id !== claim) return end ? '' : this.spent() ? SAY.spent : SAY.full;
+    if (!lease && end) return '';
+    if (!lease && (this.full() || this.slotsFull(key))) return this.spent() ? SAY.spent : SAY.full;
+    lease ||= { key, until: now, paid: now }; // A lobby kept by an older deployment.
+    if (reservation) delete s.leases[claim];
+    if (alreadyCounted(lease.report, report)) return this.spent() ? SAY.spent : '';
+    lease.key ??= key; // Upgrade leases kept before openers were recorded.
+    s.leases[code] = lease;
+    lease.report = report;
     s.used += Math.min(Math.max(0, Math.floor(msgs) || 0), 1e9) * HOUR / MSGS_PER_ROOM_HOUR;
-    if (!code) { await this.save(); return; }
-    const was = claim && claim[0] === '+' ? s.leases[claim] : null;
-    if (was) delete s.leases[claim];
-    let l = s.leases[code];
-    if (!l && was) l = was;
+    if (!end && !this.spent()) {
+      lease.until = Math.max(lease.until, now + Math.min(Math.max(0, Number(hold) || 0), MAX_HOLD));
+      this.charge(lease, lease.until);
+    }
+    // Once spent, shutdown refunds must not reopen the relay until the month rolls over.
+    if (this.spent()) s.exhausted = true;
     if (end) {
-      if (l) { s.used = Math.max(0, s.used - Math.max(0, l.paid - now)); delete s.leases[code]; }
-    } else {
-      l ||= { until: now, paid: now };
-      if (was) { l.until = Math.max(l.until, was.until); l.paid = Math.max(l.paid, was.paid); }
-      l.until = Math.max(l.until, now + Math.min(Math.max(0, Number(hold) || 0), MAX_HOLD));
-      this.charge(l, l.until);
-      if (l.until > now) s.leases[code] = l;
+      s.used = Math.max(0, s.used - Math.max(0, lease.paid - now));
+      delete s.leases[code];
     }
     await this.save();
+    return !end && s.exhausted ? SAY.spent : '';
   }
 }
 const MAX_KEYS = 5000; // (past this many, the keys with nothing in their windows are forgotten)
@@ -201,12 +239,12 @@ export class Limiter {
   take(key, n = 1) { if (this.check(key, n)) return false; this.count(key, n); return true; }
 }
 
-/** Messages per connection (a token bucket): MSG_RATE a second, MSG_BURST at once. Play sends far fewer: an ack every
- *  3 turns (3 a second, one a frame while catching up after a reconnect: some 60 then), and at most one orders message
- *  a frame, only on frames with a new order (a held hotkey's repeat, the fastest hands: 30 a second); a reconnect also
- *  sends at once what it kept while away. A connection past its bucket is closed (MSG_CLOSE): the client comes back by
- *  itself (its token), so a false alarm costs a reconnect, and a flood a join (limited per address). */
-export const MSG_RATE = 60, MSG_BURST = 180, MSG_CLOSE = 4008;
+/** Messages per connection. The bucket refills at 20 a second and holds 180. Play sends an ack every 3 turns
+ *  (about 3 a second, up to one a frame while catching up) and at most one orders message per frame with a new order.
+ *  A reconnect also sends what it kept while away. A held hotkey repeats 30 times a second, so its orders alone
+ *  drain a full burst in about 18 seconds. Once the bucket runs out the connection closes (MSG_CLOSE) and the client
+ *  reconnects by itself with its seat token. A flood has to spend another join, limited per address. */
+export const MSG_RATE = 20, MSG_BURST = 180, MSG_CLOSE = 4008;
 /** A connection's bucket: call it once per message; false once the message is one too many. `now()`: ms. */
 export function messageBucket(now = () => Date.now()) {
   let tokens = MSG_BURST, at = now();
@@ -279,7 +317,7 @@ export class MissWatch {
 /** The limits object (relay/worker.js, the Durable Object named `limits`; in memory, but for the spend ceiling, kept in
  *  `storage`): POST /open (a room from the address in KEY_HEADER: 204 with the lease reserved for it in LEASE_HEADER, or
  *  429 with what to say; the ceiling asked first, so a room it refuses counts nowhere), /seated (204), /beat (a room's
- *  word to the ceiling, ROOM_HEADER and the rest: 204), /miss (MISSES_HEADER misses, from the network in KEY_HEADER if
+ *  word to the ceiling: 204 to continue, or `close` and a player-facing reason), /miss (MISSES_HEADER misses, from the network in KEY_HEADER if
  *  any: 204) and /look (the network in KEY_HEADER: 204, or 429); /miss and /look answer whether the relay is being
  *  scanned in SCAN_HEADER. */
 export class Limits {
@@ -288,14 +326,19 @@ export class Limits {
     const path = new URL(req.url).pathname, h = req.headers, key = h.get(KEY_HEADER) || '';
     const scan = (status) => new Response(status === 429 ? SAY.minute : null, { status, headers: { [SCAN_HEADER]: this.misses.scanning ? '1' : '0' } });
     if (path === '/seated') { this.budget.seated(); return new Response(null, { status: 204 }); }
-    if (path === '/beat') {
-      await this.ceiling.beat(h.get(ROOM_HEADER) || '', { hold: Number(h.get(HOLD_HEADER)), msgs: Number(h.get(MSGS_HEADER)), claim: h.get(CLAIM_HEADER) || '', end: h.get(END_HEADER) === '1' });
-      return new Response(null, { status: 204 });
-    }
     if (path === '/miss') { this.misses.miss(Number(h.get(MISSES_HEADER)), key); return scan(204); }
     if (path === '/look') return scan(this.misses.look(key) ? 204 : 429);
-    await this.ceiling.load();
-    const no = this.ceiling.full() ? SAY.full : this.budget.open(key) || await this.ceiling.open();
+    // A reservation and its response belong to one caller, even when several opens await the same storage.
+    const task = (this.pending || Promise.resolve()).then(() => this.ledger(path, h, key));
+    this.pending = task.catch(() => {});
+    try { return await task; } catch { return new Response('Room ledger unavailable', { status: 503 }); }
+  }
+  async ledger(path, h, key) {
+    if (path === '/beat') {
+      const reason = await this.ceiling.beat(h.get(ROOM_HEADER) || '', { key, report: h.get(REPORT_HEADER), hold: Number(h.get(HOLD_HEADER)), msgs: Number(h.get(MSGS_HEADER)), claim: h.get(CLAIM_HEADER) || '', end: h.get(END_HEADER) === '1' });
+      return reason ? new Response('close', { headers: { [CLOSE_HEADER]: reason } }) : new Response(null, { status: 204 });
+    }
+    const no = await this.ceiling.open(key, this.budget);
     return no ? new Response(no, { status: 429 }) : new Response(null, { status: 204, headers: { [LEASE_HEADER]: this.ceiling.reserved } });
   }
 }

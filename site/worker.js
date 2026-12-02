@@ -14,6 +14,7 @@
 import { SECURITY, CSP_REPORT } from './cache.js';
 import { ORIGIN, ROOM_PATH, VS_PATH, roomCode, roomPage, challengeCode, challengePage } from './preview.js';
 import { FEEDBACK_PATH, feedback } from './feedback.js';
+import { readCapped } from './body.js';
 import { MEDIA_PATH, media } from './media.js';
 
 export { FeedbackBudget } from './feedback.js'; // (a Durable Object class: the Workers runtime takes it from the entry module)
@@ -66,7 +67,8 @@ function cardPage(req, url, page) {
  */
 async function cspReport(req) {
   if (req.method !== 'POST') return plain404();
-  const body = await req.text().catch(() => '');
+  const body = await readCapped(req, 8 * 1024).catch(() => '');
+  if (body === null) return new Response(null, { status: 413 });
   console.log(`csp-report ${body.slice(0, 2048)}`);
   return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 }

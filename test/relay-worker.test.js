@@ -17,7 +17,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import entry, { RoomObject } from '../relay/worker.js';
 import { relay, ROOM_IDLE_MS } from '../relay/edge.js';
-import { PROTO, LOBBY_HOLD_MS, OVER_GRACE_MS, QUIET_MS, QUIET_SAY, QUIET_CLOSE } from '../relay/room.js';
+import { PROTO, MAX_TURNS, TURN_MS, DELAY, LOBBY_HOLD_MS, OVER_GRACE_MS, QUIET_MS, QUIET_SAY, QUIET_CLOSE } from '../relay/room.js';
 import { DEFAULT_MAP } from '../src/client/maps.js';
 import { readFileSync } from 'node:fs';
 import { rateLimit, OpenBudget, Limits, Ceiling, MAX_ROOMS, ROOM_HOURS_PER_MONTH, MSGS_PER_ROOM_HOUR, LEASE_MS, BEAT_MS, MissWatch, Limiter, addressKey, wideKey, netKey, SAY, OPEN_PER_MIN, OPEN_PER_HOUR, WIDE_OPEN_PER_MIN, WIDE_OPEN_PER_HOUR, ROOMS_PER_MIN, ROOMS_PER_HOUR, JOIN_POINTS, WIDE_JOIN_POINTS, MISS_COST, SCAN_MISSES, SCAN_WINDOW_MS, SCAN_HOLD_MS, SCAN_NET_MISSES, MISS_FLUSH_MS, MISS_BATCH, MINUTE, HOUR, MSG_BURST, MSG_CLOSE } from '../relay/limits.js';
@@ -152,6 +152,7 @@ test('a code in use is not given again; an idle one is', async () => {
   const first = await o.fetch(new Request('https://room/?code=BCDF&new=1'));
   assert.equal(first.status, 101);
   assert.equal((await o.fetch(new Request('https://room/?code=BCDF&new=1'))).status, 409, 'someone is in it');
+  say(first.webSocket, hello('Ann'));
   first.webSocket.close();
   assert.equal((await o.fetch(new Request('https://room/?code=BCDF&new=1'))).status, 409, 'just left: kept a while for a rejoin');
   o.lastUsed = Date.now() - 11 * 60 * 1000;
@@ -183,10 +184,12 @@ test('a reconnect that replaces a live socket keeps its seat, in the lobby and i
   for (const c of [a2, b2]) c.close();
 });
 
-test('no free code: told so', async () => {
-  const taken = { fetch: async () => new Response('Taken', { status: 409 }) }, limits = { fetch: async () => new Response(null, { status: 204 }) };
-  const e = { ROOMS: { idFromName: (n) => n, get: (n) => n === 'limits' ? limits : taken } };
+test('no free code: release the unclaimed slot after the final collision', async () => {
+  const e = env(), limits = e.ROOMS.get('limits');
+  const taken = { fetch: async () => new Response('Taken', { status: 409 }) };
+  e.ROOMS.get = n => n === 'limits' ? limits : taken;
   assert.equal((await worker.fetch(upgrade('new=1'), e)).status, 503);
+  assert.equal(limits.limits.ceiling.rooms, 0);
 });
 
 test('an evicted lobby comes back as it was: the host\'s seat held (name, token), a late friend takes the next, the host\'s token seat 0', async () => {
@@ -443,7 +446,7 @@ test('a held seat\'s hold runs out by the alarm (no clock): everyone is told, th
   a.close(); await wait(0);
 });
 
-test('a lobby quiet for half an hour closes: everyone told (QUIET_SAY), sockets closed with QUIET_CLOSE, the record and the alarm gone; anything said but a ping keeps it', async () => {
+test('a lobby quiet for half an hour closes: everyone told (QUIET_SAY), sockets closed with QUIET_CLOSE, the record and the alarm gone; an accepted action keeps it', async () => {
   const e = env();
   const { a, b, code } = await pairUp(e);
   const st = e.stores.get(code);
@@ -781,7 +784,7 @@ function limited(now = Date.UTC(2026, 9, 31, 12), { ceiling = false } = {}) {
     CREATE_WIDE_LIMIT: rateLimit(WIDE_OPEN_PER_MIN, 60, clock), JOIN_WIDE_LIMIT: rateLimit(WIDE_JOIN_POINTS, 60, clock),
   });
   const l = e.ROOMS.get('limits'); l.limits = new Limits(clock, e.stores.get('limits'));
-  if (!ceiling) l.limits.ceiling.max = Infinity; // (the spend ceiling's rooms at once lifted but in its own tests)
+  if (!ceiling) Object.assign(l.limits.ceiling, { max: Infinity, perAddress: Infinity, perNetwork: Infinity }); // (the spend ceiling's rooms at once lifted but in its own tests)
   const asked = []; const fetch = l.fetch.bind(l); l.fetch = (r) => { asked.push(new URL(r.url).pathname); return fetch(r); }; // (what the limits object is asked)
   e.worker = relay(platform, clock); // (an isolate of its own: its misses' tally on this clock)
   return { at, e, l: l.limits, asked };
@@ -805,6 +808,8 @@ async function joinFrom(e, code, ip) {
 
 test('the bindings are wrangler.toml\'s, with relay/limits.js\'s numbers', () => {
   const toml = readFileSync(new URL('../relay/wrangler.toml', import.meta.url), 'utf8');
+  assert.match(toml, /^workers_dev = false$/m);
+  assert.match(toml, /\[limits\]\ncpu_ms = 50/);
   const binding = (name) => toml.match(new RegExp(`name = "${name}"[^\\n]*\\nnamespace_id = "(\\d+)"\\nsimple = \\{ limit = (\\d+), period = (\\d+) \\}`));
   const want = { CREATE_LIMIT: OPEN_PER_MIN, JOIN_LIMIT: JOIN_POINTS, CREATE_WIDE_LIMIT: WIDE_OPEN_PER_MIN, JOIN_WIDE_LIMIT: WIDE_JOIN_POINTS };
   const ids = new Set();
@@ -1088,15 +1093,13 @@ test('the ceiling alone: MAX_ROOMS at once, a room closing frees its slot, a roo
   const at = { now: Date.UTC(2026, 10, 20, 12) }, st = storage(), c = new Ceiling(st, () => at.now);
   assert.equal(MAX_ROOMS, 10);
   const ids = [];
-  for (let i = 0; i < MAX_ROOMS; i++) { assert.equal(await c.open(), '', `room ${i + 1}`); ids.push(c.reserved); }
+  for (let i = 0; i < MAX_ROOMS; i++) { assert.equal(await c.open('host' + i), '', `room ${i + 1}`); ids.push(c.reserved); }
   assert.equal(await c.open(), SAY.full, 'the eleventh: refused');
   assert.equal(SAY.full, 'Multiplayer is busy, try again in a few minutes');
   for (let i = 0; i < MAX_ROOMS; i++) await c.beat(`ROOM${'BCDFGHJKLM'[i]}`, { claim: ids[i], hold: LEASE_MS });
   assert.equal(c.rooms, MAX_ROOMS, 'each reservation now its room\'s lease');
   await c.beat('ROOMB', { hold: 20 * MINUTE });
-  await c.beat('ROOMQ', { hold: LEASE_MS }); // (a room not opened through it, a kept lobby back after its lease ran out: held, never refused)
-  assert.equal(c.rooms, MAX_ROOMS + 1, 'a room already open is never refused its slot');
-  await c.beat('ROOMQ', { end: true });
+  assert.equal(await c.beat('ROOMQ', { hold: LEASE_MS }), SAY.full, 'an unleased room cannot bypass the cap');
   await c.beat('ROOMC', { end: true });
   assert.equal(c.rooms, MAX_ROOMS - 1);
   assert.equal(await c.open(), '', 'a room closed: its slot free');
@@ -1109,7 +1112,7 @@ test('the ceiling alone: MAX_ROOMS at once, a room closing frees its slot, a roo
   assert.ok(st.puts > 0, 'kept in storage');
 });
 
-test('the ceiling\'s month: room-hours charged ahead by lease, given back on a close; spent, new rooms refused, rooms open go on; a restart forgets nothing; the 1st UTC starts afresh', async () => {
+test('the ceiling\'s month: room-hours charged ahead by lease, given back on a close; spent, new rooms refused and open rooms told to close; a restart forgets nothing; the 1st UTC starts afresh', async () => {
   const at = { now: Date.UTC(2026, 10, 20, 12) }, st = storage(), c = new Ceiling(st, () => at.now);
   assert.equal(ROOM_HOURS_PER_MONTH, 6000);
   assert.ok(Math.abs(ROOM_HOURS_PER_MONTH * 0.005625 - 33.75) < 1e-9 && MAX_ROOMS * 720 * 0.005625 < 50, 'the dollars the comments give');
@@ -1121,14 +1124,16 @@ test('the ceiling\'s month: room-hours charged ahead by lease, given back on a c
   assert.ok(Math.abs(c.hours - (MINUTE + LEASE_MS) / HOUR - 0.5) < 1e-9, 'messages charged at MSGS_PER_ROOM_HOUR');
   at.now += MINUTE; await c.beat('ROOMB', { end: true });
   assert.ok(Math.abs(c.hours - 2 * MINUTE / HOUR - 0.5) < 1e-9, 'closed: what it paid ahead given back, its open time kept');
-  // Spent: a room open goes on (its words held, charged); a new one is refused.
+  // The first beat after exhaustion ends the game, even on an already-paid lease.
   await c.open(); await c.beat('ROOMC', { claim: c.reserved, hold: LEASE_MS });
   c.state.used = ROOM_HOURS_PER_MONTH * HOUR - MINUTE;
   assert.equal(await c.open(), '', 'a minute left: one more');
   await c.beat('ROOMD', { claim: c.reserved, hold: LEASE_MS });
   assert.equal(await c.open(), SAY.full, 'spent: refused');
-  at.now += 2 * MINUTE; await c.beat('ROOMC', { hold: LEASE_MS });
-  assert.ok(c.state.leases.ROOMC.until > at.now + LEASE_MS - 1, 'a room open still held past the budget');
+  const until = c.state.leases.ROOMC.until;
+  at.now += 2 * MINUTE;
+  assert.equal(await c.beat('ROOMC', { hold: LEASE_MS }), SAY.spent);
+  assert.equal(c.state.leases.ROOMC.until, until, 'no renewal');
   assert.equal(c.rooms, 2);
   // A restart (a deploy): a new object on the same storage.
   const again = new Ceiling(st, () => at.now);
@@ -1179,7 +1184,7 @@ test('the ceiling through the Worker: the 11th room at once refused with the wor
   assert.ok(asked.includes('/beat'));
 });
 
-test('the ceiling through the Worker: a game runs past the month\'s budget (its words held), new rooms are refused, a restart of the limits object keeps both', async () => {
+test('the ceiling through the Worker: active players hear why the room closed on the first heartbeat after the monthly budget was spent', async () => {
   const { at, e, l } = limited(Date.UTC(2026, 10, 20, 12), { ceiling: true });
   const { a, b, code } = await pairUp(e);
   try {
@@ -1194,13 +1199,181 @@ test('the ceiling through the Worker: a game runs past the month\'s budget (its 
     e.ROOMS.get('limits').limits = restarted;
     assert.equal((await openFrom(e, '198.51.100.31')).msg, SAY.full, 'still spent after a restart');
     assert.ok(restarted.ceiling.state.leases[code], 'the running room still counted');
-    const turns = got(a, 'turn').length;
-    at.now += 35 * MINUTE; skip(35 * MINUTE); await wait(400); // (past what its lobby paid ahead: to its quiet alarm and LEASE_SLACK)
-    assert.ok(got(a, 'turn').length > turns + 2, 'the game goes on');
-    await settle();
-    assert.ok(restarted.ceiling.state.leases[code].until > at.now + LEASE_MS - BEAT_MS - 1000, 'renewed by its clock, never refused');
-    assert.ok(restarted.ceiling.hours > ROOM_HOURS_PER_MONTH, 'and charged');
+    at.now += BEAT_MS; skip(BEAT_MS); await wait(80);
+    for (const ws of [a, b]) {
+      assert.deepEqual(errorOf(ws), { t: 'error', code: 'noroom', msg: SAY.spent });
+      assert.ok(ws.closed);
+    }
+    assert.equal(e.objects.get(code).room, null);
+    assert.equal(restarted.ceiling.rooms, 0);
+    assert.equal((await openFrom(e, '198.51.100.31')).msg, SAY.full, 'refunding the lease cannot reopen a spent month');
     at.now = Date.UTC(2026, 11, 1, 0, 0, 1);
     assert.match(await openFrom(e, '198.51.100.32'), /^[A-Z]{6}$/, 'the 1st of the next month UTC: rooms open again');
   } finally { a.close(); b.close(); }
+});
+
+test('concurrent opens reserve at most two rooms per address and four per IPv6 /48', async () => {
+  const { e, l } = limited(undefined, { ceiling: true });
+  const open = ip => openFrom(e, ip);
+  const first = await Promise.all(Array.from({ length: 4 }, () => open('192.0.2.10')));
+  const codes = first.filter(r => typeof r === 'string');
+  assert.equal(codes.length, 2); assert.equal(new Set(codes).size, 2);
+  assert.deepEqual(first.filter(r => r.code).map(r => r.msg), [SAY.slots, SAY.slots]);
+  assert.match(await open('192.0.2.11'), /^[A-Z]{6}$/);
+  for (const subnet of [1, 1, 2, 3]) assert.match(await open(`2001:db8:7:${subnet}::8`), /^[A-Z]{6}$/);
+  assert.equal((await open('2001:db8:7:4::9')).msg, SAY.slots);
+  assert.match(await open('2001:db8:8:4::9'), /^[A-Z]{6}$/);
+  await settle();
+  for (const code of codes) assert.equal(l.ceiling.state.leases[code].key, '192.0.2.10');
+  await e.objects.get(codes[0]).forget();
+  await settle();
+  assert.match(await open('192.0.2.10'), /^[A-Z]{6}$/);
+});
+
+test('a failed ledger read or write refuses a reservation and recovers from durable state', async () => {
+  const e = env(), store = e.ROOMS.get('limits').storage;
+  const { get, put } = store;
+  store.get = async () => { throw new Error('read failed'); };
+  assert.equal((await openFrom(e, '192.0.2.1')).msg, SAY.full);
+  assert.equal(store.puts, 0);
+  store.get = get;
+  store.put = async () => { throw new Error('write failed'); };
+  assert.equal((await openFrom(e, '192.0.2.1')).msg, SAY.full);
+  assert.equal(e.objects.size, 1, 'no room was allocated');
+  store.put = put;
+  const code = await openFrom(e, '192.0.2.1');
+  assert.match(code, /^[A-Z]{6}$/);
+  await settle();
+  assert.deepEqual(Object.keys((await get('ceiling')).leases), [code]);
+});
+
+test('an unreachable ledger leaves the game running and retries its counts on the next report', async () => {
+  const { e, l } = limited(undefined, { ceiling: true });
+  const { a, b, code } = await pairUp(e);
+  const room = e.objects.get(code), limits = e.ROOMS.get('limits');
+  const original = limits.fetch.bind(limits), reports = [];
+  try {
+    for (const c of [a, b]) say(c, { t: 'ready', ready: true });
+    for (const c of [a, b]) say(c, { t: 'loaded' });
+    await room.usage.sending;
+    const lease = l.ceiling.state.leases[code].until, used = l.ceiling.state.used;
+    const turns = got(a, 'turn').length;
+    limits.fetch = req => {
+      reports.push([req.headers.get('X-Report'), Number(req.headers.get('X-Msgs'))]);
+      if (reports.length === 1) throw new Error('ledger unreachable');
+      if (reports.length <= 3) return new Response(null, { status: 503 });
+      return original(req);
+    };
+    room.msgs = MSGS_PER_ROOM_HOUR; room.tell(0);
+    await room.usage.sending;
+    assert.ok(!a.closed && !b.closed);
+    assert.ok(got(a, 'turn').length > turns, 'the clock kept running');
+    assert.equal(l.ceiling.state.leases[code].until, lease);
+    assert.equal(l.ceiling.state.used, used);
+    assert.equal(reports.length, 3);
+
+    room.msgs = 2 * MSGS_PER_ROOM_HOUR; room.tell(0);
+    await room.usage.sending;
+    const id = reports[0][0];
+    assert.ok(id);
+    assert.deepEqual(reports.slice(0, 4), Array(4).fill([id, MSGS_PER_ROOM_HOUR]));
+    assert.equal(reports.length, 5);
+    assert.notEqual(reports[4][0], id);
+    assert.equal(reports[4][1], 2 * MSGS_PER_ROOM_HOUR);
+    assert.equal(l.ceiling.state.used - used, 3 * HOUR);
+  } finally { limits.fetch = original; a.close(); b.close(); }
+});
+
+test('a room retries the same usage id across a lost receipt and ledger restart', async () => {
+  const { e, l, at } = limited(undefined, { ceiling: true });
+  const { a, code } = await opened(e);
+  try {
+    await settle();
+    const used = l.ceiling.state.used, o = e.objects.get(code), limits = e.ROOMS.get('limits');
+    const original = limits.fetch.bind(limits), ids = [];
+    let first;
+    limits.fetch = async req => {
+      const res = await original(req);
+      first ||= req.clone();
+      ids.push(req.headers.get('X-Report'));
+      if (ids.length === 1) {
+        limits.limits = new Limits(() => at.now, limits.storage);
+        throw new Error('receipt lost after commit');
+      }
+      return res;
+    };
+    o.msgs = MSGS_PER_ROOM_HOUR; o.tell(0);
+    await o.usage.sending;
+    assert.ok(ids[0]); assert.deepEqual(ids, [ids[0], ids[0]]);
+    assert.equal(limits.limits.ceiling.state.used - used, HOUR);
+    o.msgs = MSGS_PER_ROOM_HOUR; o.tell(0);
+    await o.usage.sending;
+    assert.notEqual(ids[2], ids[0]);
+    const twice = limits.limits.ceiling.state.used;
+    assert.ok(Math.abs(twice - used - 2 * HOUR) < 1e-6);
+    assert.equal((await original(first)).status, 204);
+    assert.equal(limits.limits.ceiling.state.used, twice, 'even a late duplicate costs nothing');
+    assert.ok(!a.closed);
+  } finally { a.close(); }
+});
+
+test('the seventeenth pending handshake is refused before allocating a socket pair', async () => {
+  const e = env(), { a, code } = await opened(e), room = e.objects.get(code);
+  let pairs = 0;
+  room.platform = { ...platform, pair() { pairs++; return pair(); } };
+  const join = () => worker.fetch(upgrade('room=' + code), e);
+  const waiting = await Promise.all(Array.from({ length: 16 }, join));
+  try {
+    assert.ok(waiting.every(r => r.status === 101));
+    assert.equal((await join()).status, 429); assert.equal(pairs, 16);
+    say(waiting[0].webSocket, hello('Bo'));
+    const next = await join();
+    assert.equal(next.status, 101); assert.equal(pairs, 17); next.webSocket.close();
+  } finally { for (const r of waiting) r.webSocket.close(); a.close(); }
+});
+
+test('the UTF-8 frame limit accepts exactly 64 KiB and closes one byte above', async () => {
+  const e = env(), { a, code } = await opened(e);
+  const b = (await worker.fetch(upgrade('room=' + code), e)).webSocket;
+  try {
+    say(b, hello('Bo'));
+    const frame = JSON.stringify({ t: 'ping', id: '' });
+    const bytes = 64 * 1024 - frame.length;
+    const id = '界'.repeat(Math.floor(bytes / 3)) + 'x'.repeat(bytes % 3);
+    say(b, { t: 'ping', id }); assert.equal(got(b, 'pong').at(-1)?.id, id);
+    say(b, { t: 'ping', id: id + 'x' }); assert.ok(b.closed); assert.ok(!a.closed);
+  } finally { a.close(); b.close(); }
+});
+
+test('the last turn at 90 minutes ends the room and tells every player why', async () => {
+  const e = env(), { a, b, code } = await pairUp(e);
+  try {
+    for (const c of [a, b]) say(c, { t: 'ready', ready: true });
+    for (const c of [a, b]) say(c, { t: 'loaded' });
+    const room = e.objects.get(code).room;
+    assert.equal(MAX_TURNS * TURN_MS, 90 * MINUTE);
+    room.turn = MAX_TURNS - 1 - DELAY; // Two turns are bundled ahead of the clock.
+    room.log.length = MAX_TURNS - 1;
+    await wait(TURN_MS * 2);
+    for (const c of [a, b]) {
+      assert.ok(c.closed); assert.match(errorOf(c).msg, /90 minutes/); assert.equal(errorOf(c).code, 'noroom');
+    }
+    assert.equal(room.log.length, MAX_TURNS); assert.equal(e.objects.get(code).room, null);
+  } finally { a.close(); b.close(); }
+});
+
+test('a failed heartbeat write returns 503 and its retry records usage once', async () => {
+  const store = storage(), limits = new Limits(() => Date.UTC(2026, 11, 1), store);
+  const res = await limits.fetch(new Request('https://limits/open', { headers: { 'X-Limit-Key': '192.0.2.1' } }));
+  const lease = res.headers.get('X-Lease'), used = limits.ceiling.state.used;
+  const beat = () => limits.fetch(new Request('https://limits/beat', { method: 'POST', headers: {
+    'X-Room': 'BCDFGH', 'X-Claim': lease, 'X-Report': 'sender:1', 'X-Msgs': String(MSGS_PER_ROOM_HOUR),
+  } }));
+  const put = store.put;
+  store.put = async () => { throw new Error('write failed'); };
+  assert.equal((await beat()).status, 503);
+  store.put = put;
+  assert.equal((await beat()).status, 204);
+  assert.equal((await beat()).status, 204);
+  assert.equal((await store.get('ceiling')).used, used + HOUR);
 });

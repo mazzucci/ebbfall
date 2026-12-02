@@ -12,6 +12,11 @@ main = "worker.js"
 compatibility_date = "2026-10-01"
 routes = [{ pattern = "relay.ebbfall.com", custom_domain = true }]
 
+workers_dev = false
+
+[limits]
+cpu_ms = 50
+
 [vars]
 ORIGINS = "https://ebbfall.com,https://www.ebbfall.com,http://localhost:5173,http://localhost:4173"
 

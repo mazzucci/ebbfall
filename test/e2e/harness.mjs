@@ -164,6 +164,19 @@ export const baseUrl = () => base;
 export const DESKTOP = { viewport: { width: 1280, height: 720 } };
 export const PHONE = { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 
+/** Win at once: the AIs stopped, each enemy Core nearly down with our Archers beside it. */
+export async function winGame(page) {
+  await page.evaluate(() => {
+    endfall.engine.disableAi();
+    for (const c of endfall.G.bldgs.filter(b => b.d.hq && b.team !== endfall.G.me)) {
+      endfall.engine.debugSetHp(c.id, 5);
+      for (let i = 0; i < 4; i++) endfall.engine.debugSpawn(endfall.G.me, 'lancer', c.x + i * 20, c.y + 90);
+    }
+  });
+  for (let i = 0; i < 40 && !(await page.evaluate(() => endfall.G.over)); i++) await page.evaluate(() => endfall.skip(2));
+  await page.locator('#end').waitFor({ state: 'visible', timeout: 10000 });
+}
+
 /** Open the customized board from the landing page, including on a return visit. */
 export async function openBoard(page) {
   const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);

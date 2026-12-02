@@ -717,8 +717,8 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       c = await card(b);
       assert.equal(c.h, 'Paused');
       assert.match(c.line, /^Paused by Ann · [45]:\d\d left$/);
-      assert.deepEqual(c.buttons, ['How to play', 'Leave game', "(Ann's pause)"], 'the others: whose pause it is, grayed; no RESUME');
-      await pauseLayout(b.p, ['btnPauseHelp', 'btnQuit', 'btnResume']);
+      assert.deepEqual(c.buttons, ['How to play', 'Options', 'Leave game', "(Ann's pause)"], 'the others: whose pause it is, grayed; no RESUME');
+      await pauseLayout(b.p, ['btnPauseHelp', 'btnPauseOptions', 'btnQuit', 'btnResume']);
       const sc = await b.p.locator('#pause .card').evaluate(e => [e.scrollHeight, e.clientHeight]);
       assert.ok(sc[0] <= sc[1] + 1, `fits a small phone: ${sc}`);
       await stands('both games stand still');
@@ -740,7 +740,7 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       await a.tap('#btnResume');
       await b.tap('#btnPause');
       assert.ok((await card(b)).buttons.includes('Pause for everyone3 left'));
-      await pauseLayout(b.p, ['btnPauseHelp', 'btnPauseAll', 'btnQuit', 'btnResume']);
+      await pauseLayout(b.p, ['btnPauseHelp', 'btnPauseOptions', 'btnPauseAll', 'btnQuit', 'btnResume']);
       assert.equal(await b.p.evaluate(() => document.activeElement.id), 'btnResume');
       await b.tap('#btnResume');
       // The back gesture's dialog: the game goes on, and who wins if you leave.

@@ -11,6 +11,7 @@ pub mod duel;
 pub mod first_wave;
 pub mod human;
 pub mod json;
+pub mod many;
 pub mod minutes;
 pub mod model;
 pub mod owner;

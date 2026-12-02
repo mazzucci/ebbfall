@@ -11,7 +11,7 @@ use endfall_sim::world::World;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-/// The game a trace plays: as many seats as `races` (indexes into `FACTIONS`), each an AI at its level (the first's
+/// The game a trace plays: as many seats as `races` (indexes into `FACTIONS`), each at its level (the first's
 /// for seats past the list), the map seed and its seats' turn (`side`), and teams (None: each seat its own).
 pub struct Setup {
     pub size: i32,
@@ -19,6 +19,8 @@ pub struct Setup {
     pub races: Vec<usize>,
     pub levels: Vec<usize>,
     pub teams: Option<Vec<u8>>,
+    /// None plays every seat by computer. False leaves the normal dealt start to a person.
+    pub ai_mask: Option<Vec<bool>>,
     pub seed: u32,
     pub side: u32,
     /// Each seat's plan by name (`plan_named`; None or a missing entry: its level's own tuning).
@@ -63,7 +65,10 @@ pub fn world(s: &Setup) -> World {
     if plans.iter().any(|p| p.is_some()) {
         assert!(w.set_ai_plans(&plans), "per-seat plans");
     }
-    assert!(w.set_ai_seats(vec![true; n]), "AI seats");
+    assert!(
+        w.set_ai_seats(s.ai_mask.clone().unwrap_or_else(|| vec![true; n])),
+        "AI seats"
+    );
     if let Some(t) = &s.teams {
         assert!(w.set_teams(t), "teams");
     }

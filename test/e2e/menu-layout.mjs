@@ -34,10 +34,10 @@ export async function pauseLayout(page, expected) {
   assert.ok(boxes.every(b => b.height >= 44 && Math.abs(b.height - back.height) <= 1), 'equal finger-high rows');
 }
 
-export async function landingRow(page, touch) {
+export async function landingRow(page) {
   const row = page.locator('#menuHome .row');
   const buttons = row.locator('button:visible');
-  const ids = touch ? ['btnTutorial', 'btnInstall'] : ['btnTutorial', 'btnOptions', 'btnInstall'];
+  const ids = ['btnTutorial', 'btnOptions', 'btnInstall'];
   assert.deepEqual(await buttons.evaluateAll(bs => bs.map(b => b.id)), ids);
   const gap = await row.evaluate(el => parseFloat(getComputedStyle(el).columnGap));
   const boxes = await buttons.evaluateAll(bs => bs.map(b => b.getBoundingClientRect().toJSON()));

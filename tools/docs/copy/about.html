@@ -21,6 +21,9 @@ description: How Ebbfall is built: a deterministic simulation in Rust and WebAss
 <li>No account, no ads, no cookies, no trackers.</li>
 <li>Your settings stay in your browser, on your device.</li>
 <li>Cloudflare counts visits to the game's page without cookies: how many, not who.</li>
+<li>Anonymous game counts are on by default; turn them off in OPTIONS (GAME COUNTS). When a game starts and ends, we count the mode, the map size, the seats and teams, the peoples and the computer levels, the result and roughly how long it lasted, plus game errors (without links, paths or anything you typed).</li>
+<li>Each count also says touch or mouse, phone, tablet or desktop, the game version, and where the link came from (itch, a source tag, or direct).</li>
+<li>To tell new players from returning ones, your browser keeps the day of your first game and the days you played. Only rough ranges are sent, such as "2 to 7 days". The counts carry no ID, cookie, fingerprint, name or chat, and we don't keep your IP address or browser details with them.</li>
 <li>In multiplayer, your orders pass through a small relay to the other players: see <a href="#built">How it's built</a>.</li>
 <li>The <a href="/docs/feedback/">feedback form</a> sends your message, your email if you give one, and your browser and device details. It reaches us by email and is not stored on our servers.</li>
 </ul>

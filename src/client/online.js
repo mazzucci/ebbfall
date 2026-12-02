@@ -14,6 +14,7 @@
 // sides together only when the game starts. READY is a lit toggle; the room's code is the title, SHARE LINK beside it
 // (the big button while the host has a seat open). The menu's MULTIPLAYER is shown only where a relay is known:
 // `?relay=ws://...`, the build's VITE_RELAY_URL, or the dev machine's own (port 8788) when the page comes from it.
+import { counters } from '../metrics/counters.js';
 import { Net, PAUSES } from '../net/net.js';
 import { parseCode, showCode, shareLink, LETTERS } from '../net/roomcode.js';
 import { liveGame, seatRaces, FACTIONS, ready as simReady } from '../engine/index.js';
@@ -202,7 +203,7 @@ function connect(room) {
       // (heard while the game still loads: kept, and its card opens once the game is up)
       pause: (m) => { if (!online.setup) return; online.hold = { seat: m.seat, until: performance.now() + Math.max(0, m.ms || 0) }; online.left = m.left; waitLine(); if (online.playing) game?.pause(); },
       resume: (s) => { if (!online.hold) return; online.hold = null; waitLine(); if (online.playing) game?.resume(s); },
-      desync: () => fatal('Out of sync: the game cannot go on'),
+      desync: () => { counters.error('desync', 'Out of sync'); fatal('Out of sync: the game cannot go on'); },
       error: (m) => {
         if (online.playing) { fatal(String(m.msg || (m.code === 'noroom' ? 'The room is gone: this game is over' : 'The connection was lost'))); return; }
         status(m.code === 'version' ? 'Your Ebbfall and your friend\'s don\'t match. Tap UPDATE, then JOIN again' : String(m.msg || ''));

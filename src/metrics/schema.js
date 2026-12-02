@@ -1,0 +1,52 @@
+import { SITE } from '../net/roomcode.js';
+
+// Shared wire vocabulary. The worker only copies checked fields into fixed Analytics Engine columns.
+export const ages = ['0', '1', '2-7', '8-30', '31+'];
+export const counts = ['1', '2', '3-5', '6+'];
+export const minutes = ['<2', '2-5', '5-10', '10-20', '20-40', '40+'];
+export const validSource = s => typeof s === 'string' && /^[a-zA-Z0-9_-]{1,16}$/.test(s);
+export const ownOrigin = origin => origin === SITE || origin === 'https://www.ebbfall.com';
+export const itchFrame = origin => /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.itch\.zone$/.test(origin);
+
+// Exceptions can quote chat, a name, a URL or an entire JSON input. Only literal, known diagnostic
+// prefixes survive. An unfamiliar message still counts its kind, with an empty excerpt.
+const diagnostics = {
+  js: ['Cannot read properties of undefined', 'Cannot read properties of null', 'Maximum call stack size exceeded', 'Script error.'],
+  wasm: ['unreachable', 'memory access out of bounds', 'Out of bounds memory access', 'index out of bounds'],
+  load: ['Failed to fetch dynamically imported module', 'Failed to fetch', 'Load failed', 'Game art failed to load'],
+  webgl: ['WebGL context lost'],
+  desync: ['Out of sync'],
+};
+export function excerpt(kind, message) {
+  if (typeof message !== 'string') return '';
+  const head = message.slice(0, 120);
+  return diagnostics[kind]?.find(prefix => head.startsWith(prefix)) || '';
+}
+
+const common = {
+  build: s => typeof s === 'string' && /^(?:dev|[0-9a-f]{7})$/.test(s),
+  input: ['touch', 'mouse'], device: ['phone', 'tablet', 'desktop'], source: validSource,
+  age: ages, days: counts, games: counts,
+};
+const seats = n => Number.isInteger(n) && n >= 2 && n <= 8;
+const fields = {
+  start: { mode: ['tutorial', 'single', 'online', 'challenge'], size: [96, 128], seats, teams: seats,
+    people: ['humans', 'vael'], computers: s => typeof s === 'string' && /^(?:[0-2][hv]){0,7}$/.test(s) },
+  end: { result: ['won', 'lost', 'conceded'], minutes },
+  left: { minutes },
+  error: { kind: Object.keys(diagnostics), message: s => typeof s === 'string' && s.length <= 120 },
+};
+
+export function validEvent(event) {
+  if (!event || typeof event !== 'object' || typeof event.event !== 'string' || !Object.hasOwn(fields, event.event)) return false;
+  const schema = { ...common, ...fields[event.event] };
+  if (Object.keys(event).length !== Object.keys(schema).length + 1) return false;
+  for (const [key, rule] of Object.entries(schema)) {
+    if (!Object.hasOwn(event, key) || !(Array.isArray(rule) ? rule.includes(event[key]) : rule(event[key]))) return false;
+  }
+  if (event.event === 'start') {
+    const capacity = event.size === 96 ? 4 : 8;
+    return event.seats <= capacity && event.teams <= event.seats && event.computers.length / 2 < event.seats;
+  }
+  return event.event !== 'error' || excerpt(event.kind, event.message) === event.message;
+}

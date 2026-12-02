@@ -1,7 +1,7 @@
 # Balance lab
 
 Plays fixed batches of AI-vs-AI games natively on the sim, compares two batches, and prints a formula sheet from the
-game's own tables. Nothing here changes the game: the sim is only stepped and read. All output goes to stdout
+game's own tables. Price and map sheets run experiments in a private native build. Lab results go to stdout
 (Markdown) and `target/lab/` (JSON, CSV; gitignored).
 
 ## Commands
@@ -11,6 +11,7 @@ npm run lab -- report            # the default batch: a Markdown summary, and ta
 npm run lab -- report --quick    # a small batch (96x96, Medium and Hard, 3 seeds)
 npm run lab -- report --seeds 30 --seed-start 101   # 30 fresh seeds (101 to 130): a confirming batch
 npm run lab -- compare A.json B.json   # seed for seed when both played the same seeds (paired), else unpaired
+npm run lab -- many --levels Easy,Medium --seeds 10 --threads 1   # many-seat baseline on the six named maps
 npm run lab -- sheet             # the formula sheet, and target/lab/sheet-<commit>.csv
 npm run lab -- plans             # 2,000 games with random AI plans: which settings win (about 100 min on 4 cores)
 npm run lab -- plans --plant     # the planted control: 1,000 games with a +10% income coin, and a direct check
@@ -28,6 +29,146 @@ npm run lab -- duel --plan 1.w14.f9m.m24 --seed 7 --out s.json   # play against 
 npm run lab -- duel --plan-file p --answers a --digest d.json --delay 15   # with check-ins answered from a file
 npm run lab -- plan-gate --seeds 30   # plain Hard against Hard with an empty plan, seed for seed (8 cells, ~18 min)
 ```
+
+### Native price sheets
+
+Append `--prices FILE` to any lab command. The file is local JSON, with the sim's internal keys.
+For example, this sheet combines three changes (the first screen below tests the two purchases separately).
+
+```json
+{"units":{"umbra":{"cost":450}},"bldgs":{"eclipse":{"cost":250,"time_x":1.3}},"upgrades":{"weapons":{"cost":[100,150,200]}}}
+```
+
+| Field | Units and buildings | Upgrades |
+| --- | --- | --- |
+| `cost` | Base gold, integer 0–1,000,000. Energy efficiency still discounts machines. | One gold value per active level, in order from level 1. |
+| `supply` | Integer 0–1,000. Units draw it while queued and alive. Finished buildings provide it. | Unsupported. |
+| `time` | Positive finite seconds to train or build. | One research duration per active level. |
+| `time_x` | Multiply the original duration by this positive finite factor. | One multiplier per active level. |
+
+Choose either `time` or `time_x` per kind. Resolved seconds must also be positive and finite.
+The checked-in sheets in `prices/` are `current.json` ({}), `android-450.json` (525 → 450 base gold)
+and `portal-250.json` (350 → 250 gold, 60 → 78 seconds).
+
+Run the first paired screen from the workspace root.
+
+```sh
+sh crates/endfall-lab/prices/screen.sh
+```
+
+This plays seeds 1–12 on the default Standard cells at Medium and Hard (96 and 128, mirrors and both seatings,
+including Hard vs Medium on 96). It writes three reports in `target/lab/price-screen-<commit>/` and runs
+`compare` twice against the same control. Each sheet plays 288 games.
+
+With `--prices`, `experiment.mjs` pins HEAD and extracts the locked Rust workspace into a temporary directory under
+`target/lab/builds/`. Uncommitted gameplay or batch changes are outside that revision. A native control build
+supplies the original tables. `price-sheet.mjs` validates the manifest and generates typed replacements at
+the unit, building and upgrade definition lookups in that copy. The runner checks the entire compiled data export
+against the expected changes before caching the binary by revision, generator and canonical manifest. A source
+patch mismatch stops the build. The regular npm entry point, WASM and the shipped game's build inputs stay independent.
+
+Each treated batch JSON has a `prices` object with the full revision, manifest and resolved old/new values
+(`time` in seconds). Default treatment outputs go to `target/lab/prices/<manifest-hash>/`. Use `--out` to choose another
+path. The empty sheet preserves the ordinary report layout and default output path.
+
+```sh
+npm run lab -- portal-check --prices crates/endfall-lab/prices/portal-250.json
+node --test crates/endfall-lab/*.test.mjs
+```
+
+The opening check follows a Medium Expedition AI playing its Portal opening against an idle Kingdom seat on
+96 Standard, seeds 1–3. The idle HQ has extra health so even a Rover-led first wave leaves time to observe the
+next purchase. The check watches each tick for a finished Portal and an Android in its queue, for up to 25 game
+minutes. The integration test runs the same seeds with both the control and Portal sheets, checks the empty
+sheet's tiny report byte for byte against an ordinary run, and verifies a treatment's recorded prices.
+### `many`
+
+```sh
+npm run lab -- many --formats ffa8,teams4v4,teams2v2,idle --levels Easy,Medium --seeds 10 --threads 1
+```
+
+Each game uses a named lobby layout. Eight seats play Gray Warrens, Iron Compass and Sunken Court on 128×128.
+Four seats play Dust Quarter, Gold Crown and Long Steppe on 96×96. Each map gets the full range of game seeds.
+
+| Flag | Behavior |
+| --- | --- |
+| `--formats` | Comma-separated selection. Defaults to all four. `ffa8` gives each seat its own team. `teams4v4` and `teams2v2` group consecutive seats. `idle` plays two matched 4v4 games per seed. |
+| `--levels Easy,Medium,Hard` | Default levels. Each selected level gets a cell with every computer at that level. Add `--mixed` to play one cell per map cycling through the supplied levels in seat order. |
+| `--peoples Kingdom,Expedition` | Default seat order. The list repeats round-robin. Names or faction keys work. |
+| `--seeds N`, `--seed-start S` | Number of game seeds per cell (10) and first seed (1). Both members of an idle pair use the same game seed, map, side, teams, peoples and levels. |
+| `--cap MIN`, `--response-seconds N` | Stop after 45 game minutes by default. Allow 30 seconds for reinforcement by default (30 ticks per second). |
+| `--threads N` | Defaults to available parallelism. Use one thread for timing comparisons. |
+| `--out FILE` | Defaults to `target/lab/many-<commit>.json`. The timing file takes the same stem and the suffix `.timings.json`. |
+
+In an idle pair the focal seat keeps its normal headquarters, workers and starting tasks. One game leaves it
+without a controller, the other gives it its usual AI. Seeds 1–8 take seats 0–7 as the focal seat. Each further
+circuit also turns the teams by one start around the map. The baseline above plays 300 games, including 60 idle/control pairs.
+
+The main JSON records each game's cell, seed, side, completion flag, winning team, final tick and timeout.
+The format totals pool all maps, selected levels and, for `idle`, both members of each pair.
+The Markdown summary on stdout and the main JSON repeat byte for byte. Measured durations vary between runs.
+The timing JSON gives the slowest individual `World::step` in nanoseconds with its cell, seed, tick and idle flag.
+The p99 is the nearest-rank percentile of **all ticks** in the format, measured in whole microseconds.
+Only timings taken with `--threads 1` are comparable.
+
+- **Reinforcement.** Each building `Event::Attacked` with another living ally opens an episode. The sim throttles
+  alerts within 480 pixels over 12 seconds. An answer requires the same armed unit of another living allied seat
+  to cross from outside to within 12 tiles of the alert after it fires, up to and including tick 30×N.
+  The denominator counts episodes answered or observed through the deadline. Unanswered episodes cut short by
+  game end or cap are reported as censored. Latencies and their pooled median are in ticks.
+- **Convergence.** Each AI wave counts once. Two waves from different allied seats overlap if both have arrived
+  at the same `target_seat` while both are still out, including a wave's final observed tick. The lab checks
+  the sim summary at wave ends and at the cap. A wave with no arrival by game end or cap counts as never arrived.
+- **Idle targeting.** For each enemy seat, the first launched wave supplies one target if it arrives. Later waves
+  never replace it. The table compares the share of arrived first waves hitting the focal seat in each arm,
+  with numerator, denominator and descriptive 95% Wilson intervals. JSON also counts all enemy seats in the
+  stratum and records each first launch and target. Strata use initial squared base distance in tiles, whether
+  the focal seat is nearest or tied nearest, its partner status (`attacker ^ 1`), and whether `foe_of` picks it.
+  Partners are allies in consecutive 4v4 teams, so the partner stratum is empty for these games.
+
+### Native map sheets
+
+Append `--map-sheet FILE` to a lab run. Combine it with `--prices FILE` to change both the map and the economy.
+The launcher reads both paths relative to the caller. For example, this sheet requests the same starting gold in
+every mine, a protected natural and a contested center.
+
+```json
+{"gold_per_mine":6000,"natural_distance":[26,32],"natural_pocket":true,"rock_threshold":0.7,"chokes":1,"center_field":"on","duel_starts":"adjacent"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `gold_per_mine` | Absolute integer gold, 0 through 2,147,483,647. Sets both remaining and initial gold on every final mine after kind modifiers. |
+| `natural_distance` | Inclusive nonnegative `[min,max]` in tiles, measured from the starting HQ center to the nearest expansion clearing center. Each other site must be beyond the upper bound. |
+| `natural_pocket` | `true` encloses the natural mine and HQ room with rock and one three-tile pass toward the main. `false` leaves the natural open to ordinary terrain generation. |
+| `rock_threshold` | Absolute noise cutoff in [0,1]. Higher values leave more open ground. The cutoff stays fixed when requested. Omit it to use the map kind's cutoff and ordinary connectivity retries. |
+| `chokes` | Nonnegative integer number of extra three-tile passes **per start**, placed in symmetric sets on unreserved ground. One set on an eight-start map has eight passages. Counts cover these added passes, independently of pocket mouths and incidental gaps in noise rock. |
+| `center_field` | `"on"` reserves the center mine ring, including on EtherStorm, where it takes the center shaft's place. `"off"` omits the field. Omission keeps the 55% draw on eligible kinds. |
+| `duel_starts` | `"adjacent"` or `"across"` on a four- or eight-start map with two seats. Seat 0 takes the ring index given by `side`. Seat 1 is one step or half a turn away. |
+
+The staged map binary is reusable across map sheets with the same price treatment. An empty map sheet uses the
+original generator, RNG order and report format. A gold-only or seating-only treatment also preserves the terrain draw.
+
+Before games begin, the runner surveys each distinct map, size, seed and side. It checks starting footprints,
+a legal HQ site at each occupied start's natural, walkable access to every start and mine, pocket walls and mouths,
+and the realized choke passages. The HQ-to-HQ path is the shortest four-neighbor walk in tiles between two
+walkable HQ edges with both buildings and all mines in place. Infeasible maps are listed with the reason and
+skipped in every matching cell. A skip contributes neither a game nor a timeout.
+
+Treated batch JSON includes `map_sheet.manifest`, the pinned revision, `realized` values and `skipped` seeds.
+Each realized entry gives natural distances in seat order followed by unused starts, choke count per start and in
+total, final threshold, center-field presence, pocket exits per natural, active HQ top-left tiles, gold per mine in node ID order, and
+`hq_path_tiles`. The Markdown shows the measurements and skips. Default output goes under
+`target/lab/maps/<hash-of-both-sheets>/`. For the paired rush-distance check, run from the workspace root.
+
+```sh
+for starts in adjacent across; do
+  nice -n 15 npm run lab -- report --map-sheet "crates/endfall-lab/maps/$starts.json" \
+    --sizes 128 --levels Medium --no-mirrors --no-cross --seeds 1 --cap 0 --threads 1
+done
+```
+
+On Standard 128, seed 1, side 0, the HQ-to-HQ walk measured **133 tiles adjacent** and **200 tiles across**.
 
 ### `report`
 

@@ -15,6 +15,7 @@ import { SECURITY, CSP_REPORT } from './cache.js';
 import { ORIGIN, ROOM_PATH, VS_PATH, roomCode, roomPage, challengeCode, challengePage } from './preview.js';
 import { FEEDBACK_PATH, feedback } from './feedback.js';
 import { readCapped } from './body.js';
+import { metrics } from './metrics.js';
 import { MEDIA_PATH, media } from './media.js';
 
 export { FeedbackBudget } from './feedback.js'; // (a Durable Object class: the Workers runtime takes it from the entry module)
@@ -87,6 +88,7 @@ export default {
 /** The response for `req` (never a file but a video: Cloudflare served the others), before the SECURITY headers. */
 async function answer(req, env) {
   const url = new URL(req.url);
+  if (url.pathname === '/m') return metrics(req, env);
   if (url.hostname === 'www.' + CANONICAL || (url.hostname === CANONICAL && url.protocol === 'http:')) {
     return new Response(null, { status: 301, headers: { Location: `https://${CANONICAL}${url.pathname}${url.search}` } });
   }

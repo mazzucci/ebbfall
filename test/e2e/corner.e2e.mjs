@@ -89,14 +89,11 @@ async function topBarOn(o, what) {
 for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE], ['portrait', PORTRAIT], ['small phone', SMALL], ['smallest phone', TINY]]) {
   test(`${label}: the corner on every menu page, the lobby and every card over the game; the top bar's pair in the game`, { engines: device === DESKTOP }, async () => {
     const o = await open(device);
-    const { page, press, shown } = o;
+    const { page, press } = o;
     try {
       // The menu's pages and the lobby.
       await cornerOn(o, 'home', '#menuHome');
-      assert.equal(await shown('#btnOptions'), !device.hasTouch, 'Options follows the primary pointer');
-      if (!device.hasTouch) {
-        await press('#btnOptions'); await cornerOn(o, 'menu options', '#options', '#options .card'); await press('#btnOptionsClose');
-      }
+      await press('#btnOptions'); await cornerOn(o, 'menu options', '#options', '#options .card'); await press('#btnOptionsClose');
       await press('#btnOnline'); await cornerOn(o, 'the lobby', '#online');
       // The join page says how it works, in one short paragraph, and fits.
       const how = await page.locator('#onlineHow').evaluate(e => ({ shown: e.offsetParent !== null, lines: Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)), fits: e.closest('.card').scrollHeight <= e.closest('.card').clientHeight + 1 }));
@@ -115,10 +112,7 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE], ['portrai
       assert.deepEqual(bar.got.filter(id => /^res/.test(id)), [], 'the top bar\'s figures clear of the corner');
       await press('#btnPauseHelp'); await cornerOn(o, 'how to play (the pause card\'s)', '#helpSheet', '#helpSheet', { sound: false }); // (still paused)
       await press('#btnHelpClose');
-      assert.equal(await shown('#btnPauseOptions'), !device.hasTouch, 'Pause offers Options with a mouse');
-      if (!device.hasTouch) {
-        await press('#btnPauseOptions'); await cornerOn(o, 'pause options', '#options', '#options .card', { sound: false }); await press('#btnOptionsClose');
-      }
+      await press('#btnPauseOptions'); await cornerOn(o, 'pause options', '#options', '#options .card', { sound: false }); await press('#btnOptionsClose');
       await press('#btnResume'); await topBarOn(o, 'back to the game');
       await page.keyboard.press('Backspace'); await page.locator('#leave').waitFor();
       await cornerOn(o, 'the leave card', '#leave', '#leave .card');

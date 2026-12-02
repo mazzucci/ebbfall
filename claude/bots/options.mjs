@@ -1,4 +1,5 @@
-import { DEFAULT_MAP, MAPS, mapById } from '../../src/client/maps.js';
+import { DEFAULT_MAP, MAPS, SIZES, mapById } from '../../src/client/maps.js';
+import { mulberry } from '../../src/engine/util.js';
 import { profiles } from './profile.mjs';
 
 export function mapIndex(value) {
@@ -10,6 +11,34 @@ export function mapIndex(value) {
     : MAPS.find(m => !m.random && m.name.toLowerCase() === name);
   if (!map) throw Error('Unknown bot map "' + value + '". Choose a 96x96 or 128x128 map.');
   return map.id;
+}
+
+// MapKind order in the sim. Its EtherStorm character is called Heartland in player text.
+const kinds = ['Standard','DeepFields','Heartland','OpenPlains','Labyrinth','Barren'];
+
+export function resolveBotMap(value) {
+  const spec = value.trim();
+  if (!spec.startsWith('kind:')) return mapById(mapIndex(spec));
+  const [,character,size,seed,...extra] = spec.split(':');
+  const kind = kinds.indexOf(character);
+  if (extra.length || kind < 0 || !['96','128'].includes(size) || !/^\d+$/.test(seed) || Number(seed) > 0xffffffff) {
+    throw Error('Invalid bot map "' + spec + '". Expected kind:<name>:<96|128>:<uint32 seed>, with name ' + kinds.join(', ') + '.');
+  }
+  return {name:`kind:${character}:${size}:${Number(seed)}`,kind,size:Number(size),seed:Number(seed)};
+}
+
+export function botMapLabel(map) {
+  return map.random ? 'Random ' + map.size : map.name;
+}
+
+export function duelStarts(size,seed,swap = false) {
+  const count = SIZES.find(m => m.size === size).seats;
+  const draw = (mulberry(seed)() * 2 ** 32) >>> 0;
+  // sim map::seat_starts rotates by side % count, then rotates the seats by (side / count) % 2.
+  // Toggling the count bit trades the two occupied starts on both supported (power-of-two) rings.
+  const side = swap ? (draw ^ count) >>> 0 : draw;
+  const first = (side % count + (Math.floor(side / count) % 2) * count / 2) % count;
+  return {side, starts:[first, (first + count / 2) % count]};
 }
 
 export function integer(value, min, max) {

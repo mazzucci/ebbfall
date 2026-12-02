@@ -1,6 +1,7 @@
 // The game: wires the sim (Rust/WASM via src/engine) to the client, runs the fixed-step loop, handles start/end screens.
 // Loaded by src/boot.js behind the menu (the renderer waits for its art, and the sim for its WASM, below); the menu and
 // the lobby call in through `game`.
+import { counters, startFields } from './metrics/counters.js';
 import * as engine from './engine/index.js';
 import { G, DT, TILE, BUILDINGS, idx, resetGame, resetGameForSeat, resetGameSeats, step, advance, mirror, fmt, setResources, foes, enemies, FACTIONS, UNITS } from './engine/index.js';
 import { resize, render, renderTerrain, centerOn, ping, boom, deathY, hitY, healFx, castFx, muzzleFx, muzzleFlash, meleeHit, tierHit, tierMuzzle, cam, view, toWorld, nearView, ALLY, FOE, zoomLimit, startZoom, startOn, showFog, teamLayers, drawOrder, effectsShown, dyingShown, sitesShown, groundShown, shakeNow, rangeShown, targetsMarked, ghostHeadShown, rallyShown, unitTop, bldgArtTop, seatTint, spotTint, showBars, portrait } from './client/gl/render.js';
@@ -62,6 +63,8 @@ function newGame() {
   if (plan?.watch) begin(() => { resetGameSeats(g.seed, 2, g.kind, g.side, races, [], [true, true], 0, g.size, levels); planned(); });
   else if (g.players > 2) begin(() => { resetGameSeats(g.seed, g.diff, g.kind, g.side, g.races, g.teams, g.ai, 0, g.size, g.diffs); planned(); });
   else begin(() => { resetGame(g.seed, g.diff, g.kind, g.side, g.race, g.enemyRace, g.size); planned(); });
+  const mode = menu.tutorial ? 'tutorial' : menu.challenge ? 'challenge' : 'single';
+  if (!plan?.watch) counters.start(startFields(mode, G, engine.MW, g.ai, g.diffs, g.diff), () => G.time);
 }
 
 /** An online game: the room's setup, from this side's seat (online.js); its AI seats run in every client's game. */
@@ -69,7 +72,9 @@ function newOnlineGame(setup, seat, races) {
   const m = onlineMap(setup);
   menu.tutorial = false; setSpots(setup.spots); // (each player in its spot's color: the room's setup says, alike on every client)
   // (races: a RANDOM seat already drawn, online.js)
-  begin(() => resetGameForSeat(m.seed, m.kind, setup.side, races, seat, { teams: setup.teams || [], ai: setup.ai || [], diff: levelOf(setup.diff ?? 1), diffs: (setup.diffs || []).map(levelOf), size: m.size })); // (a Hard of Nov 11 to 13, 3: today's, 2; alike on every client)
+  const ai = setup.ai || [], diffs = (setup.diffs || []).map(levelOf), diff = levelOf(setup.diff ?? 1);
+  begin(() => resetGameForSeat(m.seed, m.kind, setup.side, races, seat, { teams: setup.teams || [], ai, diff, diffs, size: m.size }));
+  counters.start(startFields('online', G, m.size, ai, diffs, diff), () => G.time);
 }
 
 function begin(reset) {
@@ -99,6 +104,7 @@ function leaveLine() {
 /** Leave the current game for the title screen (the next back gesture then really leaves the page). */
 /** Leaving (or restarting) a game in progress gives it up: a defeat on this device's record (the pause card says so). */
 function giveUp() {
+  counters.stop();
   if (online.playing) { if (started && !G.over) online.net?.leave(); return; } // (an online game: the relay concedes for us at once; not on the vs-AI record)
   if (started && !G.over && !menu.tutorial && !BENCH && !watching()) recordResult(false, G.factions[G.me], G.diff);
   endClaude(); // (a planned game left: its summary to the page)
@@ -217,6 +223,7 @@ function endGame() {
   if (online.playing) online.net?.over(); // (the relay stops the clock once both games are over)
   rematchButton(theyWant(), online.rematch);
   $('end').hidden = false; $('btnRematch').focus(); sfx(win ? 'done' : 'boom'); gameSound(false); disarmLeaveGuard(); // (the wind fades out under the result)
+  counters.end(G.outWhy[G.me] === 'conceded' || G.conceded === G.me ? 'conceded' : win ? 'won' : 'lost');
   if (!online.playing && !menu.tutorial && !BENCH && !watched) recordResult(win, G.factions[G.me], G.diff); // (after the card is up; a guided game is not counted; online games are not on the vs-AI record)
 }
 /** The end card's REMATCH: alone, the same game again; online, another in the same room once the others want it too
@@ -239,7 +246,7 @@ initPause({ onRestart: () => { giveUp(); newGame(); }, onQuit: () => { disarmLea
 /** What the menu (menu.js) and the lobby (online.js) call, through src/boot.js, once this module has loaded. */
 export const game = {
   newGame, newOnlineGame, quitToTitle, started: () => started, // (in a game: a new version waits, src/boot.js)
-  room: () => { $('end').hidden = true; started = false; }, // (a rematch: from the end card back to the room)
+  room: () => { counters.stop(); $('end').hidden = true; started = false; }, // (a rematch: from the end card back to the room)
   pause: roomPaused, resume: roomResumed, // (a room pause: the pause card on every side)
   rematch: (they, iWant) => {
     if ($('end').hidden) return; // (the end card reads the room's wishes when it comes up)

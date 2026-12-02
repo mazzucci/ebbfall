@@ -19,7 +19,12 @@ npm test           # headless sim tests (node --test), no browser needed
 npm run sim        # scripted 10-minute game per difficulty on the Rust sim, prints economy/army snapshots
 npm run lab -- report   # the balance lab (crates/endfall-lab/README.md): a fixed batch of AI-vs-AI games natively,
                         # win rates with 95% intervals, target checks (PASS/WARN), key figures; JSON in target/lab/
+npm run lab -- many --levels Easy,Medium --seeds 10 --threads 1   # many-seat completion, tick timing, reinforcement,
+                        # allied wave overlap and paired idle-seat targeting on the named maps
 npm run lab -- compare A.json B.json   # two reports cell by cell: what moved, and whether more than the noise
+npm run lab -- report --map-sheet map.json --prices sheet.json   # combine native terrain and price experiments
+npm run lab -- report --prices sheet.json   # a native build of HEAD with a local price sheet, cached under target/lab/builds/
+sh crates/endfall-lab/prices/screen.sh      # current, Android 450 and Portal 250/78s on 12 paired seeds at Medium and Hard
 npm run lab -- sheet    # the formula sheet: every unit's numbers, DPS, cost-weighted efficiency, time to kill
 npm run lab -- plans    # games with random AI plans (workers, first wave, expansion; a placebo and a planted coin):
                         # a logistic model of what wins, win rates by setting; --plant runs the planted control;
@@ -39,6 +44,7 @@ npm run test:e2e   # end-to-end gameplay through the real UI in headless Chromiu
                    # shard, a test not in it weighs the median; a file run alone runs its tests of that shard; CI splits
                    # Chromium over ten jobs); `d.skipUntil` fast-forwards
                    # in the page until a condition holds (prefer it to `until` for a plain wait)
+node tools/stats.mjs [--help] # last seven days of anonymous game counters; CF_ACCOUNT_ID and CF_API_TOKEN (Account Analytics Read)
 node tools/e2e-times.mjs <run id>... # refresh test/e2e/times.json from green ci.yml runs' e2e logs (each test's median); plan [n]: the shards
 node tools/devices/smoke.mjs # the device smoke (tools/devices/README.md): local Playwright, the iOS Simulator, an
                              # Android emulator or BrowserStack's real devices
@@ -55,6 +61,29 @@ node tools/docs/shots.mjs    # regenerate the docs' screenshots and gameplay cli
 node tools/og.mjs            # regenerate public/og.png (the link preview's image) after changing the icon, the art or its
                              # wording (a Chromium too; output is committed, kept under 300 KB)
 ```
+
+### Anonymous game counters
+
+The site worker accepts beacons at POST /m (site/metrics.js), checks the exact site or itch frame origin and the
+METRICS_LIMIT binding (60 per address per minute, before the 2 KB streaming read), checks the field allowlists and
+writes to METRICS (ebbfall_games). Every path through the endpoint answers 204. Only the rate limiter uses the address.
+The event kind is index1. The fixed blob columns are listed in site/metrics.js. Doubles 1 through 3 are map size,
+seat count and team count. A computer seat takes two characters: difficulty 0–2 and h (Kingdom) or v (Expedition).
+
+src/metrics/schema.js defines the shared vocabulary and known error prefixes (dynamic exception text can contain player
+input). context.js checks hosting, source, screen and input. counters.js sends starts and end cards per playing client,
+one hide per game, and errors. AI-only spectator matches have no playing client. listeners.js handles browser failures and page lifecycle. history.js keeps the first UTC
+day and the first six distinct UTC play days in base 36. It reuses endfall.games, already advanced by groupHintGame.
+An error before the first start uses the bottom buckets and saves no dates.
+Set `localStorage.setItem('endfall.dev', '1')` in the console to silence this device. Remove the key to count again.
+OPTIONS remembers the player's switch as endfall.counts. Local/LAN builds, benchmarks and WebDriver send nothing.
+Only WebDriver on loopback honors the test's injected window.__ebbfallTestCounters boolean.
+
+tools/stats.mjs weights event totals by Analytics Engine's sample interval. Ends / starts compares events in the window.
+A device's second start is countable once. The report shows how many second starts fell on a later day, and all later-day
+starts. The buckets cannot distinguish repeated starts on a returning device for a unique count of all returning devices.
+test/metrics.test.js covers the client, test/site-metrics.test.js the worker, test/game-stats.test.js the report, and
+test/e2e/metrics.e2e.mjs exercises the OPTIONS switch and real beacons under Playwright.
 
 ## Rules in detail
 
@@ -271,6 +300,10 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
 ## Layout
 
 ```
+claude/bots/league.mjs  the pipe bot league CLI. league-schedule.mjs builds cross and mirror fixtures, including paired
+                      starts. options.mjs resolves menu and lab maps. league-survey.mjs computes map summaries, mirror
+                      grids and start fairness. league-report.mjs writes the tables. test/index.js runs the host and
+                      league.test.mjs suites with node --test claude/bots/test/.
 replay.html           the unlisted /replay page for local agent sparring logs. Under src/client/replay/, log.js reads
                       the JSONL and playback.js applies the seed, opening plan and accepted changes at their ticks.
                       viewer.js handles files and the replay clock, battle.js uses the game's renderer and camera,
@@ -318,6 +351,9 @@ claude/               play against Claude: PLAN_VOCAB.md (the plan vocabulary Cl
                       PROTOCOL.md (the embed contract: the link's modes, the allowed origins, every message in and out)
 crates/endfall-lab/   the balance lab (README.md): a binary on the sim as a library, all I/O, clocks and threads
                       here; batch.rs (the cells and seeds, one game played and recorded, threads in a fixed order),
+                      many.rs (many-seat cells, seeded matches and idle/control pairs), many/metrics.rs (tick timing,
+                      allied responses and wave arrivals), many/report.rs (format totals and targeting intervals),
+                      many/tests.rs (seat layouts, observer scenarios and the reproducible batch),
                       report.rs (figures, Wilson intervals, target checks, key figures, Markdown and JSON), styles.rs
                       (each level's win rate by the style its seats drew, against itself and across the levels, and
                       the style parity checks; in report),
@@ -340,7 +376,15 @@ crates/endfall-lab/   the balance lab (README.md): a binary on the sim as a libr
                       finishing), tiers.rs
                       (attack now or invest further: a committer at each layer, basic, mid or top, against a teching
                       opponent, the bets' tech plan or the greedy human),
-                      model.rs (logistic regression by IRLS, deterministic)
+                      model.rs (logistic regression by IRLS, deterministic).
+                      experiment.mjs pins and caches the native price-sheet build. price-sheet.mjs resolves the
+                      manifest against its control and generates the typed definition overrides. prices/ holds the
+                      staged CLI patch, the Portal queue check and the three sheets for the paired screen.
+                      map-sheet.mjs validates local generator and duel settings. maps/staged.patch connects the native
+                      map generator, start assignment and lab job lists. maps/terrain.rs places symmetric features.
+                      maps/measure.rs checks the finished map before play and records measurements and skipped seeds.
+                      An empty map sheet bypasses the map patch. Active sheets share a binary per price treatment
+                      and write separate reports under target/lab/maps/ keyed by both manifests
 crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Builds natively for cargo test.
   src/data/           the only source of game numbers: mod.rs (constants, kinds declared once by `kinds!`, the shape
                       of definitions and factions), humans.rs and vael.rs (each race's units, buildings and faction: the
@@ -627,8 +671,8 @@ src/client/           everything that touches the browser
                       always pan; a command's key is its card slot's, GRID: E R T / F G H / C V B by key position),
                       `keyed`; and MOUSE (endfall.mouse): LEFT OR RIGHT CLICK orders, or RIGHT CLICK ONLY; both shown
                       where `(pointer: fine)`
-  options.js          keyboard and mouse settings on devices with a fine primary pointer. Options opens from the
-                      landing page or Pause and focuses the selected keyboard scheme.
+  options.js          anonymous game counts on every device, plus keyboard and mouse settings with a fine primary pointer.
+                      Options opens from the landing page or Pause and focuses the first selected choice.
   help.js             the in-game help sheet: the ? in the top bar (between the clock and FULL SCREEN) or the pause card's
                       HOW TO PLAY opens it in the stage's top-right corner (over the pause card, below the corner's
                       pair): the controls in a few lines (a mouse's five or touch's four, by the pointer), the goal in the

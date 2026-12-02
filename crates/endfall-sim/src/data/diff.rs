@@ -414,7 +414,8 @@ pub const DIFF: [Diff; 4] = [
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
     // with a second base): under a cap of 40 (PRD: the conversion) a crew of 12 to 18 left too little room for an army;
-    // the Markets make up the income (the lab after PR 1 tunes them).
+    // the Markets make up the income (the lab after PR 1 tunes them). Since Dec 2 each Medium seat's opening moves its
+    // first attack into a window between 5:30 and 10:00 (data/opening.rs) and plays these numbers after it.
     Diff {
         income: 1.0,
         wave: 7,

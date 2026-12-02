@@ -104,8 +104,8 @@ pub static OPENINGS: &[Opening] = &[
         },
         until_first: false,
     },
-    // Medium, the Kingdom: one base and a company of Guards and Archers, five and five, out between 5:00 and 8:00 (fives
-    // more after a winning company, as every Medium wave), its natural a minute and a half later than its level's.
+    // Medium, the Kingdom: one base and a company of eight Guards and Archers out between 6:00 and 8:00 (fives more after
+    // a winning company, as every Medium wave), its natural a minute and a half later than its level's.
     Opening {
         name: "Vanguard",
         hq: KINGDOM,
@@ -121,7 +121,7 @@ pub static OPENINGS: &[Opening] = &[
         until_first: true,
     },
     // Medium, the Kingdom: an early Watchtower at home, one Barracks and its Blacksmith soon, then the Workshop and a
-    // Ballista for each two Guards, its Stables later: twelve with a Ballista out between 7:00 and 10:00.
+    // Ballista for each three Guards, its Stables later: twelve with a Ballista out between 7:00 and 10:00.
     Opening {
         name: "Castle watch",
         hq: KINGDOM,
@@ -142,7 +142,7 @@ pub static OPENINGS: &[Opening] = &[
         until_first: true,
     },
     // Medium, the Expedition: its Factory and its Lab at 2:30, the Factory first, a Buggy beside each Sellsword, its
-    // natural sooner (its style, Boom), seven out with its Buggies between 5:30 and 8:00.
+    // natural sooner (its style, Boom), nine out with a Drone among them between 5:30 and 8:00.
     Opening {
         name: "Motor pool",
         hq: EXPEDITION,
@@ -160,10 +160,9 @@ pub static OPENINGS: &[Opening] = &[
         },
         until_first: true,
     },
-    // Medium, the Expedition: a Sentry mast by its mine, its Lab early and its Portal next for a Rover per two Sellswords (its
-    // Androids and Bruisers fewer and later, its Factory and its natural later, the energy saved for it), its top tier
-    // from 4:00:
-    // a Rover and its escort out between 7:00 and 10:00.
+    // Medium, the Expedition: a Sentry mast by its mine, its Lab early and its Portal next once five escorts stand, an
+    // Android per two Sellswords and a Rover per three (its Bruisers fewer and later, its Factory and its natural later,
+    // the energy saved for it), its top tier from 4:00: seven with an Android out between 7:00 and 10:00.
     Opening {
         name: "Portal",
         hq: EXPEDITION,

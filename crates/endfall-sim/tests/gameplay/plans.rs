@@ -220,6 +220,11 @@ fn later_waves_gather_to_their_least_count() {
     // the first leaves with twenty units at least, unless at its cap.
     let mut plain = duel(3, 96, [&HUMANS, &HUMANS], None);
     let mut massed = duel(3, 96, [&HUMANS, &HUMANS], Some("1.m20"));
+    // (both seats Hard's Vanguard, a company at 4:00 and their level's play after it, as both played their level's own
+    // before step 3b's openings: a seat that drew its Castle watch fell to a drawn Vanguard before its first wave)
+    for w in [&mut plain, &mut massed] {
+        assert!(w.set_ai_openings(&[Some("Vanguard"), Some("Vanguard")]));
+    }
     let p = waves(&mut plain, 0, 22 * 60);
     let m = waves(&mut massed, 0, 22 * 60);
     assert!(m.len() >= 2, "it attacked again: {m:?}");
@@ -346,21 +351,25 @@ fn check_ins_move_no_hash_and_show_only_what_the_seat_saw() {
 #[test]
 fn a_game_seed_plays_a_fresh_game_on_the_same_map_and_replays_it() {
     // The same map (Standard 96x96, seed 7) and plan, game seeds 1 to 6: the map's ground is the same each time, Hard's
-    // style draw is not always; the same game seed gives the same game, its replay included.
+    // opening draw is not always; the same game seed gives the same game, its replay included.
     let mut styles = Vec::new();
     let mut rock = None;
     for gs in 1..=6u32 {
         let mut w = duel(7, 96, [&HUMANS, &HUMANS], Some("1.w14"));
         w.set_game_seed(gs).unwrap();
         run(&mut w, 1);
-        styles.push(w.ai_style(1));
+        // (its opening's, since Hard's Kingdom draws one, step 3b: its four share a style)
+        styles.push(
+            w.ai_opening(1)
+                .map_or(format!("{:?}", w.ai_style(1)), str::to_string),
+        );
         assert!(
             rock.get_or_insert_with(|| w.map.rock.clone()) == &w.map.rock,
             "the same map"
         );
     }
     styles.dedup();
-    assert!(styles.len() > 1, "fresh style draws: {styles:?}");
+    assert!(styles.len() > 1, "fresh opening draws: {styles:?}");
     let play = |gs: u32| {
         let mut g = game(7, 0);
         assert_eq!(g.set_game_seed(gs), "");
@@ -402,6 +411,8 @@ fn check_ins_tell_a_base_under_attack_and_never_go_dark() {
     // Seat 0's base and its six Guards fall to twenty Knights of seat 1's from 3:30: events say what fell, in its own words ("your main
     // base"), and the check-ins keep coming at least every 2:20 while it happens (an event never swallows them).
     let mut w = duel(1291, 96, [&HUMANS, &HUMANS], Some("1.w12"));
+    // (seat 1 Hard's Vanguard, its level's play after its company: since step 3b Hard's Kingdom draws an opening)
+    assert!(w.set_ai_openings(&[None, Some("Vanguard")]));
     // (the check-ins' words: its orders carried out at once, as when the scene was written; with its hands' delays its
     // Guards meet the Knights on their way out, a wave that came home, not an army wiped out at home)
     w.set_ai_instant(true);

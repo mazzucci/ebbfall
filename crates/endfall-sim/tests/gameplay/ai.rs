@@ -2077,14 +2077,25 @@ fn the_vael_ai_raises_its_air_factory_sooner_than_the_humans() {
                 let mut placed = None;
                 let mut full = false;
                 let mut due = due;
+                let mut tuned = None;
                 while w.time < 900.0 && placed.is_none() {
-                    if w.ai_opening(ENEMY).is_some() && w.time < 2.0 {
+                    // (as its tuning stands: an opening's own until its first wave, its level's after it, Hard's
+                    // Castle watch's Stables at 10:00 and then its level's 5:00, step 3b: due from then, if later)
+                    if w.ai_opening(ENEMY).is_some() && w.ai_turns()[ENEMY as usize] > 0 {
                         let d = w.tuning(ENEMY);
-                        due = if d.air_first {
+                        let now = if d.air_first {
                             d.tech_at.min(d.air_at - f.ai.air_lead)
                         } else {
                             d.air_at - f.ai.air_lead
                         };
+                        if tuned != Some(now) {
+                            due = if tuned.is_none() {
+                                now
+                            } else {
+                                now.max(w.time)
+                            };
+                            tuned = Some(now);
+                        }
                     }
                     w.res[ENEMY as usize] = [2000, 1000];
                     full = w.line_capped(ENEMY);

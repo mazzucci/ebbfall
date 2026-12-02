@@ -254,6 +254,8 @@ fn a_deployed_tank_stands_firm_and_takes_the_next_target_in_reach() {
 fn the_ai_builds_a_workshop_and_fields_cannons_later_on() {
     // Its Workshop once the Forge stands; a Ballista per eight Guards from it, and from 5:30 a Cannon per six.
     let mut w = World::new(9, 2);
+    // (Hard's Vanguard: its level's mix, as before step 3b's openings)
+    assert!(w.set_ai_openings(&[None, Some("Vanguard")]));
     let b = w.map.bases[ENEMY as usize];
     w.make_building(BldgKind::Forge, ENEMY, b.0 + 6, b.1 - 1, true);
     w.make_building(BldgKind::Barracks, ENEMY, b.0 - 4, b.1 + 6, true);

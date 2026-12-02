@@ -5,7 +5,7 @@
 // that setup (board, map, its seed and starts), a line saying so, the address cleaned, nothing saved, and START plays the same game; a link that is not a good one opens the plain menu.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openBoard, test, start, stop, newGame, board, browserContext, baseUrl, DESKTOP } from './harness.mjs';
+import { openBoard, test, start, stop, newGame, winGame, board, browserContext, baseUrl, DESKTOP } from './harness.mjs';
 import { encode } from '../../src/client/challenge.js';
 import { MAPS } from '../../src/client/maps.js';
 
@@ -27,18 +27,6 @@ async function open(query = '', device = DESKTOP, { init = null, permissions = [
 /** The game as it starts: each seat's race and team, the map's size, every Core where it stands. */
 const startOf = (page) => page.evaluate(() => ({ races: endfall.G.factions.slice(), teams: endfall.G.teams.slice(), w: endfall.map.w,
   cores: endfall.G.bldgs.filter(b => b.d.hq).map(b => [b.team, b.x, b.y]).sort((p, q) => p[0] - q[0]) }));
-/** Win at once: the AIs stopped, each enemy Core nearly down with our Archers beside it. */
-async function win(page) {
-  await page.evaluate(() => {
-    endfall.engine.disableAi();
-    for (const c of endfall.G.bldgs.filter(b => b.d.hq && b.team !== endfall.G.me)) {
-      endfall.engine.debugSetHp(c.id, 5);
-      for (let i = 0; i < 4; i++) endfall.engine.debugSpawn(endfall.G.me, 'lancer', c.x + i * 20, c.y + 90);
-    }
-  });
-  for (let i = 0; i < 40 && !(await page.evaluate(() => endfall.G.over)); i++) await page.evaluate(() => endfall.skip(2));
-  await page.locator('#end').waitFor({ state: 'visible', timeout: 10000 });
-}
 /** Every visible button of the end card not wholly on screen (scrolled into view: a card taller than the screen
  *  scrolls). */
 async function offScreen(page) {
@@ -66,7 +54,7 @@ test('SHARE after a victory: the link copied, or shared with its line; it opens 
     await page.locator('#btnStart').click();
     await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     const first = await startOf(page);
-    await win(page);
+    await winGame(page);
     assert.equal(await page.locator('#result').textContent(), 'VICTORY');
     assert.ok(await page.locator('#btnShareWin').isVisible(), 'SHARE after a victory');
     assert.equal(await page.locator('#btnShareWin').textContent(), 'SHARE');
@@ -170,7 +158,7 @@ test('a challenge link opens its setup; a change makes it the player\'s; a bad l
 test('no SHARE after the tutorial', async () => {
   const d = await newGame(DESKTOP, 0, 4242, { tutorial: true });
   try {
-    await win(d.page);
+    await winGame(d.page);
     assert.equal(await d.page.locator('#result').textContent(), 'VICTORY');
     assert.ok(await d.page.locator('#btnShareWin').isHidden(), 'a guided game is not a challenge');
   } finally { await d.close(); }

@@ -77,3 +77,12 @@ class_name = "FeedbackBudget"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["FeedbackBudget"] # (SQLite-backed, as the relay's: the kind the free plan has too; one small record)
+
+[[analytics_engine_datasets]]
+binding = "METRICS"
+dataset = "ebbfall_games"
+
+[[ratelimits]]
+name = "METRICS_LIMIT"
+namespace_id = "1103"
+simple = { limit = 60, period = 60 }

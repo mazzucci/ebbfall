@@ -39,6 +39,7 @@ npm run test:e2e   # end-to-end gameplay through the real UI in headless Chromiu
                    # shard, a test not in it weighs the median; a file run alone runs its tests of that shard; CI splits
                    # Chromium over ten jobs); `d.skipUntil` fast-forwards
                    # in the page until a condition holds (prefer it to `until` for a plain wait)
+node tools/stats.mjs [--help] # last seven days of anonymous game counters; CF_ACCOUNT_ID and CF_API_TOKEN (Account Analytics Read)
 node tools/e2e-times.mjs <run id>... # refresh test/e2e/times.json from green ci.yml runs' e2e logs (each test's median); plan [n]: the shards
 node tools/devices/smoke.mjs # the device smoke (tools/devices/README.md): local Playwright, the iOS Simulator, an
                              # Android emulator or BrowserStack's real devices
@@ -55,6 +56,29 @@ node tools/docs/shots.mjs    # regenerate the docs' screenshots and gameplay cli
 node tools/og.mjs            # regenerate public/og.png (the link preview's image) after changing the icon, the art or its
                              # wording (a Chromium too; output is committed, kept under 300 KB)
 ```
+
+### Anonymous game counters
+
+The site worker accepts beacons at POST /m (site/metrics.js), checks the exact site or itch frame origin and the
+METRICS_LIMIT binding (60 per address per minute, before the 2 KB streaming read), checks the field allowlists and
+writes to METRICS (ebbfall_games). Every path through the endpoint answers 204. Only the rate limiter uses the address.
+The event kind is index1. The fixed blob columns are listed in site/metrics.js. Doubles 1 through 3 are map size,
+seat count and team count. A computer seat takes two characters: difficulty 0–2 and h (Kingdom) or v (Expedition).
+
+src/metrics/schema.js defines the shared vocabulary and known error prefixes (dynamic exception text can contain player
+input). context.js checks hosting, source, screen and input. counters.js sends starts and end cards per playing client,
+one hide per game, and errors. AI-only spectator matches have no playing client. listeners.js handles browser failures and page lifecycle. history.js keeps the first UTC
+day and the first six distinct UTC play days in base 36. It reuses endfall.games, already advanced by groupHintGame.
+An error before the first start uses the bottom buckets and saves no dates.
+Set `localStorage.setItem('endfall.dev', '1')` in the console to silence this device. Remove the key to count again.
+OPTIONS remembers the player's switch as endfall.counts. Local/LAN builds, benchmarks and WebDriver send nothing.
+Only WebDriver on loopback honors the test's injected window.__ebbfallTestCounters boolean.
+
+tools/stats.mjs weights event totals by Analytics Engine's sample interval. Ends / starts compares events in the window.
+A device's second start is countable once. The report shows how many second starts fell on a later day, and all later-day
+starts. The buckets cannot distinguish repeated starts on a returning device for a unique count of all returning devices.
+test/metrics.test.js covers the client, test/site-metrics.test.js the worker, test/game-stats.test.js the report, and
+test/e2e/metrics.e2e.mjs exercises the OPTIONS switch and real beacons under Playwright.
 
 ## Rules in detail
 
@@ -620,8 +644,8 @@ src/client/           everything that touches the browser
                       always pan; a command's key is its card slot's, GRID: E R T / F G H / C V B by key position),
                       `keyed`; and MOUSE (endfall.mouse): LEFT OR RIGHT CLICK orders, or RIGHT CLICK ONLY; both shown
                       where `(pointer: fine)`
-  options.js          keyboard and mouse settings on devices with a fine primary pointer. Options opens from the
-                      landing page or Pause and focuses the selected keyboard scheme.
+  options.js          anonymous game counts on every device, plus keyboard and mouse settings with a fine primary pointer.
+                      Options opens from the landing page or Pause and focuses the first selected choice.
   help.js             the in-game help sheet: the ? in the top bar (between the clock and FULL SCREEN) or the pause card's
                       HOW TO PLAY opens it in the stage's top-right corner (over the pause card, below the corner's
                       pair): the controls in a few lines (a mouse's five or touch's four, by the pointer), the goal in the

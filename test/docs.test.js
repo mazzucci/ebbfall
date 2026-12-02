@@ -581,3 +581,11 @@ test("About's privacy section says what the feedback form sends, and the code se
   assert.match(readFileSync(new URL('../site/feedback.js', import.meta.url), 'utf8'), /The email is the only record: nothing of a message is stored, only counters\./);
   assert.match(about, /Questions, bugs or ideas: <a href="\/docs\/feedback\/">send feedback<\/a>, or write to <a href="mailto:contact@ebbfall\.com">contact@ebbfall\.com<\/a>/);
 });
+
+test('About explains anonymous game counts and the device switch', { skip }, () => {
+  const privacy = page('/docs/about/').split('<h2 id="privacy">')[1].split('<h2>Credits')[0];
+  for (const phrase of ['OPTIONS (GAME COUNTS)', 'the map size, the seats and teams', 'the result', 'game errors', 'anything you typed',
+    'touch or mouse', 'where the link came from', 'the days you played', 'rough ranges', 'fingerprint', 'chat', 'IP address']) {
+    assert.ok(privacy.includes(phrase), phrase);
+  }
+});

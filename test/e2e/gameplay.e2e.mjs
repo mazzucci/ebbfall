@@ -1295,7 +1295,7 @@ test('the menu opens on two modes (TUTORIAL, OPTIONS and PLAY OFFLINE small unde
       assert.deepEqual(await page.$$eval('#menuHome .mode', bs => bs.map(b => b.textContent)), ['SINGLE PLAYER', 'MULTIPLAYER'], 'two modes');
       assert.ok(await shown('#linkDocs') && !(await shown('#btnStart')) && !(await shown('#soloBoard')), 'Learn more there (the docs home); the game\'s choices are not');
       assert.ok(await shown('#cornerSound'), 'the sound icon on the first page');
-      assert.deepEqual(await page.$$eval('#menuHome .row .ib:not([hidden])', bs => bs.map(b => b.textContent)), device.hasTouch ? ['TUTORIAL', 'PLAY OFFLINE'] : ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], 'the actions for this device');
+      assert.deepEqual(await page.$$eval('#menuHome .row .ib:not([hidden])', bs => bs.map(b => b.textContent)), ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], 'the actions for this device');
       // Learn more: the docs home, in a new tab (test/e2e/docs.e2e.mjs); the version on the build stamp.
       assert.equal(await page.locator('#linkDocs').getAttribute('href'), './docs/');
       assert.match(await page.locator('#buildStamp').getAttribute('data-build'), /^[0-9a-f]{12}$/, 'the version: the build online play compares');
@@ -1357,7 +1357,7 @@ test('the menu opens on two modes (TUTORIAL, OPTIONS and PLAY OFFLINE small unde
       assert.equal(await page.locator('#cornerSound').getAttribute('aria-pressed'), 'true', 'the top bar\'s setting on the menu');
       // A game played (left: lost): the same first page.
       assert.deepEqual(await page.$$eval('#menuHome .modes .mode.big:not([hidden])', bs => bs.map(b => b.textContent)), ['SINGLE PLAYER', 'MULTIPLAYER'], 'two modes');
-      assert.deepEqual(await page.$$eval('#menuHome .row .ib:not([hidden])', bs => bs.map(b => b.textContent)), device.hasTouch ? ['TUTORIAL', 'PLAY OFFLINE'] : ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], 'TUTORIAL still there after a game');
+      assert.deepEqual(await page.$$eval('#menuHome .row .ib:not([hidden])', bs => bs.map(b => b.textContent)), ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], 'TUTORIAL still there after a game');
       await openBoard(page);
       await board(page).race(0, 'random');
       assert.match(await page.locator('#soloBoard [data-k="tok0"]').getAttribute('aria-label'), /^YOU (RND, Random|RANDOM),/, 'RANDOM chosen again');
@@ -1379,18 +1379,18 @@ test('one menu for everyone: SINGLE PLAYER and MULTIPLAYER big, TUTORIAL small b
     const box = (sel) => page.locator(sel).boundingBox();
     /** The first page as a player reads it: its big buttons, its small ones, its footer's links (innerText: what shows). */
     const rows = () => page.evaluate(() => ['#menuHome .modes > button', '#menuHome .row > button', '#menuLinks > a'].map(sel => [...document.querySelectorAll(sel)].filter(b => b.offsetParent).map(b => b.innerText)));
-    const MENU = [['SINGLE PLAYER', 'MULTIPLAYER'], device.hasTouch ? ['TUTORIAL', 'PLAY OFFLINE'] : ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], ['Learn more', 'Send feedback']];
+    const MENU = [['SINGLE PLAYER', 'MULTIPLAYER'], ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], ['Learn more', 'Send feedback']];
     /** The page laid out: the two modes big and amber on one line, the small row under them, everything on screen. */
     const laidOut = async (when) => {
       assert.deepEqual(await rows(), MENU, `${what}, ${when}`);
-      await landingRow(page, device.hasTouch);
+      await landingRow(page);
       const [solo, online, tutorial, offline] = [await box('#btnSolo'), await box('#btnOnline'), await box('#btnTutorial'), await box('#btnInstall')], v = page.viewportSize();
       assert.ok(solo.height >= 60 && tutorial.height >= 44 && tutorial.height < solo.height && tutorial.y >= solo.y + solo.height && Math.abs(tutorial.y - offline.y) < 1 && Math.abs(tutorial.height - offline.height) < 1,
         `${what}, ${when}: the modes big, TUTORIAL a small button like PLAY OFFLINE under them: ${JSON.stringify([solo, online, tutorial, offline])}`);
       if (!device.hasTouch) await page.mouse.move(1, 1); // (the pointer off the buttons: a hover is not their color)
       assert.deepEqual(await page.evaluate(() => ['btnSolo', 'btnOnline', ...Array.from(document.querySelectorAll('#menuHome .row button:not([hidden])'), b => b.id)].map(id => getComputedStyle(document.getElementById(id)).backgroundColor)),
         ['rgb(245, 165, 36)', 'rgb(245, 165, 36)', ...MENU[1].map(() => 'rgb(24, 35, 51)')], `${what}, ${when}: the modes amber, TUTORIAL quiet`);
-      for (const sel of ['#btnTutorial', '#btnSolo', '#btnOnline', ...(device.hasTouch ? [] : ['#btnOptions']), '#btnInstall', '#linkDocs', '#linkFeedback']) {
+      for (const sel of ['#btnTutorial', '#btnSolo', '#btnOnline', '#btnOptions', '#btnInstall', '#linkDocs', '#linkFeedback']) {
         const b = await box(sel); assert.ok(b && b.x >= 0 && b.y >= 0 && b.x + b.width <= v.width + 0.5 && b.y + b.height <= v.height + 0.5, `${what}, ${when}: ${sel} on screen: ${JSON.stringify(b)}`);
       }
       assert.ok(await page.locator('#start .card.menu').evaluate(c => c.scrollHeight <= c.clientHeight + 1), `${what}, ${when}: the page does not scroll`);
@@ -3125,8 +3125,8 @@ test('phone: the pause card has four buttons (Back to game across the bottom) an
     const fs = () => d.eval(() => [!!window.fs, window.fsOut || 0, window.fsIn || 0]);
     await d.page.locator('#btnPause').tap();
     assert.deepEqual(await fs(), [false, 1, 0], 'PAUSE leaves full screen');
-    await pauseLayout(d.page, ['btnPauseHelp', 'btnRestart', 'btnQuit', 'btnResume']);
-    assert.deepEqual(await d.page.locator('#pause button:visible').allTextContents(), ['How to play', 'Restart', 'Leave game', 'Back to game']);
+    await pauseLayout(d.page, ['btnPauseHelp', 'btnPauseOptions', 'btnRestart', 'btnQuit', 'btnResume']);
+    assert.deepEqual(await d.page.locator('#pause button:visible').allTextContents(), ['How to play', 'Options', 'Restart', 'Leave game', 'Back to game']);
     assert.equal(await d.eval(() => document.activeElement.id), 'btnResume');
     const sc = await d.page.locator('#pause .card').evaluate(e => [e.scrollHeight, e.clientHeight]);
     assert.ok(sc[0] <= sc[1] + 1, `fits without scrolling: ${sc}`);
@@ -4783,7 +4783,7 @@ test('desktop: the middle button dragged moves the map in both schemes, selectin
   } finally { await d.close(); }
 });
 
-test('phones: the first page\'s row (TUTORIAL, PLAY OFFLINE) and its footer line (Learn more, Send feedback, the stamp) fit at 667x375, 844x390, 412x915 and 568x320, on a first visit and after a game: one line each, every word whole, the row centered upright and under the two modes on a phone on its side (beside the clip); no scrolling', async () => {
+test('phones: the first page\'s row (TUTORIAL, OPTIONS, PLAY OFFLINE) and its footer line (Learn more, Send feedback, the stamp) fit at 667x375, 844x390, 412x915 and 568x320, on a first visit and after a game: one line each, every word whole, the row centered upright and under the two modes on a phone on its side (beside the clip); no scrolling', async () => {
   for (const [w, h] of [[667, 375], [844, 390], [412, 915], [568, 320]]) for (const first of [true, false]) {
     const ctx = await browserContext({ ...PHONE, viewport: { width: w, height: h } }), page = await ctx.newPage(), what = `${w}x${h}, ${first ? 'a first visit' : 'games played'}`;
     try {
@@ -4796,7 +4796,7 @@ test('phones: the first page\'s row (TUTORIAL, PLAY OFFLINE) and its footer line
         const c = document.querySelector('#start .card.menu'), links = document.getElementById('menuLinks').getBoundingClientRect(), stamp = document.getElementById('buildStamp').getBoundingClientRect(), solo = document.getElementById('btnSolo').getBoundingClientRect();
         return { bs, as, sc: [c.scrollHeight, c.clientHeight], links: [links.left, links.right, links.bottom], stamp: [stamp.left, stamp.right, stamp.bottom], solo: [solo.left, solo.right] };
       });
-      assert.deepEqual(got.bs.map(b => b.t), ['TUTORIAL', 'PLAY OFFLINE'], what);
+      assert.deepEqual(got.bs.map(b => b.t), ['TUTORIAL', 'OPTIONS', 'PLAY OFFLINE'], what);
       assert.deepEqual(got.as.map(b => b.t), ['Learn more', 'Send feedback'], what);
       assert.ok(got.links[0] >= 0 && got.links[1] <= w && got.links[2] <= h && got.stamp[0] >= 0 && got.stamp[1] <= w && got.stamp[2] <= h, `${what}: the footer line and the stamp in view: ${got.links} | ${got.stamp}`);
       assert.ok([...got.bs, ...got.as].every(b => b.l >= 0 && b.r <= w && b.b <= h && b.whole), `${what}: every button and link in view, its words whole: ${JSON.stringify([...got.bs, ...got.as])}`);

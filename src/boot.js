@@ -13,7 +13,9 @@ import { initMenu, pendingChallenge } from './client/menu.js';
 import { initOnline, reloadUrl } from './client/online.js';
 import { registered } from './client/offline.js';
 import { initTrailer } from './client/trailer.js';
-import { loadArt } from './client/gl/artload.js';
+import { counters } from './metrics/counters.js';
+import { failureKind, listen } from './metrics/listeners.js';
+import { loadArt, onArt } from './client/gl/artload.js';
 import { initLoadLine, loadLine, loadOver } from './client/loadline.js';
 
 // ?bench: the device test plays a game of its own (main.js loads src/client/bench.js), with its own card: no menu.
@@ -22,6 +24,12 @@ if (BENCH) $('start').hidden = true;
 
 /** main.js's `game` once it has loaded (null before); `failed` once it could not. */
 let game = null, failed = false;
+listen(window, counters);
+let artFailed = false;
+onArt(art => {
+  if (art.failed && !artFailed) counters.error('load', 'Game art failed to load');
+  artFailed = art.failed;
+});
 loadArt(new URL('art/', document.baseURI).href); // (the art, at once: the renderer waits for it; its bytes are the loading line's)
 const loading = import('./main.js').then(m => (game = m.game));
 
@@ -55,6 +63,7 @@ $('start').addEventListener('click', (e) => {
 }, true);
 $('basicChoices').addEventListener('change', cancelStart, true); // native radios change by tap or arrow key
 loading.then((g) => { const go = pending; pending = null; startButtons(null, false); loadOver(); go?.(g); }, (e) => {
+  counters.error(failureKind(e, 'load'), e?.message);
   failed = true; pending = null; startButtons('RELOAD', false); loadOver(); console.error(e);
   const p = document.createElement('p'); p.className = 'tip'; p.id = 'loadFailed'; p.textContent = LOAD_FAILED; // (on the menu's card: a toast would be under it)
   $('start').querySelector('.card').appendChild(p);

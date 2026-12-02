@@ -18,6 +18,9 @@ routes = [
 workers_dev = false # (one address: the game's storage and service worker belong to its origin)
 preview_urls = false
 
+[limits]
+cpu_ms = 50
+
 [assets]
 directory = "../dist"
 binding = "ASSETS"
@@ -57,6 +60,12 @@ destination_address = "contact@ebbfall.com"
 name = "FEEDBACK_LIMIT"
 namespace_id = "1101"
 simple = { limit = 2, period = 60 }
+
+# Four /64s' worth of requests from one IPv6 /48, checked before reading the body.
+[[ratelimits]]
+name = "FEEDBACK_WIDE_LIMIT"
+namespace_id = "1102"
+simple = { limit = 8, period = 60 }
 
 # What a minute's binding cannot count (Rate Limiting periods are 10 or 60 s): an address's hour (PER_HOUR) and everyone's
 # UTC day (PER_DAY), one object, one record of counters (no message, no address but a short hash, nothing older than an

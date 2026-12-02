@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../site/worker.js';
-import { FeedbackBudget, FEEDBACK_PATH, MAX_BODY, MAX_TEXT, MIN_MS, PER_DAY, PER_HOUR, check, message, subject, take, validEmail, oneLine, cleanText, addressHash } from '../site/feedback.js';
+import { FeedbackBudget, FEEDBACK_PATH, MAX_BODY, MAX_TEXT, MIN_MS, PER_DAY, PER_HOUR, WIDE_PER_HOUR, check, message, subject, take, validEmail, oneLine, cleanText, addressHash } from '../site/feedback.js';
 
 const ORIGIN = 'https://ebbfall.com';
 const GOOD = { kind: 'Bug', text: 'The Ballista would not fire at the Drones over the water near my base', email: '', website: '', elapsed: 9000,
@@ -122,10 +122,10 @@ test('size caps: the body (whatever Content-Length says) and the message', async
   assert.deepEqual(await answer(await post(null, { env: f.env, raw: '{}', headers: { 'Content-Length': String(MAX_BODY + 1) } })), { status: 413, body: { ok: false, error: 'too large' } });
   assert.deepEqual(await answer(await post({ ...GOOD, text: 'x'.repeat(MAX_TEXT + 1) }, { env: f.env })), { status: 413, body: { ok: false, error: 'too long' } });
   assert.equal((await post({ ...GOOD, text: 'x'.repeat(MAX_TEXT) }, { env: f.env })).status, 200, 'the most the form takes');
-  assert.equal((await post({ ...GOOD, text: 'line\r\n'.repeat(MAX_TEXT / 5) }, { env: f.env })).status, 200, "a line break counts one, as the form's maxlength counts it");
+  assert.equal((await post({ ...GOOD, text: 'line\r\n'.repeat(MAX_TEXT / 5) }, { env: f.env })).status, 413, 'the raw length is checked before newline normalization');
   assert.deepEqual(await answer(await post(null, { env: f.env, raw: '{"text":' })), { status: 400, body: { ok: false, error: 'bad request' } });
   assert.deepEqual(await answer(await post(null, { env: f.env, raw: '[1]' })), { status: 400, body: { ok: false, error: 'bad request' } });
-  assert.equal(f.sent.length, 2);
+  assert.equal(f.sent.length, 1);
 });
 
 test('every field checked: a message, one of the kinds, the time on the page', async () => {
@@ -138,7 +138,7 @@ test('every field checked: a message, one of the kinds, the time on the page', a
   for (const [body, error] of cases) {
     const f = fakeEnv(), r = await answer(await post(body, { env: f.env }));
     assert.deepEqual(r, { status: 400, body: { ok: false, error } }, JSON.stringify(body).slice(0, 80));
-    assert.equal(f.sent.length + f.keys.length + f.storage.m.size, 0, 'refused before any limit is counted or anything sent');
+    assert.equal(f.sent.length + f.storage.m.size, 0, 'refused before the durable budget or email');
   }
   const f = fakeEnv();
   assert.equal((await post({ ...GOOD, elapsed: MIN_MS }, { env: f.env })).status, 200, 'three seconds: in time');
@@ -146,10 +146,10 @@ test('every field checked: a message, one of the kinds, the time on the page', a
   assert.match(f.sent[1].text, /^Version: unknown$/m);
 });
 
-test('the honeypot: filled, answered as sent, nothing sent or counted', async () => {
+test('the honeypot: filled, answered as sent, no send or durable count', async () => {
   const f = fakeEnv();
   assert.deepEqual(await answer(await post({ ...GOOD, website: 'http://spam.example' }, { env: f.env })), { status: 200, body: { ok: true } });
-  assert.equal(f.sent.length + f.keys.length + f.storage.m.size, 0);
+  assert.equal(f.sent.length + f.storage.m.size, 0);
 });
 
 test("the limits: the binding's minute per address, then the budget's hour per address and day for everyone", async () => {
@@ -230,4 +230,38 @@ test('sending fails: 502, the form shows the address to write to; only the error
 test('the endpoint is the Worker\'s alone: a tripped limit (1103) leaves the form to its fallback', async () => {
   const res = await worker.fetch(new Request(`${ORIGIN}/api/feedback/`, { method: 'POST', headers: { Origin: ORIGIN } }), {});
   assert.notEqual(res.status, 200, 'only the exact path');
+});
+
+test('raw feedback with 12 KiB of spaces and a final letter is refused within 50 ms', t => {
+  const body = { ...GOOD, text: ' '.repeat(12 * 1024) + 'x' };
+  const start = performance.now();
+  const result = check(body);
+  const elapsed = performance.now() - start;
+  assert.equal(result.status, 413); assert.ok(elapsed < 50, `${elapsed} ms`);
+  t.diagnostic(`raw-length rejection: ${elapsed.toFixed(3)} ms`);
+  assert.equal(cleanText('first  \t\n second \t\r\nthird'), 'first\n second\nthird');
+});
+
+test('both feedback minute limits run before reading even malformed JSON', async () => {
+  const f = fakeEnv(), wideKeys = [];
+  f.env.FEEDBACK_WIDE_LIMIT = { limit: async ({ key }) => { wideKeys.push(key); return { success: false }; } };
+  const req = new Request(ORIGIN + FEEDBACK_PATH, { method: 'POST', body: '{', headers: {
+    Origin: ORIGIN, 'Content-Type': 'application/json', 'CF-Connecting-IP': '2001:db8:1:2::42',
+  } });
+  assert.equal((await worker.fetch(req, f.env)).status, 429);
+  assert.ok(!req.bodyUsed);
+  assert.deepEqual(f.keys, ['2001:db8:1:2']); assert.deepEqual(wideKeys, ['2001:db8:1/48']);
+  assert.equal(f.storage.m.size, 0);
+});
+
+test('feedback counts an IPv6 /48 across /64s while charging the daily quota once per send', async () => {
+  const f = fakeEnv();
+  for (let i = 0; i < WIDE_PER_HOUR; i++) {
+    assert.equal((await post(GOOD, { env: f.env, ip: `2001:db8:1:${i.toString(16)}::7` })).status, 200);
+  }
+  assert.equal((await post(GOOD, { env: f.env, ip: '2001:db8:1:ff::1' })).status, 429);
+  assert.equal((await post(GOOD, { env: f.env, ip: '2001:db8:2:ff::1' })).status, 200);
+  const state = f.storage.m.get('state');
+  assert.equal(state.count, WIDE_PER_HOUR + 1);
+  assert.ok(Object.keys(state.hits).every(key => /^[0-9a-f]{16}$/.test(key)));
 });

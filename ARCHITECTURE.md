@@ -963,7 +963,7 @@ test/relay-bench.test.js the Node relay's HTTP side for the device test's report
                       sockets; the message bucket and everyone's count after a wake); the spend ceiling (relay/limits.js
                       Ceiling: the 11th room at once refused with its words, joins to a room open never, a closed room's
                       slot freed, a crashed one's reclaimed when its lease runs out; the month's room-hours charged
-                      ahead, spent refusing new rooms while a game goes on, kept through a restart, afresh on the 1st UTC;
+                      ahead, spent refusing new rooms and closing active ones on their next report, kept through a restart, afresh on the 1st UTC;
                       the limits object down or erring: new rooms refused, joins still let in)
 test/roomcode.test.js room codes (src/net/roomcode.js): made, read as typed or shown, shown BCD-FGH; the lobby uses them
 test/site-worker.test.js the site as deployed: the files by Cloudflare's assets (test/cloudflare-assets.mjs: html_handling
@@ -1034,12 +1034,12 @@ test/challenge.test.js a challenge's code (src/client/challenge.js): setups roun
 test/maps.test.js     the menus' maps (src/client/maps.js): the players each map seats, retired IDs and the
                       default, maps that fit (the smallest offered that does when they outgrow one), labels, an online
                       setup's map at its own size, the team splits
-relay/                the multiplayer relay (Notion: Multiplayer design): room.js, the rules as a pure state machine (seats on
+relay/                the multiplayer relay (Notion: Multiplayer design): room.js, the room rules and paced reconnect replay (seats on
                       the board's fixed spots (a seat keeps its spot in the lobby), AI seats and their levels, the
                       game's seats arranged by side only at the start (`setup.spots`), the room's map checked against
                       its seats (it imports src/client/maps.js; a new room on `DEFAULT_MAP`), lobby, the turn clock, the log, away and back,
                       desync checks, the host's remove: the address barred while the room lasts, in its record; the
-                      caps: numbers per order and per turn, a seat's numbers per game, checkpoint hashes kept);
+                      caps: numbers per order and per turn, a seat's numbers per game, checkpoint hashes kept, 90 minutes of turns with reconnect history sent in chunks);
                       server.mjs, a Node WebSocket server for local play and the tests (`node relay/server.mjs`); worker.js, the same rules on Cloudflare (a
                       Worker and one Durable Object per room on the WebSocket Hibernation API: a turn clock only while
                       a game runs, an alarm for the rest, the room back from its record and the sockets' attachments
@@ -1049,11 +1049,11 @@ relay/                the multiplayer relay (Notion: Multiplayer design): room.j
                       Workers Rate Limiting bindings for an address's minute, an object named `limits` for its hour,
                       everyone's rooms (counted once someone sits in one) and everyone's misses (a scan's brake), all
                       in memory in the Node relay but for this machine; and the spend ceiling, the Worker's only, in
-                      that object's storage: at most MAX_ROOMS (10) rooms at once and ROOM_HOURS_PER_MONTH (6,000) a UTC
+                      that object's storage: at most MAX_ROOMS (10) rooms at once, two per opener and four per network, and ROOM_HOURS_PER_MONTH (6,000) a UTC
                       month, Durable Objects being outside the Workers spending limit; each room holds a lease from its
                       opening, renewed while it runs, charged ahead, given back when it closes, reclaimed when it runs
                       out; past either, a new room is told "Multiplayer is busy", and so is one while that object cannot
-                      be asked: the ceiling fails closed, joins and renewals never ask first), the messages per connection (a token bucket,
+                      be asked; usage.js serializes room reports and retries lost receipts; a spent month closes rooms on their next report), the messages per connection (a 20/s token bucket,
                       both adapters) and the counter bench.js shares;
                       bench.js, the device test's reports over HTTP (POST /bench, GET
                       /bench/<CODE>), in both; version.js, GET /version (`{proto, build}`, what CI reads), in both
@@ -1070,7 +1070,7 @@ site/                 the site, https://ebbfall.com/ (Notion: Multiplayer design
                       the challenge's card ("Can you beat this?") then on to /?vs=CODE; the docs' feedback form, POST
                       /api/feedback: feedback.js; www and http to
                       https://ebbfall.com/; a page load that is not a file goes to /, a missing file is a 404; the
-                      CSP's reports, POST /csp-report, logged short and answered 204), preview.js (pure: a room's card
+                      CSP's reports, POST /csp-report, at most 8 KB, logged short and answered 204), preview.js (pure: a room's card
                       and its page, `roomPage(code)`, CODE read as the relay's (src/net/roomcode.js, which also gives
                       SHARE LINK's address: `shareLink`); a challenge's, `challengePage(code)`, CODE exactly what
                       src/client/challenge.js makes (whose `link` gives the address on the site); both pages one
@@ -1079,10 +1079,10 @@ site/                 the site, https://ebbfall.com/ (Notion: Multiplayer design
                       contact@ebbfall.com from feedback@ebbfall.com through Cloudflare Email Sending, the
                       `send_email` binding FEEDBACK_EMAIL, which may mail that one address only; Reply-To the
                       player's address when given and valid; plain text, no control character in a header; refused,
-                      cheapest first: not a same-origin JSON POST, over 12 KB, a filled honeypot (answered as sent),
+                      cheapest first: same-origin JSON POST, minute limits (2 per address, 8 per IPv6 /48), then the
+                      body (body.js streams at most 12 KB, also used for CSP reports at 8 KB), a filled honeypot (answered as sent),
                       under 3 s on the page (the page's own count: a speed bump), a field of the wrong shape; then the
-                      Rate Limiting binding FEEDBACK_LIMIT (2 a minute per address) and the Durable Object
-                      FeedbackBudget (3 an hour per address, 200 a UTC day from everyone; one record of counters, an
+                      Durable Object FeedbackBudget (3 an hour per address, 12 per IPv6 /48, 200 a UTC day from everyone; one record of counters, an
                       address only as a short hash, nothing older than an hour; unreachable: nothing sent). Nothing
                       of a message is stored: the email is the record), cache.js (by served address: assets/ immutable; /, the
                       other pages, sw.js and the manifest no-cache; the security headers every response carries,

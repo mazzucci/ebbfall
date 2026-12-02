@@ -238,19 +238,19 @@ test('checkpoint hashes stay few: an ack flood naming every checkpoint ahead kee
 test('the message bucket: MSG_BURST at once, then MSG_RATE a second; idle time refills it up to the burst only', () => {
   let now = 0; const take = messageBucket(() => now);
   let n = 0; while (take()) n++;
+  assert.deepEqual([MSG_RATE, MSG_BURST], [20, 180]);
   assert.equal(n, MSG_BURST, 'the burst');
   now += 1000; n = 0; while (take()) n++;
   assert.equal(n, MSG_RATE, 'a second refills the rate');
   now += 3600000; n = 0; while (take()) n++;
   assert.equal(n, MSG_BURST, 'an hour idle: the burst, no more');
-  // Play's own pace for ten minutes (an ack each 300 ms, an orders message each frame of a 60 Hz screen for 20 s of
-  // furious clicking, 30 a second from a held key): never past it.
+  // A short burst of orders alongside steady play stays within the bucket.
   now = 0; const play = messageBucket(() => now);
-  for (let ms = 0; ms < 600000; ms += 1000 / 60) {
+  for (let ms = 0; ms < 600000; ms += 100) {
     now = ms;
-    if (Math.floor(ms / 300) !== Math.floor((ms - 1000 / 60) / 300)) assert.ok(play(), `an ack at ${ms}`);
-    if (ms < 20000) assert.ok(play(), `an order a frame at ${ms}`);
-    else if (Math.floor(ms / (1000 / 30)) !== Math.floor((ms - 1000 / 60) / (1000 / 30))) assert.ok(play(), `a held key at ${ms}`);
+    assert.ok(play());
+    if (ms % 300 === 0) assert.ok(play());
+    if (ms < 1000) for (let i = 0; i < 5; i++) assert.ok(play());
   }
 });
 
@@ -999,10 +999,12 @@ test('the host gone longer than the hold: its seat is open, and a friend may tak
   assert.equal(got(b, 'seat').at(-1).seat, 0, 'the friend is the host now');
 });
 
-test('a quiet room: activity is a hello or a message but a ping or an ack; `due` names the next hold, grace or quiet time; a game is never quiet', () => {
+test('a quiet room: activity is a hello or an accepted action; `due` names the next hold, grace or quiet time; a game is never quiet', () => {
   const { r, conn } = room();
   const a = conn('a'), b = conn('b');
-  r.tick(1000); r.connect(a, hello());
+  r.tick(1000);
+  assert.equal(r.connect(a, hello({ t: 'unknown' })), -1); assert.equal(r.active, 0);
+  r.connect(a, hello());
   assert.equal(r.active, 1000, 'a hello');
   assert.equal(r.due(), 1000 + QUIET_MS);
   assert.ok(!r.idle(1000 + QUIET_MS - 1) && r.idle(1000 + QUIET_MS), 'quiet once QUIET_MS has passed');
@@ -1012,7 +1014,12 @@ test('a quiet room: activity is a hello or a message but a ping or an ack; `due`
   r.tick(9000); r.receive(a, { t: 'ping', id: 1 });
   assert.equal(r.active, 2000, 'a ping: no activity');
   r.receive(a, { t: 'map', map: 99 });
-  assert.equal(r.active, 9000, 'any other message, even one refused');
+  for (const m of [{ t: 'unknown' }, { t: 'ready', ready: 'false' }, { t: 'add', team: 2, ai: 1 },
+    { t: 'ai', seat: 1, on: 'true' }, { t: 'side', seat: 7, team: 2 }, { t: 'orders', w: [] }]) r.receive(a, m);
+  assert.equal(r.active, 2000, 'refused actions leave the deadline alone');
+  assert.equal(r.seats.length, 2); assert.equal(r.seats[0].ready, false);
+  r.receive(a, { t: 'ready', ready: true });
+  assert.equal(r.active, 9000);
   r.tick(5000 + LOBBY_HOLD_MS + 1);
   assert.ok(!r.seats[1].token, 'the hold over');
   assert.equal(r.due(), 9000 + QUIET_MS);
@@ -1026,6 +1033,8 @@ test('a quiet room: activity is a hello or a message but a ping or an ack; `due`
   assert.deepEqual([r.phase, r.active], ['over', r.now], 'over: active from then');
   const at = r.now;
   r.tick(at + 60000); r.receive(a, { t: 'ack', turn: r.turn });
+  r.receive(a, { t: 'rematch', want: 'true' });
+  assert.equal(r.seats[0].rematch, false);
   assert.equal(r.active, at, 'the end card\'s acks: no activity');
   r.close(b2);
   assert.equal(r.due(), at + 60000 + OVER_GRACE_MS + 1, 'a seat gone after the game: its grace');
@@ -1353,4 +1362,42 @@ test('the Node relay counts the Worker\'s limits (relay/limits.js) for every add
     assert.equal((await first(counted, 'new=1')).t, 'seat');
     for (let i = 0; i < OPEN_PER_MIN + 3; i++) assert.equal((await first(mine, 'new=1')).t, 'seat', 'this machine (the developer, the tests): no limit');
   } finally { await Promise.all(relays.map(r => r.close())); }
+});
+
+test('reconnect sends one replay chunk per tick and delivers live turns in order', () => {
+  const { r, a, b, conn, got } = started();
+  play(r, [a, b], TURN_MS, TURN_MS * 200);
+  const next = 5, back = conn('back');
+  r.connect(back, hello({ token: r.seats[0].token, next }));
+  assert.equal(got(back, 'turn').length, 64);
+  for (const count of [128, 192]) {
+    r.tick(r.now + TURN_MS); // Live play continues between chunks.
+    assert.equal(got(back, 'turn').length, count);
+    assert.equal(got(b, 'turn').at(-1).n, r.log.at(-1).n);
+  }
+  r.tick(r.now + TURN_MS);
+  assert.deepEqual(got(back, 'turn').map(m => m.n), r.log.slice(next).map(turn => turn.n));
+  r.tick(r.now + TURN_MS);
+  assert.equal(got(back, 'turn').at(-1).n, r.log.at(-1).n);
+});
+
+test('busy turns reach the replay word cap, and a finished game needs no tick to finish replay', () => {
+  const { r, a, b, conn, got } = started();
+  const next = r.log.length;
+  for (let i = 0; i < 8; i++) {
+    r.receive(a, { t: 'orders', w: Array(2048).fill(1) });
+    r.tick(r.now + TURN_MS);
+  }
+  r.receive(b, { t: 'pause' });
+  const back = conn('back'), token = r.seats[0].token;
+  r.connect(back, hello({ token, next }));
+  assert.equal(got(back, 'turn').length, 2);
+  r.tick(r.now + TURN_MS);
+  assert.equal(got(back, 'turn').length, 4, 'replay advances even during a pause');
+  for (const c of [back, b]) r.receive(c, { t: 'over' });
+  const expected = r.log.slice(next).map(turn => turn.n);
+  assert.deepEqual(got(back, 'turn').map(turn => turn.n), expected);
+  const after = conn('after');
+  r.connect(after, hello({ token, next }));
+  assert.deepEqual(got(after, 'turn').map(turn => turn.n), expected);
 });

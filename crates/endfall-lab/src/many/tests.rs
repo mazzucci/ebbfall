@@ -1,0 +1,158 @@
+use super::*;
+use crate::json::Json;
+use endfall_sim::{
+    data::{FACTIONS, UnitKind},
+    world::Event,
+};
+use std::collections::BTreeSet;
+
+pub(super) fn cell(format: Format) -> Cell {
+    Cell {
+        format,
+        map: if format == Format::Teams2v2 {
+            FOUR[0]
+        } else {
+            EIGHT[0]
+        },
+        levels: vec![0, 1, 2],
+        peoples: vec![0, 1],
+    }
+}
+
+#[test]
+fn formats_deal_consecutive_teams_and_rotate_matched_idle_starts() {
+    for (format, size, teams) in [
+        (Format::Ffa8, 128, (0..8).collect::<Vec<_>>()),
+        (Format::Teams2v2, 96, vec![0, 0, 1, 1]),
+        (Format::Teams4v4, 128, vec![0, 0, 0, 0, 1, 1, 1, 1]),
+    ] {
+        let w = trace::world(&cell(format).setup(1, false));
+        assert_eq!((w.teams.clone(), w.map.w), (teams, size));
+        for s in 0..w.seats() {
+            assert!(w.is_ai(s as u8));
+            assert_eq!(w.diff_of(s as u8), s % 3);
+            assert_eq!(w.factions[s].name, FACTIONS[s % 2].name);
+        }
+    }
+    let c = cell(Format::Idle);
+    let mut starts = BTreeSet::new();
+    for seed in 1..=8 {
+        let f = (seed - 1) as usize;
+        let w = trace::world(&c.setup(seed, true));
+        let control = trace::world(&c.setup(seed, false));
+        assert_eq!(w.map.bases, control.map.bases);
+        assert_eq!(w.teams, control.teams);
+        assert_eq!(w.seed, control.seed);
+        assert!(starts.insert(w.map.bases[f]));
+        for s in 0..8 {
+            assert_eq!(w.is_ai(s), s as usize != f);
+            assert!(control.is_ai(s));
+            assert_eq!(w.diff_of(s), control.diff_of(s));
+            assert_eq!(
+                w.factions[s as usize].name,
+                control.factions[s as usize].name
+            );
+        }
+        assert_eq!(
+            w.units
+                .iter()
+                .filter(|u| u.team as usize == f && u.kind.def().worker)
+                .count(),
+            w.factions[f].start_workers
+        );
+    }
+    assert_eq!(c.setup(9, true).side, 1);
+    let mut b = Batch {
+        formats: vec![Format::Idle],
+        levels: vec![1, 0],
+        ..Batch::default()
+    };
+    assert_eq!(b.cells().len(), 6);
+    assert_eq!(b.cells()[0].setup(1, false).levels, [0; 8]);
+    b.mixed = true;
+    assert_eq!(b.cells().len(), 3);
+    assert_eq!(
+        b.cells()[0].setup(1, false).levels,
+        [1, 0, 1, 0, 1, 0, 1, 0]
+    );
+}
+
+#[test]
+fn building_alerts_require_a_living_ally_crossing_from_outside_within_the_window() {
+    let mut w = trace::world(&cell(Format::Teams2v2).setup(1, false));
+    w.units.clear();
+    let guard = w.make_unit(UnitKind::Trooper, 1, 0.0, 0.0);
+    let own = w.make_unit(UnitKind::Trooper, 0, 400.0, 0.0);
+    let foe = w.make_unit(UnitKind::Trooper, 2, 400.0, 0.0);
+    let alert = |building| Event::Attacked {
+        team: 0,
+        x: 0.,
+        y: 0.,
+        building,
+    };
+    let mut help = Reinforcements::default();
+    w.events = vec![alert(true), alert(false)];
+    help.observe(&w, 2);
+    w.events.clear();
+    w.tick = 1;
+    for u in &mut w.units {
+        if u.id == guard {
+            u.x = 385.0;
+        }
+        if u.id == foe || u.id == own {
+            u.x = 0.0;
+        }
+    }
+    w.make_unit(UnitKind::Trooper, 1, 0.0, 0.0);
+    help.observe(&w, 2);
+    w.tick = 2;
+    w.units.iter_mut().find(|u| u.id == guard).unwrap().x = 384.0;
+    w.events.push(alert(true));
+    help.observe(&w, 2); // re-entry on the inclusive deadline, then a new episode
+    w.events.clear();
+    for tick in 3..=4 {
+        w.tick = tick;
+        help.observe(&w, 2); // the guard already inside never answers again
+    }
+    w.tick = 5;
+    w.events.push(alert(true));
+    help.observe(&w, 2); // game ends before this window closes
+    w.out[1] = true;
+    w.tick = 6;
+    help.observe(&w, 2); // no living ally left to answer a new alert
+    let r = help.finish();
+    assert_eq!((r.eligible, r.latencies, r.censored), (2, vec![2], 1));
+}
+
+#[test]
+fn two_seeds_are_sorted_and_repeat_across_thread_counts() {
+    let batch = || Batch {
+        formats: vec![Format::Teams2v2],
+        levels: vec![0],
+        seeds: 2,
+        seed_start: 17,
+        cap_min: 1,
+        ..Batch::default()
+    };
+    let run = run(batch(), 1, &|_, _| {});
+    let again = super::run(batch(), 3, &|_, _| {});
+    let (json, md) = run.report("test", "many.timings.json");
+    let (other, other_md) = again.report("test", "many.timings.json");
+    assert_eq!((json.write(), &md), (other.write(), &other_md));
+    assert_eq!(Json::parse(&json.write()).unwrap(), json);
+    let games = json.get("games").unwrap().arr();
+    assert_eq!(games.len(), 6);
+    for pair in games.as_chunks::<2>().0 {
+        assert_eq!([pair[0].f("seed"), pair[1].f("seed")], [17., 18.]);
+        for g in pair {
+            assert_eq!(g.get("over"), Some(&Json::Bool(false)));
+            assert_eq!(g.get("winning_team"), Some(&Json::Null));
+            assert_eq!(g.f("end_tick"), 1800.);
+            assert_eq!(g.get("timeout"), Some(&Json::Bool(true)));
+        }
+    }
+    let times = run.timings("test", 1);
+    let timing = &times.get("formats").unwrap().arr()[0];
+    assert_eq!(timing.f("steps"), 10800.);
+    assert!(timing.f("p99_us") <= timing.get("worst").unwrap().f("ns") / 1000.);
+}

@@ -11,7 +11,7 @@ node claude/bots/league.mjs --kingdom bots/k1,bots/k2 --expedition bots/e1,bots/
 node claude/bots/replay.mjs /path/to/match.jsonl
 ```
 
-Run `node --test claude/bots/test/host.test.mjs` to check the host, protocol and replay.
+Run `node --test claude/bots/test/` to check the host, protocol and replay.
 
 The host resolves the entry file from the calling directory. Its containing folder becomes the bot's read-only working directory. Package regular files totaling at most 32 MiB. The snapshot excludes Git metadata and rejects symlinks. Supply `node script.js`, `python3 script.py`, or a self-contained executable. A JSON argv array supports spaces in arguments. The host starts the program directly. `--games N --seed S` runs consecutive uint32 seeds starting at S. An explicit seed list sets the batch length. Defaults are Kingdom vs Easy, seed 42, one game, four workers, the master bot profile, 200 ms per reply (`--deadline`), and 54,000 ticks (`--ticks`).
 
@@ -97,6 +97,14 @@ The Linux host requires unprivileged user, mount, PID, IPC and network namespace
 
 The league runs every Kingdom entrant against every Expedition entrant on every selected map. Each pairing/map uses the same consecutive uint32 seeds starting at `--seed-start`. Optional `--computer easy|medium|hard` adds each entrant against the opposite faction's built-in computer. The pipe bot always occupies seat 0 in a computer game. `--parallel` bounds concurrent matches across the whole league.
 
+Add `--mirror kingdom|expedition|both` to include every unordered pairing of the selected people, including self-play. For a mirror-only league, supply just the selected people’s roster. With this flag, every pairing plays the same seeds twice. The return game trades the two occupied map starts and keeps the game seed, terrain, factions and bot seats fixed. Thus `--games 4` gives four games per pairing per map side, eight per pairing per map. Without the flag each seed plays once at its usual drawn start. On Linux, `--nice` runs the league, match workers and bot children at nice 19.
+
+Both bot CLIs accept lab maps as `kind:<name>:<size>:<seed>`. The names are Standard, DeepFields, Heartland (the sim's EtherStorm), OpenPlains, Labyrinth and Barren. Size is 96 or 128, and the terrain seed is a decimal uint32. For example, `kind:Barren:96:1291` uses the same terrain in every game regardless of the game seed. Lab maps use the game's generator and are available only in the host.
+
 Supply a comma-separated roster of folders or commands to each faction flag. A folder can contain one entry named `bot.js`, `bot.mjs`, `bot.cjs`, `bot.py` or `bot`. For other entry names use an explicit command. A roster may also be a JSON array of command strings for entries containing commas.
 
 The output directory contains complete match logs and source archives alongside `league.json` and `league.md`. The bot actions table totals drops, scheduled and applied orders, and time-weighted effective APM for each entrant. Reports show counts and both factions' win rates per pairing, map, pairing/map and length bucket. Under 10 minutes is below 18,000 ticks. The middle bucket includes both 18,000 and 32,400 ticks. Capped games count in the denominator, faults are reported separately and excluded. A pairing is flagged above 70% for either side, a length bucket above 75%. Empty buckets have null rates in JSON.
+
+The map summary opens the Markdown report. Cross win rates have 95% Wilson score intervals. Median game length and the fraction reaching the tick cutoff include cross and mirror games. Plan diversity counts entrants of each people whose wins across all bot opponents on that map reach 40% of their played seat appearances. Optional computer benchmarks contribute to overall rates and lengths. Only roster games count toward diversity.
+
+Each mirror grid shows the row bot's win rate against each column bot and overall on that map. Both appearances in a self-match count, one win in two appearances for a decided game. Mirror start fairness pools the selected peoples by physical start (zero-based ring index), with a 95% Wilson interval for each start's win rate. A cap counts as a game without a win, a fault contributes no appearances, and an unsampled start or pairing shows a dash.

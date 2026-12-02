@@ -19,6 +19,8 @@ npm test           # headless sim tests (node --test), no browser needed
 npm run sim        # scripted 10-minute game per difficulty on the Rust sim, prints economy/army snapshots
 npm run lab -- report   # the balance lab (crates/endfall-lab/README.md): a fixed batch of AI-vs-AI games natively,
                         # win rates with 95% intervals, target checks (PASS/WARN), key figures; JSON in target/lab/
+npm run lab -- many --levels Easy,Medium --seeds 10 --threads 1   # many-seat completion, tick timing, reinforcement,
+                        # allied wave overlap and paired idle-seat targeting on the named maps
 npm run lab -- compare A.json B.json   # two reports cell by cell: what moved, and whether more than the noise
 npm run lab -- report --prices sheet.json   # a native build of HEAD with a local price sheet, cached under target/lab/builds/
 sh crates/endfall-lab/prices/screen.sh      # current, Android 450 and Portal 250/78s on 12 paired seeds at Medium and Hard
@@ -295,6 +297,10 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
 ## Layout
 
 ```
+claude/bots/league.mjs  the pipe bot league CLI. league-schedule.mjs builds cross and mirror fixtures, including paired
+                      starts. options.mjs resolves menu and lab maps. league-survey.mjs computes map summaries, mirror
+                      grids and start fairness. league-report.mjs writes the tables. test/index.js runs the host and
+                      league.test.mjs suites with node --test claude/bots/test/.
 replay.html           the unlisted /replay page for local agent sparring logs. Under src/client/replay/, log.js reads
                       the JSONL and playback.js applies the seed, opening plan and accepted changes at their ticks.
                       viewer.js handles files and the replay clock, battle.js uses the game's renderer and camera,
@@ -342,6 +348,9 @@ claude/               play against Claude: PLAN_VOCAB.md (the plan vocabulary Cl
                       PROTOCOL.md (the embed contract: the link's modes, the allowed origins, every message in and out)
 crates/endfall-lab/   the balance lab (README.md): a binary on the sim as a library, all I/O, clocks and threads
                       here; batch.rs (the cells and seeds, one game played and recorded, threads in a fixed order),
+                      many.rs (many-seat cells, seeded matches and idle/control pairs), many/metrics.rs (tick timing,
+                      allied responses and wave arrivals), many/report.rs (format totals and targeting intervals),
+                      many/tests.rs (seat layouts, observer scenarios and the reproducible batch),
                       report.rs (figures, Wilson intervals, target checks, key figures, Markdown and JSON), styles.rs
                       (each level's win rate by the style its seats drew, against itself and across the levels, and
                       the style parity checks; in report),

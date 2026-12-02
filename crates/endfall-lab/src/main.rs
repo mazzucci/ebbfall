@@ -52,6 +52,7 @@ fn today() -> String {
 fn die(msg: &str) -> ! {
     eprintln!(
         "lab: {msg}\n\nAppend --prices FILE to run a command with a local price sheet.\n\nUsage: npm run lab -- report [--quick] [--seeds N] [--seed-start S] [--cap MIN] [--sizes 96,128] [--maps OpenPlains,...]\n       [--levels Easy,Medium,...] [--ladder] [--no-mirrors] [--no-cross] [--tide] [--threads N] [--length-band 10-20] [--out FILE]\n       npm run lab -- compare A.json B.json\n       npm run lab -- sheet\n       npm run lab -- plans [--games N] [--maps Standard,Labyrinth] [--seed S] [--plant] [--check N] [--first-max M:SS] [--tide] [--cap MIN] [--threads N] [--out FILE]
+       npm run lab -- many [--formats ffa8,teams4v4,teams2v2,idle] [--levels Easy,Medium,Hard] [--mixed] [--peoples Kingdom,Expedition] [--seeds N] [--seed-start S] [--cap MIN] [--response-seconds N] [--threads N] [--out FILE]
        npm run lab -- bets [--seeds N] [--size 96] [--level Hard] [--no-expand] [--cap MIN] [--threads N] [--out FILE]
        npm run lab -- owner [--seeds N] [--size 96] [--levels Easy,Medium,Hard] [--cap MIN] [--threads N] [--out FILE]
        npm run lab -- tiers [--seeds N] [--size 96] [--greedy | --steady] [--cap MIN] [--threads N] [--out FILE]
@@ -204,6 +205,106 @@ fn report(args: &[String]) {
         path.display()
     );
     print!("{}", r.markdown(&header));
+}
+
+fn many(args: &[String]) {
+    use endfall_lab::many::{self, Format};
+    let mut batch = many::Batch::default();
+    let mut threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut out = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--mixed" {
+            batch.mixed = true;
+            continue;
+        }
+        let v = it
+            .next()
+            .unwrap_or_else(|| die(&format!("{a} needs a value")));
+        let positive = || {
+            v.parse::<u32>()
+                .ok()
+                .filter(|&n| n > 0)
+                .unwrap_or_else(|| die(&format!("{a} needs a positive integer")))
+        };
+        match a.as_str() {
+            "--formats" => {
+                batch.formats = v
+                    .split(',')
+                    .map(|s| {
+                        Format::ALL
+                            .into_iter()
+                            .find(|f| f.name() == s)
+                            .unwrap_or_else(|| die(&format!("no format '{s}'")))
+                    })
+                    .collect()
+            }
+            "--levels" => batch.levels = v.split(',').map(parse_level).collect(),
+            "--peoples" => {
+                batch.peoples = v
+                    .split(',')
+                    .map(|s| {
+                        FACTIONS
+                            .iter()
+                            .position(|f| {
+                                f.name.eq_ignore_ascii_case(s) || f.key.eq_ignore_ascii_case(s)
+                            })
+                            .unwrap_or_else(|| die(&format!("no people '{s}'")))
+                    })
+                    .collect()
+            }
+            "--seed-start" => batch.seed_start = positive(),
+            "--seeds" => batch.seeds = positive(),
+            "--cap" => batch.cap_min = positive(),
+            "--response-seconds" => batch.response_seconds = positive(),
+            "--threads" => threads = positive() as usize,
+            "--out" => out = Some(PathBuf::from(v)),
+            _ => die(&format!("unknown many flag {a}")),
+        }
+    }
+    if batch.seed_start.checked_add(batch.seeds - 1).is_none()
+        || batch
+            .cap_min
+            .checked_mul(60 * endfall_lab::batch::TPS)
+            .is_none()
+        || batch
+            .response_seconds
+            .checked_mul(endfall_lab::batch::TPS)
+            .is_none()
+    {
+        die("many: seed or tick range exceeds u32");
+    }
+    let commit = commit();
+    let path = out.unwrap_or_else(|| out_dir().join(format!("many-{commit}.json")));
+    let stem = path
+        .file_stem()
+        .unwrap_or_else(|| die("--out needs a filename"));
+    let mut timing_name = stem.to_os_string();
+    timing_name.push(".timings.json");
+    let timing_path = path.with_file_name(&timing_name);
+    let start = Instant::now();
+    let run = many::run(batch, threads, &|done, total| {
+        if done == 1 || done == total || done.is_multiple_of((total / 20).max(1)) {
+            eprintln!(
+                "lab: {done}/{total} games in {:.1} s",
+                start.elapsed().as_secs_f64()
+            );
+        }
+    });
+    let (json, md) = run.report(&commit, &timing_name.to_string_lossy());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).unwrap_or_else(|e| die(&format!("{}: {e}", dir.display())));
+    }
+    for (file, data) in [(&timing_path, run.timings(&commit, threads)), (&path, json)] {
+        std::fs::write(file, data.write())
+            .unwrap_or_else(|e| die(&format!("{}: {e}", file.display())));
+    }
+    eprintln!(
+        "lab: wrote {} and {}",
+        path.display(),
+        timing_path.display()
+    );
+    print!("{md}");
 }
 
 fn plans(args: &[String]) {
@@ -849,6 +950,7 @@ fn setup(args: &[String], size: i32, every_flag: bool) -> (trace::Setup, u32, u3
         races: vec![0, 1],
         levels: vec![1],
         teams: None,
+        ai_mask: None,
         seed: 1,
         side: 0,
         plans: Vec::new(),
@@ -920,6 +1022,7 @@ fn main() {
     }
     match args.first().map(String::as_str) {
         Some("report") => report(&args[1..]),
+        Some("many") => many(&args[1..]),
         Some("plans") => plans(&args[1..]),
         Some("turtle") => turtle(&args[1..]),
         Some("bets") => bets(&args[1..]),
@@ -947,7 +1050,7 @@ fn main() {
             print!("{md}\nCSV: {}\n", path.display());
         }
         _ => die(
-            "a command: report, compare, sheet, plans, turtle, bets, owner, tiers, trace or summary",
+            "a command: report, many, compare, sheet, plans, turtle, bets, owner, tiers, trace or summary",
         ),
     }
 }

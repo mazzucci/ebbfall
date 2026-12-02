@@ -11,6 +11,7 @@ npm run lab -- report            # the default batch: a Markdown summary, and ta
 npm run lab -- report --quick    # a small batch (96x96, Medium and Hard, 3 seeds)
 npm run lab -- report --seeds 30 --seed-start 101   # 30 fresh seeds (101 to 130): a confirming batch
 npm run lab -- compare A.json B.json   # seed for seed when both played the same seeds (paired), else unpaired
+npm run lab -- many --levels Easy,Medium --seeds 10 --threads 1   # many-seat baseline on the six named maps
 npm run lab -- sheet             # the formula sheet, and target/lab/sheet-<commit>.csv
 npm run lab -- plans             # 2,000 games with random AI plans: which settings win (about 100 min on 4 cores)
 npm run lab -- plans --plant     # the planted control: 1,000 games with a +10% income coin, and a direct check
@@ -80,6 +81,50 @@ The opening check follows a Medium Expedition AI playing its Portal opening agai
 next purchase. The check watches each tick for a finished Portal and an Android in its queue, for up to 25 game
 minutes. The integration test runs the same seeds with both the control and Portal sheets, checks the empty
 sheet's tiny report byte for byte against an ordinary run, and verifies a treatment's recorded prices.
+### `many`
+
+```sh
+npm run lab -- many --formats ffa8,teams4v4,teams2v2,idle --levels Easy,Medium --seeds 10 --threads 1
+```
+
+Each game uses a named lobby layout. Eight seats play Gray Warrens, Iron Compass and Sunken Court on 128×128.
+Four seats play Dust Quarter, Gold Crown and Long Steppe on 96×96. Each map gets the full range of game seeds.
+
+| Flag | Behavior |
+| --- | --- |
+| `--formats` | Comma-separated selection. Defaults to all four. `ffa8` gives each seat its own team. `teams4v4` and `teams2v2` group consecutive seats. `idle` plays two matched 4v4 games per seed. |
+| `--levels Easy,Medium,Hard` | Default levels. Each selected level gets a cell with every computer at that level. Add `--mixed` to play one cell per map cycling through the supplied levels in seat order. |
+| `--peoples Kingdom,Expedition` | Default seat order. The list repeats round-robin. Names or faction keys work. |
+| `--seeds N`, `--seed-start S` | Number of game seeds per cell (10) and first seed (1). Both members of an idle pair use the same game seed, map, side, teams, peoples and levels. |
+| `--cap MIN`, `--response-seconds N` | Stop after 45 game minutes by default. Allow 30 seconds for reinforcement by default (30 ticks per second). |
+| `--threads N` | Defaults to available parallelism. Use one thread for timing comparisons. |
+| `--out FILE` | Defaults to `target/lab/many-<commit>.json`. The timing file takes the same stem and the suffix `.timings.json`. |
+
+In an idle pair the focal seat keeps its normal headquarters, workers and starting tasks. One game leaves it
+without a controller, the other gives it its usual AI. Seeds 1–8 take seats 0–7 as the focal seat. Each further
+circuit also turns the teams by one start around the map. The baseline above plays 300 games, including 60 idle/control pairs.
+
+The main JSON records each game's cell, seed, side, completion flag, winning team, final tick and timeout.
+The format totals pool all maps, selected levels and, for `idle`, both members of each pair.
+The Markdown summary on stdout and the main JSON repeat byte for byte. Measured durations vary between runs.
+The timing JSON gives the slowest individual `World::step` in nanoseconds with its cell, seed, tick and idle flag.
+The p99 is the nearest-rank percentile of **all ticks** in the format, measured in whole microseconds.
+Only timings taken with `--threads 1` are comparable.
+
+- **Reinforcement.** Each building `Event::Attacked` with another living ally opens an episode. The sim throttles
+  alerts within 480 pixels over 12 seconds. An answer requires the same armed unit of another living allied seat
+  to cross from outside to within 12 tiles of the alert after it fires, up to and including tick 30×N.
+  The denominator counts episodes answered or observed through the deadline. Unanswered episodes cut short by
+  game end or cap are reported as censored. Latencies and their pooled median are in ticks.
+- **Convergence.** Each AI wave counts once. Two waves from different allied seats overlap if both have arrived
+  at the same `target_seat` while both are still out, including a wave's final observed tick. The lab checks
+  the sim summary at wave ends and at the cap. A wave with no arrival by game end or cap counts as never arrived.
+- **Idle targeting.** For each enemy seat, the first launched wave supplies one target if it arrives. Later waves
+  never replace it. The table compares the share of arrived first waves hitting the focal seat in each arm,
+  with numerator, denominator and descriptive 95% Wilson intervals. JSON also counts all enemy seats in the
+  stratum and records each first launch and target. Strata use initial squared base distance in tiles, whether
+  the focal seat is nearest or tied nearest, its partner status (`attacker ^ 1`), and whether `foe_of` picks it.
+  Partners are allies in consecutive 4v4 teams, so the partner stratum is empty for these games.
 
 ### `report`
 

@@ -15,6 +15,10 @@ readline.createInterface({input:process.stdin}).on('line',line => {
   let state = m.state;
   if (m.type === 'init') state = {...state,seat:m.seat,profile:m.profile.name};
   if (mode === 'concede' && m.type === 'init') orders = [{op:'concede'}];
+  if (mode === 'report-start' && m.type === 'turn') {
+    const {tx,ty} = m.obs.buildings[0];
+    return console.log(JSON.stringify({orders:m.state.seat === 1 ? [{op:'concede'}] : [],state,notes:JSON.stringify([tx,ty])}));
+  }
   if (mode === 'pace' && m.type === 'turn') {
     if (state.profile !== 'easy') throw Error('Expected easy profile');
     orders = [{op:'setRetreat',on:true}];

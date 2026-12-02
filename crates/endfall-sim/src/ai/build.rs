@@ -665,6 +665,12 @@ impl World {
             Some(s.rax)
         } else if let Some(k) = self.extra_rax(e, &my_b, rax_schedule) {
             Some(k)
+        } else if d.towers_first
+            && self.ai_count(&my_b, true, s.rax) >= 1
+            && tower_due
+            && !self.guided
+        {
+            Some(s.tower) // (its towers first, `Diff::towers_first`: an opening built on its watch)
         } else if air_first
             && tech_ready
             && self.ai_count(&my_b, false, s.air) == 0

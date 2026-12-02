@@ -235,6 +235,10 @@ pub struct Diff {
     /// Its buildings clear of its own crowds (Hard): a spot with `CROWD` or more of its own ground units on it or its
     /// walkway ring is passed over (`World::find_spot_within`): a turbine placed under nine queueing Bots jammed them.
     pub clear_crowds: bool,
+    /// Its towers by the clock (`towers`) before its tech building, its gate and its vehicle bay in its build order, not
+    /// after them (an opening built on its watch, Hard's Castle watch: with two Barracks spending every coin, its tech
+    /// building waited on a bank of 300 and its first Watchtower came at 7:00, not 2:00).
+    pub towers_first: bool,
 }
 
 /// A people's own opening at a level (`Diff::people`), matched by its headquarters' kind: each field set replaces the
@@ -429,6 +433,7 @@ pub const DIFF: [Diff; 4] = [
         recall_needs: None,
         relay_after_gate: false,
         clear_crowds: false,
+        towers_first: false,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -525,12 +530,16 @@ pub const DIFF: [Diff; 4] = [
         recall_needs: None,
         relay_after_gate: false,
         clear_crowds: false,
+        towers_first: false,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
         // (Roster v2 balance pass: the ladder, Hard over Medium; Brutal has 1.3. Kept on Dec 1, for both peoples: at 1.00
         // for the Kingdom alone (the AI rework's proposal) owner-v1 beat it in 62% of its defended games, 4% before, and
-        // the Expedition's Hard won all of its games against it on 96, the lab, 30 seeds)
+        // the Expedition's Hard won all of its games against it on 96, the lab, 30 seeds. Kept again in step 3b, the
+        // Kingdom's openings in: Hard over Medium fell from 92% and 85% (96, 128) at 1.10 to 58% and 51% at 1.05 and 27%
+        // and 30% at 1.00, the lab, 12 seeds. A worker's load is rounded (`World::gather_return`): at 1.05 a Villager's
+        // 7 and a Bot's 9 stay 7 and 9, its trips 5% shorter only, where 1.10 brings 8 and 10 a trip)
         income: 1.1,
         wave: 8,
         wave_grow: 3,
@@ -636,6 +645,7 @@ pub const DIFF: [Diff; 4] = [
         recall_needs: None,
         relay_after_gate: false,
         clear_crowds: true,
+        towers_first: false,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 10%), and
     // building supply far enough ahead (two at a time) that the extra income becomes army, not a bank. Three
@@ -730,5 +740,6 @@ pub const DIFF: [Diff; 4] = [
         recall_needs: None,
         relay_after_gate: false,
         clear_crowds: false,
+        towers_first: false,
     },
 ];

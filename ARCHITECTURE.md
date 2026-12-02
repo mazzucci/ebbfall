@@ -215,7 +215,9 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   of the block, a lost scout and razed Barracks recovered), Medium's plans (`medium`: each opening's army in its window
   despite a missed cycle, nothing at the foe before it, a wave below 40% regrouping by its mine and the next leaving
   from there), Hard's Expedition's plans (`hard_expedition`: each opening's army in its window, nothing at the foe
-  before it; four Sellswords meeting six Guards come home and return with eight and a Bruiser), the AI's placement
+  before it; four Sellswords meeting six Guards come home and return with eight and a Bruiser), Hard's Kingdom's
+  (`hard_kingdom`: four openings, each one's army in its window on both sizes, nothing at the foe before it), the AI's
+  placement
   (`placement`: Hard places no building on three or more of its own ground units, `Diff::clear_crowds`, where seed 17's
   turbine went under nine queueing Bots), Hard's AI (`hard`: the
   Kingdom's Balloon over the foe's likely expansion
@@ -416,7 +418,10 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       Motor pool or Portal, each from one Recruiting post, followed up its own way after its first wave,
                       `Opening::then`: the Sellswords' recall, `Diff::recall_at`, a wave that meets more fighters than it
                       has left coming home to return with eight and a Bruiser, and every wave rallying home when visibly
-                      outmatched; the Portal's Uplink after its first elite, `Diff::relay_after_gate`; drawn with equal
+                      outmatched; the Portal's Uplink after its first elite, `Diff::relay_after_gate`; Hard's Kingdom's
+                      Vanguard, Archer company, Cavalry and siege (a second Castle at 3:00, Cannons and Knights, the
+                      answer to a Portal) or Castle watch, its towers before its tech, `Diff::towers_first`; drawn with
+                      equal
                       weights by the seat's opening draw, `World::set_ai_openings` forces one by its name among its level's
                       rows, the lab's and the tests' only; never shown),
                       profile.rs (the AI's hands per level, `Diff::profile`: the bot league host's numbers,

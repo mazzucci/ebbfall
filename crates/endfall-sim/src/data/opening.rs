@@ -57,7 +57,9 @@ const EXPEDITION: BldgKind = BldgKind::Conflux;
 /// its own (`Diff::first` to `first_by`); Hard's Expedition presses between 3:30 and 6:30 (its Sellswords, its motor
 /// pool) or techs to its Portal and goes between 6:00 and 9:00, each from one Recruiting post (Hard's three starting
 /// posts left its army four Sellswords strong when the Kingdom's first wave came), and follows it up its own way
-/// (`Opening::then`). Hard's Kingdom has none yet: it draws a style.
+/// (`Opening::then`). Hard's Kingdom presses with a Vanguard between 4:00 and 5:30 or an Archer company between 6:00 and
+/// 6:30, holds behind its Watchtowers and goes with a Ballista between 7:00 and 9:00 (its Castle watch), or takes a second
+/// Castle at 3:00 and goes with its Cannons between 8:00 and 12:00 (its cavalry and siege, the answer to a Portal).
 pub static OPENINGS: &[Opening] = &[
     // Easy, the Kingdom: a small mixed company of Guards and Archers at 8:00 (the level's own), a worker more and one
     // or two of its top tier late (its style, Boom, its first wave a minute sooner than that style's own).
@@ -290,6 +292,119 @@ pub static OPENINGS: &[Opening] = &[
             ..d
         },
     },
+    // Hard, the Kingdom: two Barracks and a company of five Guards and five Archers out between 4:00 and 5:30, fives more
+    // after it while it stands at the foe's buildings; every wave of its rallies home when visibly outmatched.
+    Opening {
+        name: "Vanguard",
+        hq: KINGDOM,
+        levels: &[2],
+        style: Style::Timing,
+        tune: |d| Diff {
+            rax: 2,
+            first: 240.0,
+            first_by: 330.0,
+            wave: 10,
+            reinforce_group: 5,
+            ..d
+        },
+        until_first: true,
+        then: |d| Diff {
+            retreat_any: true,
+            reinforce_group: 5,
+            ..d
+        },
+    },
+    // Hard, the Kingdom: two Barracks training Archers, a Guard per six of them: fourteen out between 6:00 and 7:00; its
+    // line Archers all game, a Guard per three after its first wave, every wave of its rallying home when visibly
+    // outmatched.
+    Opening {
+        name: "Archer company",
+        hq: KINGDOM,
+        levels: &[2],
+        style: Style::Timing,
+        tune: |d| Diff {
+            rax: 2,
+            line: Some(UnitKind::Lancer),
+            mix_over: &[(UnitKind::Trooper, 6, 0.0)],
+            first: 360.0,
+            first_by: 390.0,
+            wave: 14,
+            ..d
+        },
+        until_first: true,
+        then: |d| Diff {
+            line: Some(UnitKind::Lancer),
+            mix_over: &[(UnitKind::Trooper, 3, 0.0)],
+            retreat_any: true,
+            ..d
+        },
+    },
+    // Hard, the Kingdom: its second Castle from 3:00, two Barracks, a Watchtower at 2:30 and 5:00, fourteen Villagers a
+    // base and three more, its Blacksmith at 4:00, its Stables and Workshop after it, a Cannon and a Knight per four of
+    // its line (its top tier from 7:00), its army before its buildings while it has less than the foe's it last saw
+    // (`Diff::cover_mine`'s rule): sixteen out with a Cannon among them between 8:00 and 12:00, and every wave of its
+    // rallying home when visibly outmatched. The answer to a Portal: its Cannons outrange the masts and its Knights dive
+    // the Rovers (`AiScript::dive`).
+    Opening {
+        name: "Cavalry and siege",
+        hq: KINGDOM,
+        levels: &[2],
+        style: Style::Timing,
+        tune: |d| Diff {
+            rax: 2,
+            harv: 14,
+            expand_at_of: &[(BldgKind::Core, 180.0, 180.0)],
+            tech_at: 240.0,
+            air_at: 360.0,
+            tier_at: [420.0, NEVER],
+            towers: &[150.0, 300.0, 480.0],
+            mix_over: &[(UnitKind::SiegeTank, 4, 0.0), (UnitKind::Knight, 4, 0.0)],
+            first: 480.0,
+            first_by: 720.0,
+            first_needs: Some(UnitKind::SiegeTank),
+            wave: 16,
+            cover_mine: true,
+            ..d
+        },
+        until_first: true,
+        then: |d| Diff {
+            harv: 14,
+            tier_at: [420.0, NEVER],
+            mix_over: &[(UnitKind::SiegeTank, 4, 0.0), (UnitKind::Knight, 4, 0.0)],
+            retreat_any: true,
+            ..d
+        },
+    },
+    // Hard, the Kingdom: a Watchtower by its mine at 2:00, another at 5:00 and 8:00, each before its other buildings but
+    // its Barracks (`Diff::towers_first`), two Barracks and its Blacksmith from 2:00, then the Workshop and a Ballista per
+    // four of its line (a Cannon per four from 8:00): fourteen out between 7:00 and 9:00, waiting for a Ballista until
+    // 9:00 (its two Barracks spend as the gold comes: its Blacksmith and Workshop come late, and its first Ballista most
+    // often after its push); every wave of its rallies home when visibly outmatched.
+    Opening {
+        name: "Castle watch",
+        hq: KINGDOM,
+        levels: &[2],
+        style: Style::Timing,
+        tune: |d| Diff {
+            rax: 2,
+            towers: &[120.0, 300.0, 480.0],
+            towers_first: true,
+            tech_at: 120.0,
+            air_at: 600.0,
+            mix_over: &[(UnitKind::Bastion, 4, 0.0), (UnitKind::SiegeTank, 4, 480.0)],
+            first: 420.0,
+            first_by: 540.0,
+            first_needs: Some(UnitKind::Bastion),
+            wave: 14,
+            ..d
+        },
+        until_first: true,
+        then: |d| Diff {
+            mix_over: &[(UnitKind::Bastion, 4, 0.0), (UnitKind::SiegeTank, 4, 0.0)],
+            retreat_any: true,
+            ..d
+        },
+    },
 ];
 
 /// Easy's floor: no opening of its sends its first wave before 8:00 (`Diff::first`).
@@ -341,8 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn hard_s_expedition_presses_from_3_30_to_6_30_or_techs_from_6_00_to_10_00_and_its_kingdom_draws_a_style()
-     {
+    fn hard_s_expedition_presses_from_3_30_to_6_30_or_techs_from_6_00_to_10_00() {
         let rows = Opening::eligible(VAEL.hq, 2);
         assert_eq!(rows.len(), 3);
         for o in rows {
@@ -369,8 +483,43 @@ mod tests {
             assert_eq!(d.rax, 1, "{}: one Recruiting post to start", o.name);
             assert_eq!(d.income, DIFF[2].income, "{}: skill, not a bonus", o.name);
         }
-        assert!(Opening::eligible(HUMANS.hq, 2).is_empty());
         assert!(Opening::eligible(VAEL.hq, 3).is_empty(), "Brutal: its own");
+    }
+
+    #[test]
+    fn hard_s_kingdom_presses_from_3_30_to_6_30_or_techs_from_6_00_to_10_00_or_masses_from_8_00_to_14_00()
+     {
+        // (the spec's Hard windows: pressure 3:30-6:30, defense and tech 6:00-10:00, cavalry and siege 9:00-14:00; the
+        // two-Castle push from 8:00, its Cannons its push's unit)
+        let rows = Opening::eligible(HUMANS.hq, 2);
+        assert_eq!(rows.len(), 4);
+        for o in rows {
+            let d = styled(
+                (o.tune)(DIFF[2].for_people(HUMANS.hq)),
+                2,
+                o.style,
+                HUMANS.ai.mix,
+                &StyleDraws([0.5; 6]),
+            );
+            // (its watch's push is its defense's; its two Castles' its siege's; the others press)
+            let (lo, hi) = match d.first_needs {
+                _ if d.towers_first => (360.0, 600.0),
+                Some(UnitKind::SiegeTank) | Some(UnitKind::Knight) => (480.0, 840.0),
+                _ => (210.0, 390.0),
+            };
+            assert!(
+                d.first >= lo && d.first_by <= hi && d.first < d.first_by,
+                "{}: {}-{}",
+                o.name,
+                d.first,
+                d.first_by
+            );
+            assert_eq!(d.income, DIFF[2].income, "{}: skill, not a bonus", o.name);
+        }
+        assert!(
+            Opening::eligible(HUMANS.hq, 3).is_empty(),
+            "Brutal: its own"
+        );
     }
 
     #[test]

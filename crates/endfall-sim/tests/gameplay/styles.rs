@@ -51,56 +51,46 @@ fn each_ai_seat_draws_its_style_at_its_first_turn_the_same_for_the_same_seed() {
 
 #[test]
 fn every_level_plays_each_of_its_openings_or_styles_over_many_games_and_easy_never_pressure() {
-    // A level with openings (`data::opening`; Easy since Dec 1) draws one per seat, each as likely, and plays the
-    // style its opening names (Easy: never Pressure); a level without draws its style.
+    // A level with openings (`data::opening`; Easy since Dec 1, Medium since Dec 2, Hard's Expedition since Dec 2 and its
+    // Kingdom since step 3b) draws one per seat, each as likely, and plays the style its opening names (Easy: never
+    // Pressure); a level without draws its style.
     for level in 0..3 {
-        let mut seen = [0usize; 3];
-        let mut openings: Vec<(&str, usize)> = Vec::new();
-        // (Hard's Kingdom alone draws a style: 80 of its seats, as both seats did before its Expedition's openings)
+        let mut openings: Vec<(&str, BldgKind, usize)> = Vec::new();
+        // (each opening counted over as many seats as twenty of them each: 40 seats a people where it has two, 80 for
+        // Hard's Kingdom's four)
         let seeds = if level == 2 { 80 } else { 40 };
         for seed in 1..=seeds {
             let mut w = duel(seed, level, [&HUMANS, &VAEL]);
             past_first_turns(&mut w);
             for s in 0..2 {
-                if seed > 40 && w.ai_opening(s).is_some() {
+                let hq = w.factions[s as usize].hq;
+                let st = w.ai_style(s).unwrap();
+                let o = w
+                    .ai_opening(s)
+                    .unwrap_or_else(|| panic!("level {level}, seat {s}: an opening"));
+                if seed > 40 && Opening::eligible(hq, level).len() <= 3 {
                     continue; // (its openings counted over 40 seats, as every level's)
                 }
-                let st = w.ai_style(s).unwrap();
-                // (a seat with an opening plays its style; one without, Hard's Kingdom, draws its own)
-                if w.ai_opening(s).is_none() {
-                    seen[st.index()] += 1;
+                let row = OPENINGS
+                    .iter()
+                    .find(|r| r.name == o && r.levels.contains(&level) && r.hq == hq)
+                    .unwrap();
+                assert_eq!(st, row.style, "{o}: its style");
+                if level < 2 {
+                    assert_ne!(st, Style::Pressure, "level {level}: no Pressure");
                 }
-                if let Some(o) = w.ai_opening(s) {
-                    let row = OPENINGS
-                        .iter()
-                        .find(|r| r.name == o && r.levels.contains(&level))
-                        .unwrap();
-                    assert_eq!(st, row.style, "{o}: its style");
-                    match openings.iter_mut().find(|p| p.0 == o) {
-                        Some(p) => p.1 += 1,
-                        None => openings.push((o, 1)),
-                    }
+                match openings.iter_mut().find(|p| p.0 == o && p.1 == hq) {
+                    Some(p) => p.2 += 1,
+                    None => openings.push((o, hq, 1)),
                 }
             }
         }
-        let rows: Vec<&str> = OPENINGS
-            .iter()
-            .filter(|o| o.levels.contains(&level))
-            .map(|o| o.name)
-            .collect();
-        if level == 2 {
-            // (Hard: its Kingdom's 40 seats draw their styles, each of them in turn; its Expedition's its openings)
-            assert!(seen.iter().all(|&n| n > 5), "level {level}: {seen:?}");
-        } else {
-            assert_eq!(
-                seen[Style::Pressure.index()],
-                0,
-                "level {level}: no Pressure"
-            );
-        }
-        for o in rows {
-            let n = openings.iter().find(|p| p.0 == o).map_or(0, |p| p.1);
-            assert!((10..=30).contains(&n), "level {level}: {o} {n} of 40");
+        for r in OPENINGS.iter().filter(|o| o.levels.contains(&level)) {
+            let n = openings
+                .iter()
+                .find(|p| p.0 == r.name && p.1 == r.hq)
+                .map_or(0, |p| p.2);
+            assert!((10..=30).contains(&n), "level {level}: {} {n}", r.name);
         }
     }
 }
@@ -370,9 +360,12 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
                     let d = w.tuning(s);
                     // (Medium's Portal raises its Lab at 2:30, its motor pool its Lab and its Castle watch its
                     // Blacksmith at 2:00, their openings', Dec 2)
-                    // (Hard's Expedition's: its Sellswords' Lab at 5:00, its motor pool's and its Portal's at 2:30)
+                    // (Hard's Expedition's: its Sellswords' Lab at 5:00, its motor pool's and its Portal's at 2:30; Hard's
+                    // Kingdom's Blacksmith at 2:30, its Castle watch's at 2:00 and its two Castles' at 4:00, step 3b)
                     let tech_at = match (level, w.ai_opening(s)) {
                         (2, Some("Four sellswords")) => 300.0,
+                        (2, Some("Castle watch")) => 120.0,
+                        (2, Some("Cavalry and siege")) => 240.0,
                         (2, Some(_)) => 150.0,
                         (_, Some("Portal")) => 150.0,
                         (_, Some("Castle watch")) | (_, Some("Motor pool")) => 120.0,
@@ -398,6 +391,12 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
                             "seed {seed} Easy seat {s}"
                         );
                     } else {
+                        // (Hard's two Castles: fourteen Villagers a base, step 3b)
+                        let harv = if w.ai_opening(s) == Some("Cavalry and siege") {
+                            14
+                        } else {
+                            harv
+                        };
                         assert_eq!(
                             d.harv, harv,
                             "seed {seed} level {level} seat {s}: its workers"

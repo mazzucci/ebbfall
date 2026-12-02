@@ -84,8 +84,8 @@ test('scripted seat completes a capped match, writes coach evidence and replays 
 
 // (the fixture's end re-pinned on Dec 1 for the AI's hands: its seat's plan and deltas replayed under them, the Kingdom's
 // Hard AI wins at 18:41, not 9:53; its header's digests are the recorded game's. Dec 2, Hard's buildings clear of its
-// own crowds: the Kingdom's Hard AI wins at 8:37, its end 12 ticks after, as recorded; the two decisions after it,
-// at 9:00 and 9:30, dropped)
+// own crowds: the Kingdom's Hard AI wins at 8:37, its end 12 ticks after, as recorded, the two decisions after it dropped;
+// in step 3b, Hard's Kingdom playing its drawn opening, it wins at 18:31, the recorded decisions all back)
 test('the exported Dust Quarter defeat replays from disk with its own sight and terminal hash', () => {
   wasm.initSync({ module: readFileSync(new URL('../src/engine/pkg/endfall_sim_bg.wasm', import.meta.url)) });
   const log = parseTrace(readFileSync(new URL('./fixtures/sparring-hard.jsonl', import.meta.url), 'utf8'));

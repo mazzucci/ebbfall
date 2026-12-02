@@ -211,11 +211,22 @@ fn the_opening_and_the_lapses_are_each_seats_own_draws_from_the_match_seed() {
     let mut solo = game(11, 1, None);
     assert!(solo.set_ai_seats([false, true]));
     assert_eq!(solo.seat_opening(1), a.seat_opening(1));
-    // The style each seat plays is its opening's (`style_of`), at its first turn.
+    // The opening each seat plays is its draw's among its people's at its level (`Opening::pick`, Medium's since Dec 1)
+    // and its style the opening's, at its first turn; a level without openings plays the style its draw picks
+    // (`style_of`, Hard's).
     let mut d = game(11, 1, None);
     run(&mut d, 2);
     for s in 0..2u8 {
-        assert_eq!(d.ai_style(s), Some(style_of(1, d.seat_opening(s))));
+        let rows = Opening::eligible(d.factions[s as usize].hq, 1);
+        let o = Opening::pick(&rows, d.seat_opening(s)).unwrap();
+        assert_eq!(d.ai_opening(s), Some(o.name));
+        assert_eq!(d.ai_style(s), Some(o.style));
+    }
+    let mut h = game(11, 2, None);
+    run(&mut h, 2);
+    for s in 0..2u8 {
+        assert_eq!(h.ai_opening(s), None);
+        assert_eq!(h.ai_style(s), Some(style_of(2, h.seat_opening(s))));
     }
     // Over many seeds the openings spread over the level's styles, seat by seat apart.
     let styles: Vec<(Style, Style)> = (0..40)

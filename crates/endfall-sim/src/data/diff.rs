@@ -200,13 +200,27 @@ pub struct Diff {
     /// One group (Easy): its wave out goes at one target together, the enemy fighters it sees by the group or else the
     /// known enemy building nearest the group, never split between several (`World::ai_steer_wave`).
     pub one_group: bool,
+    /// Its first wave leaves by this time (s) at the latest, with what it has (half its count at least) whatever its
+    /// strength check: the end of its opening's window (NEVER: none).
+    pub first_by: f64,
+    /// Its first wave waits for one of these in its army (its opening's push: siege, machines) until `first_by`.
+    pub first_needs: Option<super::UnitKind>,
     /// Its main factory's line unit, the one it trains by default and counts its mix against (None: its people's
     /// `AiScript::basic`). The people's own line unit is then one more mix entry (`mix_over`).
     pub line: Option<super::UnitKind>,
-    /// A stalled milestone (Easy): with its worker scout gone and nothing of its foe's known, another worker
+    /// It covers its mine before it goes again (Medium): a wave that regroups (it gave up, or pulled back outmatched)
+    /// gathers by its main's mine with the army at home, and the next leaves once most of it stands there
+    /// (`World::covering`).
+    pub cover_mine: bool,
+    /// A stalled milestone (Easy and Medium): with its worker scout gone and nothing of its foe's known, another worker
     /// goes to look this many seconds after the last left (NEVER: it scouts once). Its waves otherwise searched the map
     /// round the foe's start, a minute a spot, and never found the base its scout had died on the way to.
     pub scout_again: f64,
+    /// Its second tech building (`AiScript::tech2`, the Portal) right after its first in its build order, before its
+    /// vehicle bay, towers, air factory and turbines, and once it stands idle, until its first wave, its other buildings
+    /// but supply wait for the price of its next elite as its factories do (`World::gate_hold`): an opening built on its
+    /// gate.
+    pub gate_first: bool,
 }
 
 /// A people's own opening at a level (`Diff::people`), matched by its headquarters' kind: each field set replaces the
@@ -390,13 +404,18 @@ pub const DIFF: [Diff; 4] = [
         profile: super::PROFILES[0],
         home_only: true,
         one_group: true,
+        first_by: NEVER,
+        first_needs: None,
         line: None,
+        cover_mine: false,
         scout_again: 120.0,
+        gate_first: false,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
     // with a second base): under a cap of 40 (PRD: the conversion) a crew of 12 to 18 left too little room for an army;
-    // the Markets make up the income (the lab after PR 1 tunes them).
+    // the Markets make up the income (the lab after PR 1 tunes them). Since Dec 2 each Medium seat's opening moves its
+    // first attack into a window between 5:30 and 10:00 (data/opening.rs) and plays these numbers after it.
     Diff {
         income: 1.0,
         wave: 7,
@@ -428,11 +447,11 @@ pub const DIFF: [Diff; 4] = [
         all_in_after: 300.0, // (since the arc: with caps of 100 and more the cap rarely sends it all in, and a margin-bound wave could wait for ever)
         stall_from: 900.0,
         push_all: false,
-        army_first: false,
+        army_first: true,
         stall_window: 300.0,
         stage: 12.0,
         stage_wait: 30.0,
-        passive_expand: 180.0,
+        passive_expand: 600.0,
         max_bases: 4,
         reserve: 0.25,
         retreat_below: 1.0,
@@ -462,8 +481,11 @@ pub const DIFF: [Diff; 4] = [
         air_first: false,
         rescout: NEVER,
         hunt: 0,
-        reinforce_every: NEVER,
-        reinforce_group: 0,
+        // (a wave out at the foe's buildings grows from home, five or more at a time every minute at most (Dec 1, its
+        // openings): with its first waves later than 4:00, a stalled game's push of one survivor kept its whole army home
+        // for minutes, and its mirrors ran to the cap)
+        reinforce_every: 60.0,
+        reinforce_group: 5,
         // (its Expedition's Lab at 3:30, not 2:30: since Nov 27 its Uplink follows its Lab at once, top priority, and the
         // two at once left its army thin when the Kingdom's first wave came; the lab, 12 seeds)
         people: &[PeopleTune {
@@ -473,8 +495,12 @@ pub const DIFF: [Diff; 4] = [
         profile: super::PROFILES[1],
         home_only: false,
         one_group: false,
+        first_by: NEVER,
+        first_needs: None,
         line: None,
+        cover_mine: true,
         scout_again: NEVER,
+        gate_first: false,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -573,8 +599,12 @@ pub const DIFF: [Diff; 4] = [
         profile: super::PROFILES[2],
         home_only: false,
         one_group: false,
+        first_by: NEVER,
+        first_needs: None,
         line: None,
+        cover_mine: false,
         scout_again: NEVER,
+        gate_first: false,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 10%), and
     // building supply far enough ahead (two at a time) that the extra income becomes army, not a bank. Three
@@ -658,7 +688,11 @@ pub const DIFF: [Diff; 4] = [
         profile: super::PROFILES[3],
         home_only: false,
         one_group: false,
+        first_by: NEVER,
+        first_needs: None,
         line: None,
+        cover_mine: false,
         scout_again: NEVER,
+        gate_first: false,
     },
 ];

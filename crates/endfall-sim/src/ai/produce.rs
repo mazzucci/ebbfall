@@ -7,6 +7,8 @@ use super::*;
 const CAPITAL_AT: [f64; 2] = [450.0, 660.0];
 /// Enemy siege units seen at once from which a level that adapts answers them (`World::siege_answered`).
 pub(crate) const SIEGE_SEEN: usize = 2;
+/// The escorts an opening built on its gate hires before it saves for its Portal (`World::escorts_due`).
+const GATE_ESCORTS: usize = 5;
 
 impl World {
     /// Production: the right unit from each building, rally points, nothing while saving.
@@ -47,7 +49,15 @@ impl World {
         let held = {
             let r = want.map_or([0, 0], |w| {
                 let c = w.def().cost;
-                if w == tech { c.map(|g| g / 2) } else { c }
+                // (its tech building: half its price held; the Portal of an opening built on its gate, `Diff::gate_first`:
+                // nothing held until its escorts are hired, `escorts_due`, then all of it)
+                if self.level().gate_first && Some(w) == self.factions[e as usize].ai.tech2 {
+                    if self.escorts_due(e) { [0, 0] } else { c }
+                } else if w == tech {
+                    c.map(|g| g / 2)
+                } else {
+                    c
+                }
             });
             let k = capital_due.map_or([0, 0], |k| self.unit_cost(e, k));
             [r[0] + k[0], r[1] + k[1]]
@@ -56,8 +66,14 @@ impl World {
         // The gate's elite (the arc: the Expedition's Portal, its Android or Rover): while its Portal stands idle with an
         // Uplink open, the other factories hold an elite's price back, or the posts spend every coin first each turn and
         // the Portal never trains (`gate_hold`).
-        let gate_hold =
-            self.gate_hold(e, &my_b) + self.siege_hold(e, &my_b, t) + self.dive_hold(e, &my_b, t);
+        // (none held for its Portal's elite while it is behind on army on a level that covers its mine, Medium: its
+        // fighters first, `behind_on_army`)
+        let gate = if self.level().cover_mine && self.behind_on_army(e, t) {
+            0
+        } else {
+            self.gate_hold(e, &my_b)
+        };
+        let gate_hold = gate + self.siege_hold(e, &my_b, t) + self.dive_hold(e, &my_b, t);
         // (its Uplink's price is held as the build order's `want`, `held` above: its next building whenever it is due)
         // Its elite due (the Expedition's Portal and its Android): the other factories keep its places free, or the
         // cheaper machines fill the grid every round and the Portal is never raised or never trains.
@@ -126,6 +142,7 @@ impl World {
             (line, self.ai_banned(e, s.raider))
         };
         let ai_mix = self.ai_mix(e);
+        let gate_first = self.level().gate_first;
         for &bid in &order {
             let Some(b) = self.bldg(bid) else { continue };
             if !b.done || b.kind.def().hq || b.kind.def().trains.is_empty() {
@@ -147,7 +164,8 @@ impl World {
             let energy = self.effect_level(e, Effect::EnergyCost);
             let need = |k: UnitKind| {
                 let cost = World::cost_at(k, energy);
-                if Some(k) == scout || siege_bay {
+                // (an opening built on its gate, `Diff::gate_first`: its buildings wait for the gate, not it for them)
+                if Some(k) == scout || siege_bay || (at_gate && gate_first) {
                     cost
                 } else if at_gate {
                     need(cost)
@@ -375,6 +393,20 @@ impl World {
         } else {
             0
         }
+    }
+
+    /// Whether seat `e`, an opening built on its gate (`Diff::gate_first`), still hires the escorts its Portal is raised
+    /// behind (`GATE_ESCORTS` of its line): until then nothing is held back for the Portal (Dec 2: a Portal of three
+    /// Sellswords fell to every push at 6:00; with nothing ever held, its Portal never came).
+    pub(crate) fn escorts_due(&self, e: u8) -> bool {
+        let line = self.ai_line(e);
+        self.tuning(e).gate_first
+            && self
+                .units
+                .iter()
+                .filter(|u| u.team == e && u.kind == line)
+                .count()
+                < GATE_ESCORTS
     }
 
     /// The gold `e`'s other factories hold back for its gate's elite (`gate_hold` in `ai_produce`): the price of the unit

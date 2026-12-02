@@ -126,6 +126,9 @@ pub(crate) struct Ai {
     pub style: Option<Style>,
     /// Its opening (`data::opening`, an index into `OPENINGS`), drawn at its first turn on a level that has openings.
     pub opening: Option<usize>,
+    /// Its tuning once its first wave has left, for an opening that lasts until then (`Opening::until_first`): its
+    /// level's own in its style. Taken at that wave.
+    pub after: Option<Diff>,
     pub tuned: Option<Diff>,
     /// Its level's tuning as its style plays it, before a plan's fields (`World::plan_delta` applies a changed plan
     /// over it). None until its first turn.
@@ -148,6 +151,8 @@ pub(crate) struct Ai {
     pub hunted: Vec<Id>,
     /// When it last sent fighters to reinforce a winning wave (`Diff::reinforce_every`).
     pub reinforced_at: f64,
+    /// Since when it covers its mine after a regroup (`Diff::cover_mine`; None: not covering).
+    pub cover: Option<f64>,
     /// Since when its places have run out while its supply building comes late (`World::late_supply`), and which
     /// supply building that is (the count it had).
     pub blocked_since: Option<(u32, f64)>,
@@ -329,6 +334,7 @@ impl World {
             reached: false,
             style: None,
             opening: None,
+            after: None,
             tuned: None,
             sweep: 0,
             sweep_since: 0.0,
@@ -345,6 +351,7 @@ impl World {
             hunted: Vec::new(),
             reinforced_at: -1.0e9,
             blocked_since: None,
+            cover: None,
             hands: Hands::default(),
         }
     }
@@ -386,10 +393,15 @@ impl World {
             .or(opening.map(|o| o.style))
             .unwrap_or_else(|| style_of(level, self.seat_opening(e)));
         // (its people's own opening at its level first, `Diff::people`; its drawn opening over that; its style over both)
-        let own = self.level_of_people(e);
-        let own = opening.map_or(own, |o| (o.tune)(own));
+        let plain = self.level_of_people(e);
+        let own = opening.map_or(plain, |o| (o.tune)(plain));
         let mix = self.mix_of(e, &own);
         let base = styled(own, level, st, &mix, &StyleDraws(r));
+        // (an opening that lasts until its first wave, `Opening::until_first`: its level's own play after it, in its style)
+        let after = opening.filter(|o| o.until_first).map(|_| {
+            let mix = self.mix_of(e, &plain);
+            styled(plain, level, st, &mix, &StyleDraws(r))
+        });
         // (a plan's fields over its style: what the plan leaves out is Hard as its style plays it)
         let tuned = self.plan_of(e).map_or(base, |p| p.apply(base));
         let planned = self.ai_plans.get(e as usize).copied().flatten().is_some();
@@ -398,6 +410,7 @@ impl World {
         a.opening = opening.map(|o| o.index());
         a.styled = Some(base);
         a.tuned = Some(tuned);
+        a.after = after;
         if !planned {
             a.wave = tuned.wave; // (its first wave's size as its style plays it: no wave has gone yet)
         }

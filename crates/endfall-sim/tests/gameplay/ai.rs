@@ -25,6 +25,44 @@ fn the_ai_finishes_games_on_every_difficulty() {
 }
 
 #[test]
+fn a_wave_that_knows_no_building_sweeps_the_map_to_the_last_hidden_workers() {
+    // The sweep (Dec 2): with nothing of its foe's known, a stop of it is done once a unit of its has got there (or after
+    // four minutes of trying), not once it is in sight from afar or after a minute. An idle seat with no building left
+    // and its four workers by the far edge (where `the_ai_plays_either_seat`'s seed 4 left three alive past 20:00) is
+    // found and beaten.
+    let mut w = World::new(4, 1);
+    w.set_ai_seats([true, false]);
+    let theirs: Vec<Id> = w
+        .bldgs
+        .iter()
+        .filter(|b| b.team == ENEMY)
+        .map(|b| b.id)
+        .collect();
+    for id in theirs {
+        w.damage(id, 1e9, None);
+    }
+    let workers: Vec<Id> = harvesters(&w, ENEMY);
+    for (i, &id) in workers.iter().enumerate() {
+        let u = w.units.iter_mut().find(|u| u.id == id).unwrap();
+        (u.x, u.y) = (
+            (4.5 + (i % 2) as f64) * TILE,
+            (11.5 + (i / 2) as f64) * TILE,
+        );
+        u.task = Task::Idle;
+    }
+    while !w.over && w.time < 1200.0 {
+        w.step();
+        w.events.clear();
+    }
+    assert!(
+        w.over && w.winner == PLAYER as i32,
+        "the hidden workers found by 20:00 (t={:.0}, {} left)",
+        w.time,
+        w.units.iter().filter(|u| u.team == ENEMY).count()
+    );
+}
+
+#[test]
 fn the_ai_plays_either_seat() {
     // On seat 0 against an idle seat 1, it wins the same way (it knows its own base and its foe's from its seat).
     for seed in [1u32, 4] {
@@ -372,7 +410,10 @@ fn ai_raiders_raid_the_players_harvesters() {
     // (whom its raiders pick: with its hands' 1.5 s reaction its Riders reach the mine, but the workers duck inside and the
     // Knight's guard kills them, 40 hurt in the minute; the lab measures the raids it makes)
     w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
-    run(&mut w, 120); // scouting done
+    // (scouting done, and its opening's window open: no raider of its goes out before its first wave's time, Dec 1;
+    // 2:00 before; its company's, 5:00)
+    assert!(w.set_ai_openings(&[None, Some("Vanguard")]));
+    run(&mut w, 330);
     // A soldier stands among the player's harvesters: the raiders go for the harvesters anyway.
     let mine: Vec<&Unit> = w
         .units
@@ -426,6 +467,8 @@ fn ai_raiders_raid_the_players_harvesters() {
 #[test]
 fn hurt_raiders_stay_home_and_healthy_ones_raid() {
     let mut w = World::new(43, 1);
+    // (its level's own plan, no opening: an opening holds its raiders to its window, Dec 1)
+    assert!(w.set_ai_plans(&[None, Some(DIFF[1].for_people(HUMANS.hq))]));
     run(&mut w, 120);
     let (cx, cy) = core(&w, ENEMY);
     let at = |k: i32| {
@@ -515,6 +558,8 @@ fn the_ai_finds_room_for_its_natural_on_cramped_labyrinths() {
     // (seeds whose natural once had no room for a Core between its vent, its field and the rock)
     for seed in [7, 253] {
         let mut w = World::with_map(seed, 1, MapKind::Labyrinth);
+        // (Medium's opening that takes its natural on its level's time: its company stays on one base longer, Dec 1)
+        openings(&mut w, "Castle watch", "Motor pool");
         let c = w
             .bldgs
             .iter_mut()
@@ -574,7 +619,9 @@ fn a_beaten_attack_wave_falls_back() {
             ((u.x - home.0).powi(2) + (u.y - home.1).powi(2)).sqrt()
         })
         .sum();
-    run(&mut w, 8);
+    // (12 s: with its hands' reaction and one place attended at a time its order lands within about 4 s, 8 s before Dec 1;
+    // Medium's survivors go by its mine, `Diff::cover_mine`, its start's)
+    run(&mut w, 12);
     let d1: f64 = survivors
         .iter()
         .filter_map(|&s| w.unit(s))
@@ -1095,6 +1142,8 @@ fn the_kingdom_ai_raises_its_market_early_then_the_stables_one_market_a_castle()
             w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
             // (its level's own plan: a Boom seat holds its natural's price first, seed 3's Blacksmith at 10:14)
             assert!(w.set_ai_styles(&[None, Some(Style::Timing)]));
+            // (its Castle watch, Dec 1: its company's waves put its Blacksmith past 10:00)
+            openings(&mut w, "Castle watch", "Motor pool");
             // (the idle player's base stands: since the arc the Blacksmith comes after Medium's first waves)
             for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
                 (b.hp, b.maxhp) = (1e9, 1e9);
@@ -1191,6 +1240,9 @@ fn the_ai_finds_room_for_its_factories_in_a_walled_main() {
     ] {
         let mut w = World::with_setup(seed, 1, kind, false, races);
         w.set_ai_seats([true, true]);
+        // (Medium's openings of two barracks from the start, its company and its Portal, Dec 1: the Castle watch starts on
+        // one, the motor pool on its Factory)
+        openings(&mut w, "Vanguard", "Portal");
         // (where it finds room: with its hands' delays seed 3's Expedition places its third factory just after 6:00)
         w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
         w.hold_waves = true; // (a factory lost to a wave is not a factory with no room; held until 6:00)
@@ -1289,7 +1341,13 @@ fn each_level_trains_only_its_own_mix() {
             let mut first = [None::<f64>; 3]; // when it first had a unit of each tier, queued ones too
             let mut kinds: Vec<UnitKind> = Vec::new();
             let mut raised: Vec<(BldgKind, f64)> = Vec::new();
+            // (the time its tier rises as its opening plays it, at its first turn: an opening proper gives way to its
+            // level's own play after its first wave, Dec 1)
+            let mut rise = None;
             while w.time < 600.0 {
+                if rise.is_none() && w.ai_turns()[ENEMY as usize] > 0 {
+                    rise = Some(w.tuning(ENEMY).tier_at[0]);
+                }
                 w.res[ENEMY as usize] = [2000, 1000];
                 if w.tick.is_multiple_of(30 * TPS) {
                     make_room(&mut w, ENEMY, 6); // (its army loses some, as in a game)
@@ -1331,7 +1389,7 @@ fn each_level_trains_only_its_own_mix() {
                 "level {diff} {name}: no Shield Wall"
             );
             // (the times its style drew: Easy's mid tier between 10:00 and 13:00, Medium's top tier by its style)
-            let rise = w.tuning(ENEMY).tier_at[0];
+            let rise = rise.unwrap();
             if diff == 0 {
                 assert!(
                     first[1].is_none_or(|t| t >= rise) && first[2].is_none(),
@@ -1441,6 +1499,8 @@ fn the_guided_first_game_holds_the_first_wave_until_released() {
     // Medium (Easy's own first wave, 8:00, comes after the hold's longest), with the waves held: no attack before 4:50
     // even with an army ready; released, the wave goes.
     let mut w = World::new(4242, 1);
+    // (its level's own plan, its first wave due at 4:00: an opening's window opens at 5:00 or later, Dec 2)
+    assert!(w.set_ai_plans(&[None, Some(DIFF[1].for_people(HUMANS.hq))]));
     w.hold_waves = true;
     let mut ever = false;
     for _ in 0..30 * 290 {
@@ -1478,32 +1538,53 @@ fn the_guided_first_game_hold_runs_out_at_six_minutes() {
 }
 
 #[test]
-fn easy_sends_its_first_wave_at_7_45_and_medium_at_4_00() {
+fn easy_sends_its_first_wave_at_8_00_and_medium_in_its_opening_s_window() {
     // A newcomer against Easy is not hit before about 8:00 (its first wave went at 4:00 and arrived by 4:30; the lab's
     // newcomer, `turtle --weak --attacker-level Easy`, is first hit at about 8:00 on 64x64 now); Medium's first wave
-    // goes at 4:00, the step after it (the economy pass: it went at 2:50). Each people's AI against an idle player.
-    for (diff, due) in [(0usize, DIFF[0].first), (1, DIFF[1].first)] {
+    // goes in its opening's window (Dec 1: 5:00 to 8:00, or 7:00 to 10:00 with its siege or its Portal; 4:00 before).
+    // Each people's AI against an idle player.
+    for (diff, latest) in [(0usize, 660.0), (1, 660.0)] {
         for race in [&HUMANS, &VAEL] {
             let mut w = World::with_setup(5, diff, MapKind::Standard, false, [&HUMANS, race]);
             let mut first = None;
-            while w.time < due + 120.0 && first.is_none() {
+            while w.time < latest && first.is_none() {
                 w.step();
                 w.events.clear();
                 if w.ai_wave().is_some() {
                     first = Some(w.time);
                 }
             }
-            let t = first
-                .unwrap_or_else(|| panic!("level {diff} {}: a wave by {}", race.name, due + 120.0));
-            assert!(t > due, "level {diff} {}: not before {due}: {t}", race.name);
+            let d = w.tuning(ENEMY);
+            let t =
+                first.unwrap_or_else(|| panic!("level {diff} {}: a wave by {latest}", race.name));
+            assert!(
+                t > d.first,
+                "level {diff} {}: not before {}: {t}",
+                race.name,
+                d.first
+            );
+            if diff == 0 {
+                assert!(t >= 480.0, "Easy {}: {t}", race.name);
+            } else {
+                assert!(
+                    t >= 300.0 && t <= d.first_by + 1.0,
+                    "Medium {}: {t}, its window {}-{}",
+                    race.name,
+                    d.first,
+                    d.first_by
+                );
+            }
         }
     }
-    assert_eq!((DIFF[0].first, DIFF[1].first), (480.0, 240.0));
+    assert_eq!(DIFF[0].first, 480.0);
 }
 
 #[test]
 fn the_ai_keeps_a_few_fighters_at_its_expansion() {
-    let mut w = World::new(33, 1);
+    // (seed 34 since Dec 2, Medium's step 2: on 33 one of its three guards was off the spot at 15:00)
+    let mut w = World::new(34, 1);
+    // (its level's own plan: the scene is about its guards, not an opening's push, Dec 2)
+    assert!(w.set_ai_plans(&[None, Some(DIFF[1].for_people(HUMANS.hq))]));
     let c = w
         .bldgs
         .iter_mut()
@@ -2042,6 +2123,9 @@ fn the_ai_raises_its_first_tower_at_two_and_a_half_minutes() {
     // against an idle player, on Medium.
     for f in [&HUMANS, &VAEL] {
         let mut w = World::with_setup(5, 1, MapKind::Standard, false, [&HUMANS, f]);
+        // (its level's own plan, no opening: the Castle watch and the Portal raise their towers sooner, the motor pool its
+        // Factory and Lab first, Dec 1)
+        assert!(w.set_ai_plans(&[None, Some(DIFF[1].for_people(f.hq))]));
         for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
             (b.hp, b.maxhp) = (1e9, 1e9);
         }

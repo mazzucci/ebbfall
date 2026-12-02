@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { DEFAULT_MAP, mapById } from '../../src/client/maps.js';
-import { integer, mapIndex, matchOptions, profileName } from './options.mjs';
+import { integer, resolveBotMap, matchOptions, profileName } from './options.mjs';
 import { batch, summary } from './batch.mjs';
 
 function options() {
@@ -10,7 +10,7 @@ function options() {
   const {values:v} = parseArgs({options:{...strings,mirror:{type:'boolean'}}});
   if (!v.bot || (v.seed !== undefined && v.seeds !== undefined)) throw Error('Supply --bot and choose --seed or --seeds');
   if (v.map !== undefined && v.maps !== undefined) throw Error('Choose --map or --maps');
-  const maps = (v.maps === undefined ? [v.map ?? mapById(DEFAULT_MAP).name] : v.maps.split(',')).map(mapIndex);
+  const maps = (v.maps === undefined ? [v.map ?? mapById(DEFAULT_MAP).name] : v.maps.split(',')).map(resolveBotMap);
   const seeds = v.seeds === undefined ? [integer(v.seed ?? 42,0,0xffffffff)]
     : v.seeds.split(',').map(s => integer(s,0,0xffffffff));
   const games = integer(v.games ?? seeds.length,1,100000);

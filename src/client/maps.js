@@ -82,7 +82,7 @@ export function mapName(seed) { const r = mulberry(seed ^ 0x5bd1e995); return FI
 /** The map a room's setup plays: its map if it seats the room's players (else `fitMap`'s: the relay never starts one
  *  that does not), a fixed one's layout or, for a random one, the room's seed (a character from it); and its size, the
  *  map's own. Every client derives the same from the setup. */
-export function onlineMap(setup) {
-  const i = fitMap(setup.map, setup.races.length), m = mapById(i);
+export function onlineMap(setup, m = mapById(fitMap(setup.map, setup.races.length))) {
+  // The two-seat bot lab can supply a resolved map definition with its own fixed kind and terrain seed.
   return m.random ? { seed: setup.seed, kind: m.kind ?? setup.seed % RANDOM_KINDS, name: mapName(setup.seed), size: m.size } : { seed: m.seed, kind: m.kind, name: m.name, size: m.size };
 }

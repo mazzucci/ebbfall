@@ -292,3 +292,26 @@ test('length thresholds include exactly 10 and 18 minutes in the middle bucket',
   const table = standings([...wins,{...wins[0],result:'fault',winner:null}]);
   assert.deepEqual(table.lengths.map(r => [r.games,r.expeditionRate,r.flag]),[[2,1,'expedition'],[2,1,'expedition'],[1,1,'expedition']]);
 });
+
+test('mirror-only league plays and replays paired physical starts on a generated map', t => {
+  const out = temp(t), bot = 'node ' + path('fixture/bot.cjs') + ' report-start';
+  const map = 'kind:Barren:128:5';
+  const run = cli(t,'../league.mjs',['--expedition',bot,'--mirror','expedition','--maps',map,
+    '--parallel','2','--ticks','48','--deadline','2000','--out',out]);
+  assert.equal(run.status,0,run.stderr+run.stdout);
+  const report = JSON.parse(readFileSync(join(out,'league.json')));
+  assert.equal(report.matches.length,2);
+  const homes = report.matches.map(m => {
+    const [header,...decisions] = readFileSync(join(out,m.path),'utf8').trimEnd().split('\n').map(JSON.parse);
+    assert.equal(m.result,'won',header.failure);
+    assert.deepEqual([header.map.name,header.map.kind,header.map.size,header.map_seed,header.game_seed],[map,5,128,5,42]);
+    assert.deepEqual(header.factions.map(f => f.toLowerCase()),m.players.map(p => p.side));
+    return decisions.filter(d => d.type === 'turn').sort((a,b) => a.seat-b.seat).map(d => JSON.parse(d.notes));
+  });
+  assert.equal(homes[0].length,2);
+  assert.notDeepEqual(homes[0][0],homes[0][1]);
+  assert.deepEqual(homes[0],homes[1].toReversed());
+  assert.deepEqual(report.matches[0].starts,report.matches[1].starts.toReversed());
+  const file = join(out,report.matches.at(-1).path);
+  checkReplay(t,file,JSON.parse(readFileSync(file,'utf8').split('\n')[0]).state_hash);
+});

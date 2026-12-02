@@ -31,12 +31,12 @@ fn against_idle(seed: u32, opening: &str, size: i32) -> World {
     w
 }
 
-/// Its first wave: when it left and the kinds of its units; its opening's window (its tuning's `first` to `first_by`)
-/// and the unit its push waits for, read at its first turn.
-fn first_wave(
-    w: &mut World,
-    until: f64,
-) -> (Option<(f64, Vec<UnitKind>)>, (f64, f64), Option<UnitKind>) {
+/// A first wave: when it left and the kinds of its units.
+type Wave = Option<(f64, Vec<UnitKind>)>;
+
+/// Its first wave; its opening's window (its tuning's `first` to `first_by`) and the unit its push waits for, read at its
+/// first turn.
+fn first_wave(w: &mut World, until: f64) -> (Wave, (f64, f64), Option<UnitKind>) {
     let mut window = (0.0, 0.0);
     let mut needs = None;
     while w.time < until {

@@ -142,7 +142,7 @@ fn two_seeds_are_sorted_and_repeat_across_thread_counts() {
     assert_eq!(Json::parse(&json.write()).unwrap(), json);
     let games = json.get("games").unwrap().arr();
     assert_eq!(games.len(), 6);
-    for pair in games.chunks_exact(2) {
+    for pair in games.as_chunks::<2>().0 {
         assert_eq!([pair[0].f("seed"), pair[1].f("seed")], [17., 18.]);
         for g in pair {
             assert_eq!(g.get("over"), Some(&Json::Bool(false)));

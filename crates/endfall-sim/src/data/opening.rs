@@ -206,12 +206,13 @@ pub static OPENINGS: &[Opening] = &[
         then: |d| d,
     },
     // Hard, the Expedition: four Sellswords hired at once from its one Recruiting post, out between 3:30 and 5:00, its Lab
-    // and its masts after them. After that wave, a wave that meets five fighters or more, more than it has left, comes
-    // home and returns with eight and a Bruiser (`Diff::recall_at`; its top tier from 5:00 for it), every wave of its
-    // rallies home when visibly outmatched (`Diff::retreat_any`), two masts stand at home by 4:00, and it recovers into
-    // machines: its Factory at 4:00 before its Lab (`Diff::air_first`), Drones, then a Buggy per two Sellswords (Dec 3:
-    // its melee line alone could not touch a motor pool's Drones; it won 33% of its Hard games, 45% with the Factory in
-    // the forced-opening harness).
+    // and its masts after them. After that wave it recovers into machines: its Factory at 4:00 before its Lab
+    // (`Diff::air_first`), Drones, then a Buggy per two Sellswords; a wave that meets five fighters or more, more than it
+    // has left, comes home and returns with eight and a Bruiser, or after its `all_in_after` without one (`Diff::recall_at`;
+    // its top tier from 5:00 for it), every wave of its rallies home when visibly outmatched (`Diff::retreat_any`), and
+    // two masts stand at home by 4:00. (Its Lab first until Dec 3: its melee line alone could not touch a motor pool's
+    // Drones, and it won 33% of its Hard games; 45% with its Factory first in the forced-opening harness, 33% with its Lab
+    // first and its Factory next.)
     Opening {
         name: "Four sellswords",
         hq: EXPEDITION,

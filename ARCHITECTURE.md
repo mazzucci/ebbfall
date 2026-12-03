@@ -21,7 +21,11 @@ npm run lab -- report   # the balance lab (crates/endfall-lab/README.md): a fixe
                         # win rates with 95% intervals, target checks (PASS/WARN), key figures; JSON in target/lab/
 npm run lab -- many --levels Easy,Medium --seeds 10 --threads 1   # many-seat completion, tick timing, reinforcement,
                         # allied wave overlap and paired idle-seat targeting on the named maps
-npm run lab -- compare A.json B.json   # two reports cell by cell: what moved, and whether more than the noise
+npm run lab -- compare A.json B.json   # two reports cell by cell, paired seed for seed when they share seeds (a
+                        # bootstrap interval and an exact sign-flip test): what moved, and whether more than the noise
+npm run lab -- report --seeds 30 --seed-start 101 --cross-every-size   # the confirming batch: 30 fresh seeds, the
+                        # ladder's cross cells on 128x128 too; screen on seeds 1-12, decide on this
+npm run lab -- owner    # the owner's opening (a frozen scripted Expedition, owner-v1) against the Kingdom's AI
 npm run lab -- report --map-sheet map.json --prices sheet.json   # combine native terrain and price experiments
 npm run lab -- report --prices sheet.json   # a native build of HEAD with a local price sheet, cached under target/lab/builds/
 sh crates/endfall-lab/prices/screen.sh      # current, Android 450 and Portal 250/78s on 12 paired seeds at Medium and Hard

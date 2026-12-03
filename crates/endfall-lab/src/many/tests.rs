@@ -7,16 +7,145 @@ use endfall_sim::{
 use std::collections::BTreeSet;
 
 pub(super) fn cell(format: Format) -> Cell {
-    Cell {
-        format,
-        map: if format == Format::Teams2v2 {
-            FOUR[0]
-        } else {
-            EIGHT[0]
-        },
-        levels: vec![0, 1, 2],
-        peoples: vec![0, 1],
+    Batch {
+        formats: vec![format],
+        maps: vec![format.menu_maps()[0]],
+        mixed: true,
+        ..Batch::default()
     }
+    .cells()
+    .remove(0)
+}
+
+#[test]
+fn fixed_map_lookup_matches_the_menu_names_seeds_kinds_and_sizes() {
+    let client = include_str!("../../../../src/client/maps.js");
+    let table = client
+        .split_once("export const MAPS = [")
+        .unwrap()
+        .1
+        .split_once("];")
+        .unwrap()
+        .0;
+    let mut fixed = Vec::new();
+    for row in table
+        .lines()
+        .map(str::trim)
+        .filter(|s| s.starts_with('{') && !s.contains("random: true"))
+    {
+        let fields = row
+            .trim_end_matches(',')
+            .trim_matches(['{', '}'])
+            .split(',');
+        let field = |name| {
+            fields
+                .clone()
+                .filter_map(|f| f.split_once(':'))
+                .find(|(k, _)| k.trim() == name)
+                .unwrap()
+                .1
+                .trim()
+        };
+        let name = field("name").trim_matches('\'');
+        let map = MenuMap::lookup(name).unwrap();
+        assert_eq!(map.name, name);
+        assert_eq!(map.seed, field("seed").parse::<u32>().unwrap());
+        assert_eq!(MenuMap::lookup(field("seed")).unwrap(), map);
+        assert_eq!(map.kind as usize, field("kind").parse::<usize>().unwrap());
+        match field("size") {
+            "96" => assert!(FOUR.contains(&map)),
+            "128" => assert!(EIGHT.contains(&map)),
+            other => panic!("unexpected many map size {other}"),
+        }
+        fixed.push(map);
+    }
+    assert_eq!(fixed.len(), FOUR.len() + EIGHT.len());
+    assert!(FOUR.iter().chain(&EIGHT).all(|m| fixed.contains(m)));
+    assert!(MenuMap::lookup("Unknown Map").is_err());
+}
+
+#[test]
+fn selected_maps_fit_each_format_and_omitting_maps_generates_each_seed() {
+    let mut b = Batch {
+        maps: vec![FOUR[1], EIGHT[0]],
+        levels: vec![1],
+        ..Batch::default()
+    };
+    b.select_formats(Some(vec![Format::Teams4v4, Format::Teams2v2]))
+        .unwrap();
+    let cells = b.cells();
+    assert_eq!(cells.len(), 2);
+    for (c, m) in cells.iter().zip([FOUR[1], EIGHT[0]]) {
+        for seed in [17, 18] {
+            let s = c.setup(seed, false);
+            assert_eq!((s.map, s.seed), (m.kind, m.seed));
+        }
+    }
+    assert!(b.select_formats(Some(vec![Format::Ffa8])).is_err());
+    b.maps.clear();
+    for c in b.cells() {
+        for seed in [17, 18] {
+            assert_eq!(c.setup(seed, false).seed, seed);
+        }
+    }
+}
+
+#[test]
+fn split_swaps_peoples_on_the_same_teams_and_ffa_shifts_one_ring_seat() {
+    for (format, mode, first, second) in [
+        (
+            Format::Teams2v2,
+            TeamPeoples::Split,
+            vec![0, 0, 1, 1],
+            vec![1, 1, 0, 0],
+        ),
+        (
+            Format::Teams4v4,
+            TeamPeoples::Split,
+            vec![0, 0, 0, 0, 1, 1, 1, 1],
+            vec![1, 1, 1, 1, 0, 0, 0, 0],
+        ),
+        (
+            Format::Ffa8,
+            TeamPeoples::FfaSplit,
+            vec![0, 1, 0, 1, 0, 1, 0, 1],
+            vec![1, 0, 1, 0, 1, 0, 1, 0],
+        ),
+    ] {
+        let mut batch = Batch {
+            maps: vec![format.menu_maps()[0]],
+            team_peoples: mode,
+            levels: vec![1],
+            seed_start: 17,
+            seeds: 2,
+            cap_min: 0,
+            ..Batch::default()
+        };
+        batch.select_formats(Some(vec![format])).unwrap();
+        let run = run(batch, 1, &|_, _| {});
+        assert_eq!(run.cells.len(), 2);
+        assert_eq!(run.games.len(), 4);
+        for (i, seed) in [17, 18].into_iter().enumerate() {
+            let a = run.cells[0].setup(seed, false);
+            let b = run.cells[1].setup(seed, false);
+            assert_eq!((&a.races, &b.races), (&first, &second));
+            assert_eq!(
+                (a.seed, a.side, a.teams, a.levels),
+                (b.seed, b.side, b.teams, b.levels)
+            );
+            assert_eq!((run.games[i].0, run.games[i].1.seed), (0, seed));
+            assert_eq!((run.games[i + 2].0, run.games[i + 2].1.seed), (1, seed));
+        }
+    }
+    let mut b = Batch {
+        team_peoples: TeamPeoples::FfaSplit,
+        ..Batch::default()
+    };
+    b.select_formats(None).unwrap();
+    assert_eq!(b.formats, [Format::Ffa8]);
+    assert!(b.select_formats(Some(vec![Format::Teams2v2])).is_err());
+    b.team_peoples = TeamPeoples::Split;
+    assert!(b.select_formats(Some(vec![Format::Ffa8])).is_err());
 }
 
 #[test]

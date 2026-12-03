@@ -1,4 +1,4 @@
-//! Seeded many-seat matches on the named lobby maps. Each idle game has an all-computer control.
+//! Seeded many-seat matches on generated or fixed lobby layouts.
 use crate::{batch::TPS, plans::play_jobs, trace};
 use endfall_sim::{map::MapKind, summary::Summary};
 use std::time::Instant;
@@ -33,31 +33,93 @@ impl Format {
     fn seats(self) -> usize {
         if self == Self::Teams2v2 { 4 } else { 8 }
     }
+
+    fn team_size(self) -> usize {
+        if self == Self::Ffa8 {
+            1
+        } else {
+            self.seats() / 2
+        }
+    }
+
+    fn menu_maps(self) -> &'static [MenuMap] {
+        if self.seats() == 4 { &FOUR } else { &EIGHT }
+    }
 }
 
-#[derive(Clone, Copy)]
-struct Map {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TeamPeoples {
+    Mixed,
+    Split,
+    FfaSplit,
+}
+
+impl TeamPeoples {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Mixed => "mixed",
+            Self::Split => "split",
+            Self::FfaSplit => "ffa-split",
+        }
+    }
+
+    fn supports(self, format: Format) -> bool {
+        match self {
+            Self::Mixed => true,
+            Self::Split => format != Format::Ffa8,
+            Self::FfaSplit => format == Format::Ffa8,
+        }
+    }
+
+    fn assignments(self, format: Format, peoples: &[usize]) -> Vec<Vec<usize>> {
+        let n = format.seats();
+        match self {
+            Self::Mixed => vec![peoples.iter().copied().cycle().take(n).collect()],
+            // Team ids are consecutive; in ffa8 each seat around the ring is its own team.
+            Self::Split | Self::FfaSplit => (0..2)
+                .map(|shift| {
+                    (0..n)
+                        .map(|seat| (seat / format.team_size() + shift) % 2)
+                        .collect()
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MenuMap {
     name: &'static str,
     seed: u32,
     kind: MapKind,
 }
 
-impl Map {
+impl MenuMap {
     const fn new(name: &'static str, seed: u32, kind: MapKind) -> Self {
         Self { name, seed, kind }
+    }
+
+    pub fn lookup(value: &str) -> Result<Self, String> {
+        let value = value.trim();
+        let seed = value.parse::<u32>().ok();
+        FOUR.iter()
+            .chain(&EIGHT)
+            .copied()
+            .find(|m| m.name.eq_ignore_ascii_case(value) || Some(m.seed) == seed)
+            .ok_or_else(|| format!("unknown many map '{value}'"))
     }
 }
 
 // The fixed map catalogue in src/client/maps.js. Batch seeds vary the game on each layout.
-const FOUR: [Map; 3] = [
-    Map::new("Dust Quarter", 1291, MapKind::Standard),
-    Map::new("Gold Crown", 2940, MapKind::DeepFields),
-    Map::new("Long Steppe", 1582, MapKind::OpenPlains),
+const FOUR: [MenuMap; 3] = [
+    MenuMap::new("Dust Quarter", 1291, MapKind::Standard),
+    MenuMap::new("Gold Crown", 2940, MapKind::DeepFields),
+    MenuMap::new("Long Steppe", 1582, MapKind::OpenPlains),
 ];
-const EIGHT: [Map; 3] = [
-    Map::new("Gray Warrens", 2, MapKind::Labyrinth),
-    Map::new("Iron Compass", 5, MapKind::Standard),
-    Map::new("Sunken Court", 9, MapKind::OpenPlains),
+const EIGHT: [MenuMap; 3] = [
+    MenuMap::new("Gray Warrens", 2, MapKind::Labyrinth),
+    MenuMap::new("Iron Compass", 5, MapKind::Standard),
+    MenuMap::new("Sunken Court", 9, MapKind::OpenPlains),
 ];
 
 pub struct Batch {
@@ -65,6 +127,8 @@ pub struct Batch {
     pub levels: Vec<usize>,
     pub mixed: bool,
     pub peoples: Vec<usize>,
+    pub team_peoples: TeamPeoples,
+    pub maps: Vec<MenuMap>,
     pub seed_start: u32,
     pub seeds: u32,
     pub cap_min: u32,
@@ -78,6 +142,8 @@ impl Default for Batch {
             levels: vec![0, 1, 2],
             mixed: false,
             peoples: vec![0, 1],
+            team_peoples: TeamPeoples::Mixed,
+            maps: vec![],
             seed_start: 1,
             seeds: 10,
             cap_min: 45,
@@ -89,7 +155,9 @@ impl Default for Batch {
 #[derive(Clone)]
 struct Cell {
     format: Format,
-    map: Map,
+    map_name: String,
+    map_seed: Option<u32>, // None generates the terrain with the game seed.
+    kind: MapKind,
     levels: Vec<usize>,
     peoples: Vec<usize>,
 }
@@ -97,11 +165,7 @@ struct Cell {
 impl Cell {
     fn setup(&self, seed: u32, idle: bool) -> trace::Setup {
         let n = self.format.seats();
-        let team_size = if self.format == Format::Ffa8 {
-            1
-        } else {
-            n / 2
-        };
+        let team_size = self.format.team_size();
         let teams = (0..n).map(|seat| (seat / team_size) as u8).collect();
         let mut mask = vec![true; n];
         let index = seed.saturating_sub(1);
@@ -110,13 +174,13 @@ impl Cell {
         }
         trace::Setup {
             size: if n == 4 { 96 } else { 128 },
-            map: self.map.kind,
-            seed: self.map.seed,
+            map: self.kind,
+            seed: self.map_seed.unwrap_or(seed),
             // Rotate the focal seat within the teams every seed, and the teams on the map every circuit.
             side: (index / n as u32) % n as u32,
             teams: Some(teams),
             ai_mask: Some(mask),
-            races: self.peoples.iter().copied().cycle().take(n).collect(),
+            races: self.peoples.clone(),
             levels: self.levels.iter().copied().cycle().take(n).collect(),
             plans: vec![],
         }
@@ -124,8 +188,40 @@ impl Cell {
 }
 
 impl Batch {
+    /// Infer compatible formats when omitted and diagnose incompatible explicit selections.
+    pub fn select_formats(&mut self, requested: Option<Vec<Format>>) -> Result<(), String> {
+        let has_map =
+            |f: Format| self.maps.is_empty() || self.maps.iter().any(|m| f.menu_maps().contains(m));
+        let formats = requested.unwrap_or_else(|| {
+            Format::ALL
+                .into_iter()
+                .filter(|&f| self.team_peoples.supports(f) && has_map(f))
+                .collect()
+        });
+        for &f in &formats {
+            if !self.team_peoples.supports(f) {
+                return Err(format!(
+                    "--team-peoples {} is incompatible with {}",
+                    self.team_peoples.name(),
+                    f.name()
+                ));
+            }
+            if !has_map(f) {
+                return Err(format!("no selected map fits {}", f.name()));
+            }
+        }
+        for m in &self.maps {
+            if !formats.iter().any(|f| f.menu_maps().contains(m)) {
+                return Err(format!("no selected format fits {}", m.name));
+            }
+        }
+        self.formats = formats;
+        Ok(())
+    }
+
     fn cells(&self) -> Vec<Cell> {
         let mut formats = self.formats.clone();
+        formats.retain(|&f| self.team_peoples.supports(f));
         formats.sort();
         formats.dedup();
         let modes = if self.mixed {
@@ -137,15 +233,28 @@ impl Batch {
             levels.into_iter().map(|l| vec![l]).collect()
         };
         let mut cells = Vec::new();
+        let fixed = !self.maps.is_empty();
         for format in formats {
-            for &map in if format.seats() == 4 { &FOUR } else { &EIGHT } {
+            let assignments = self.team_peoples.assignments(format, &self.peoples);
+            for map in format.menu_maps() {
+                if fixed && !self.maps.contains(map) {
+                    continue;
+                }
                 for levels in &modes {
-                    cells.push(Cell {
-                        format,
-                        map,
-                        levels: levels.clone(),
-                        peoples: self.peoples.clone(),
-                    });
+                    for peoples in &assignments {
+                        cells.push(Cell {
+                            format,
+                            map_name: if fixed {
+                                map.name.to_owned()
+                            } else {
+                                format!("{:?}", map.kind)
+                            },
+                            map_seed: fixed.then_some(map.seed),
+                            kind: map.kind,
+                            levels: levels.clone(),
+                            peoples: peoples.clone(),
+                        });
+                    }
                 }
             }
         }

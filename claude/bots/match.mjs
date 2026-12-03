@@ -47,6 +47,9 @@ export async function play(options, source, game_seed, selection = DEFAULT_MAP, 
       }
     }
     for (const s of seats) s.end();
+    // Closed first, so the tail holds everything each process wrote.
+    await Promise.all(seats.map(s => s.pipe?.close()));
+    match.stderr_tail = seats.map(s => ({seat:s.seat,...s.stderr.toJSON()}));
     match.failure = failed()?.failure;
     match.fault_seat = failed()?.seat;
     match.result = failed() ? 'fault' : ['won','lost'][game.botWinner()] ?? 'capped';

@@ -15,10 +15,42 @@ readline.createInterface({input:process.stdin}).on('line',line => {
   let state = m.state;
   if (m.type === 'init') state = {...state,seat:m.seat,profile:m.profile.name};
   if (mode === 'concede' && m.type === 'init') orders = [{op:'concede'}];
+  if (mode === 'report-start' && m.type === 'init') state.starts = m.staticMap.starts;
   if (mode === 'report-start' && m.type === 'turn') {
     const {tx,ty} = m.obs.buildings[0];
-    return console.log(JSON.stringify({orders:m.state.seat === 1 ? [{op:'concede'}] : [],state,notes:JSON.stringify([tx,ty])}));
+    const notes = JSON.stringify({home:[tx,ty],starts:state.starts.map(s => [s.seat,s.tx,s.ty])});
+    return console.log(JSON.stringify({orders:m.state.seat === 1 ? [{op:'concede'}] : [],state,notes}));
   }
+  if (mode === 'stderr') {
+    const turn = m.type === 'init' ? 0 : m.tick / 16;
+    for (let i = 0; i < 30; i++) process.stderr.write('turn ' + turn + ' line ' + i + '\r\n');
+    process.stderr.write('x'.repeat(2000) + '\n');
+    process.stderr.write('end of turn ' + turn + '\n');
+  }
+  if (mode === 'friction' && m.type === 'turn') {
+    // argv: the depot's tile, free and in sight at the start. Notes report what the receipts and units say.
+    const [tx,ty] = process.argv.slice(3).map(Number);
+    const hq = m.obs.buildings.find(b => b.kind === 'core');
+    const depot = m.obs.buildings.find(b => b.kind === 'depot');
+    const rally = {op:'rally',bldg:hq.id,x:0,y:hq.y};
+    if (m.tick === 16) {
+      state.builder = m.obs.units.find(u => u.kind === 'harvester').id;
+      state.walker = m.obs.units.find(u => u.kind === 'harvester' && u.id !== state.builder).id;
+      orders = [{op:'place',kind:'depot',tx,ty}, rally];
+    }
+    if (m.tick === 48) orders = [rally, {...rally,x:5}];
+    if (m.tick === 80) orders = [{op:'rally',bldg:hq.id,x:hq.x,y:hq.y}];
+    if (m.tick === 112) orders = [{op:'rally',bldg:hq.id,x:hq.x,y:hq.y}, {op:'attackMove',unit:state.walker,x:hq.x,y:hq.y-96}];
+    if (m.tick > 112 && !state.placed && m.obs.resources[0] >= 100) {
+      state.placed = m.tick;
+      orders = [{op:'place',kind:'depot',tx,ty,builder:state.builder}];
+    }
+    const builder = m.obs.units.find(u => u.id === state.builder);
+    const report = {receipts:m.receipts, rally:hq.rally, depot:depot && depot.done, builder:builder.task.type,
+      starts:m.state.starts, home:[hq.tx,hq.ty]};
+    return console.log(JSON.stringify({orders,state,notes:JSON.stringify(report)}));
+  }
+  if (mode === 'friction' && m.type === 'init') state.starts = m.staticMap.starts;
   if (mode === 'pace' && m.type === 'turn') {
     if (state.profile !== 'easy') throw Error('Expected easy profile');
     orders = [{op:'setRetreat',on:true}];

@@ -11,7 +11,7 @@ npm run lab -- report            # the default batch: a Markdown summary, and ta
 npm run lab -- report --quick    # a small batch (96x96, Medium and Hard, 3 seeds)
 npm run lab -- report --seeds 30 --seed-start 101   # 30 fresh seeds (101 to 130): a confirming batch
 npm run lab -- compare A.json B.json   # seed for seed when both played the same seeds (paired), else unpaired
-npm run lab -- many --levels Easy,Medium --seeds 10 --threads 1   # many-seat baseline on the six named maps
+npm run lab -- many --levels Easy,Medium --seeds 10 --threads 1   # many-seat baseline on generated terrain
 npm run lab -- sheet             # the formula sheet, and target/lab/sheet-<commit>.csv
 npm run lab -- plans             # 2,000 games with random AI plans: which settings win (about 100 min on 4 cores)
 npm run lab -- plans --plant     # the planted control: 1,000 games with a +10% income coin, and a direct check
@@ -87,14 +87,22 @@ sheet's tiny report byte for byte against an ordinary run, and verifies a treatm
 npm run lab -- many --formats ffa8,teams4v4,teams2v2,idle --levels Easy,Medium --seeds 10 --threads 1
 ```
 
-Each game uses a named lobby layout. Eight seats play Gray Warrens, Iron Compass and Sunken Court on 128×128.
-Four seats play Dust Quarter, Gold Crown and Long Steppe on 96×96. Each map gets the full range of game seeds.
+By default each game seed generates terrain for each map kind at the format's size. Use `--maps` to hold the
+menu layout fixed across game seeds. Each selected map gets the full range of game seeds.
+
+| Format size | Fixed menu maps (terrain seed, map kind) |
+| --- | --- |
+| 96×96, four seats | Dust Quarter (1291, Standard), Gold Crown (2940, DeepFields), Long Steppe (1582, OpenPlains) |
+| 128×128, eight seats | Iron Compass (5, Standard), Sunken Court (9, OpenPlains), Gray Warrens (2, Labyrinth) |
 
 | Flag | Behavior |
 | --- | --- |
-| `--formats` | Comma-separated selection. Defaults to all four. `ffa8` gives each seat its own team. `teams4v4` and `teams2v2` group consecutive seats. `idle` plays two matched 4v4 games per seed. |
+| `--formats` | Comma-separated selection. Defaults to all formats compatible with the chosen maps and mode. `ffa8` gives each seat its own team. `teams4v4` and `teams2v2` group consecutive seats. `idle` plays two matched 4v4 games per seed and assignment. |
+| `--maps 'Dust Quarter,Iron Compass'` | Comma-separated menu names or terrain seeds. Each format plays the selected maps of its size. Without this flag it plays generated layouts of the three kinds listed for its size. |
 | `--levels Easy,Medium,Hard` | Default levels. Each selected level gets a cell with every computer at that level. Add `--mixed` to play one cell per map cycling through the supplied levels in seat order. |
-| `--peoples Kingdom,Expedition` | Default seat order. The list repeats round-robin. Names or faction keys work. |
+| `--team-peoples mixed` | Default. Deal `--peoples` round-robin. The list defaults to Kingdom,Expedition and accepts names or faction keys. |
+| `--team-peoples split` | On team formats, give team 0 Kingdom and team 1 Expedition. Replay every seed with the two peoples swapped, keeping the starts, teams and levels fixed. |
+| `--team-peoples ffa-split` | On `ffa8`, alternate Kingdom and Expedition around the ring, starting with Kingdom in seat 0. Replay every seed with the assignment shifted one seat. |
 | `--seeds N`, `--seed-start S` | Number of game seeds per cell (10) and first seed (1). Both members of an idle pair use the same game seed, map, side, teams, peoples and levels. |
 | `--cap MIN`, `--response-seconds N` | Stop after 45 game minutes by default. Allow 30 seconds for reinforcement by default (30 ticks per second). |
 | `--threads N` | Defaults to available parallelism. Use one thread for timing comparisons. |
@@ -103,6 +111,28 @@ Four seats play Dust Quarter, Gold Crown and Long Steppe on 96×96. Each map get
 In an idle pair the focal seat keeps its normal headquarters, workers and starting tasks. One game leaves it
 without a controller, the other gives it its usual AI. Seeds 1–8 take seats 0–7 as the focal seat. Each further
 circuit also turns the teams by one start around the map. The baseline above plays 300 games, including 60 idle/control pairs.
+
+To screen all six fixed maps on Medium, run these two commands from the workspace root. The separate output
+paths keep both reports and their timings. Each format plays 36 games (three maps × six seeds × two assignments).
+
+```sh
+nice -n 15 npm run lab -- many --formats teams2v2,teams4v4 --team-peoples split \
+  --maps 'Dust Quarter,Gold Crown,Long Steppe,Iron Compass,Sunken Court,Gray Warrens' \
+  --levels Medium --seeds 6 --threads 1 --out target/lab/many-teams-split.json
+nice -n 15 npm run lab -- many --formats ffa8 --team-peoples ffa-split \
+  --maps 'Iron Compass,Sunken Court,Gray Warrens' \
+  --levels Medium --seeds 6 --threads 1 --out target/lab/many-ffa-split.json
+```
+
+Budget about 3¼ hours for the 108 games plus build time. Earlier one-thread Medium runs took about
+85 seconds per 2v2, 109 per 4v4 and 134 per FFA game. Match length and machine load affect this estimate.
+
+The split report pools both assignments and the selected levels for each format and terrain layout.
+`kingdom_by_map` in the JSON and the Markdown table give Kingdom wins divided by games with a winner,
+with a descriptive 95% Wilson interval. In FFA each game contributes one winning seat, with a fair Kingdom
+share of 50% (four of eight seats). Draws and timeouts count as undecided. With zero decisions the rate and
+interval are null. The game record points to the cell with its actual seat assignment. A null cell `map_seed`
+means the game's `seed` generated the terrain.
 
 The main JSON records each game's cell, seed, side, completion flag, winning team, final tick and timeout.
 The format totals pool all maps, selected levels and, for `idle`, both members of each pair.

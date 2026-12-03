@@ -52,7 +52,7 @@ fn today() -> String {
 fn die(msg: &str) -> ! {
     eprintln!(
         "lab: {msg}\n\nAppend --prices FILE and/or --map-sheet FILE for a staged native experiment.\n\nUsage: npm run lab -- report [--quick] [--seeds N] [--seed-start S] [--cap MIN] [--sizes 96,128] [--maps OpenPlains,...]\n       [--levels Easy,Medium,...] [--ladder] [--no-mirrors] [--no-cross] [--tide] [--threads N] [--length-band 10-20] [--out FILE]\n       npm run lab -- compare A.json B.json\n       npm run lab -- sheet\n       npm run lab -- plans [--games N] [--maps Standard,Labyrinth] [--seed S] [--plant] [--check N] [--first-max M:SS] [--tide] [--cap MIN] [--threads N] [--out FILE]
-       npm run lab -- many [--formats ffa8,teams4v4,teams2v2,idle] [--levels Easy,Medium,Hard] [--mixed] [--peoples Kingdom,Expedition] [--seeds N] [--seed-start S] [--cap MIN] [--response-seconds N] [--threads N] [--out FILE]
+       npm run lab -- many [--formats ffa8,teams4v4,teams2v2,idle] [--maps 'Iron Compass,Sunken Court'] [--team-peoples mixed|split|ffa-split] [--levels Easy,Medium,Hard] [--mixed] [--peoples Kingdom,Expedition] [--seeds N] [--seed-start S] [--cap MIN] [--response-seconds N] [--threads N] [--out FILE]
        npm run lab -- bets [--seeds N] [--size 96] [--level Hard] [--no-expand] [--cap MIN] [--threads N] [--out FILE]
        npm run lab -- owner [--seeds N] [--size 96] [--levels Easy,Medium,Hard] [--cap MIN] [--threads N] [--out FILE]
        npm run lab -- tiers [--seeds N] [--size 96] [--greedy | --steady] [--cap MIN] [--threads N] [--out FILE]
@@ -208,8 +208,10 @@ fn report(args: &[String]) {
 }
 
 fn many(args: &[String]) {
-    use endfall_lab::many::{self, Format};
+    use endfall_lab::many::{self, Format, MenuMap, TeamPeoples};
     let mut batch = many::Batch::default();
+    let mut formats = None;
+    let mut peoples_given = false;
     let mut threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut out = None;
     let mut it = args.iter();
@@ -229,18 +231,36 @@ fn many(args: &[String]) {
         };
         match a.as_str() {
             "--formats" => {
-                batch.formats = v
+                formats = Some(
+                    v.split(',')
+                        .map(|s| {
+                            Format::ALL
+                                .into_iter()
+                                .find(|f| f.name() == s)
+                                .unwrap_or_else(|| die(&format!("no format '{s}'")))
+                        })
+                        .collect(),
+                )
+            }
+            "--maps" => {
+                batch.maps = v
                     .split(',')
-                    .map(|s| {
-                        Format::ALL
-                            .into_iter()
-                            .find(|f| f.name() == s)
-                            .unwrap_or_else(|| die(&format!("no format '{s}'")))
-                    })
+                    .map(|s| MenuMap::lookup(s).unwrap_or_else(|e| die(&e)))
                     .collect()
+            }
+            "--team-peoples" => {
+                batch.team_peoples = [
+                    TeamPeoples::Mixed,
+                    TeamPeoples::Split,
+                    TeamPeoples::FfaSplit,
+                ]
+                .into_iter()
+                .find(|m| m.name() == v)
+                .unwrap_or_else(|| die("--team-peoples needs mixed, split or ffa-split"))
             }
             "--levels" => batch.levels = v.split(',').map(parse_level).collect(),
             "--peoples" => {
+                peoples_given = true;
                 batch.peoples = v
                     .split(',')
                     .map(|s| {
@@ -262,6 +282,10 @@ fn many(args: &[String]) {
             _ => die(&format!("unknown many flag {a}")),
         }
     }
+    if peoples_given && batch.team_peoples != TeamPeoples::Mixed {
+        die("--peoples sets the round-robin order for --team-peoples mixed");
+    }
+    batch.select_formats(formats).unwrap_or_else(|e| die(&e));
     if batch.seed_start.checked_add(batch.seeds - 1).is_none()
         || batch
             .cap_min

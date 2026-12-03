@@ -284,7 +284,7 @@ fn play(cell: &Cell, seed: u32, idle: bool, cap: u32, window: u32) -> Record {
         .map(|s| FirstWave::opponents(&w, s))
         .unwrap_or_default();
     let mut summary = Summary::new(&w);
-    let mut help = Reinforcements::default();
+    let mut help = Reinforcements::new(focus);
     let mut waves = metrics::WaveTracker::new(w.seats());
     let mut timing = Timing::default();
     while !w.over && w.tick < cap {

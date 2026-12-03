@@ -279,8 +279,8 @@ fn golden_results_pin_stats_and_victory() {
 /// Two against two, every seat an AI, on 96x96 (built as the menus build it, `Game::with_seats`): pins teams, shared
 /// vision and the AIs' play with allies. Its WASM copy is "teams-2v2-ai" in src/engine/golden.js.
 // (re-pinned Nov 18: no Archer slow, its reload 2.2 s, the Drone at 4, the Ballista 24/56 every 2.4 s, the Buggy
-// shoots flyers)
-const EXPECTED_TEAMS_AI: [u32; 3] = [663005197, 3145206933, 4192414402];
+// shoots flyers; Dec 3, play beside allies, ai/team.rs: the team's shared foe, its rendezvous and helping an ally)
+const EXPECTED_TEAMS_AI: [u32; 3] = [663005197, 304885632, 4055173857];
 
 #[test]
 fn golden_hashes_pin_two_against_two_ais() {

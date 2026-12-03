@@ -240,7 +240,63 @@ pub struct Diff {
     /// after them (an opening built on its watch, Hard's Castle watch: with two Barracks spending every coin, its tech
     /// building waited on a bank of 300 and its first Watchtower came at 7:00, not 2:00).
     pub towers_first: bool,
+    /// Its play beside allies (ai/team.rs), in games where it has an ally still in: helping an ally under attack, the
+    /// team's shared foe, its rendezvous and joining an ally's attack.
+    pub team: TeamPlay,
 }
+
+/// The AI's play beside allies (ai/team.rs), read only in games where its seat has an ally still in (`World::has_ally`):
+/// a duel never reads it. Worth is gold (`army_worth`), distances in tiles, times in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TeamPlay {
+    /// An attack on an ally's base that it answers: enemy fighters it sees at the ally's buildings worth `help_min` or
+    /// more, within `help_reach` of its rally point.
+    pub help_min: f64,
+    pub help_reach: f64,
+    /// How many it sends: its idle fighters at home, the nearest first, until they and the ally's own fighters there are
+    /// worth `help_ratio` times the attackers, from at most `help_share` of its army at home by worth (all of it against an
+    /// attack worth more than its whole army at home).
+    pub help_ratio: f64,
+    pub help_share: f64,
+    /// Its helpers come home once the ally's base has been clear for `help_clear`, or after `help_for` at most.
+    pub help_clear: f64,
+    pub help_for: f64,
+    /// Its wave out, not yet at its goal and nearer the ally than the goal, turns to help when the attack is worth at
+    /// least `divert_share` of the wave (0: never).
+    pub divert_share: f64,
+    /// Allies' fighters worth `press_min` or more at a building of an enemy it sees: that enemy is the team's foe, and its
+    /// wave, half its count or more, goes to join them.
+    pub press_min: f64,
+    /// At the team's rendezvous its wave waits for an ally's fighters on their way out for `rv_wait` at most.
+    pub rv_wait: f64,
+}
+
+/// Easy beside allies: it helps with what it has at home, as much as the attackers, and joins as the others do (it does
+/// not gather, `Diff::stage` 0).
+const TEAM_EASY: TeamPlay = TeamPlay {
+    help_min: 125.0,
+    help_reach: 110.0,
+    help_ratio: 1.0,
+    help_share: 0.5,
+    help_clear: 10.0,
+    help_for: 90.0,
+    divert_share: 0.0,
+    press_min: 200.0,
+    rv_wait: 30.0,
+};
+/// Medium and up: a third more than the attackers, two thirds of the army at home at most, and the wave out turns to
+/// help against an attack of half its worth.
+const TEAM: TeamPlay = TeamPlay {
+    help_min: 125.0,
+    help_reach: 110.0,
+    help_ratio: 1.3,
+    help_share: 0.67,
+    help_clear: 10.0,
+    help_for: 90.0,
+    divert_share: 0.5,
+    press_min: 200.0,
+    rv_wait: 45.0,
+};
 
 /// A people's own opening at a level (`Diff::people`), matched by its headquarters' kind: each field set replaces the
 /// level's.
@@ -435,6 +491,7 @@ pub const DIFF: [Diff; 4] = [
         relay_after_gate: false,
         clear_crowds: false,
         towers_first: false,
+        team: TEAM_EASY,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -532,6 +589,7 @@ pub const DIFF: [Diff; 4] = [
         relay_after_gate: false,
         clear_crowds: false,
         towers_first: false,
+        team: TEAM,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -652,6 +710,7 @@ pub const DIFF: [Diff; 4] = [
         relay_after_gate: false,
         clear_crowds: true,
         towers_first: false,
+        team: TEAM,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 18%; until Dec 2 the rounded loads and
     // shorter trips made its 1.3 some 55-75% more, and Hard's 1.1 some 20-25%), and
@@ -748,5 +807,6 @@ pub const DIFF: [Diff; 4] = [
         relay_after_gate: false,
         clear_crowds: false,
         towers_first: false,
+        team: TEAM,
     },
 ];

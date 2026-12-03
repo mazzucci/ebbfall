@@ -195,6 +195,7 @@ fn left_words(why: WaveWhy, units: usize, need: usize) -> String {
             format!("stalled-game push {units}/{need}")
         }
         WaveWhy::Ordered => format!("ordered (attack now) {units}"),
+        WaveWhy::Joined => format!("joined its allies {units}/{need}"),
     }
 }
 
@@ -207,6 +208,7 @@ pub(super) fn end_words(e: WaveEnd) -> &'static str {
         WaveEnd::Quiet => "nothing to fight: came home",
         WaveEnd::CalledHome => "called home by a raid",
         WaveEnd::PulledBack => "pulled back (ordered)",
+        WaveEnd::Helped => "turned to help an ally",
     }
 }
 

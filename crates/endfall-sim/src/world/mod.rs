@@ -875,6 +875,12 @@ impl World {
         for a in self.ai.iter().flatten() {
             a.hands.hash(&mut mix);
         }
+        // Its helpers at an ally's base (ai/team.rs), while it has some out (only with an ally: a duel hashes as before).
+        for a in self.ai.iter().flatten() {
+            if let Some(h) = &a.helping {
+                h.hash(&mut mix);
+            }
+        }
         // The tide, when it is on (a game without it hashes as before): the level, the cycle, the seats' switches.
         if let Some(t) = &self.tide {
             mix(self.water as i32);

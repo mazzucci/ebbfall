@@ -17,7 +17,12 @@ code must keep and the commands; ARCHITECTURE.md maps the code. Keep this file t
   (`seen` is a bit per seat).
 - AI seats: the scripted opponent plays whichever seats `World::ai_seats` marks, one brain per seat (`World::seat()`
   inside its turn). It fights every enemy and plans against `foe()`, the nearest enemy start still in, ties to its
-  partner (seats 0 and 1, 2 and 3, ...). Each AI seat may have its own difficulty (`World::diff_of`,
+  partner (seats 0 and 1, 2 and 3, ...). With an ally still in (Dec 3, ai/team.rs) it plays beside its allies: its foe
+  is the team's (the enemy an ally's fighters press at a building it sees, else the enemy start nearest the team's
+  starts, the same for every ally), its waves gather at the team's rendezvous and go in with an ally on its way, half a
+  wave goes to join an ally pressing the foe, and an attack it sees on an ally's base draws its idle fighters at home (or
+  its wave out, still on its way and nearer) unless its own base is attacked. It reads only what its team sees, a
+  person ally's attack as an AI's. Each AI seat may have its own difficulty (`World::diff_of`,
   `Game.withSeats`' optional `diffs`). `World::tuning` gives the plan (balance lab only: a whole `Diff` per seat,
   `World::set_ai_plans`), else the level's numbers as the seat's drawn style plays them: each AI seat draws its style,
   hidden, from the seeded RNG at its first turn (`World::set_ai_styles` forces one, lab and tests only). What being an

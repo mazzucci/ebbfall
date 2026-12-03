@@ -145,7 +145,11 @@ Only timings taken with `--threads 1` are comparable.
   alerts within 480 pixels over 12 seconds. An answer requires the same armed unit of another living allied seat
   to cross from outside to within 12 tiles of the alert after it fires, up to and including tick 30×N.
   The denominator counts episodes answered or observed through the deadline. Unanswered episodes cut short by
-  game end or cap are reported as censored. Latencies and their pooled median are in ticks.
+  game end or cap are reported as censored. Latencies and their pooled median are in ticks. An episode is
+  **answerable** when, as the alert fires, three or more armed enemies stand within 12 tiles of it and a living ally
+  has none within 12 tiles of its own buildings: the table under the totals gives the answerable episodes answered,
+  with a 95% Wilson interval, and the idle format the answerable episodes on its focal seat, the idle and computer arms
+  apart (`focus_answers` in the JSON).
 - **Convergence.** Each AI wave counts once. Two waves from different allied seats overlap if both have arrived
   at the same `target_seat` while both are still out, including a wave's final observed tick. The lab checks
   the sim summary at wave ends and at the cap. A wave with no arrival by game end or cap counts as never arrived.

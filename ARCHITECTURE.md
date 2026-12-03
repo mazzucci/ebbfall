@@ -419,7 +419,8 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       Motor pool or Portal, each from one Recruiting post, followed up its own way after its first wave,
                       `Opening::then`: the Sellswords' recall, `Diff::recall_at`, a wave that meets more fighters than it
                       has left coming home to return with eight and a Bruiser, their Factory first after the rush, and
-                      every wave rallying home when visibly outmatched; the Portal's Uplink after its first elite, `Diff::relay_after_gate`; Hard's Kingdom's Vanguard, Archer
+                      every wave rallying home when visibly outmatched; the Motor pool's sixteen at 6:30-8:00; the
+                      Portal's Uplink after its first elite, `Diff::relay_after_gate`; Hard's Kingdom's Vanguard, Archer
                       company, Cavalry and siege (a second Castle at 2:30, saved for, its Watchtower first, Cannons and
                       Knights by 10:00, the answer to a Portal) or Castle watch, its towers before its tech,
                       `Diff::towers_first`; drawn with

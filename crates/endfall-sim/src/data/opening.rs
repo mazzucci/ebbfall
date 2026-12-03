@@ -54,10 +54,10 @@ const EXPEDITION: BldgKind = BldgKind::Conflux;
 
 /// Every opening, by people and level. Easy's are gentle (its readability rules are its level's: `Diff::home_only`,
 /// `one_group`, `wave_only`; no first wave before 8:00); Medium's each follow one plan to a first push in a window of
-/// its own (`Diff::first` to `first_by`); Hard's Expedition presses between 3:30 and 6:30 (its Sellswords, its motor
-/// pool) or techs to its Portal and goes between 6:00 and 9:00, each from one Recruiting post (Hard's three starting
-/// posts left its army four Sellswords strong when the Kingdom's first wave came), and follows it up its own way
-/// (`Opening::then`). Hard's Kingdom presses with a
+/// its own (`Diff::first` to `first_by`); Hard's Expedition presses with its Sellswords between 3:30 and 5:00, or techs:
+/// its Factory first and goes with its machines between 6:30 and 8:00 (its motor pool), or to its Portal and goes between
+/// 6:00 and 9:00, each from one Recruiting post (Hard's three starting posts left its army four Sellswords strong when
+/// the Kingdom's first wave came), and follows it up its own way (`Opening::then`). Hard's Kingdom presses with a
 /// Vanguard between 4:00 and 5:30 or an Archer company between 6:00 and 6:30, holds behind its Watchtowers and goes with
 /// a Ballista between 7:00 and 9:00 (its Castle watch), or takes a second Castle at 2:30 and goes with its Cannons
 /// between 8:00 and 10:00 (its cavalry and siege, the answer to a Portal).
@@ -243,10 +243,10 @@ pub static OPENINGS: &[Opening] = &[
         },
     },
     // Hard, the Expedition: one Recruiting post, its Factory first at 2:00 and its Lab after it (`Diff::air_first`:
-    // Drones first, then a Buggy beside each Sellsword), masts at 2:30 and 4:00: twelve out with a Buggy among them
-    // between 5:00 and 6:30; every wave of its rallies home when visibly outmatched. (Dec 3: sixteen between 6:30 and 8:00
-    // won 42% of its Hard games in the forced-opening harness, 37% before, but 39% in the 30-seed confirm, 38% before,
-    // and lifted Hard over Medium on 96 from 89% to 93%: not taken.)
+    // Drones first, then a Buggy beside each Sellsword), masts at 2:30 and 4:00: sixteen out with a Buggy among them
+    // between 6:30 and 8:00; every wave of its rallies home when visibly outmatched. (Twelve between 5:00 and 6:30 until
+    // Dec 3: its army out when the Kingdom's first company came, and into the Castle watch's towers. Against the Cavalry
+    // and siege's quicker Cannons it won 30% of its Hard games so, 39% now, in the 30-seed confirm.)
     Opening {
         name: "Motor pool",
         hq: EXPEDITION,
@@ -259,10 +259,10 @@ pub static OPENINGS: &[Opening] = &[
             air_at: 150.0,
             tech_at: 150.0,
             mix_over: &[(UnitKind::Scythe, 1, 0.0)],
-            first: 300.0,
-            first_by: 390.0,
+            first: 390.0,
+            first_by: 480.0,
             first_needs: Some(UnitKind::Scythe),
-            wave: 12,
+            wave: 16,
             ..d
         },
         until_first: true,
@@ -483,8 +483,8 @@ mod tests {
                 VAEL.ai.mix,
                 &StyleDraws([0.5; 6]),
             );
-            // (the Portal's push is its tech's; the others press)
-            let (lo, hi) = if d.gate_first {
+            // (the Portal's push and the motor pool's are their tech's, its gate or its Factory first; the Sellswords press)
+            let (lo, hi) = if d.gate_first || d.air_first {
                 (360.0, 600.0)
             } else {
                 (210.0, 390.0)

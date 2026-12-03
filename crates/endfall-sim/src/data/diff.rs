@@ -545,7 +545,7 @@ pub const DIFF: [Diff; 4] = [
         // anyone's, so x1.10 now gathers 10% more where it gathered some 20-25% more before. 1.18, the smallest that keeps
         // Hard over Medium in its band, by the lab: 12-seed screens of Hard over Medium on 96 and 128, 74% and 77% at
         // 1.10, 82% and 73% at 1.15, 86% and 71% at 1.16, 88% and 73% at 1.17, 91% and 74% at 1.18, 92% and 77% at 1.19,
-        // 91% and 78% at 1.20; the 30-seed confirm in the PR)
+        // 91% and 78% at 1.20; at 1.18 the 30-seed confirm, seeds 101 to 130, 89% and 79%)
         income: 1.18,
         wave: 8,
         wave_grow: 3,

@@ -424,7 +424,8 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       answer to a Portal) or Castle watch, its towers before its tech, `Diff::towers_first`; drawn with
                       equal
                       weights by the seat's opening draw, `World::set_ai_openings` forces one by its name among its level's
-                      rows, the lab's and the tests' only; never shown),
+                      rows, the lab's and the tests' only; never shown; a seat's plan, play against Claude, applies over
+                      the opening and over the level's play after its first wave alike),
                       profile.rs (the AI's hands per level, `Diff::profile`: the bot league host's numbers,
                       claude/bots/profile.mjs, 40/80/120/150 orders a rolling minute, 1/1/2/3 a second, 75/45/24/15 ticks
                       to react, 1/1/2/3 attention areas of 24x16 tiles over 3 s, and the seeded lapses; `seat_draw`, a

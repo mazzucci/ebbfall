@@ -96,6 +96,8 @@ test('a fallen Balloon tears into scraps of canvas up where it flew; fighters tu
   assert.ok(A.drop * A.life[1] < 80, 'slowly: about down to the ground over its life (a Balloon flies some 60 px up), not a stone\'s drop');
   assert.ok(A.n >= 3 && A.n <= 8, 'a few scraps: cheap to draw');
   assert.ok(A.life[0] <= A.life[1] && A.scale[0] <= A.scale[1] && A.sway > 0 && A.swayHz > 0, 'each its own, swaying as it falls');
+  assert.ok(A.scale[1] / A.scale[0] >= 1.5, 'sizes that differ');
+  assert.ok(A.drapes >= 1 && A.drapes <= 3 && A.drapeAnim === 'drape' && A.drapeDrop < 1 && A.drapeLife[0] >= A.life[0], 'a bigger, softer drape or two among them, slower');
 });
 
 test('dust is the pale round trail tinted earth, never the gray puff (its dark tone tinted reads as a stone)', () => {

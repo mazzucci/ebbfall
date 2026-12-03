@@ -4284,11 +4284,13 @@ test('a Balloon shot down tears into scraps of canvas up where it flew, flutteri
       return new Promise(r => requestAnimationFrame(() => r(endfall.effects().filter(e => Math.abs(e.x - x) < 40 && Math.abs(e.y - y) < 120))));
     }, [ob, at[0], at[1]]);
     assert.ok(fx, 'the Balloon falls');
-    const A = AIR_SCRAPS, up = at[1] - at[2] * A.lift, scraps = fx.filter(e => e.anim === A.anim);
+    const A = AIR_SCRAPS, up = at[1] - at[2] * A.lift, scraps = fx.filter(e => e.anim === A.anim), drapes = fx.filter(e => e.anim === A.drapeAnim);
     assert.equal(scraps.length, A.n, `its scraps (${JSON.stringify(fx)})`);
-    for (const e of scraps) {
+    assert.equal(drapes.length, A.drapes, `its drapes (${JSON.stringify(fx)})`);
+    for (const e of [...scraps, ...drapes]) {
+      const [lo, hi] = e.anim === A.anim ? A.scale : A.drapeScale;
       assert.ok(Math.hypot(e.x - at[0], e.y - up) <= A.spread + 1, `torn off at its altitude (${JSON.stringify(e)})`);
-      assert.ok(e.scale >= A.scale[0] && e.scale <= A.scale[1], `its size (${e.scale})`);
+      assert.ok(e.scale >= lo && e.scale <= hi, `its size (${e.scale})`);
       assert.ok(e.sy < at[1] - 10, `drawn up in the air yet (${JSON.stringify(e)})`);
     }
     assert.ok(!fx.some(e => e.anim === 'puff' || e.anim === 'trail'), 'no round puff, no dust off the ground');

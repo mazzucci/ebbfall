@@ -54,8 +54,8 @@ test('the effects, the shots and the light are painted in code: every frame laid
   assert.ok(lay.w * FX_K <= 512 && lay.h * FX_K <= 1024, `a small texture (${lay.w * FX_K} x ${lay.h * FX_K})`);
   // each frame the size and anchor its older one had (the look's scales, tints and offsets were tuned on those), but the
   // two streaks of light, a row taller for the dark edge under them, their line still on the anchor; the frames newer
-  // than the older atlas (a Balloon's scraps of canvas) had none
-  const NEWER = /^scrap_\d+$/;
+  // than the older atlas (a Balloon's scraps and drapes of canvas) had none
+  const NEWER = /^(scrap|drape)_\d+$/;
   for (const f of FX) {
     if (NEWER.test(f.name)) { assert.ok(!reference.fx[f.name], `${f.name}: newer than the older atlas`); continue; }
     const original = reference.fx[f.name.replace(/^boom_small_[bc]_/, 'boom_small_')];

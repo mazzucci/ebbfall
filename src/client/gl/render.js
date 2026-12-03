@@ -797,13 +797,14 @@ export function boom(x, y, r, race, unit = null) {
   const scorch = new Sprite(tex('light')); scorch.anchor.set(0.5); scorch.tint = 0x000000; scorch.alpha = 0.45; scorch.scale.set(r / 24); scorch.position.set(x, y + 2); L.decals.addChild(scorch);
   decals.push({ s: scorch, t: 0, life: 25 });
 }
-/** A Balloon's envelope torn apart at (x, y) (look.js AIR_SCRAPS): its scraps thrown out round it, each from its own
- *  point of its ripple, then fluttering down. */
+/** A Balloon's envelope torn apart at (x, y) (look.js AIR_SCRAPS): its scraps and its drapes (the drapes first, near
+ *  the middle) thrown out round it, each from its own point of its ripple, then fluttering down. */
 function canvasScraps(x, y) {
-  const A = AIR_SCRAPS, between = ([a, b]) => a + Math.random() * (b - a);
-  for (let i = 0; i < A.n; i++) {
-    const a = (i + Math.random() * 0.7) / A.n * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), d = A.spread * (0.35 + Math.random() * 0.65);
-    addEffect(A.anim, x + c * d, y + s * d * 0.6, { vx: c * A.burst, vy: s * A.burst * 0.5, drop: A.drop * (A.dropMin + Math.random() * (1 - A.dropMin)), sway: A.sway, swayHz: A.swayHz, loop: true, phase: Math.random(), life: between(A.life), scale: between(A.scale), rot: (Math.random() - 0.5) * 1.6, fade: A.fade });
+  const A = AIR_SCRAPS, between = ([a, b]) => a + Math.random() * (b - a), all = A.n + A.drapes;
+  for (let i = 0; i < all; i++) {
+    const drape = i < A.drapes, a = (i + Math.random() * 0.7) / all * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), d = A.spread * (drape ? 0.3 : 0.35 + Math.random() * 0.65);
+    const drop = A.drop * (A.dropMin + Math.random() * (1 - A.dropMin)) * (drape ? A.drapeDrop : 1);
+    addEffect(drape ? A.drapeAnim : A.anim, x + c * d, y + s * d * 0.6, { vx: c * A.burst, vy: s * A.burst * 0.5, drop, sway: A.sway * (drape ? A.drapeSway : 1), swayHz: drape ? A.drapeHz : A.swayHz, loop: true, phase: Math.random(), life: between(drape ? A.drapeLife : A.life), scale: between(drape ? A.drapeScale : A.scale), rot: (Math.random() - 0.5) * (drape ? 0.8 : 1.6), fade: A.fade });
   }
 }
 /** A building fell at (x, y) (radius r, its people `race`): it collapses (look.js bldgDeath), its sprite a ghost a moment
@@ -845,10 +846,12 @@ export function castFx(x, y, ability) {
  *  weapons) landing on its patient. */
 export function healFx(x, y, tx, ty, mend = false) { addEffect('heal', tx, ty - 6, { life: 0.4, light: mend ? 0x7ce8d4 : 0x6dff9a, lightScale: 0.35, tint: mend ? 0xc0fff2 : 0xffffff }); void x; void y; }
 /** A Cannon fires from ground point (x, y) aiming along `face` (radians): a puff of smoke at its barrel's mouth
- *  (look.js MUZZLE_SMOKE: where it is and how big), blown forward along the aim and a little up, and a small flash. */
+ *  (look.js MUZZLE_SMOKE: where it is, how big, and clear of the bore when it faces us), blown forward along the aim and
+ *  a little up, and a small flash. */
 export function muzzleFx(x, y, face, smoke) {
   const m = muzzlePoint(x, y, face, smoke), c = Math.cos(face), s = Math.sin(face) * (smoke.depth ?? 1), k = smoke.lead || 0;
-  addEffect('puff', m.x + c * k, m.y + s * k, { vx: c * 30, vy: s * 30 - 12, life: smoke.life || 0.9, scale: smoke.scale, fade: 1 });
+  const at = Math.max(0, Math.sin(face)), size = smoke.scale * clamp((smoke.minPx || 0) / cam.zoom, 1, smoke.maxK || 1); // (`at`: how much it faces us)
+  addEffect('puff', m.x + c * k, m.y + s * k + (smoke.toward || 0) * at, { vx: c * 30, vy: s * 30 - 12, life: smoke.life || 0.9, scale: size, fade: 1 - (1 - (smoke.towardFade ?? 1)) * at });
   addEffect('flash', m.x, m.y, { life: 0.12, light: 0xffc070, lightScale: 0.5, scale: 0.6 });
 }
 /** A rifle's flash at its mouth, a pale cone turned along the aim (look.js MUZZLE_FLASH: `fwd` px ahead of the ground point (x, y) along `face`,

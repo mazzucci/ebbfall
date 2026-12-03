@@ -104,6 +104,8 @@ test('the Cannon\'s smoke and its round flash leave its barrel\'s mouth, turned 
     const m = muzzlePoint(0, 0, k * Math.PI / 8, C);
     assert.ok(Math.hypot(m.x - x, m.y - y) <= 4.5, `facing ${k}: (${m.x.toFixed(1)}, ${m.y.toFixed(1)}) by the mouth (${x}, ${y})`);
   });
+  assert.ok(C.toward > 0 && C.towardFade > 0 && C.towardFade < 1, 'facing us, the puff starts below the bore and thinner: the bore stays clear');
+  assert.ok(C.minPx > 0 && C.maxK >= 1, 'fuller on a phone\'s closer-out zoom, within limits');
   // (the older spot, 14 px out and 10 up, sat on the carriage: facing away it was 26 px under the mouth)
   assert.ok(Math.abs(muzzlePoint(0, 0, -Math.PI / 2, C).y - -36) <= 4.5);
 });

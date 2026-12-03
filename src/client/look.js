@@ -97,11 +97,15 @@ export const chimneyActive = (b) => !!(b.done && (b.queue.length || b.research))
 
 /** Muzzle smoke: the unit kinds that leave a puff at their gun's mouth when they fire (a `fire` event at the shooter):
  *  how big (`scale`), how long it lives (`life`, s; solid at first, thinning out) and where the mouth is (muzzlePoint's
- *  `fwd`, `up` and `depth`), the puff `lead` px out ahead of it, blown out of it. The Cannon fires set up: on its 16
+ *  `fwd`, `up` and `depth`), the puff `lead` px out ahead of it, blown out of it. Facing the viewer the mouth's dark
+ *  bore shows, so the puff starts `toward` px further down the screen and at `towardFade` of its opacity (all of both
+ *  facing straight at us, less as it turns away), leaving the bore clear: smoke leaving it, not a cap on it. Drawn at
+ *  least `minPx` screen px a world px of its scale (`scale` x max(1, minPx / zoom), at most `maxK` times): fuller on
+ *  a phone's closer-out zoom. The Cannon fires set up: on its 16
  *  shot poses the barrel's mouth sits on an ellipse round a point 25 px over its ground point, 20 px out to either side
  *  and 11 toward or away from the viewer (the barrel raised, so its mouth is higher facing away than facing us). Its
  *  round flash goes there too (`mouthOf`). */
-export const MUZZLE_SMOKE = { siegeTank: { scale: 1.8, life: 1.1, lead: 3, fwd: 20, up: 25, depth: 0.55 } };
+export const MUZZLE_SMOKE = { siegeTank: { scale: 1.8, life: 1.1, lead: 3, toward: 11, towardFade: 0.7, minPx: 1.4, maxK: 1.3, fwd: 20, up: 25, depth: 0.55 } };
 /** Every fire (`boom_small`: a machine's death, a shell's, a rocket's and a siege blast's, the Data center's fall) is
  *  drawn this much larger than its look's own scale: the painted burst (gl/fx.js), soft-edged, read smaller than the
  *  older frame with its solid dark rim at the same size. */
@@ -130,13 +134,16 @@ export const AIR_HIT_LIFT = 0.6;
 /** The lift of a shot landing on a flyer of kind `air` (HIT_LIFT). */
 export const hitLift = (air) => HIT_LIFT[air] ?? AIR_HIT_LIFT;
 /** A fallen flyer that is no machine (the Balloon): no fireball and no dust off the ground, but its envelope torn into
- *  scraps of canvas where it flew, `lift` of its drawn height (render.js unitTop) above its ground point (a round puff
- *  there, pale or gray, read as a stone). `n` scraps (gl/fx.js `scrap`: strips of pale canvas with a tan seam, rippling
- *  as they flutter, each from its own point of the ripple) scattered up to `spread` px round that point, thrown out at
- *  `burst` px/s (slowing fast, half as much up and down the screen), then sinking at a steady `drop` px/s (each
- *  between `dropMin` and 1 of it) and swaying `sway` px/s from side to side, `swayHz` times a second: cloth in the
- *  air, slower than anything that falls. Each lives between `life` s (and fades over it), at a size between `scale`. */
-export const AIR_SCRAPS = { anim: 'scrap', lift: 0.7, n: 5, spread: 16, burst: 46, drop: 26, dropMin: 0.7, sway: 30, swayHz: 0.8, life: [1.6, 2.2], scale: [1.3, 1.7], fade: 1 };
+ *  canvas where it flew, `lift` of its drawn height (render.js unitTop) above its ground point (a round puff there,
+ *  pale or gray, read as a stone). `n` scraps (gl/fx.js `scrap`: strips of the envelope's cream canvas with a tan seam,
+ *  rippling as they flutter, each from its own point of the ripple) of sizes between `scale`, and `drapes` bigger, softer
+ *  sheets of it (gl/fx.js `drape`: two seams, a sagging hem rippling slower) at `drapeScale`, scattered up to `spread`
+ *  px round that point and thrown out at `burst` px/s (slowing fast, half as much up and down the screen), then sinking
+ *  at a steady `drop` px/s (each between `dropMin` and 1 of it; a drape `drapeDrop` of that, slower) and swaying `sway`
+ *  px/s from side to side, `swayHz` times a second (a drape `drapeSway` as wide, at `drapeHz`): cloth in the air,
+ *  slower than anything that falls. Each lives between `life` s (a drape `drapeLife`) and fades over it. */
+export const AIR_SCRAPS = { anim: 'scrap', lift: 0.7, n: 7, spread: 18, burst: 46, drop: 26, dropMin: 0.7, sway: 30, swayHz: 0.8, life: [1.6, 2.2], scale: [1.0, 1.9], fade: 1,
+  drapes: 2, drapeAnim: 'drape', drapeScale: [1.1, 1.35], drapeDrop: 0.7, drapeSway: 1.3, drapeHz: 0.5, drapeLife: [2.0, 2.5] };
 /** How a unit of kind `unit` falls (`air`: it flies): 'machine' (it explodes), 'air' (AIR_SCRAPS) or 'dust' (a
  *  fighter's puff of earth); a building (`unit` null): 'collapse' (BLDG_DEATH). */
 export const deathOf = (unit, air) => (!unit ? 'collapse' : MACHINES.has(unit) ? 'machine' : air ? 'air' : 'dust');

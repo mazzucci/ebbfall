@@ -7,7 +7,7 @@ use super::common::*;
 /// The Hard Expedition openings: the window its first wave leaves in (s), and the units its wave must hold.
 const OPENINGS: [(&str, (f64, f64)); 3] = [
     ("Four sellswords", (210.0, 300.0)),
-    ("Motor pool", (300.0, 390.0)),
+    ("Motor pool", (390.0, 480.0)),
     ("Portal", (360.0, 540.0)),
 ];
 

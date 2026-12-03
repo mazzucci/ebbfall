@@ -54,12 +54,13 @@ const EXPEDITION: BldgKind = BldgKind::Conflux;
 
 /// Every opening, by people and level. Easy's are gentle (its readability rules are its level's: `Diff::home_only`,
 /// `one_group`, `wave_only`; no first wave before 8:00); Medium's each follow one plan to a first push in a window of
-/// its own (`Diff::first` to `first_by`); Hard's Expedition presses between 3:30 and 6:30 (its Sellswords, its motor
-/// pool) or techs to its Portal and goes between 6:00 and 9:00, each from one Recruiting post (Hard's three starting
-/// posts left its army four Sellswords strong when the Kingdom's first wave came), and follows it up its own way
-/// (`Opening::then`). Hard's Kingdom presses with a Vanguard between 4:00 and 5:30 or an Archer company between 6:00 and
-/// 6:30, holds behind its Watchtowers and goes with a Ballista between 7:00 and 9:00 (its Castle watch), or takes a second
-/// Castle at 3:00 and goes with its Cannons between 8:00 and 12:00 (its cavalry and siege, the answer to a Portal).
+/// its own (`Diff::first` to `first_by`); Hard's Expedition presses with its Sellswords between 3:30 and 5:00, or techs:
+/// its Factory first and goes with its machines between 6:30 and 8:00 (its motor pool), or to its Portal and goes between
+/// 6:00 and 9:00, each from one Recruiting post (Hard's three starting posts left its army four Sellswords strong when
+/// the Kingdom's first wave came), and follows it up its own way (`Opening::then`). Hard's Kingdom presses with a
+/// Vanguard between 4:00 and 5:30 or an Archer company between 6:00 and 6:30, holds behind its Watchtowers and goes with
+/// a Ballista between 7:00 and 9:00 (its Castle watch), or takes a second Castle at 2:30 and goes with its Cannons
+/// between 8:00 and 10:00 (its cavalry and siege, the answer to a Portal).
 pub static OPENINGS: &[Opening] = &[
     // Easy, the Kingdom: a small mixed company of Guards and Archers at 8:00 (the level's own), a worker more and one
     // or two of its top tier late (its style, Boom, its first wave a minute sooner than that style's own).
@@ -207,7 +208,10 @@ pub static OPENINGS: &[Opening] = &[
     // Hard, the Expedition: four Sellswords hired at once from its one Recruiting post, out between 3:30 and 5:00, its Lab
     // and its masts after them. After that wave, a wave that meets five fighters or more, more than it has left, comes
     // home and returns with eight and a Bruiser (`Diff::recall_at`; its top tier from 5:00 for it), every wave of its
-    // rallies home when visibly outmatched (`Diff::retreat_any`), and two masts stand at home by 4:00.
+    // rallies home when visibly outmatched (`Diff::retreat_any`), two masts stand at home by 4:00, and it recovers into
+    // machines: its Factory at 4:00 before its Lab (`Diff::air_first`), Drones, then a Buggy per two Sellswords (Dec 3:
+    // its melee line alone could not touch a motor pool's Drones; it won 33% of its Hard games, 45% with the Factory in
+    // the forced-opening harness).
     Opening {
         name: "Four sellswords",
         hq: EXPEDITION,
@@ -230,15 +234,18 @@ pub static OPENINGS: &[Opening] = &[
             retreat_any: true,
             tier_at: [300.0, NEVER],
             towers: &[150.0, 240.0, 480.0],
-            gate_first: true,
+            air_first: true,
+            air_at: 240.0,
             tech_at: 240.0,
-            mix_over: &[(UnitKind::Umbra, 3, 0.0), (UnitKind::Monolith, 3, 0.0)],
+            mix_over: &[(UnitKind::Scythe, 2, 0.0)],
             ..d
         },
     },
     // Hard, the Expedition: one Recruiting post, its Factory first at 2:00 and its Lab after it (`Diff::air_first`:
-    // Drones first, then a Buggy beside each Sellsword), masts at 2:30 and 4:00: twelve out with a Buggy among them
-    // between 5:00 and 6:30; every wave of its rallies home when visibly outmatched.
+    // Drones first, then a Buggy beside each Sellsword), masts at 2:30 and 4:00: sixteen out with a Buggy among them
+    // between 6:30 and 8:00; every wave of its rallies home when visibly outmatched. (Twelve between 5:00 and 6:30 until
+    // Dec 3: its army out when the Kingdom's first company came, and into the Castle watch's towers, it won 37% of its
+    // Hard games; 42% at sixteen in the forced-opening harness, more of its army home through the Kingdom's push.)
     Opening {
         name: "Motor pool",
         hq: EXPEDITION,
@@ -342,12 +349,15 @@ pub static OPENINGS: &[Opening] = &[
             ..d
         },
     },
-    // Hard, the Kingdom: its second Castle from 3:00, two Barracks, a Watchtower at 2:30 and 5:00, fourteen Villagers a
+    // Hard, the Kingdom: its second Castle from 2:30, saved for before its other buildings (`Diff::natural_first`), two
+    // Barracks, a Watchtower at 2:00 before its tech (`Diff::towers_first`) and another at 8:00, fourteen Villagers a
     // base and three more, its Blacksmith at 4:00, its Stables and Workshop after it, a Cannon and a Knight per four of
     // its line (its top tier from 7:00), its army before its buildings while it has less than the foe's it last saw
-    // (`Diff::cover_mine`'s rule): sixteen out with a Cannon among them between 8:00 and 12:00, and every wave of its
-    // rallying home when visibly outmatched. The answer to a Portal: its Cannons outrange the masts and its Knights dive
-    // the Rovers (`AiScript::dive`).
+    // (`Diff::cover_mine`'s rule): fourteen out with a Cannon among them between 8:00 and 10:00, and every wave of its
+    // rallying home when visibly outmatched. (Its Castle from 3:00, its Watchtowers after its other buildings and its
+    // push by 12:00 until Dec 3: its Castle stood at 5:30, its first Cannon came at 10:30, its push went at 12:00 with 36,
+    // and it won 36% of its Hard games; 54% now in the forced-opening harness, its Watchtower up before a Vanguard.) The
+    // answer to a Portal: its Cannons outrange the masts and its Knights dive the Rovers (`AiScript::dive`).
     Opening {
         name: "Cavalry and siege",
         hq: KINGDOM,
@@ -361,7 +371,8 @@ pub static OPENINGS: &[Opening] = &[
             tech_at: 240.0,
             air_at: 360.0,
             tier_at: [420.0, NEVER],
-            towers: &[150.0, 480.0],
+            towers: &[120.0, 480.0],
+            towers_first: true,
             mix_over: &[(UnitKind::SiegeTank, 4, 0.0), (UnitKind::Knight, 4, 0.0)],
             first: 480.0,
             first_by: 600.0,
@@ -471,8 +482,8 @@ mod tests {
                 VAEL.ai.mix,
                 &StyleDraws([0.5; 6]),
             );
-            // (the Portal's push is its tech's; the others press)
-            let (lo, hi) = if d.gate_first {
+            // (the Portal's push and the motor pool's are their tech's, its gate or its Factory first; the Sellswords press)
+            let (lo, hi) = if d.gate_first || d.air_first {
                 (360.0, 600.0)
             } else {
                 (210.0, 390.0)

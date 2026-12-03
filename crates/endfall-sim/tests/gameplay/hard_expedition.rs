@@ -7,7 +7,7 @@ use super::common::*;
 /// The Hard Expedition openings: the window its first wave leaves in (s), and the units its wave must hold.
 const OPENINGS: [(&str, (f64, f64)); 3] = [
     ("Four sellswords", (210.0, 300.0)),
-    ("Motor pool", (300.0, 390.0)),
+    ("Motor pool", (390.0, 480.0)),
     ("Portal", (360.0, 540.0)),
 ];
 
@@ -117,6 +117,7 @@ fn four_sellswords_meeting_more_fighters_come_home_and_return_with_eight_and_a_b
             break;
         }
     }
+    let recalled_at = w.time;
     assert!(recalled, "six fighters, more than its four: home");
     // (they go home once its hands carry the order out: a move, not a fight)
     let mut home = 0;
@@ -134,11 +135,14 @@ fn four_sellswords_meeting_more_fighters_come_home_and_return_with_eight_and_a_b
     for g in guards {
         w.damage(g, 1e9, None);
     }
-    // Its next wave: eight at least, a Bruiser among them.
+    // Its next wave: eight at least, a Bruiser among them, or it waited its `all_in_after` for one (its Factory first
+    // since Dec 3, its Lab and its Bruiser after it: against this foe, who loses nothing, its line's growth calls for more
+    // Recruiting posts first).
     let (t, kinds) = first_wave(&mut w, 900.0).expect("a next wave");
     let bruisers = kinds.iter().filter(|&&k| k == UnitKind::Bruiser).count();
+    let waited = t >= recalled_at + w.tuning(ENEMY).all_in_after - 1.0;
     assert!(
-        kinds.len() >= 8 && bruisers >= 1,
+        kinds.len() >= 8 && (bruisers >= 1 || waited),
         "its return at {t:.0}: {kinds:?}"
     );
 }

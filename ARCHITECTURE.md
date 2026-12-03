@@ -521,8 +521,9 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       draws its idle fighters at home, nearest first, until with the ally's own there they are worth a
                       third more than the attackers (from two thirds of its army at home, all of it against an attack
                       bigger than that), or its wave out not yet at its goal and nearer the attack (`tend_help`,
-                      `divert_wave`; never while its own base is attacked; home after the ally's base is clear 10 s,
-                      90 s at most; its helpers hashed); every ally plays against the team's foe (`team_foe_of`: the
+                      `divert_wave`; never while an armed enemy is at its own buildings; more from home every 10 s while
+                      the attack still outweighs them; home after the ally's base is clear 10 s, 90 s at most; its
+                      helpers hashed); every ally plays against the team's foe (`team_foe_of`: the
                       enemy an ally's fighters press at a building it sees, else the one nearest the team's starts,
                       ties by seat from the team's lowest: the same for every ally, a person's attack drawing it as an
                       AI's does), gathers at the team's rendezvous short of the foe's start (`rendezvous`), goes in once

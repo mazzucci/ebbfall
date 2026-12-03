@@ -18,6 +18,9 @@ const OUT: f64 = 20.0 * TILE;
 const OUT_COUNT: usize = 3;
 /// Idle helpers farther than this (px) from the attack walk on to it.
 const HELP_THERE: f64 = 4.0 * TILE;
+/// While it helps, more of its fighters at home join its helpers at most this often (s), while the attack still
+/// outweighs them.
+const HELP_AGAIN: f64 = 10.0;
 
 /// An attack on an ally's base that the seat sees: the ally, where (the attacker nearest its buildings) and the attackers'
 /// worth.
@@ -39,6 +42,8 @@ pub(crate) struct Help {
     pub y: f64,
     pub since: f64,
     pub clear_since: Option<f64>,
+    /// When it last sent fighters to it.
+    pub sent_at: f64,
 }
 
 impl Help {
@@ -53,6 +58,7 @@ impl Help {
         mix(jsmath::to_i32(self.y));
         mix(jsmath::to_i32(self.since * 30.0));
         mix(self.clear_since.map_or(-1, |c| jsmath::to_i32(c * 30.0)));
+        mix(jsmath::to_i32(self.sent_at * 30.0));
     }
 }
 
@@ -207,7 +213,8 @@ impl World {
     }
 
     /// Helping an ally (`TeamPlay`): its helpers out stay on it until the ally's base has been clear for `help_clear`,
-    /// `help_for` has passed, they are gone or its own base is attacked (`home_threat`), then walk home; with none out
+    /// `help_for` has passed, they are gone or its own base is attacked (`home_threat`), then walk home (while the attack
+    /// still outweighs them, more from home join them every `HELP_AGAIN` at most); with none out
     /// and its own base quiet, an attack on an ally (`call`) worth `help_min` or more, within `help_reach` of its rally,
     /// draws its idle fighters at home (its reserve kept home), the nearest first, until they and the ally's fighters
     /// there are worth `help_ratio` times the attackers, from at most `help_share` of its army at home by worth (all of
@@ -250,6 +257,29 @@ impl World {
                 return army;
             }
             let (x, y) = same.map_or((h.x, h.y), |c| (c.x, c.y));
+            // (the attack still outweighs its helpers and the ally's own there: more from home, now and then)
+            let mut units = units;
+            let mut sent_at = h.sent_at;
+            if let Some(c) = same
+                && t - h.sent_at >= HELP_AGAIN
+            {
+                let coming: f64 = units.iter().map(|&a| army_worth(self.u(a).kind)).sum();
+                let need = tm.help_ratio * c.worth
+                    - self.allied_worth_near(self.seat(), c.x, c.y)
+                    - coming;
+                if need > 0.0 {
+                    let rest: Vec<Id> = army
+                        .iter()
+                        .copied()
+                        .filter(|a| !units.contains(a))
+                        .collect();
+                    let more = self.send_helpers(&rest, c, need);
+                    if !more.is_empty() {
+                        sent_at = t;
+                        units.extend(more);
+                    }
+                }
+            }
             let idle: Vec<(Id, f64, f64)> = units
                 .iter()
                 .copied()
@@ -267,6 +297,7 @@ impl World {
                 x,
                 y,
                 clear_since,
+                sent_at,
                 ..h
             });
             return army.into_iter().filter(|a| !units.contains(a)).collect();
@@ -289,6 +320,19 @@ impl World {
             self.start_help(c, sent.clone(), t);
             return army.into_iter().filter(|a| !sent.contains(a)).collect();
         }
+        let sent = self.send_helpers(&army, c, need);
+        if sent.is_empty() {
+            return army;
+        }
+        self.start_help(c, sent.clone(), t);
+        army.into_iter().filter(|a| !sent.contains(a)).collect()
+    }
+
+    /// Its idle fighters at home among `army` (not out with its wave, nor its reserve) sent at attack `c`, the nearest
+    /// first, until worth `need`, from at most `help_share` of its army at home by worth (all of it when `need` is more
+    /// than that whole army): one attack-move, a click. Returns those sent.
+    fn send_helpers(&mut self, army: &[Id], c: Call, need: f64) -> Vec<Id> {
+        let tm = self.level().team;
         let ai = self.ai();
         let out = ai
             .attackers
@@ -334,14 +378,12 @@ impl World {
             worth += w;
             sent.push(a);
         }
-        if sent.is_empty() {
-            return army;
+        if !sent.is_empty() {
+            let order = sent.iter().map(|&a| (a, c.x, c.y)).collect();
+            self.ai_order(Why::Fight, Order::AttackMove(order, false));
+            self.ai_pace(&sent);
         }
-        let order = sent.iter().map(|&a| (a, c.x, c.y)).collect();
-        self.ai_order(Why::Fight, Order::AttackMove(order, false));
-        self.ai_pace(&sent);
-        self.start_help(c, sent.clone(), t);
-        army.into_iter().filter(|a| !sent.contains(a)).collect()
+        sent
     }
 
     fn start_help(&mut self, c: Call, units: Vec<Id>, t: f64) {
@@ -352,6 +394,7 @@ impl World {
             y: c.y,
             since: t,
             clear_since: None,
+            sent_at: t,
         });
     }
 

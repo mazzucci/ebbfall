@@ -397,6 +397,7 @@ impl World {
         brain.intruder = intruder;
         brain.raid = raid;
         // (an attack on an ally's base, with an ally still in: team.rs)
+        brain.threatened = threat;
         brain.call = if self.has_ally(e) {
             self.ally_call()
         } else {
@@ -457,7 +458,7 @@ impl World {
         let army = self.tend_guards(army);
         // Its helpers at an ally's base stay out of them too (team.rs; only with an ally still in).
         let army = if self.has_ally(self.seat()) || self.ai().helping.is_some() {
-            self.tend_help(army, brain.call, intruder.is_some() || raid > 0, rally, t)
+            self.tend_help(army, brain.call, brain.threatened, rally, t)
         } else {
             army
         };

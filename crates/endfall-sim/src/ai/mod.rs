@@ -670,8 +670,10 @@ pub(crate) struct Brain {
     enemy_air: usize,
     /// Its answer to enemy flyers so far (`AiScript::answer_weight`: Archers, Ballistas worth two).
     anti_air: usize,
-    /// An attack on an ally's base it sees, with an ally still in (team.rs, `ally_call`).
+    /// An attack on an ally's base it sees, with an ally still in (team.rs, `ally_call`), and whether an armed enemy
+    /// is at its own buildings (its own base first: team.rs, `tend_help`).
     call: Option<team::Call>,
+    threatened: bool,
     saving: bool,
 }
 

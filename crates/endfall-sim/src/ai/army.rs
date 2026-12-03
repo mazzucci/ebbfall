@@ -1140,6 +1140,24 @@ impl World {
             .sum()
     }
 
+    /// What seat `e` holds by price: its bank, its units (workers too) and its buildings but its headquarters (its
+    /// first was given), as a guess at what an even foe has to spend (`Diff::foe_share`).
+    pub(crate) fn own_holdings(&self, e: u8) -> f64 {
+        let units: i32 = self
+            .units
+            .iter()
+            .filter(|u| u.team == e)
+            .map(|u| u.kind.def().cost[0])
+            .sum();
+        let bldgs: i32 = self
+            .bldgs
+            .iter()
+            .filter(|b| b.team == e && !b.kind.def().hq)
+            .map(|b| b.kind.def().cost[0])
+            .sum();
+        (self.res[e as usize][0] + units + bldgs) as f64
+    }
+
     /// Whether `army` (short of the wave's count `need`) crushes the enemy army it expects: at least half the count,
     /// a sighting at all, and `CRUSH` times its worth, a stale one counted as in `strong_enough` (Medium sat on
     /// fourteen fighters for six minutes, its reserve and expansion guards keeping the wave short of thirteen, while
@@ -1218,10 +1236,13 @@ impl World {
             return go(self, LaunchWhy::AllIn, expected);
         }
         let (seen, when, mine_then) = self.ai().army_seen;
-        if seen <= 0.0 {
+        // (an opening's first wave never goes blind, `Diff::look_first`: with no sighting it looks first, as for a stale
+        // one, and goes once its look has shown nothing)
+        let blind = d.look_first && self.ai().last_wave < 0.0;
+        if seen <= 0.0 && !blind {
             return go(self, LaunchWhy::NeverSeen, 0.0);
         }
-        let fresh = t - when <= d.sighting_age;
+        let fresh = seen > 0.0 && t - when <= d.sighting_age;
         if fresh {
             self.ai_mut().looking = None;
         } else if d.look_for > 0.0 {
@@ -1258,7 +1279,14 @@ impl World {
                 }
             }
         }
-        let expected = if fresh {
+        // (an opening's floor under what it expects, `Diff::foe_share`: a share of what it holds itself)
+        let floor = d.foe_share * self.own_holdings(seat);
+        if seen <= 0.0 && floor <= 0.0 {
+            return go(self, LaunchWhy::NeverSeen, 0.0); // (it looked and saw no army)
+        }
+        let expected = if seen <= 0.0 {
+            0.0
+        } else if fresh {
             seen
         } else {
             seen + (self.own_army_worth(seat) - mine_then).max(0.0)
@@ -1270,7 +1298,8 @@ impl World {
         } else {
             LaunchWhy::Stale
         };
-        mine >= margin * expected && go(self, why, expected)
+        // (its margin over what it saw, and at least the floor: as much as an even foe has put into its army)
+        mine >= (margin * expected).max(floor) && go(self, why, expected.max(floor))
     }
 
     /// The home reserve (`Diff::reserve`): fighters at home worth that share of its whole army (those already in it

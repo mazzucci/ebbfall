@@ -860,9 +860,19 @@ impl World {
                 )
             })
             .flatten();
+        let workers_short = harv.len() < self.harv_target(cores.len())
+            && cores.iter().all(|&c| self.ai_queue_len(c) == 0);
         let notes = &mut self.ai_mut().notes;
         notes.tech = tech;
         notes.tower = tower;
+        // (the lab's note, `SpendNote`: read by no rule)
+        notes.spend = crate::world::SpendNote {
+            want,
+            placed: placeable.is_some() && spot.is_some(),
+            build_hold: hold[0],
+            workers_short,
+            ..Default::default()
+        };
         // (Held back from unit production only if it can be built at all: its requirement stands.)
         brain.want = want.filter(|&w| self.has_req(e, w));
     }

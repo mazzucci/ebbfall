@@ -143,13 +143,20 @@ impl World {
         };
         let ai_mix = self.ai_mix(e);
         let gate_first = self.level().gate_first;
+        let mix_waits = self.level().mix_waits;
         // (the heavy a recalled wave returns with, `recall_due`: at its own price)
         let recall = self.recall_due(e);
+        // (the lab's note of what each factory did this turn, `SpendNote`: read by no rule)
+        let mut note = self.ai().notes.spend;
+        note.unit_hold = held[0];
+        note.gate_hold = gate_hold;
+        note.saving = saving;
         for &bid in &order {
             let Some(b) = self.bldg(bid) else { continue };
             if !b.done || b.kind.def().hq || b.kind.def().trains.is_empty() {
                 continue;
             }
+            note.factories += 1;
             let s = &self.factions[e as usize].ai;
             let scout = wanted_scout.filter(|k| {
                 b.kind.def().trains.contains(k)
@@ -232,6 +239,11 @@ impl World {
                 }
                 if idle && !saving && self.ai_afford(e, self.unit_cost(e, c)) {
                     self.ai_order(Why::Produce, Order::Queue(bid, c));
+                    note.queued += 1;
+                } else if !idle {
+                    note.busy += 1;
+                } else {
+                    note.held += 1;
                 }
                 continue;
             }
@@ -262,16 +274,24 @@ impl World {
                         && (mine(self, k) <= mine(self, s.raider)
                             || raiders_out
                             || mine(self, s.raider) >= 6)
-                        && (raiders_out || mine(self, s.raider) >= 6 || self.ai_afford(e, need(k)))))
+                        && (raiders_out
+                            || mine(self, s.raider) >= 6
+                            || self.ai_afford(e, need(k))
+                            // (an opening that waits for it once a raider stands, `Diff::mix_waits`)
+                            || (mix_waits && mine(self, s.raider) >= 1))))
             {
                 k
             } else if (b.kind == s.air && (raiders_out || mine(self, s.raider) >= 6)) || heavy {
+                note.nothing += 1;
                 continue; // (the vehicle bay trains only its anti-air and what the mix calls for)
             } else if self.ai_banned(e, b.kind.def().trains[0]) {
                 // (a plan's dare: its first unit dared away, the next it may train, or nothing)
                 match self.ai_substitute(b.kind) {
                     Some(k) => k,
-                    None => continue,
+                    None => {
+                        note.nothing += 1;
+                        continue;
+                    }
                 }
             } else if b.kind == s.rax && b.kind.def().trains.contains(&line) {
                 line // (its line unit, `Diff::line`: the Archers of an Archer line)
@@ -282,11 +302,15 @@ impl World {
             let u = if self.level_allows(u) {
                 u
             } else if heavy || b.kind == s.air {
+                note.nothing += 1;
                 continue;
             } else if self.ai_banned(e, b.kind.def().trains[0]) {
                 match self.ai_substitute(b.kind) {
                     Some(k) => k,
-                    None => continue,
+                    None => {
+                        note.nothing += 1;
+                        continue;
+                    }
                 }
             } else {
                 b.kind.def().trains[0]
@@ -296,6 +320,7 @@ impl World {
                 && s.rax.def().trains.contains(&u)
                 && self.line_used(e) + self.takes(e, u) > self.line_max(e)
             {
+                note.no_room += 1;
                 continue;
             }
             let (qlen, bkind) = (self.ai_queue_len(bid), b.kind);
@@ -314,6 +339,13 @@ impl World {
             } else {
                 self.level().profile.queue
             };
+            if qlen >= depth {
+                note.busy += 1;
+            } else if saving {
+                note.held += 1;
+            } else if self.guided_army_full(e, t) || full {
+                note.nothing += 1;
+            }
             if qlen < depth && !saving && !self.guided_army_full(e, t) && !full {
                 // (and the giant's supply: it needs several free places at once; the build order wants supply
                 // earlier meanwhile, see `ai_build`)
@@ -326,6 +358,17 @@ impl World {
                 let room = Some(u) == scout
                     || (capital_due.is_none_or(|k| cap - used >= takes + self.takes(e, k))
                         && elite_room);
+                if !room {
+                    note.no_room += 1;
+                } else if !self.ai_afford(e, need(u)) {
+                    if self.ai_afford(e, World::cost_at(u, energy)) {
+                        note.held += 1;
+                    } else {
+                        note.poor += 1;
+                    }
+                } else {
+                    note.queued += 1;
+                }
                 if room
                     && self.ai_afford(e, need(u))
                     && self.ai_order(Why::Produce, Order::Queue(bid, u))
@@ -335,6 +378,7 @@ impl World {
                 }
             }
         }
+        self.ai_mut().notes.spend = note;
     }
 
     /// The gold `e`'s other factories hold back for its vehicle bay's siege (`AiScript::heavy`: the Kingdom's Workshop and

@@ -574,6 +574,35 @@ pub struct AiNotes {
     /// Its last wave: why it went, its units and the count it needed.
     pub left: Option<(WaveWhy, usize, usize)>,
     pub ended: Option<WaveEnd>,
+    /// What its last turn did with its gold (the lab's `early`: where a bank floats).
+    pub spend: SpendNote,
+}
+
+/// What an AI's last turn did with its gold (`AiNotes::spend`; the lab's, read by no rule, not hashed): the building
+/// its build order wanted and whether it was placed, the gold its buildings and its factories held back, whether it
+/// saved, and its production buildings by what each did.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SpendNote {
+    pub want: Option<crate::data::BldgKind>,
+    pub placed: bool,
+    /// Held back from its buildings (`ai_build`'s hold) and from its units (the want's price, a capital unit's, and the
+    /// gate's, siege's and dive's holds).
+    pub build_hold: i32,
+    pub unit_hold: i32,
+    pub gate_hold: i32,
+    pub saving: bool,
+    /// Its finished production buildings (headquarters left out): queued to its depth, waiting for gold held back (it
+    /// could pay the unit's own price), short of the unit's own price, short of places, with nothing to train, or
+    /// queued this turn.
+    pub factories: u8,
+    pub busy: u8,
+    pub held: u8,
+    pub poor: u8,
+    pub no_room: u8,
+    pub nothing: u8,
+    pub queued: u8,
+    /// Its crew short of its target with every headquarters' queue empty.
+    pub workers_short: bool,
 }
 
 /// An AI's check as its last wave went: why, its wave's armed worth and the foe's army it expected (0 when it expected

@@ -336,8 +336,11 @@ test('the pause card pauses the sound: no sound button in its corner (full scree
   let device = true;
   const audio = async (want, what) => {
     if (!device) return;
-    await page.waitForFunction((w) => endfall.status().audio === w, want, { timeout: 5000 })
-      .catch(async () => assert.fail(`${what}: the audio ${await page.evaluate(() => endfall.status().audio)}, not ${want}`));
+    // (WebKit on the macOS runners can take several seconds to resume or suspend a context: a longer wait there, and a
+    // failure says how long it waited)
+    const timeout = ENGINE === 'chromium' ? 5000 : 15000;
+    await page.waitForFunction((w) => endfall.status().audio === w, want, { timeout })
+      .catch(async () => assert.fail(`${what}: the audio ${await page.evaluate(() => endfall.status().audio)}, not ${want}, after ${timeout / 1000} s`));
   };
   const setting = () => page.evaluate(() => [endfall.status().muted, localStorage.getItem('endfall.muted')]);
   try {

@@ -14,6 +14,22 @@ pub struct Sheet {
 }
 pub static SHEET: OnceLock<Sheet> = OnceLock::new();
 
+// A staged duel can choose its second start on a four- or eight-start ring.
+pub(super) fn duel_starts(k: usize, seats: usize, side: u32) -> Option<Vec<usize>> {
+    if seats != 2 || !matches!(k, 4 | 8) {
+        return None;
+    }
+    let adjacent = SHEET.get()?.adjacent?;
+    let first = side as usize % k;
+    let second = (first + if adjacent { 1 } else { k / 2 }) % k;
+    Some(
+        [first, second]
+            .into_iter()
+            .chain((0..k).filter(|&i| i != first && i != second))
+            .collect(),
+    )
+}
+
 // Local tile coordinates: forward points through the mouth, sideways along the wall.
 #[derive(Clone, Copy, Debug)]
 pub struct Gate {

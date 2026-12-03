@@ -322,6 +322,10 @@ pub fn run(batch: Batch, threads: usize, progress: &(dyn Fn(usize, usize) + Sync
     for (c, cell) in cells.iter().enumerate() {
         for i in 0..batch.seeds {
             let seed = batch.seed_start + i;
+            #[cfg(lab_maps)]
+            if !crate::measure::single(&cell.setup(seed, false)) {
+                continue;
+            }
             jobs.push((c, seed, false));
             if cell.format == Format::Idle {
                 jobs.push((c, seed, true));

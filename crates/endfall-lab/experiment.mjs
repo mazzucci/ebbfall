@@ -7,7 +7,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameS
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolveMapSheet } from './map-sheet.mjs';
-import { expectedData, overrideLookup, resolveSheet } from './price-sheet.mjs';
+import { expectedData, priceLookup, resolveSheet } from './price-sheet.mjs';
 
 const lab = dirname(fileURLToPath(import.meta.url));
 const root = resolve(lab, '../..');
@@ -16,28 +16,6 @@ const read = path => readFileSync(path, 'utf8');
 const capture = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] };
 const git = (...args) => execFileSync('git', args, { cwd: root, ...capture }).trim();
 const executable = process.platform === 'win32' ? 'endfall-lab.exe' : 'endfall-lab';
-
-function patchDefinitions(stage, resolved) {
-  const dir = join(stage, 'crates/endfall-sim/src/data');
-  for (const [group, kinds] of Object.entries(resolved)) {
-    const file = join(dir, group === 'upgrades' ? 'upgrades.rs' : 'mod.rs');
-    let source = read(file);
-    // Each generated arm must still return its definition from the original lookup.
-    const lookup = group === 'upgrades'
-      ? `pub fn def(self) -> &'static UpgradeDef {
-        match self {`
-      : `pub fn def(self) -> &'static $Def {
-                match self {
-                    $($Kind::$V => &$D),*
-                }
-            }`;
-    if (!source.includes(lookup)) throw new Error(`price patch no longer applies cleanly: ${group} def`);
-    for (const [key, changes] of Object.entries(kinds)) {
-      source = overrideLookup(source, group, key, changes);
-    }
-    writeFileSync(file, source);
-  }
-}
 
 function build(ctx, manifest, resolved, expected, maps = false) {
   const hash = sha(JSON.stringify(maps ? [manifest, 'maps'] : manifest));
@@ -53,23 +31,17 @@ function build(ctx, manifest, resolved, expected, maps = false) {
     execFileSync('git', ['archive', '-o', archive, ctx.revision, 'Cargo.toml', 'Cargo.lock',
       'rust-toolchain.toml', 'crates/endfall-sim', 'crates/endfall-lab'], { cwd: root, stdio: 'inherit' });
     execFileSync('tar', ['-xf', archive, '-C', stage], { stdio: 'inherit' });
-    patchDefinitions(stage, resolved);
-
-    const src = join(stage, 'crates/endfall-lab/src');
     // Apply only to the extracted files. The real worktree surrounds target/.
     const apply = file => execFileSync('git', ['apply', '--no-index', join(lab, file)], {
       cwd: stage, stdio: 'inherit', env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(stage) },
     });
     apply('prices/staged.patch');
-    copyFileSync(join(lab, 'prices/portal_check.rs'), join(src, 'portal_check.rs'));
+    writeFileSync(join(stage, 'crates/endfall-sim/src/data/lab_prices.rs'), priceLookup(resolved));
     if (maps) {
       apply('maps/staged.patch');
       copyFileSync(join(lab, 'maps/terrain.rs'), join(stage, 'crates/endfall-sim/src/lab_terrain.rs'));
-      copyFileSync(join(lab, 'maps/measure.rs'), join(src, 'measure.rs'));
     }
     const active = Object.keys(manifest).length > 0;
-    const metadata = active ? { revision: ctx.revision, manifest, resolved } : null;
-    writeFileSync(join(src, 'prices.json'), JSON.stringify(metadata));
     const out = join(root, 'target/lab');
     const target = join(stage, 'target');
     const cargoEnv = {
@@ -77,6 +49,10 @@ function build(ctx, manifest, resolved, expected, maps = false) {
       EBBFALL_PRICE_COMMIT: ctx.short,
       EBBFALL_PRICE_OUTPUT: active ? join(out, 'prices', hash) : out,
     };
+    if (active) cargoEnv.EBBFALL_PRICE_METADATA = JSON.stringify({ revision: ctx.revision, manifest, resolved });
+    else delete cargoEnv.EBBFALL_PRICE_METADATA;
+    if (maps) cargoEnv.EBBFALL_LAB_MAP_BUILD = '1';
+    else delete cargoEnv.EBBFALL_LAB_MAP_BUILD;
     // Use the pinned toolchain's native host even with a cross-target Cargo configuration.
     const host = execFileSync('rustc', ['--print', 'host-tuple'], { cwd: stage, ...capture }).trim();
     execFileSync('cargo', ['build', '--locked', '--release', '-p', 'endfall-lab', '--bin', 'endfall-lab',
@@ -118,8 +94,8 @@ function run(args) {
   const mapped = Object.keys(maps).length > 0;
   const revision = git('rev-parse', 'HEAD');
   const short = git('rev-parse', '--short', revision);
-  const generator = ['experiment.mjs', 'price-sheet.mjs', 'prices/staged.patch', 'prices/portal_check.rs',
-    'map-sheet.mjs', 'maps/staged.patch', 'maps/terrain.rs', 'maps/measure.rs']
+  const generator = ['experiment.mjs', 'price-sheet.mjs', 'prices/staged.patch',
+    'map-sheet.mjs', 'maps/staged.patch', 'maps/terrain.rs']
     .map(file => sha(readFileSync(join(lab, file)))).join('');
   const cache = join(root, 'target/lab/builds', revision, sha(generator + process.platform + process.arch));
   mkdirSync(cache, { recursive: true });
@@ -129,6 +105,7 @@ function run(args) {
   const active = Object.keys(manifest).length > 0;
   const binary = build(ctx, manifest, resolved, active ? expectedData(data, resolved) : null, mapped);
   const env = { ...process.env };
+  delete env.EBBFALL_MAP_OUTPUT;
   if (mapped) {
     env.EBBFALL_MAP_SHEET = JSON.stringify(maps);
     env.EBBFALL_MAP_OUTPUT = join(root, 'target/lab/maps', sha(JSON.stringify([maps, manifest])));

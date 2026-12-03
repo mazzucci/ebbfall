@@ -64,43 +64,36 @@ export function resolveSheet(sheet, data) {
   return { manifest, resolved };
 }
 
-// Anchors must match exactly once. A change to the pinned source layout needs review.
-export function replaceOnce(source, old, replacement) {
-  const at = source.indexOf(old);
-  if (at < 0 || source.indexOf(old, at + old.length) >= 0) {
-    throw new Error(`price patch no longer applies cleanly: ${old.trim()}`);
-  }
-  return source.slice(0, at) + replacement + source.slice(at + old.length);
-}
-
 const float = n => /[.e]/.test(String(n)) ? String(n) : n + '.0';
 
-export function overrideLookup(source, group, key, changes) {
-  // Internal keys are lowerCamelCase and their enum variants are UpperCamelCase.
-  if (!/^[a-z][a-zA-Z0-9]*$/.test(key)) throw new Error(`unsupported kind key ${key}`);
-  const variant = key[0].toUpperCase() + key.slice(1);
+function priceRule(group, kinds) {
+  const [kind, type] = { units: ['UnitKind', 'UnitDef'], bldgs: ['BldgKind', 'BldgDef'],
+    upgrades: ['Upgrade', 'UpgradeDef'] }[group];
   const upgrade = group === 'upgrades';
-  const type = { units: 'UnitDef', bldgs: 'BldgDef', upgrades: 'UpgradeDef' }[group];
-  const arm = upgrade ? `Upgrade::${variant} => &` : `${variant} => `;
-  const reference = upgrade ? '[A-Z_]+' : '(?:humans|vael)::[A-Z_]+';
-  const match = source.match(new RegExp(`^([ ]+)${arm}(${reference}),$`, 'm'));
-  if (!match) throw new Error(`price patch no longer applies cleanly: ${arm}`);
-  const [, indent, base] = match;
-  const fields = [];
-  for (const [name, { new: next }] of Object.entries(changes)) {
-    const field = !upgrade && name === 'time' ? 'build' : name;
-    const literal = n => name === 'cost' ? `[${n}, 0]` : name === 'time' ? float(n) : String(n);
-    let rust;
-    if (upgrade) {
-      // Keep even the unused slots of one- and two-level upgrades.
-      rust = '[' + Array.from({ length: 3 }, (_, i) =>
-        i < next.length ? literal(next[i]) : `${base}.${field}[${i}]`).join(', ') + ']';
-    } else {
-      rust = literal(next);
+  const arms = [];
+  for (const [key, changes] of Object.entries(kinds)) {
+    if (!/^[a-z][a-zA-Z0-9]*$/.test(key)) throw new Error(`unsupported kind key ${key}`);
+    const variant = 'Self::' + key[0].toUpperCase() + key.slice(1);
+    const base = variant + '.base_def()';
+    const fields = [];
+    for (const [name, { new: next }] of Object.entries(changes)) {
+      const field = !upgrade && name === 'time' ? 'build' : name;
+      const literal = n => name === 'cost' ? `[${n}, 0]` : name === 'time' ? float(n) : String(n);
+      // Preserve unused slots of one- and two-level upgrades.
+      const value = upgrade ? '[' + Array.from({ length: 3 }, (_, i) =>
+        i < next.length ? literal(next[i]) : `${base}.${field}[${i}]`).join(', ') + ']' : literal(next);
+      fields.push(`${field}: ${value}`);
     }
-    fields.push(`${field}: ${rust}`);
+    arms.push(`${variant} => const { &${type} { ${fields.join(', ')}, ..*${base} } },`);
   }
-  return replaceOnce(source, match[0], `${indent}${arm}${type} { ${fields.join(', ')}, ..${base} },`);
+  return `    ($kind:expr, ${kind}) => { match $kind {\n        ${arms.join('\n        ')}\n        _ => $kind.base_def(),\n    } };\n`;
+}
+
+// The sim's kinds! macro also declares abilities. Every untreated lookup falls
+// through to the original match, including kinds this generator doesn't name.
+export function priceLookup(resolved) {
+  const rules = Object.entries(resolved).map(([group, kinds]) => priceRule(group, kinds));
+  return 'macro_rules! lab_price {\n' + rules.join('') + '    ($kind:expr, $type:ident) => { $kind.base_def() };\n}\n';
 }
 
 // Predict the full data export so that a misapplied override (or collateral

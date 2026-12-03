@@ -627,6 +627,7 @@ pub fn play_all(
 ) -> Vec<Vec<GameRec>> {
     let jobs: Vec<(usize, u32)> = (0..cells.len())
         .flat_map(|c| (first..first + seeds).map(move |s| (c, s)))
+        .filter(|&(c, s)| crate::measure::feasible(cells[c].map, cells[c].size, s, 0))
         .collect();
     let slots: Vec<Mutex<Option<GameRec>>> = jobs.iter().map(|_| Mutex::new(None)).collect();
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));

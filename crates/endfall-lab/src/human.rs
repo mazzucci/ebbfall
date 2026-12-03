@@ -255,7 +255,13 @@ pub fn rows(sizes: &[i32]) -> Vec<(&'static str, i32, Figures)> {
     let mut out = vec![];
     for f in FACTIONS {
         for &size in sizes {
-            let ops: Vec<Opening> = (1..=SEEDS).map(|s| play(f, s, size)).collect();
+            let ops: Vec<Opening> = (1..=SEEDS)
+                .filter(|&s| crate::measure::feasible(MapKind::Standard, size, s, 0))
+                .map(|s| play(f, s, size))
+                .collect();
+            if ops.is_empty() {
+                continue;
+            }
             out.push((f.name, size, figures(&ops)));
         }
     }
@@ -264,8 +270,9 @@ pub fn rows(sizes: &[i32]) -> Vec<(&'static str, i32, Figures)> {
 
 /// The report's section.
 pub fn markdown(rows: &[(&'static str, i32, Figures)]) -> String {
+    let qualifier = if cfg!(lab_maps) { "up to " } else { "" };
     let mut s = format!(
-        "\n## A human's opening\n\nA plain scripted player alone (no AI, no foe moving), {SEEDS} map seeds a people and size: workers to its crew, supply when short, a production building from 1:00, a second once the first stands, then units from each, one at a time, saving for the first thing it cannot pay for. Over 2:00-6:00: its bank (median, most), the share of the time it waits for gold, and the share of its production buildings' time busy; then its bank each minute. The target: one production building busy or a second one built, not both, and no bank piling up while doing one.\n\n| People | Size | Bank 2-6 (median, most) | Waiting for gold | Production busy | Second placed | Workers at 6:00 | Bank at 1:00 ... 8:00 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "\n## A human's opening\n\nA plain scripted player alone (no AI, no foe moving), {qualifier}{SEEDS} map seeds a people and size: workers to its crew, supply when short, a production building from 1:00, a second once the first stands, then units from each, one at a time, saving for the first thing it cannot pay for. Over 2:00-6:00: its bank (median, most), the share of the time it waits for gold, and the share of its production buildings' time busy; then its bank each minute. The target: one production building busy or a second one built, not both, and no bank piling up while doing one.\n\n| People | Size | Bank 2-6 (median, most) | Waiting for gold | Production busy | Second placed | Workers at 6:00 | Bank at 1:00 ... 8:00 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n"
     );
     for (p, size, f) in rows {
         let at: Vec<String> = f.bank_at.iter().map(|(_, b)| format!("{b:.0}")).collect();

@@ -1,10 +1,13 @@
-// Compiled only into the staged lab. Observe the real queue after each tick.
+// Observe the real queue after each tick.
 use endfall_sim::data::{BldgKind, HUMANS, UnitKind, VAEL};
 use endfall_sim::map::{MapKind, MapSize};
 use endfall_sim::world::World;
 
 pub fn run() {
     for seed in 1..=3 {
+        if !endfall_lab::measure::feasible(MapKind::Standard, 96, seed, 0) {
+            continue;
+        }
         let mut w = World::with_size(
             seed,
             1,

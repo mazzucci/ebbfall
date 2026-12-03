@@ -212,6 +212,7 @@ pub fn run(b: TierBatch, commit_id: &str, progress: &(dyn Fn(usize, usize) + Syn
     let jobs: Vec<(TierCell, u32)> = cells()
         .into_iter()
         .flat_map(|c| (1..=b.seeds).map(move |s| (c, s)))
+        .filter(|&(_, seed)| crate::measure::feasible(MapKind::Standard, b.size, seed, 0))
         .collect();
     let played = play_jobs(
         &jobs,

@@ -1993,17 +1993,28 @@ fn brutal_spends_its_income_when_its_main_fills_up() {
 fn brutal_trains_its_workers_before_its_buildings() {
     // Brutal's build order (three factories, supply two at a time) spent every coin while its crew was still short, so
     // its Core stood idle between workers; and a Kingdom builder leaves the line while it builds, so the Kingdom AI
-    // fell behind the Expedition AI in the opening. Now a worker's price stays in the bank while the crew is short: by
-    // 3:00 (its build-up done; the first waves can meet about then, so the mining margin allows for a fleeing worker or
-    // two) the Kingdom AI's Core has stood idle for under 10 s, its crew is full and it has within two as many at work
-    // (mining or building) as the Expedition AI. (Without it: 18-23 s idle, a crew of 17 and two to three fewer
-    // mining.)
+    // fell behind the Expedition AI in the opening. Now a worker's price stays in the bank while the crew is short
+    // (`Diff::workers_first`): by 3:00 (its build-up done; the first waves can meet about then, so the mining margin
+    // allows for a fleeing worker or two) the Kingdom AI's Core has stood idle for at most three quarters of what the same
+    // game without the rule gives, its crew is full and it has within two as many at work (mining or building) as the
+    // Expedition AI. (The bound was 10 s idle until Dec 2: Brutal's trips inside a mine were then 30% shorter, its income
+    // multiplier dividing them, and that bound measured those trips as much as the rule. Since the honest income bonus a
+    // trip is a person's length: 12.9 s with the rule on seeds 3, 5 and 17, 18.8-22.0 s without (69% at most), so the
+    // ceiling is the measured worst and a margin, 14 s, and the rule is judged against its own absence.)
     let d = &DIFF[3];
     assert!(d.workers_first);
-    for seed in [3, 5, 17] {
+    // Seat 0's Core idle while its crew is short, by 3:00: at Brutal as it is (None), or with Brutal's tuning as a lab plan
+    // with the rule on or off (the only difference between the two).
+    let play = |seed: u32, rule: Option<bool>| {
         let mut w = World::with_setup(seed, 3, MapKind::Standard, false, [&HUMANS, &VAEL]);
+        if let Some(on) = rule {
+            let plan = Diff {
+                workers_first: on,
+                ..d.for_people(BldgKind::Core)
+            };
+            assert!(w.set_ai_plans(&[Some(plan), None]));
+        }
         w.set_ai_seats([true, true]);
-        let crew = |w: &World, s: u8| harvesters(w, s).len();
         let mut idle = 0.0;
         while w.time < 180.0 {
             w.step();
@@ -2012,10 +2023,15 @@ fn brutal_trains_its_workers_before_its_buildings() {
                 .bldgs
                 .iter()
                 .any(|b| b.team == PLAYER && b.kind.def().hq && b.done && b.queue.is_empty());
-            if crew(&w, PLAYER) < d.harv && core_idle {
+            if harvesters(&w, PLAYER).len() < d.harv && core_idle {
                 idle += 1.0 / 30.0;
             }
         }
+        (idle, w)
+    };
+    for seed in [3, 5, 17] {
+        let (idle, w) = play(seed, None);
+        let crew = |s: u8| harvesters(&w, s).len();
         // At work: mining, or (a Kingdom builder, who leaves the line) putting up a building.
         let mining = |s: u8| {
             harvesters(&w, s)
@@ -2028,7 +2044,12 @@ fn brutal_trains_its_workers_before_its_buildings() {
                 })
                 .count()
         };
-        assert!(idle < 10.0, "seed {seed}: its Core stood idle {idle:.1} s");
+        assert!(idle <= 14.0, "seed {seed}: its Core stood idle {idle:.1} s");
+        let (with, without) = (play(seed, Some(true)).0, play(seed, Some(false)).0);
+        assert!(
+            with <= 0.75 * without,
+            "seed {seed}: idle {with:.1} s with the rule, {without:.1} s without"
+        );
         let training: usize = w
             .bldgs
             .iter()
@@ -2036,9 +2057,9 @@ fn brutal_trains_its_workers_before_its_buildings() {
             .map(|b| b.queue.iter().filter(|q| q.def().worker).count())
             .sum();
         assert!(
-            crew(&w, PLAYER) + training >= d.harv,
+            crew(PLAYER) + training >= d.harv,
             "seed {seed}: a full crew by 3:00 (counting one in training): {} + {training}",
-            crew(&w, PLAYER)
+            crew(PLAYER)
         );
         assert!(
             mining(PLAYER) + 2 >= mining(ENEMY),

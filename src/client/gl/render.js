@@ -762,7 +762,7 @@ const effects = [], fxPool = [], lightPool = [], FX_POOL = 256;
  *  `fade`: its opacity at the start, falling to nothing over its life (a trail's puffs overlap into one soft streak).
  *  `drop`: a steady fall (px/s) on top of `vy`, which slows; `sway`: px/s from side to side, `swayHz` times a second,
  *  rocking it a little round its `rot` as it goes;
- *  `loop`: its frames played round from `phase` (0 to 1 of them) instead of once (a scrap of canvas turning over). */
+ *  `loop`: its frames played round from `phase` (0 to 1 of them) instead of once (a scrap of canvas rippling). */
 export function addEffect(anim, x, y, o = {}) {
   const frames = sheet.animations[anim === 'boom_small' ? BOOMS[(Math.random() * BOOMS.length) | 0] : anim]; if (!frames || !nearView(x, y)) return; // (a fire: one of its castings, so two blasts side by side do not match)
   const s = fxPool.pop() || new Sprite(); L.fx.addChild(s); // (from the pool: a fight spawns and ends hundreds; added again, so the newest is on top)
@@ -798,7 +798,7 @@ export function boom(x, y, r, race, unit = null) {
   decals.push({ s: scorch, t: 0, life: 25 });
 }
 /** A Balloon's envelope torn apart at (x, y) (look.js AIR_SCRAPS): its scraps thrown out round it, each from its own
- *  point of its turn, then fluttering down. */
+ *  point of its ripple, then fluttering down. */
 function canvasScraps(x, y) {
   const A = AIR_SCRAPS, between = ([a, b]) => a + Math.random() * (b - a);
   for (let i = 0; i < A.n; i++) {

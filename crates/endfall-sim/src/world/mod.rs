@@ -128,6 +128,10 @@ pub struct World {
     pub lost_to: Vec<Vec<u32>>,
     /// Each seat's resources mined and spent so far (`Ledger`). Not hashed, like `army_log`.
     pub ledger: Vec<Ledger>,
+    /// Each seat's part of a gold its income multiplier earned on the loads it brought home, not yet banked
+    /// (`World::bonus_load`: at most half a gold either way). Always 0 for a seat at income 1.0 (a person, Easy,
+    /// Medium); hashed once any seat's is not 0, so a game without a bonus hashes as before.
+    pub income_frac: Vec<f64>,
     /// While a projectile lands: its shooter's `lost_to` slot and seat (the shooter may be gone by then).
     hit_by: Option<(usize, u8)>,
     /// Upgrade levels per seat, in `UPGRADES` order.
@@ -265,6 +269,7 @@ impl World {
             army_log: Vec::new(),
             lost_to: Vec::new(),
             ledger: Vec::new(),
+            income_frac: Vec::new(),
             hit_by: None,
             upgrades: Vec::new(),
             alerts: Vec::new(),
@@ -840,6 +845,12 @@ impl World {
         for levels in &self.upgrades {
             for &level in levels {
                 mix(level as i32);
+            }
+        }
+        // The income multiplier's fractions, once any seat has one pending (a game without a bonus hashes as before).
+        if self.income_frac.iter().any(|&f| f != 0.0) {
+            for &f in &self.income_frac {
+                mix(jsmath::to_i32(f * 1_048_576.0));
             }
         }
         // The teams, when they are not the default (each seat its own: the goldens' games): every client must play

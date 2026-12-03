@@ -895,6 +895,12 @@ impl World {
         } else {
             None
         };
+        // (a plan's fields over its level's play after the opening too, as over the opening: Dec 2, a plan's later waves
+        // were dropped with the opening after its first wave)
+        let planned_after = self
+            .ai()
+            .after
+            .map(|a| (a, self.plan_of(self.seat()).map(|p| p.apply(a))));
         let ai = self.ai_mut();
         ai.ready_since = None;
         ai.cover = None;
@@ -904,9 +910,14 @@ impl World {
         ai.wave = (ai.wave + d.wave_grow).min(d.wave_max);
         // (an opening that lasts until its first wave: its level's own play from now, `Opening::until_first`, its next
         // wave its level's second, not its opening's push grown: Dec 2, a Vanguard of ten waited for sixteen for minutes)
-        if let Some(after) = ai.after.take() {
+        if let Some((after, planned)) = planned_after {
+            ai.after = None;
             ai.wave = (after.wave + after.wave_grow).min(after.wave_max);
-            ai.tuned = Some(after);
+            // (a plan's deltas from now on go over its level's play, `World::plan_delta`)
+            if planned.is_some() {
+                ai.styled = Some(after);
+            }
+            ai.tuned = Some(planned.unwrap_or(after));
         }
         ai.attacking = true;
         ai.wave_size = army.len();

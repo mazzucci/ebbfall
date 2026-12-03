@@ -8,7 +8,7 @@ import { PARAM, MAX_SECS, encode, decode, fromSetup, mapOf, clock, card, shareTe
 import { MAPS, MAP_KINDS, seatsOf, mapName } from '../src/client/maps.js';
 import { RACES, raceTitle, startSetup, validRows, SPOTS } from '../src/client/seats.js';
 import { DIFF, DIFF_NAMES } from '../src/engine/constants.js';
-import { DIFF_NAMES as UTIL_DIFF_NAMES, mulberry } from '../src/engine/util.js';
+import { DIFF_NAMES as UTIL_DIFF_NAMES, DIFF_TIPS, mulberry } from '../src/engine/util.js';
 
 const at = (name) => MAPS.find(m => m.name === name).id;
 const RANDOM_96 = MAPS.find(m => m.random && m.size === 96).id, RANDOM_128 = MAPS.find(m => m.random && m.size === 128).id;
@@ -152,6 +152,13 @@ test("the code's races and levels are the game's", () => {
   for (const r of RACES) assert.match(card(decode(`1.0.0.a.${r[0]}00${r[0]}10`)).description, new RegExp(`^${raceTitle(r)} vs ${raceTitle(r)} `));
   assert.equal(DIFF_NAMES, UTIL_DIFF_NAMES, 'one list (constants.js passes util.js\'s on)');
   assert.equal(DIFF_NAMES.length, DIFF.length, "a name for each of the sim's levels");
+  // (each level's chip tells its gathering bonus as the sim has it: the multiplier applies once, to every load and paying
+  // building, since Dec 2; a level with none says so)
+  for (let d = 0; d < DIFF.length; d++) {
+    const more = Math.round((DIFF[d].income - 1) * 100);
+    if (more) assert.match(DIFF_TIPS[d], new RegExp(`gathers ${more}% faster than you`), `level ${d}`);
+    else assert.doesNotMatch(DIFF_TIPS[d], /faster than you/, `level ${d}`);
+  }
   for (let d = 0; d < DIFF.length; d++) assert.ok(decode(`1.0.0.a.h00v1${d}`), `level ${d}`);
   assert.equal(decode(`1.0.0.a.h00v1${DIFF.length}`), null);
   for (const m of MAPS) {

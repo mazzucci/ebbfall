@@ -1200,7 +1200,7 @@ test('the menu: every map offered in one list (96x96 first, no 64x64 one), the o
       await board(page).open(1);
       assert.deepEqual(await page.$$eval('#soloSheet [data-k^="diff:"]', bs => bs.map(b => b.textContent)), ['EASY', 'MEDIUM', 'HARD'], 'three levels at launch, exactly');
       assert.equal(await page.locator('#soloSheet [data-k="diff:2"]').textContent(), 'HARD', 'Hard is the sim\'s level 2 (its level 3 is not offered)');
-      assert.match(await page.locator('#soloSheet [data-k="diff:2"]').getAttribute('title'), /gathers a little faster than you/, 'Hard\'s bonus told in its chip');
+      assert.match(await page.locator('#soloSheet [data-k="diff:2"]').getAttribute('title'), /gathers 18% faster than you/, 'Hard\'s bonus told in its chip');
       assert.equal(await page.locator('#soloSheet [data-k^="diff:"].on').textContent(), 'EASY', 'new players start on Easy');
       const level = touch ? 2 : 1; // (Medium on the desktop, Hard on the phone: the sim's level 2)
       await press(`#soloSheet [data-k="diff:${level}"]`);

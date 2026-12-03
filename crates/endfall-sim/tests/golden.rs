@@ -88,7 +88,10 @@ fn scripted(w: &mut World, tick: u32) {
 // 5:00 (its openings), as the Expedition, two-against-two and tide games below, each with a Medium AI. Dec 2: dust-hard
 // at its third check, Hard's buildings clear of its own crowds (`Diff::clear_crowds`): its Kingdom places a building
 // elsewhere than on a clump of its own units. Step 3b: dust-hard and dust-hard-scripted at their third check (10:00), Hard's
-// Kingdom AI playing its drawn opening.
+// Kingdom AI playing its drawn opening. Dec 2, the honest income bonus (each load times the multiplier with its fraction
+// carried per seat, trips as long as anyone's; Hard's at 1.18): dust-hard, dust-hard-scripted and dust-brutal-scripted
+// at every check (Hard's and Brutal's workers stay inside a mine as long as a person's from their first trip, so at 10 s
+// these games hash as the Easy and Medium ones on the same start); the Easy and Medium games unchanged.
 const GAMES: [(&str, usize, bool, bool); 7] = [
     ("dust-easy", 0, false, false),
     ("dust-medium-rotated", 1, true, false),
@@ -102,11 +105,11 @@ const GAMES: [(&str, usize, bool, bool); 7] = [
 const EXPECTED: [[u32; 3]; 7] = [
     [2322280130, 2384037918, 3869499037],
     [4169792112, 2462555609, 1709222647],
-    [2532853947, 1500319334, 2563154093],
+    [2322280130, 867530881, 852008867],
     [2322280130, 1089320847, 3125824822],
-    [3706767583, 1565340640, 2983383253],
+    [2208656008, 1290420503, 3465553249],
     [2463376426, 1681558589, 956375920],
-    [1210141878, 2795985481, 3418383653],
+    [2463376426, 1944804434, 1582803110],
 ];
 
 #[test]
@@ -236,11 +239,13 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // cap, its seats' first pushes in their windows and their mirror long; the scripted player's loss 24 ticks sooner, 5:54:
 // a wave that knows no building of its foe's goes at the workers it sees, and its sweep reaches each stop; Dec 2 again,
 // Hard's buildings clear of its own crowds: the scripted player's loss to Hard 2 ticks later; step 3b, Hard's Kingdom
-// playing its drawn opening: the scripted player's loss at 9:54, Hard training 41)
+// playing its drawn opening: the scripted player's loss at 9:54, Hard training 41; Dec 2, the honest income bonus: the
+// level 3 mirror ends at 15:36, won by the second seat (7:34 and the first seat before), and the scripted player's loss at
+// 9:53, Hard training 39: Brutal's x1.3 now 30% more gold, not some 55-75%, and Hard's x1.18 18%)
 const EXPECTED_RESULTS: [&str; 3] = [
     "79/62/68/0 lost_to 62 | 90/68/62/0 lost_to 68 | over false winner -1 conceded -1 at 36000",
-    "41/16/51/7 lost_to 16 | 47/51/16/0 lost_to 51 | over true winner 0 conceded -1 at 13613",
-    "1/5/0/0 lost_to 5 | 41/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 17816",
+    "80/84/42/0 lost_to 84 | 93/42/84/17 lost_to 42 | over true winner 1 conceded -1 at 28102",
+    "1/5/0/0 lost_to 5 | 39/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 17814",
 ];
 
 #[test]

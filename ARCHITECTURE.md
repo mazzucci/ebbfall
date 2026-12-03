@@ -194,6 +194,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
 ## Tests that guard gameplay
 
 - `crates/endfall-sim/tests/gameplay/` (one test binary: `common.rs` helpers, then `orders`, `construction`, `economy`,
+  `income` (the AI's income bonus: its multiplier exactly over many trips, 1.0 as before, replays with fractions pending),
   `combat`, `leash`, `ai`, `styles`, `maps`, `mines`, `seats`, `paths`, `water`, `tide`, `peoples`, `radio`,
   `expedition`, `summary`, `plans`, `random_play`, ...): the game summary (`summary`: the same seed and orders give the same
   summary byte for byte, it moves no state hash, a seat's view of its foe holds only what its sight showed (an enemy
@@ -423,7 +424,8 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       answer to a Portal) or Castle watch, its towers before its tech, `Diff::towers_first`; drawn with
                       equal
                       weights by the seat's opening draw, `World::set_ai_openings` forces one by its name among its level's
-                      rows, the lab's and the tests' only; never shown),
+                      rows, the lab's and the tests' only; never shown; a seat's plan, play against Claude, applies over
+                      the opening and over the level's play after its first wave alike),
                       profile.rs (the AI's hands per level, `Diff::profile`: the bot league host's numbers,
                       claude/bots/profile.mjs, 40/80/120/150 orders a rolling minute, 1/1/2/3 a second, 75/45/24/15 ticks
                       to react, 1/1/2/3 attention areas of 24x16 tiles over 3 s, and the seeded lapses; `seat_draw`, a
@@ -472,7 +474,9 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       to a mine's side and goes in, `Phase::Mine`, `Unit::inside`: not drawn, not targeted or hit, out
                       of its enemies' sight, pushing nobody, safe from fleeing; up to its kind's `mine_cap` inside (eight
                       Villagers, five Bots: whoever is inside counts) for `MINE_TIME`, the rest waiting at its side,
-                      and out with its kind's `mine_load` (a loaded worker walks at `LOADED_SPEED`); a main mine holds seven
+                      and out with its kind's `mine_load` (a loaded worker walks at `LOADED_SPEED`; an AI seat's income
+                      multiplier, `Diff::income`, applies once, to each load banked, its rounding's fraction carried per
+                      seat in `World::income_frac`, hashed, `bonus_load`, and to a paying building's rate); a main mine holds seven
                       `CRYSTAL_GOLD`, over 20 minutes at its full rate, so a normal game never runs it dry and expanding
                       is a choice for rate; an empty mine stays, takes nobody in, its workers to the nearest other), construction (a finished building's crew waits idle beside it),
                       wire.rs (commands as numbers for the network: encode, a total decode),

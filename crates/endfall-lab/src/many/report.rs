@@ -31,8 +31,8 @@ impl Cell {
         let s = self.setup(1, false);
         Json::obj()
             .with("format", self.format.name())
-            .with("map", self.map.name)
-            .with("map_seed", self.map.seed)
+            .with("map", self.map_name.as_str())
+            .with("map_seed", self.map_seed)
             .with("kind", format!("{:?}", s.map))
             .with("size", s.size)
             .with(
@@ -68,6 +68,45 @@ impl Waves {
 
 fn rate(k: usize, n: usize) -> Option<f64> {
     (n > 0).then(|| k as f64 / n as f64)
+}
+
+fn interval(k: usize, n: usize) -> Option<Vec<f64>> {
+    (n > 0).then(|| {
+        let (lo, hi) = wilson(k, n);
+        vec![lo, hi]
+    })
+}
+
+fn show_share(k: usize, n: usize) -> String {
+    if n == 0 {
+        return "0/0 (—)".into();
+    }
+    let (lo, hi) = wilson(k, n);
+    format!(
+        "{k}/{n} ({:.0}%, {:.0}–{:.0}%)",
+        100.0 * k as f64 / n as f64,
+        100.0 * lo,
+        100.0 * hi
+    )
+}
+
+#[derive(Default)]
+struct KingdomWins {
+    games: usize,
+    decided: usize,
+    wins: usize,
+}
+
+impl KingdomWins {
+    fn add(&mut self, cell: &Cell, g: &Completion) {
+        self.games += 1;
+        if let Some(team) = g.winner {
+            // The first seat of a split team identifies its people in this assignment.
+            let seat = team as usize * cell.format.team_size();
+            self.wins += usize::from(cell.peoples[seat] == 0);
+            self.decided += 1;
+        }
+    }
 }
 
 impl Record {
@@ -172,26 +211,12 @@ impl Share {
         self.hit += usize::from(target == Some(focus));
     }
     fn json(&self) -> Json {
-        let (lo, hi) = wilson(self.hit, self.arrived);
         Json::obj()
             .with("opponents", self.foes)
             .with("arrived", self.arrived)
             .with("targeted_focus", self.hit)
             .with("share", rate(self.hit, self.arrived))
-            .with("wilson95", (self.arrived > 0).then_some(vec![lo, hi]))
-    }
-    fn show(&self) -> String {
-        let (k, n) = (self.hit, self.arrived);
-        if n == 0 {
-            return "0/0 (—)".into();
-        }
-        let (lo, hi) = wilson(k, n);
-        format!(
-            "{k}/{n} ({:.0}%, {:.0}–{:.0}%)",
-            100.0 * k as f64 / n as f64,
-            100.0 * lo,
-            100.0 * hi
-        )
+            .with("wilson95", interval(self.hit, self.arrived))
     }
 }
 
@@ -251,8 +276,21 @@ impl Run {
     pub fn report(&self, commit: &str, timing_file: &str) -> (Json, String) {
         let mut formats = BTreeMap::<Format, Totals>::new();
         let mut targeting = BTreeMap::<Geometry, [Share; 2]>::new();
+        let mut kingdom = BTreeMap::new();
         for (c, g) in &self.games {
-            formats.entry(self.cells[*c].format).or_default().add(g);
+            let cell = &self.cells[*c];
+            formats.entry(cell.format).or_default().add(g);
+            if self.batch.team_peoples != TeamPeoples::Mixed {
+                let layout = (
+                    cell.format,
+                    cell.map_name.as_str(),
+                    cell.map_seed.unwrap_or(g.seed),
+                );
+                kingdom
+                    .entry(layout)
+                    .or_insert_with(KingdomWins::default)
+                    .add(cell, &g.completion);
+            }
             if let Some(focus) = g.focus {
                 for f in &g.first {
                     targeting.entry(f.geometry).or_default()[usize::from(g.idle)]
@@ -295,6 +333,37 @@ impl Run {
             )
             .unwrap();
         }
+        let mut kingdom_rows = Vec::new();
+        if !kingdom.is_empty() {
+            md.push_str("\n## Kingdom wins by map and format\n\nBoth assignments pooled. Fair share is 50% of decided games.\n\n| Format | Map | Terrain seed | Kingdom wins / decided (rate, 95% Wilson interval) | Undecided |\n|---|---|---:|---|---:|\n");
+            for ((format, map, seed), tally) in kingdom {
+                let KingdomWins {
+                    games,
+                    decided,
+                    wins,
+                } = tally;
+                writeln!(
+                    md,
+                    "| {} | {map} | {seed} | {} | {} |",
+                    format.name(),
+                    show_share(wins, decided),
+                    games - decided
+                )
+                .unwrap();
+                kingdom_rows.push(
+                    Json::obj()
+                        .with("format", format.name())
+                        .with("map", map)
+                        .with("map_seed", seed)
+                        .with("games", games)
+                        .with("kingdom_wins", wins)
+                        .with("decided", decided)
+                        .with("share", rate(wins, decided))
+                        .with("wilson95", interval(wins, decided))
+                        .with("fair_share", 0.5),
+                );
+            }
+        }
         if !targeting.is_empty() {
             md.push_str("\n## First-wave targeting of the paired seat\n\nShares of arrived first waves with 95% Wilson intervals. Distance is squared start-to-start distance in tiles.\n\n| Distance² | Nearest | Tied nearest | Partner | Initial foe_of | Idle | Computer |\n|---:|---|---|---|---|---|---|\n");
             for (g, [computer, idle]) in &targeting {
@@ -306,8 +375,8 @@ impl Run {
                     g.tied_nearest,
                     g.partner,
                     g.preferred,
-                    idle.show(),
-                    computer.show()
+                    show_share(idle.hit, idle.arrived),
+                    show_share(computer.hit, computer.arrived)
                 )
                 .unwrap();
             }
@@ -319,6 +388,7 @@ impl Run {
         .unwrap();
         let mut json = Json::obj()
             .with("commit", commit)
+            .with("team_peoples", self.batch.team_peoples.name())
             .with("seed_start", self.batch.seed_start)
             .with("seeds", self.batch.seeds)
             .with("cap_minutes", self.batch.cap_min)
@@ -344,6 +414,9 @@ impl Run {
                     .map(|(c, g)| g.json(*c))
                     .collect::<Vec<_>>(),
             );
+        if !kingdom_rows.is_empty() {
+            json = json.with("kingdom_by_map", kingdom_rows);
+        }
         if !targeting.is_empty() {
             json = json.with(
                 "idle_targeting",
@@ -394,6 +467,50 @@ mod tests {
             responses: Responses::default(),
             timing: Timing::default(),
             first: vec![],
+        }
+    }
+
+    #[test]
+    fn kingdom_shares_pool_swaps_count_actual_winners_and_separate_maps() {
+        for (format, mode, winner) in [
+            (Format::Teams4v4, TeamPeoples::Split, 1),
+            (Format::Ffa8, TeamPeoples::FfaSplit, 7),
+        ] {
+            let batch = Batch {
+                formats: vec![format],
+                team_peoples: mode,
+                maps: EIGHT[..2].to_vec(),
+                levels: vec![1],
+                ..Batch::default()
+            };
+            let run = Run {
+                cells: batch.cells(),
+                batch,
+                games: vec![
+                    (0, record(true, 0, 1)),      // Kingdom
+                    (0, record(true, winner, 1)), // Expedition
+                    (1, record(true, winner, 1)), // Kingdom on the swap
+                    (1, record(false, -1, 1)),
+                    (2, record(true, -1, 1)), // other map, no winner
+                ],
+            };
+            let (json, md) = run.report("test", "timing.json");
+            let rows = json.get("kingdom_by_map").unwrap().arr();
+            assert_eq!(rows.len(), 2);
+            let row = &rows[0];
+            assert_eq!(row.get("map").and_then(Json::str), Some("Gray Warrens"));
+            assert_eq!(
+                (row.f("kingdom_wins"), row.f("decided"), row.f("games")),
+                (2., 3., 4.)
+            );
+            assert_eq!((row.f("share"), row.f("fair_share")), (2. / 3., 0.5));
+            let bounds = row.get("wilson95").unwrap().arr();
+            assert!((bounds[0].num().unwrap() - 0.20766).abs() < 0.00001);
+            assert!((bounds[1].num().unwrap() - 0.93851).abs() < 0.00001);
+            assert_eq!(rows[1].get("share"), Some(&Json::Null));
+            assert_eq!(rows[1].get("wilson95"), Some(&Json::Null));
+            assert!(md.contains("2/3 (67%, 21–94%) | 1 |"));
+            assert!(md.contains("Fair share is 50%"));
         }
     }
 

@@ -7,7 +7,7 @@ import { artFiles } from '../tools/newart/bytes.mjs';
 const { UNIT_SIZE, UNIT_SIZE_REST, unitSize, WORK_LOOK, workLook, RING_SIZE, ringSize, markRadius } = await import('../src/client/gl/newart.js');
 const { art, file, onArt, retryArt, TRIES } = await import('../src/client/gl/artload.js');
 const { BUILDINGS, UNITS } = await import('../src/engine/constants.js');
-const { SHOT_LOOK, PEOPLE_SHOT, TOWER_SHOT, SHOT_TRAIL, BLDG_LOOK, SEAT_COLORS, SEAT_TINTS, HIT_DUST, DEATH_DUST, AIR_PUFF } = await import('../src/client/look.js');
+const { SHOT_LOOK, PEOPLE_SHOT, TOWER_SHOT, SHOT_TRAIL, BLDG_LOOK, SEAT_COLORS, SEAT_TINTS, HIT_DUST, DEATH_DUST, AIR_SCRAPS } = await import('../src/client/look.js');
 const { FX, FX_ANIMS, BOOMS, FX_K, layFx } = await import('../src/client/gl/fx.js');
 
 const NEW = new URL('../public/art/new/', import.meta.url), read = (u) => JSON.parse(readFileSync(u, 'utf8'));
@@ -53,8 +53,11 @@ test('the effects, the shots and the light are painted in code: every frame laid
   });
   assert.ok(lay.w * FX_K <= 512 && lay.h * FX_K <= 1024, `a small texture (${lay.w * FX_K} x ${lay.h * FX_K})`);
   // each frame the size and anchor its older one had (the look's scales, tints and offsets were tuned on those), but the
-  // two streaks of light, a row taller for the dark edge under them, their line still on the anchor
+  // two streaks of light, a row taller for the dark edge under them, their line still on the anchor; the frames newer
+  // than the older atlas (a Balloon's scraps of canvas) had none
+  const NEWER = /^scrap_\d+$/;
   for (const f of FX) {
+    if (NEWER.test(f.name)) { assert.ok(!reference.fx[f.name], `${f.name}: newer than the older atlas`); continue; }
     const original = reference.fx[f.name.replace(/^boom_small_[bc]_/, 'boom_small_')];
     assert.ok(original, `${f.name} had an older frame`);
     assert.equal(f.w, original.w / 2, `${f.name}: its width`);
@@ -80,7 +83,7 @@ test('every frame the client names is in the art it loads or paints: bodies, mas
   // (the shots, the effects and the light: painted, gl/fx.js)
   const painted = new Set(FX.map(f => f.name));
   for (const s of new Set([...Object.values(SHOT_LOOK), ...Object.values(PEOPLE_SHOT).flatMap(Object.values), ...Object.values(TOWER_SHOT)])) assert.ok(painted.has(s), `the shot ${s}`);
-  for (const a of [...Object.values(SHOT_TRAIL), HIT_DUST.anim, DEATH_DUST.anim, AIR_PUFF.anim, 'boom_small', 'flash', 'spark', 'glint', 'muzzle']) assert.ok(FX_ANIMS[a] > 0, a);
+  for (const a of [...Object.values(SHOT_TRAIL), HIT_DUST.anim, DEATH_DUST.anim, AIR_SCRAPS.anim, 'boom_small', 'flash', 'spark', 'glint', 'muzzle']) assert.ok(FX_ANIMS[a] > 0, a);
   for (const m of ['full', 'low', 'empty']) assert.ok(frames.has(`mine_${m}`)); assert.ok(painted.has('light'));
   for (const k of Object.keys(ix.groups.unit.unitTops)) for (let d = 0; d < 16; d++) assert.ok(ix.groups.unit.animations[`${k}_${d}`].every(f => frames.has(f)) && frames.has(`${k}_${d}_0_m`), `${k}_${d}`);
 });

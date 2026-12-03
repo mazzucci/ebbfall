@@ -2,7 +2,7 @@
 // scenarios marked `engines: true` there). Run: npm run build && npm run test:e2e
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { SEAT_COLORS, AIR_PUFF, DUST, HIT_DUST, hitLift, BLDG_DEATH, GRAY_SMOKE, HIT_LOOK, FIRE_SCALE } from '../../src/client/look.js';
+import { SEAT_COLORS, AIR_SCRAPS, DUST, HIT_DUST, hitLift, BLDG_DEATH, GRAY_SMOKE, HIT_LOOK, FIRE_SCALE } from '../../src/client/look.js';
 import { encode } from '../../src/client/challenge.js';
 import { DEFAULT_MAP } from '../../src/client/maps.js';
 import { openBoard, test, start, stop, newGame, until, browserContext, baseUrl, board, DESKTOP, PHONE, CDP_TOUCH, ENGINE, notIn, IPHONE } from './harness.mjs';
@@ -4269,7 +4269,7 @@ test('a building destroyed collapses: its ghost sinks and fades (its flag with i
   } finally { await d.close(); }
 });
 
-test('a Balloon shot down puffs as canvas up where it flew, sinking: no fireball, no dust off the ground', async () => {
+test('a Balloon shot down tears into scraps of canvas up where it flew, fluttering down: no fireball, no dust off the ground', async () => {
   const d = await newGame(DESKTOP, 1, 4242, { ai: false });
   try {
     const core = coreOf(await d.state()), x = core.x - 60, y = core.y + 120;
@@ -4284,14 +4284,14 @@ test('a Balloon shot down puffs as canvas up where it flew, sinking: no fireball
       return new Promise(r => requestAnimationFrame(() => r(endfall.effects().filter(e => Math.abs(e.x - x) < 40 && Math.abs(e.y - y) < 120))));
     }, [ob, at[0], at[1]]);
     assert.ok(fx, 'the Balloon falls');
-    const up = at[1] - at[2] * AIR_PUFF.lift, puffs = fx.filter(e => ['puff', AIR_PUFF.anim].includes(e.anim));
-    const puff = puffs.find(e => Math.abs(e.x - at[0]) < 2 && Math.abs(e.y - up) < 2);
-    assert.ok(puff, `a puff at its altitude (${JSON.stringify(fx)})`);
-    assert.ok(Math.abs(puff.sx - puff.x) < 2 && puff.sy >= puff.y && puff.sy < puff.y + 20, `drawn there, sinking (${JSON.stringify(puff)})`);
-    assert.equal(puff.anim, AIR_PUFF.anim);
-    assert.equal(puff.tint, 0xe8dcc0, 'pale canvas');
-    assert.equal(puff.scale, AIR_PUFF.scale);
-    assert.ok(!puffs.some(e => e.y > at[1] - 10), 'no dust off the ground');
+    const A = AIR_SCRAPS, up = at[1] - at[2] * A.lift, scraps = fx.filter(e => e.anim === A.anim);
+    assert.equal(scraps.length, A.n, `its scraps (${JSON.stringify(fx)})`);
+    for (const e of scraps) {
+      assert.ok(Math.hypot(e.x - at[0], e.y - up) <= A.spread + 1, `torn off at its altitude (${JSON.stringify(e)})`);
+      assert.ok(e.scale >= A.scale[0] && e.scale <= A.scale[1], `its size (${e.scale})`);
+      assert.ok(e.sy < at[1] - 10, `drawn up in the air yet (${JSON.stringify(e)})`);
+    }
+    assert.ok(!fx.some(e => e.anim === 'puff' || e.anim === 'trail'), 'no round puff, no dust off the ground');
     assert.ok(!fx.some(e => e.anim.startsWith('boom')), 'no fireball');
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }

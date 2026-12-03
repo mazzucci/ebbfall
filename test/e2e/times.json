@@ -56,7 +56,7 @@
   "MULTIPLAYER only where a relay is known: none from a strange host, unless the build has the published relay": 6.5,
   "Q selects the army, no idle-worker key, and double-click selects all of a type on screen": 3.7,
   "a 3x screen: the minimap drawn at three backing pixels per CSS px, and a click on it still jumps to its spot": 8.2,
-  "a Balloon shot down puffs as canvas up where it flew, sinking: no fireball, no dust off the ground": 3.6,
+  "a Balloon shot down tears into scraps of canvas up where it flew, fluttering down: no fireball, no dust off the ground": 3.6,
   "a Cannon deploys by itself where it stands (no button, D does nothing), shells what is in reach but not inside its blind ring, and a move packs it up": 6.9,
   "a Market built in the base earns gold by itself; one per Castle": 10.3,
   "a box over units and buildings selects only the units, and only the fighters among them": 9.9,

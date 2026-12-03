@@ -19,7 +19,7 @@ import { initHelp, closeHelp } from './client/help.js';
 import { initShare, showShare } from './client/share.js';
 import { MAP_KINDS, onlineMap } from './client/maps.js';
 import { levelOf } from './engine/util.js';
-import { setSpots, MUZZLE_SMOKE, MUZZLE_FLASH, MELEE_PUFF, inReach, impactOf, hitTier, HIT_LOOK, towerOf } from './client/look.js';
+import { setSpots, MUZZLE_SMOKE, MUZZLE_FLASH, MELEE_PUFF, inReach, impactOf, hitTier, HIT_LOOK, towerOf, mouthOf } from './client/look.js';
 import { startTutorial, tutorialCombat, updateTutorial } from './client/tutorial.js';
 import { groupHintGame } from './client/grouphint.js';
 import { initLeaveDialog, armLeaveGuard, disarmLeaveGuard, enterFullscreen, isFull, pageFullscreenWorks } from './client/screen.js';
@@ -116,8 +116,8 @@ function quitToTitle() {
 }
 
 /** A shot fired or a blow struck (the shooter stands at the event's spot, a building at its center): a kind with
- *  muzzle smoke (look.js MUZZLE_SMOKE, the Cannon) leaves its puff, one with a muzzle flash (MUZZLE_FLASH) flashes at
- *  its gun's mouth, and a melee blow glints on its target (MELEE_PUFF: with a puff of dust). */
+ *  muzzle smoke (look.js MUZZLE_SMOKE, the Cannon) leaves its puff at its barrel's mouth, one with a muzzle flash
+ *  (MUZZLE_FLASH) flashes at its gun's mouth, and a melee blow glints on its target (MELEE_PUFF: with a puff of dust). */
 function muzzle(e) {
   if (!nearView(e.x, e.y)) return;
   const at = (o) => Math.abs(o.x - e.x) < 1 && Math.abs(o.y - e.y) < 1;
@@ -126,7 +126,7 @@ function muzzle(e) {
   if (MUZZLE_SMOKE[u.type]) muzzleFx(e.x, e.y, u.face, MUZZLE_SMOKE[u.type]);
   if (MUZZLE_FLASH[u.type]) muzzleFlash(e.x, e.y, u.face, MUZZLE_FLASH[u.type]);
   if (u.d.weapon?.melee) { const t = meleeTarget(u); if (t) { const tier = hitTier(u.d.weapon); const p = meleeHit(u, t, MELEE_PUFF[u.type]); if (tier !== 'light') tierHit(p.x, p.y, tier, null, true, p.feet); } }
-  else tierMuzzle(e.x, e.y, u.face, hitTier(u.d.weapon, !!UNITS[shotTarget(u)?.type]?.air), MUZZLE_FLASH[u.type]); // (how hard it hits what it fires at: a heavy or siege gun's big flash)
+  else tierMuzzle(e.x, e.y, u.face, hitTier(u.d.weapon, !!UNITS[shotTarget(u)?.type]?.air), mouthOf(u.type)); // (how hard it hits what it fires at: a heavy or siege gun's big flash)
 }
 /** What a shooter fires at, as far as the client knows: its order's target, else (held, or guarding) the nearest enemy
  *  in its reach; null when none is known (its flash then goes by its ground damage). The `fire` event names no target. */

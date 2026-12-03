@@ -32,8 +32,47 @@ function fifo(root, name, toBot, raw) {
   return {child,host};
 }
 
+const cut = line => {
+  const text = line.replace(/\r$/,'');
+  return text.length > limits.stderrLineChars ? text.slice(0,limits.stderrLineChars) + '…' : text;
+};
+
+// The last lines of one seat's stderr, across its process restarts, bounded for the match log.
+export class StderrTail {
+  constructor() {
+    this.lines = [];
+    this.partial = '';
+    this.dropped = 0;
+  }
+
+  write(text) {
+    const max = limits.stderrLineChars;
+    for (const [i,part] of text.split('\n').entries()) {
+      if (i) this.flush(true);
+      // Keep one character past the limit to mark the line as cut.
+      if (this.partial.length <= max) this.partial += part.slice(0,max + 1 - this.partial.length);
+    }
+  }
+
+  flush(newline = false) {
+    if (!newline && !this.partial) return;
+    this.lines.push(cut(this.partial));
+    this.partial = '';
+    if (this.lines.length > limits.stderrLines) {
+      this.lines.shift();
+      this.dropped++;
+    }
+  }
+
+  toJSON() {
+    const partial = this.partial ? [cut(this.partial)] : [];
+    const lines = [...this.lines,...partial];
+    return {lines:lines.slice(-limits.stderrLines),droppedLines:this.dropped + Math.max(0,lines.length - limits.stderrLines)};
+  }
+}
+
 export class BotPipe {
-  constructor(source) {
+  constructor(source, stderr = new StderrTail()) {
     const root = mkdtempSync(join(tmpdir(), 'ebbfall-jail-'));
     const fds = [], raw = new Set();
     try {
@@ -55,7 +94,11 @@ export class BotPipe {
       return new Promise(resolve => host.once('close', resolve));
     }));
     let diagnostic = '';
-    fds[2].host.on('data', b => { diagnostic = (diagnostic + b.toString()).slice(-1024); });
+    const decoder = new TextDecoder();
+    fds[2].host.on('data', b => {
+      diagnostic = (diagnostic + b.toString()).slice(-1024);
+      stderr.write(decoder.decode(b,{stream:true}));
+    });
     const childClosed = new Promise(resolve => this.child.once('close', (code, sig) => {
       this.fail(new Error('Bot exited (' + (sig ?? code) + '): ' + diagnostic));
       for (const fd of fds) fd.host.destroy();

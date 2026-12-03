@@ -75,6 +75,23 @@ impl View {
                 .num("h", n.s)
                 .done()
         });
+        // Every seat's starting headquarters, in seat order: public map knowledge (the computer reads it too).
+        let starts = w
+            .map
+            .bases
+            .iter()
+            .take(w.seats())
+            .enumerate()
+            .map(|(s, &(tx, ty))| {
+                let d = w.factions[s].hq.def();
+                Obj::new()
+                    .num("seat", s)
+                    .num("tx", tx)
+                    .num("ty", ty)
+                    .num("x", (tx as f64 + d.w as f64 / 2.0) * TILE)
+                    .num("y", (ty as f64 + d.h as f64 / 2.0) * TILE)
+                    .done()
+            });
         Obj::new()
             .num("apiVersion", 1)
             .num("seat", self.seat)
@@ -88,6 +105,7 @@ impl View {
             .raw("terrainHeight", array(&w.map.height))
             .raw("rock", array(&w.map.rock))
             .raw("mines", array(mines))
+            .raw("starts", array(starts))
             .raw("definitions", data_json())
             .done()
     }

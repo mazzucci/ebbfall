@@ -9,5 +9,7 @@ export const limits = {
   tempMiB: 16,
   addressSpaceMiB: 4096,
   fileDescriptors: 64,
-  nodeOldSpaceMiB: 64
+  nodeOldSpaceMiB: 64,
+  stderrLines: 50,
+  stderrLineChars: 500
 };

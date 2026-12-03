@@ -859,14 +859,18 @@ enum Want {
     Expansion,
 }
 
+pub(super) fn swap_side(size: i32, swap: bool) -> u32 {
+    if swap {
+        (max_starts(MapSize::square(size)) / 2) as u32
+    } else {
+        0
+    }
+}
+
 /// Play one game: the script in seat 0, the foe's AI in seat 1.
 pub fn play(s: &Setup) -> Rec {
     let size = MapSize::square(s.size);
-    let side = if s.swap {
-        (max_starts(size) / 2) as u32
-    } else {
-        0
-    };
+    let side = swap_side(s.size, s.swap);
     let mut w = World::with_size(
         s.seed,
         s.foe_level,
@@ -1037,6 +1041,9 @@ pub fn run(b: OwnerBatch, commit: &str, progress: &(dyn Fn(usize, usize) + Sync)
             }
         }
     }
+    jobs.retain(|&(_, _, seed, swap)| {
+        crate::measure::feasible(MapKind::Standard, b.size, seed, swap_side(b.size, swap))
+    });
     let recs = crate::plans::play_jobs(
         &jobs,
         |&(level, guard, seed, swap)| {

@@ -12,6 +12,8 @@ pub mod first_wave;
 pub mod human;
 pub mod json;
 pub mod many;
+#[cfg_attr(lab_maps, path = "../maps/measure.rs")]
+pub mod measure;
 pub mod minutes;
 pub mod model;
 pub mod owner;

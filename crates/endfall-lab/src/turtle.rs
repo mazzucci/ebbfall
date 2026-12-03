@@ -177,7 +177,8 @@ pub fn run(
     threads: usize,
     progress: &(dyn Fn(usize, usize) + Sync),
 ) -> TurtleRun {
-    let cells = cells(&batch);
+    let mut cells = cells(&batch);
+    cells.retain(|c| crate::measure::feasible(c.map, batch.size, c.map_seed, 0));
     let cap = batch.cap_min;
     let (mut games, mut waves, mut mins) = (vec![], vec![], vec![]);
     let played = play_jobs(

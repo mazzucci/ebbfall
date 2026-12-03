@@ -293,7 +293,7 @@ pub fn single(s: &crate::trace::Setup) -> bool {
     })
 }
 
-pub fn metadata() -> Json {
+pub fn metadata() -> Option<Json> {
     let (mut realized, mut skipped) = (vec![], vec![]);
     for (&(size, kind, seed, side), result) in RESULTS.lock().unwrap().iter() {
         let key = Json::obj()
@@ -306,11 +306,13 @@ pub fn metadata() -> Json {
             Err(reason) => skipped.push(key.with("reason", reason.clone())),
         }
     }
-    Json::obj()
-        .with("manifest", MANIFEST.get().unwrap().clone())
-        .with("revision", std::env::var("EBBFALL_MAP_REVISION").unwrap())
-        .with("realized", realized)
-        .with("skipped", skipped)
+    Some(
+        Json::obj()
+            .with("manifest", MANIFEST.get().unwrap().clone())
+            .with("revision", std::env::var("EBBFALL_MAP_REVISION").unwrap())
+            .with("realized", realized)
+            .with("skipped", skipped),
+    )
 }
 
 pub fn markdown() -> String {

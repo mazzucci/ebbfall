@@ -38,3 +38,20 @@ export function encode(order, schema) {
   }
   return wire;
 }
+
+// A receipt repeats the order's op when it is one of the table's.
+export const opName = order => isObject(order) && ops.has(order.op) ? order.op : null;
+
+// The sim keeps a rally point 16 px inside the map, and a point on the building itself without a mine clears it
+// (World::set_rally). A checked rally that would store what the building already has is already carried out.
+export function rallyUnchanged(order, buildings, map) {
+  if (order.op !== 'rally') return false;
+  const b = buildings.find(b => b.id === order.bldg);
+  if (!b) return false;
+  const tile = map.tileSize, edge = 16, node = order.node ?? null;
+  const x = Math.min(Math.max(order.x,edge),map.width*tile - edge);
+  const y = Math.min(Math.max(order.y,edge),map.height*tile - edge);
+  const onItself = node === null && x >= b.tx*tile && x < (b.tx+b.w)*tile && y >= b.ty*tile && y < (b.ty+b.h)*tile;
+  if (onItself) return b.rally === null;
+  return b.rally !== null && b.rally.x === x && b.rally.y === y && (b.rally.node ?? null) === node;
+}

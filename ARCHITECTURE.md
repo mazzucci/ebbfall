@@ -388,9 +388,9 @@ crates/endfall-lab/   the balance lab (README.md): a binary on the sim as a libr
                       model.rs (logistic regression by IRLS, deterministic).
                       experiment.mjs pins and caches the native price-sheet build. price-sheet.mjs resolves the
                       manifest against its control and generates the typed definition overrides. prices/ holds the
-                      staged CLI patch, the Portal queue check and the three sheets for the paired screen.
+                      staged sim lookup patch, the Portal queue check and the three sheets for the paired screen.
                       map-sheet.mjs validates local generator and duel settings. maps/staged.patch connects the native
-                      map generator, start assignment and lab job lists. maps/terrain.rs places symmetric features.
+                      map generator and start assignment. maps/terrain.rs places symmetric features.
                       maps/measure.rs checks the finished map before play and records measurements and skipped seeds.
                       An empty map sheet bypasses the map patch. Active sheets share a binary per price treatment
                       and write separate reports under target/lab/maps/ keyed by both manifests

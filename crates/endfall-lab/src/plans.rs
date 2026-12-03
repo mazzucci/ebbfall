@@ -300,13 +300,16 @@ pub fn run(
     threads: usize,
     progress: &(dyn Fn(usize, usize) + Sync),
 ) -> PlanRun {
-    let setups = setups(&batch);
+    let requested = setups(&batch);
+    let feasible = |s: &&Setup| crate::measure::feasible(s.map, 96, s.map_seed, 0);
+    let setups: Vec<_> = requested.iter().filter(feasible).copied().collect();
     let mut jobs: Vec<(Setup, bool)> = setups.iter().map(|&s| (s, batch.plant)).collect();
     // The direct check: the first `check` setups with seat 0 planted and seat 1 not, with the bonus on and off.
     let checks: Vec<Setup> = if batch.plant {
-        setups
+        requested
             .iter()
             .take(batch.check)
+            .filter(feasible)
             .map(|s| {
                 let mut c = *s;
                 c.plans[0].planted = true;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { expectedData, overrideLookup, resolveSheet } from './price-sheet.mjs';
+import { expectedData, priceLookup, resolveSheet } from './price-sheet.mjs';
 
 const data = {
   units: { umbra: { cost: [525, 0], build: 50, supply: 5 } },
@@ -39,11 +39,9 @@ test('reject unknown names, unsupported fields, malformed or out-of-range values
   ]) assert.throws(() => resolveSheet(sheet, data), Error, JSON.stringify(sheet));
 });
 
-test('require an unambiguous definition lookup when applying an override', () => {
-  const arm = '        Umbra => vael::UMBRA,';
-  const change = { cost: { old: 525, new: 450 } };
-  assert.match(overrideLookup(arm, 'units', 'umbra', change), /UnitDef \{ cost: \[450, 0\], \.\.vael::UMBRA \}/);
-  for (const src of [arm.replace('=>', ':'), arm + '\n' + arm]) {
-    assert.throws(() => overrideLookup(src, 'units', 'umbra', change), /no longer applies cleanly/);
-  }
+test('generated lookups inherit the pinned definition and preserve unused upgrade levels', () => {
+  assert.match(priceLookup({}), /\$kind\.base_def\(\)/);
+  const { resolved } = resolveSheet({ upgrades: { trade: { time: [20, 30] } } }, data);
+  assert.match(priceLookup(resolved),
+    /time: \[20\.0, 30\.0, Self::Trade\.base_def\(\)\.time\[2\]\], \.\.\*Self::Trade\.base_def\(\)/);
 });

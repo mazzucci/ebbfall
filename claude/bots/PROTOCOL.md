@@ -34,7 +34,9 @@ Each message is one UTF-8 JSON object followed by LF. Reserve stdout for replies
 | Host at completed ticks 16, 32, … while playing | `{type:"turn", tick, obs, state, receipts}` |
 | Bot after either message | `{orders:[], state:{}, notes?:"text"}` |
 
-An empty array passes. Each receipt identifies the issue tick (`tick`), decision `round` and zero-based `index`. It includes `ok` and, for a refusal, `reason`. A profile drop also includes `dropped:true`. A scheduled order includes `applyTick`. A turn delivers all resolved receipts since the last successful turn exchange, sorted by round and index. Orders still waiting for their execution tick can report in a later turn.
+An empty array passes. Each receipt identifies the issue tick (`tick`), decision `round`, the order's zero-based `index` in its reply's `orders` array, and its `op` (null when the op is not one of the table's). It includes `ok` and, for a refusal, `reason`. A profile drop also includes `dropped:true`. A scheduled order includes `applyTick`. A rally the building already has resolves at once with `ok:true, unchanged:true` (see Orders). A turn delivers all resolved receipts since the last successful turn exchange, sorted by round and index. Orders still waiting for their execution tick can report in a later turn.
+
+API 1 grows only by additions: new message fields, receipt fields and refusal reasons can appear, and no field is renamed or removed. Ignore fields you do not know.
 
 ### Human-like profiles
 
@@ -47,7 +49,7 @@ An empty array passes. Each receipt identifies the issue tick (`tick`), decision
 | hard | 120 | 2 | 24 | 2 |
 | master | 150 | 3 | 15 | 3 |
 
-All windows use simulation time at 30 ticks per second. At tick T, previous entries strictly newer than T minus the window length count. The host processes a reply in array order, checking the minute cap and then the burst cap. An attempt that passes both checks consumes one slot in each, including malformed, refused or attention-dropped orders. A group order costs one slot.
+All windows use simulation time at 30 ticks per second. At tick T, previous entries strictly newer than T minus the window length count. The host processes a reply in array order, checking the minute cap and then the burst cap. An attempt that passes both checks consumes one slot in each, including malformed, refused or attention-dropped orders. A group order costs one slot. An unchanged rally costs no slot and no attention.
 
 Attention counts distinct 24×16-tile screens over a rolling three seconds. An order focuses on at most one screen at issue time. `move`, `attackMove`, `formation`, `groupAttackMove` and `rally` use the destination point. `attack` uses the target’s center, `gather` the node’s top-left tile, `build` and `repair` the building’s center, and `place` the placement tile. `stop` and `hold` use the acting unit’s center, and `cast` uses the first selected unit’s center. `queue`, `cancelQueue`, `research`, `cancelResearch`, `cancelConstruction`, `setRetreat` and `concede` use no screen. Screen coordinates are `(floor(tx/24), floor(ty/16))`. Exceeding the screen limit drops the order and leaves the attention window unchanged.
 
@@ -59,7 +61,7 @@ A missed deadline contributes zero orders and retains the last accepted state. T
 
 ## Seat information
 
-`staticMap` contains API version, seat, faction, width, height, tile size, row-major `terrainHeight` and `rock` arrays, public mine footprints, and the game's public `definitions` tables. Positions `x,y` use world pixels. Tile coordinates `tx,ty` address a footprint's top left. A tile index is `ty * width + tx`. Entity IDs on the pipe are stable seat-local handles assigned on sight. Public mines receive handles at setup.
+`staticMap` contains API version, seat, faction, width, height, tile size, row-major `terrainHeight` and `rock` arrays, public mine footprints, `starts`, and the game's public `definitions` tables. `starts` lists every seat's start in seat order as `{seat, tx, ty, x, y}`: the top-left tile and the center of that seat's starting headquarters, as the game's map data and the computer player know them. A map can have more starts than seats (four on 96×96, eight on 128×128); the list holds only the occupied ones, so read the enemy's start from it rather than mirroring your own through the map center. Positions `x,y` use world pixels. Tile coordinates `tx,ty` address a footprint's top left. A tile index is `ty * width + tx`. Entity IDs on the pipe are stable seat-local handles assigned on sight. Public mines receive handles at setup.
 
 `obs` includes tick, water, row-major `visibility` and `exploration` strings of 0/1 characters, `resources` (gold or energy in slot 0), `supply` ([used, cap]), and upgrade levels by key. Own `units` include kind, condition, position, task, cargo and cooldowns. Own `buildings` include footprint, construction progress, queue, queue progress, research and rally. Direct target references require current sight. `visibleUnits` and `visibleBuildings` give observed enemy condition. `rememberedBuildings` retain that condition and `lastSeenTick` until the footprint is seen empty. `mines` reports remaining amounts only under sight.
 
@@ -74,7 +76,7 @@ Each record has an `op` from the table and the listed fields. Use kind, upgrade 
 | stop, hold | unit |
 | gather | unit, node (visible mine) |
 | build, repair | unit, bldg |
-| place | kind, tx, ty, builder (optional) |
+| place | kind, tx, ty, builder (a worker; required) |
 | queue | bldg, kind |
 | cancelQueue | bldg, index (zero-based) |
 | research | bldg, up |
@@ -87,11 +89,19 @@ Each record has an `op` from the table and the listed fields. Use kind, upgrade 
 
 Use owned units and buildings, finite in-map points, and selections of 1–255 distinct units. Placement requires sight over every footprint tile and any public mine whose depletion could affect clearance. Gathering and mine rallies require sight because immediate retargeting would disclose depletion. Ordinary game checks apply, including cost, prerequisites, placement and supply.
 
+`place` without a `builder` is refused with `Builder required`, as a player's placement always sends the nearest selected worker. Earlier hosts accepted it and made a paid site that nobody built. To add workers to a site, send them `build`.
+
+Workers follow the game's own rules after a job. A worker trained at a building with a rally on a mine starts mining there; every headquarters starts with its rally on its nearest mine with gold. A builder waits idle where it finished its site, and so does a worker after `move`. A repairer returns to its last mine with gold, or the nearest one within 500 px, when the repair is done or gold runs short. Send a finished builder `gather` yourself.
+
+The game stores a rally point clamped 16 px inside the map (`16 ≤ x ≤ width × tileSize − 16`, the same for y). A point on the building's own footprint without `node` clears the rally to null. `obs` reports the stored rally, so a point set at the map's edge reads back moved. A checked `rally` that would store exactly the building's current rally, with no rally for that building still scheduled, is already carried out: it is not scheduled or logged, and its receipt carries `unchanged:true`.
+
+Attack-move does not make workers fight. As for a player who attack-moves a mixed selection, workers walk to the point without picking targets and do not return fire; armed non-workers stop to fight. Give each worker its own `attack` to make it hit something.
+
 ## Isolation and traces
 
 The Linux host requires unprivileged user, mount, PID, IPC and network namespaces, util-linux, Python 3 and system libseccomp. The launcher builds a read-only tmpfs root, mounts the frozen bot source at `/bot`, and provides a private 16 MiB writable `/tmp`. Node or Python and their loader and runtime libraries are readable. Python also gets its standard library. The jail has no host home, checkout, procfs or device tree. The bot inherits its three streams and a minimal environment. A separate network namespace and seccomp block socket creation. The launcher locks root privilege handling, sets no-new-privileges, allows threads, blocks spawning processes, and limits address space to 4 GiB and open descriptors to 64. Node runs JIT-less with a 64 MiB old-space limit. Isolation setup must succeed before execution. This shares the host kernel and provides no cgroup CPU or aggregate memory quota. Thread scheduling and wall-clock deadlines can vary with load.
 
-`EBBFALL_SPARRING` sets the private sparring folder (default `/home/mazzucci/projects/ebbfall-sparring`). Runs default to its `runs/` directory and leagues to `runs/league/`. Use `--out` to select another log directory. Each atomic JSONL starts with an `ebbfall.match` span containing setup, seeds, limits, runtime and WASM version, bot versions and start ticks, recorded commands, result, terminal tick and hash. Each bot version carries its seat, entry path, enclosing Git commit (when available) and frozen source hash. Per-seat statistics (`seats`) include the profile name, profile drops by reason, delayed (scheduled) orders, successfully applied orders, missed replies and effective APM. Effective APM is successful orders divided by elapsed simulation minutes. The batch summary weights APM by total simulated time for each seat. Child `ebbfall.decision` spans carry seat, attempts, receipts, notes and misses.
+`EBBFALL_SPARRING` sets the private sparring folder (default `/home/mazzucci/projects/ebbfall-sparring`). Runs default to its `runs/` directory and leagues to `runs/league/`. Use `--out` to select another log directory. Each atomic JSONL starts with an `ebbfall.match` span containing setup, seeds, limits, runtime and WASM version, bot versions and start ticks, recorded commands, result, terminal tick and hash. Each bot version carries its seat, entry path, enclosing Git commit (when available) and frozen source hash. Per-seat statistics (`seats`) include the profile name, profile drops by reason, delayed (scheduled) orders, successfully applied orders, missed replies and effective APM. Effective APM is successful orders divided by elapsed simulation minutes. The batch summary weights APM by total simulated time for each seat. Child `ebbfall.decision` spans carry seat, attempts, receipts, notes and misses. Every match header also carries `stderr_tail`, one `{seat, lines, droppedLines}` per pipe bot: the last 50 lines it wrote to stderr across its process restarts, each cut to 500 characters (a cut line ends in `…`), and how many earlier lines were dropped. A crash message still repeats the last 1 KiB of stderr.
 
 The host writes `sources/<sourceHash>.json` only when the output and archive directories both resolve inside the sparring folder. Otherwise it warns once for the output folder and records `sourceArchived: false` alongside the same `sourceHash`. The host removes its temporary source snapshots when the batch finishes, fails, or receives SIGINT or SIGTERM.
 

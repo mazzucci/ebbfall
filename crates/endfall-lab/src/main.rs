@@ -2,20 +2,29 @@
 
 use endfall_lab::batch::{Batch, LEVELS};
 use endfall_lab::json::Json;
-use endfall_lab::{compare, run_report, sheet, trace};
+use endfall_lab::{compare, measure, run_report, sheet, trace};
 use endfall_sim::data::FACTIONS;
 use endfall_sim::map::MapKind;
 use std::path::PathBuf;
 use std::time::Instant;
 
+#[path = "../prices/portal_check.rs"]
+mod portal_check;
+
 /// target/lab at the workspace's root (gitignored, as all of target/).
 fn out_dir() -> PathBuf {
+    if let Some(out) = option_env!("EBBFALL_PRICE_OUTPUT") {
+        return std::env::var_os("EBBFALL_MAP_OUTPUT").map_or_else(|| out.into(), PathBuf::from);
+    }
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     root.canonicalize().unwrap_or(root).join("target/lab")
 }
 
 /// The commit this is built from, short, with "+dirty" when tracked files have changes.
 fn commit() -> String {
+    if let Some(short) = option_env!("EBBFALL_PRICE_COMMIT") {
+        return std::env::var("EBBFALL_PRICE_LABEL").unwrap_or_else(|_| short.into());
+    }
     let git = |args: &[&str]| {
         std::process::Command::new("git")
             .args(args)
@@ -29,6 +38,34 @@ fn commit() -> String {
     let dirty =
         git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());
     if dirty { format!("{head}+dirty") } else { head }
+}
+
+fn experiment_report(mut json: Json) -> Json {
+    if let Some(prices) = option_env!("EBBFALL_PRICE_METADATA") {
+        json = json.with(
+            "prices",
+            Json::parse(prices).expect("generated price sheet"),
+        );
+    }
+    if let Some(map) = measure::metadata() {
+        json = json.with("map_sheet", map);
+    }
+    json
+}
+
+fn print_map_metadata() {
+    if let Some(map) = measure::metadata() {
+        println!("{}", map.write());
+    }
+}
+
+/// Keep the sim's own summary serialization for controls.
+fn experiment_summary(summary: String) -> String {
+    if cfg!(lab_maps) || option_env!("EBBFALL_PRICE_METADATA").is_some() {
+        experiment_report(Json::parse(&summary).expect("sim summary")).write()
+    } else {
+        summary
+    }
 }
 
 /// Today's date (UTC), from the clock: for the header only.
@@ -165,12 +202,13 @@ fn report(args: &[String]) {
         }
     };
     let r = run_report(batch.clone(), band, &commit, threads, &progress);
+    let total = r.games.iter().map(Vec::len).sum::<usize>();
     let secs = t0.elapsed().as_secs_f64();
     let path = out.unwrap_or_else(|| out_dir().join(format!("report-{commit}.json")));
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    std::fs::write(&path, r.json().write())
+    std::fs::write(&path, experiment_report(r.json()).write())
         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
     let header = format!(
         "Commit {commit}, {}. Batch: sizes {:?}, maps {:?}, levels {}, ladder {}{}{}, {} seeds a cell{}, {} min cap: {total} games in {:.0} s on {threads} threads. JSON: {}",
@@ -204,7 +242,7 @@ fn report(args: &[String]) {
         secs,
         path.display()
     );
-    print!("{}", r.markdown(&header));
+    print!("{}{}", r.markdown(&header), measure::markdown());
 }
 
 fn many(args: &[String]) {
@@ -319,7 +357,10 @@ fn many(args: &[String]) {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).unwrap_or_else(|e| die(&format!("{}: {e}", dir.display())));
     }
-    for (file, data) in [(&timing_path, run.timings(&commit, threads)), (&path, json)] {
+    for (file, data) in [
+        (&timing_path, run.timings(&commit, threads)),
+        (&path, experiment_report(json)),
+    ] {
         std::fs::write(file, data.write())
             .unwrap_or_else(|e| die(&format!("{}: {e}", file.display())));
     }
@@ -328,7 +369,7 @@ fn many(args: &[String]) {
         path.display(),
         timing_path.display()
     );
-    print!("{md}");
+    print!("{md}{}", measure::markdown());
 }
 
 fn plans(args: &[String]) {
@@ -390,13 +431,14 @@ fn plans(args: &[String]) {
         }
     };
     let r = plans::run(batch.clone(), &commit, threads, &progress);
+    let total = r.games.len() + 2 * r.check.len();
     let secs = t0.elapsed().as_secs_f64();
     let kind = if batch.plant { "plant" } else { "plans" };
     let path = out.unwrap_or_else(|| out_dir().join(format!("{kind}-{commit}.json")));
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    std::fs::write(&path, r.json().write())
+    std::fs::write(&path, experiment_report(r.json()).write())
         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
     let header = format!(
         "Commit {commit}, {}. Batch: {} games, maps {:?}, seed {}, {} min cap{}: {total} games in {secs:.0} s on {threads} threads. JSON: {}",
@@ -408,14 +450,14 @@ fn plans(args: &[String]) {
         if batch.plant {
             format!(
                 ", the planted control with a direct check of {} setups",
-                batch.check.min(batch.games)
+                r.check.len()
             )
         } else {
             String::new()
         },
         path.display()
     );
-    print!("{}", r.markdown(&header));
+    print!("{}{}", r.markdown(&header), measure::markdown());
 }
 
 fn bets(args: &[String]) {
@@ -473,11 +515,12 @@ fn bets(args: &[String]) {
         }
     };
     let r = bets::run(b.clone(), &commit, &progress);
+    let total = r.games.len() + r.expand.len();
     let path = out.unwrap_or_else(|| out_dir().join(format!("bets-{commit}.json")));
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    std::fs::write(&path, r.json().write())
+    std::fs::write(&path, experiment_report(r.json()).write())
         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
     let header = format!(
         "Commit {commit}, {}. Batch: {}x{} Standard, map seeds 1 to {}, {} min cap: {total} games in {:.0} s on {} threads. JSON: {}",
@@ -490,7 +533,7 @@ fn bets(args: &[String]) {
         b.threads,
         path.display()
     );
-    print!("{}", r.markdown(&header));
+    print!("{}{}", r.markdown(&header), measure::markdown());
 }
 
 fn owner(args: &[String]) {
@@ -546,11 +589,12 @@ fn owner(args: &[String]) {
         }
     };
     let r = owner::run(b.clone(), &commit, &progress);
+    let total = r.games.len();
     let path = out.unwrap_or_else(|| out_dir().join(format!("owner-{commit}.json")));
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    std::fs::write(&path, r.json().write())
+    std::fs::write(&path, experiment_report(r.json()).write())
         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
     let header = format!(
         "Commit {commit}, {}. Batch: {}x{} Standard, the Kingdom's AI at {}, map seeds 1 to {} from both starts, {} min cap: {total} games in {:.0} s on {} threads. JSON: {}",
@@ -568,7 +612,7 @@ fn owner(args: &[String]) {
         b.threads,
         path.display()
     );
-    print!("{}", r.markdown(&header));
+    print!("{}{}", r.markdown(&header), measure::markdown());
 }
 
 fn tiers(args: &[String]) {
@@ -625,11 +669,12 @@ fn tiers(args: &[String]) {
         }
     };
     let r = tiers::run(b.clone(), &commit, &progress);
+    let total = r.games.len();
     let path = out.unwrap_or_else(|| out_dir().join(format!("tiers-{commit}.json")));
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    std::fs::write(&path, r.json().write())
+    std::fs::write(&path, experiment_report(r.json()).write())
         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
     let header = format!(
         "Commit {commit}, {}. Batch: {}x{} Standard, map seeds 1 to {}, {} min cap: {total} games in {:.0} s on {} threads. JSON: {}",
@@ -642,7 +687,7 @@ fn tiers(args: &[String]) {
         b.threads,
         path.display()
     );
-    print!("{}", r.markdown(&header));
+    print!("{}{}", r.markdown(&header), measure::markdown());
 }
 
 fn turtle(args: &[String]) {
@@ -715,6 +760,7 @@ fn turtle(args: &[String]) {
         }
     };
     let r = turtle::run(batch.clone(), &commit, threads, &progress);
+    let total = r.games.len();
     let secs = t0.elapsed().as_secs_f64();
     let kind = if batch.raids {
         "turtle-raids"
@@ -727,7 +773,7 @@ fn turtle(args: &[String]) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    std::fs::write(&path, r.json().write())
+    std::fs::write(&path, experiment_report(r.json()).write())
         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
     let header = format!(
         "Commit {commit}, {}. Batch: maps {:?} at {}x{}, {} seeds a cell, {} min cap{}: {total} games in {secs:.0} s on {threads} threads. JSON: {}",
@@ -760,7 +806,7 @@ fn turtle(args: &[String]) {
             )),
         path.display()
     );
-    print!("{}", r.markdown(&header));
+    print!("{}{}", r.markdown(&header), measure::markdown());
 }
 
 fn read(path: &str) -> Json {
@@ -774,7 +820,10 @@ fn read(path: &str) -> Json {
 /// seats), `--teams 0,0,1,1`, `--side N` the seats' turn on the map (default 0).
 fn trace(args: &[String]) {
     let (s, cap, every) = setup(args, 96, true);
-    print!("{}", trace::trace(&s, cap, every));
+    if measure::single(&s) {
+        print!("{}", trace::trace(&s, cap, every));
+    }
+    print_map_metadata();
 }
 
 /// `summary`: one AI-vs-AI game's summary (`endfall_sim::summary`), the JSON a reader gets between games, to its end
@@ -791,7 +840,11 @@ fn summary(args: &[String]) {
         }
     }
     let (s, cap, _) = setup(&rest, 96, false);
-    let json = trace::summary(&s, cap);
+    let json = if measure::single(&s) {
+        experiment_summary(trace::summary(&s, cap))
+    } else {
+        experiment_report(Json::obj()).write()
+    };
     if let Some(path) = out {
         std::fs::write(&path, &json).unwrap_or_else(|e| die(&format!("cannot write {path}: {e}")));
         eprintln!("{} bytes to {path}", json.len());
@@ -873,6 +926,14 @@ fn duel(args: &[String]) {
     }
     let plan = plan.unwrap_or_else(|| die("duel --plan CODE"));
     let start = Instant::now();
+    if !measure::feasible(g.map, g.size, g.seed, 0) {
+        let json = experiment_report(Json::obj()).write();
+        if let Some(path) = out {
+            std::fs::write(path, &json).unwrap();
+        }
+        println!("{json}");
+        return;
+    }
     let p = duel::play(&g, &plan, answers.as_deref(), delay)
         .unwrap_or_else(|e| die(&format!("the plan: {e}")));
     let secs = start.elapsed().as_secs_f64();
@@ -899,7 +960,7 @@ fn duel(args: &[String]) {
         );
         std::process::exit(3);
     }
-    let summary = p.summary.unwrap_or_default();
+    let summary = experiment_summary(p.summary.expect("completed duel"));
     match out {
         Some(o) => {
             std::fs::write(&o, &summary).unwrap_or_else(|e| die(&format!("cannot write {o}: {e}")));
@@ -951,7 +1012,12 @@ fn plan_gate(args: &[String]) {
         }
     }
     let start = Instant::now();
-    let res = duel::gate(&cells, seeds, threads);
+    let valid: Vec<_> = (1..=seeds)
+        .filter(|&s| measure::feasible(MapKind::Standard, 96, s, 0))
+        .collect();
+    let seeds = valid.len();
+    let res = duel::gate_seeds(&cells, &valid, threads);
+    print_map_metadata();
     println!("| Seat 0 (Hard) | Against | Plain Hard won | Empty plan won | Games that differ |");
     println!("| --- | --- | --- | --- | --- |");
     for (c, (plain, planned, differ)) in cells.iter().zip(res) {
@@ -1044,7 +1110,17 @@ fn main() {
             .unwrap_or_else(|e| die(&format!("cannot start the experiment runner: {e}")));
         std::process::exit(status.code().unwrap_or(1));
     }
+    if args.first().is_some_and(|arg| arg == "--lab-price-data") {
+        println!("{}", endfall_sim::data::data_json());
+        return;
+    }
+    #[cfg(lab_maps)]
+    measure::install();
     match args.first().map(String::as_str) {
+        Some("portal-check") => {
+            portal_check::run();
+            print_map_metadata();
+        }
         Some("report") => report(&args[1..]),
         Some("many") => many(&args[1..]),
         Some("plans") => plans(&args[1..]),

@@ -179,8 +179,17 @@ pub type GateCell = (u32, u32, u32);
 /// The parity gate (the PR's): for each cell (`Duel` with its seed set per game), seeds 1..=`seeds`, seat 0 plain Hard
 /// and then Hard with an empty plan, the same seed: how often seat 0 won each way, and how many games' winners differ.
 pub fn gate(cells: &[Duel], seeds: u32, threads: usize) -> Vec<GateCell> {
+    gate_seeds(cells, &(1..=seeds).collect::<Vec<_>>(), threads)
+}
+
+pub fn gate_seeds(cells: &[Duel], seeds: &[u32], threads: usize) -> Vec<GateCell> {
     let jobs: Vec<(usize, u32, bool)> = (0..cells.len())
-        .flat_map(|c| (1..=seeds).flat_map(move |s| [(c, s, false), (c, s, true)]))
+        .flat_map(|c| {
+            seeds
+                .iter()
+                .copied()
+                .flat_map(move |s| [(c, s, false), (c, s, true)])
+        })
         .collect();
     let slots: Vec<Mutex<Option<i32>>> = jobs.iter().map(|_| Mutex::new(None)).collect();
     let next = AtomicUsize::new(0);

@@ -12,6 +12,9 @@ import { attentionMap, Budget, profiles } from '../profile.mjs';
 import { standings } from '../league-report.mjs';
 import { play } from '../match.mjs';
 import { prepare } from '../source.mjs';
+import { createGame } from '../game.mjs';
+import { StderrTail } from '../pipe.mjs';
+import { limits } from '../limits.mjs';
 
 const path = name => fileURLToPath(new URL(name, import.meta.url));
 function temp(t) {
@@ -381,7 +384,11 @@ test('mirror-only league plays and replays paired physical starts on a generated
     assert.equal(m.result,'won',header.failure);
     assert.deepEqual([header.map.name,header.map.kind,header.map.size,header.map_seed,header.game_seed],[map,5,128,5,42]);
     assert.deepEqual(header.factions.map(f => f.toLowerCase()),m.players.map(p => p.side));
-    return decisions.filter(d => d.type === 'turn').sort((a,b) => a.seat-b.seat).map(d => JSON.parse(d.notes));
+    const reports = decisions.filter(d => d.type === 'turn').sort((a,b) => a.seat-b.seat).map(d => JSON.parse(d.notes));
+    // Both seats read the same starts, each its own headquarters' on this eight-start map.
+    assert.deepEqual(reports[0].starts,reports[1].starts);
+    assert.deepEqual(reports.map(r => r.home),reports[0].starts.map(([,tx,ty]) => [tx,ty]));
+    return reports.map(r => r.home);
   });
   assert.equal(homes[0].length,2);
   assert.notDeepEqual(homes[0][0],homes[0][1]);
@@ -389,4 +396,94 @@ test('mirror-only league plays and replays paired physical starts on a generated
   assert.deepEqual(report.matches[0].starts,report.matches[1].starts.toReversed());
   const file = join(out,report.matches.at(-1).path);
   checkReplay(t,file,JSON.parse(readFileSync(file,'utf8').split('\n')[0]).state_hash);
+});
+
+// The nearest free 2x2 tile in seat 0's sight, at least six tiles from its start, on the match's own setup at tick 0.
+function depotSpot(header) {
+  const game = createGame(header);
+  try {
+    const map = JSON.parse(game.botStaticMapFor(0)), {visibility} = JSON.parse(game.botObservationFor(0));
+    const home = map.starts[0];
+    let best;
+    for (let ty = 0; ty < map.height - 1; ty++) for (let tx = 0; tx < map.width - 1; tx++) {
+      const d = Math.hypot(tx - home.tx,ty - home.ty);
+      const seen = [0,1].every(y => [0,1].every(x => visibility[(ty+y)*map.width + tx+x] === '1'));
+      if (d >= 6 && seen && game.canPlace('depot',tx,ty,0) && !(best?.[2] <= d)) best = [tx,ty,d];
+    }
+    return best.slice(0,2);
+  } finally {
+    game.free();
+  }
+}
+
+test('starts, builderless sites, idle builders, snapped rallies, receipt ops and attack-moving workers', async t => {
+  const probe = await match(t,'pass',{ticks:16});
+  const [tx,ty] = depotSpot(probe.header);
+  const {result,header,turns} = await match(t,'friction ' + tx + ' ' + ty,{ticks:2000});
+  assert.equal(header.result,'capped',header.failure);
+  const reports = turns.filter(d => d.type === 'turn').map(d => ({tick:d.observed_tick,...JSON.parse(d.notes)}));
+  const at = tick => reports.find(r => r.tick === tick);
+  const receipts = reports.flatMap(r => r.receipts);
+  const receipt = (tick,index) => receipts.find(r => r.tick === tick && r.index === index);
+  // Item 1: every seat's start, the seat's own being its headquarters.
+  const {starts,home} = reports[0];
+  assert.deepEqual(starts.map(s => s.seat),[0,1]);
+  assert.deepEqual([starts[0].tx,starts[0].ty],home);
+  assert.notDeepEqual([starts[1].tx,starts[1].ty],home);
+  for (const s of starts) assert.deepEqual([s.x,s.y],[(s.tx + 2)*32,(s.ty + 2)*32]);
+  // Items 2 and 5: refused with its op and index, before any game check.
+  assert.deepEqual(receipt(16,0),{tick:16,round:1,index:0,op:'place',ok:false,reason:'Builder required'});
+  // Item 4: x = 0 snaps 16 px inside the map; the same rally again, or one snapping onto it, is already done.
+  assert.deepEqual(receipt(16,1),{tick:16,round:1,index:1,op:'rally',applyTick:31,ok:true});
+  const hq = at(48).rally;
+  assert.equal(hq.x,16);
+  assert.equal(hq.node,undefined);
+  for (const index of [0,1]) assert.deepEqual(receipt(48,index),{tick:48,round:3,index,op:'rally',ok:true,unchanged:true});
+  assert.equal(at(80).rally.x,16);
+  assert.equal(at(112).rally,null); // a point on the building itself clears it
+  assert.deepEqual(receipt(112,0),{tick:112,round:7,index:0,op:'rally',ok:true,unchanged:true});
+  // Item 6: an attack-moving worker's order reaches the game as the browser's attack-move.
+  assert.equal(receipt(112,1).op,'attackMove');
+  assert.ok(receipt(112,1).ok);
+  // Item 3: the builder waits idle once its site is finished.
+  const done = reports.find(r => r.depot);
+  assert.ok(done,JSON.stringify(reports.slice(-3)));
+  assert.equal(done.builder,'idle');
+  assert.ok(reports.some(r => r.depot === false && r.builder === 'build'));
+  // Uncharged no-ops: no drops, and only the four real orders reach the log.
+  assert.deepEqual(header.seats[0].dropReasons,{cap:0,burst:0,attention:0});
+  assert.equal(header.seats[0].applied,4);
+  assert.deepEqual(header.commands.map(c => c.wire[0]),[14,14,1,8]);
+  checkReplay(t,result.path,header.state_hash);
+});
+
+test('every match log keeps the last lines of each seat stderr, bounded', async t => {
+  const {header} = await match(t,'stderr');
+  assert.equal(header.result,'capped',header.failure);
+  // Three messages (init, turns 16 and 32) of 32 lines each.
+  const [{seat,lines,droppedLines}] = header.stderr_tail;
+  assert.equal(seat,0);
+  assert.equal(lines.length,limits.stderrLines);
+  assert.ok(droppedLines >= 3*32 - limits.stderrLines);
+  assert.equal(lines.at(-1),'end of turn 2');
+  assert.equal(lines.at(-2),'x'.repeat(limits.stderrLineChars) + '…');
+  assert.equal(lines.at(-3),'turn 2 line 29');
+  assert.ok(lines.every(l => l.length <= limits.stderrLineChars + 1));
+  const {header:pass} = await match(t,'pass');
+  assert.deepEqual(pass.stderr_tail.map(s => s.seat),[0]);
+});
+
+test('the stderr tail splits chunks into lines and flushes a killed process line', () => {
+  const tail = new StderrTail();
+  tail.write('a');
+  tail.write('b\r\nc\n\nd');
+  tail.flush();
+  tail.write('e');
+  assert.deepEqual(tail.toJSON(),{lines:['ab','c','','d','e'],droppedLines:0});
+  for (let i = 0; i < limits.stderrLines; i++) tail.write(i + '\n');
+  assert.equal(tail.toJSON().lines[0],'e0');
+  assert.equal(tail.toJSON().droppedLines,4);
+  tail.write('y'.repeat(10000));
+  tail.write('z\n');
+  assert.equal(tail.toJSON().lines.at(-1),'y'.repeat(limits.stderrLineChars) + '…');
 });

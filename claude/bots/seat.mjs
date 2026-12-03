@@ -1,6 +1,6 @@
-import { BotPipe } from './pipe.mjs';
+import { BotPipe, StderrTail } from './pipe.mjs';
 import { botSeed, schema } from './game.mjs';
-import { encode } from './orders.mjs';
+import { encode, opName, rallyUnchanged } from './orders.mjs';
 import { attentionMap, Budget, effectiveApm } from './profile.mjs';
 import { now } from './trace.mjs';
 
@@ -17,6 +17,7 @@ export class BotSeat {
     this.receipts = [];
     this.pending = [];
     this.decisions = [];
+    this.stderr = new StderrTail();
     this.missed = this.delayed = this.applied = 0;
   }
 
@@ -30,7 +31,7 @@ export class BotSeat {
   finishOrder(attempt, result) {
     Object.assign(attempt,result);
     const {order,...receipt} = attempt;
-    this.receipts.push(receipt);
+    this.receipts.push({...receipt,op:opName(order)});
   }
 
   flushTrace() {
@@ -54,6 +55,12 @@ export class BotSeat {
     this.flushTrace();
   }
 
+  // A rally the building already has costs nothing, unless a scheduled rally will change it first.
+  rallyDone(order, obs) {
+    return rallyUnchanged(order,obs.buildings,this.map)
+      && !this.pending.some(({attempt:{order:o}}) => o.op === 'rally' && o.bldg === order.bldg);
+  }
+
   async exchange(game, type, tick, deadline) {
     const decision = this.trace.decision(type,tick,this.seat);
     const match = this.trace.match;
@@ -65,7 +72,8 @@ export class BotSeat {
       let message;
       if (type === 'init') {
         match.bot_versions.push({...this.source.version,seat:this.seat,started_tick:tick});
-        this.pipe = new BotPipe(this.source);
+        this.stderr.flush(); // a killed process's unfinished line
+        this.pipe = new BotPipe(this.source,this.stderr);
         message = {type,api:1,seat:this.seat,faction:this.map.faction,staticMap:this.map,seed:this.seed,
           state:this.state,profile:this.profile};
       } else {
@@ -86,10 +94,16 @@ export class BotSeat {
       for (const [index,order] of reply.orders.entries()) {
         const attempt = {tick,round:decision.round,index,order};
         decision.attempts.push(attempt);
+        const wire = encode(order,schema);
+        // A site needs a builder, as a player's placement sends the nearest selected worker.
+        const reason = !wire ? 'Malformed order' : order.op === 'place' && order.builder == null ? 'Builder required'
+          : game.botCheck(this.seat,wire);
+        if (!reason && this.rallyDone(order,obs)) {
+          this.finishOrder(attempt,{ok:true,unchanged:true});
+          continue;
+        }
         let refusal = this.budget.charge(tick);
         if (!refusal) {
-          const wire = encode(order,schema);
-          const reason = wire ? game.botCheck(this.seat,wire) : 'Malformed order';
           if (reason) refusal = {ok:false,reason};
           else {
             touched ??= attentionMap(this.map,obs);

@@ -196,6 +196,13 @@ pub fn run(b: BetBatch, commit: &str, progress: &(dyn Fn(usize, usize) + Sync)) 
             }
         }
     }
+    jobs.retain(|j| {
+        let (seed, side) = match *j {
+            Job::Bet(_, seed) => (seed, 0),
+            Job::Expand(_, seed, swap) => (seed, owner::swap_side(b.size, swap)),
+        };
+        crate::measure::feasible(MapKind::Standard, b.size, seed, side)
+    });
     let played = play_jobs(
         &jobs,
         |j| match *j {

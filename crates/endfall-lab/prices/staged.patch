@@ -1,89 +1,27 @@
---- a/crates/endfall-lab/src/main.rs
-+++ b/crates/endfall-lab/src/main.rs
-@@ -9,25 +9,19 @@
- use std::time::Instant;
+--- a/crates/endfall-sim/src/data/mod.rs
++++ b/crates/endfall-sim/src/data/mod.rs
+@@ -6,4 +6,6 @@
+ //! factions' structure. Each race's numbers are in its own file (humans, vael); upgrades, difficulty and the JSON
+ //! export have theirs.
++
++include!("lab_prices.rs");
 
--/// target/lab at the workspace's root (gitignored, as all of target/).
-+mod portal_check;
-+
- fn out_dir() -> PathBuf {
--    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
--    root.canonicalize().unwrap_or(root).join("target/lab")
--}
--
--/// The commit this is built from, short, with "+dirty" when tracked files have changes.
-+    PathBuf::from(env!("EBBFALL_PRICE_OUTPUT"))
-+}
-+
- fn commit() -> String {
--    let git = |args: &[&str]| {
--        std::process::Command::new("git")
--            .args(args)
--            .current_dir(env!("CARGO_MANIFEST_DIR"))
--            .output()
--            .ok()
--            .filter(|o| o.status.success())
--            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
--    };
--    let head = git(&["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "unknown".into());
--    let dirty =
--        git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());
--    if dirty { format!("{head}+dirty") } else { head }
-+    std::env::var("EBBFALL_PRICE_LABEL").unwrap_or_else(|_| env!("EBBFALL_PRICE_COMMIT").into())
-+}
-+
-+fn priced_report(json: Json) -> String {
-+    match Json::parse(include_str!("prices.json")).expect("generated price sheet") {
-+        Json::Null => json.write(),
-+        prices => json.with("prices", prices).write(),
+ mod diff;
+@@ -100,4 +102,7 @@
+         impl $Kind {
+             pub fn def(self) -> &'static $Def {
++                lab_price!(self, $Kind)
++            }
++            const fn base_def(self) -> &'static $Def {
+                 match self {
+                     $($Kind::$V => &$D),*
+--- a/crates/endfall-sim/src/data/upgrades.rs
++++ b/crates/endfall-sim/src/data/upgrades.rs
+@@ -216,4 +216,7 @@
+ impl Upgrade {
+     pub fn def(self) -> &'static UpgradeDef {
++        lab_price!(self, Upgrade)
 +    }
- }
-
-@@ -170,5 +164,5 @@
-         let _ = std::fs::create_dir_all(dir);
-     }
--    std::fs::write(&path, r.json().write())
-+    std::fs::write(&path, priced_report(r.json()))
-         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
-     let header = format!(
-@@ -272,5 +266,5 @@
-         let _ = std::fs::create_dir_all(dir);
-     }
--    std::fs::write(&path, r.json().write())
-+    std::fs::write(&path, priced_report(r.json()))
-         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
-     let header = format!(
-@@ -353,5 +347,5 @@
-         let _ = std::fs::create_dir_all(dir);
-     }
--    std::fs::write(&path, r.json().write())
-+    std::fs::write(&path, priced_report(r.json()))
-         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
-     let header = format!(
-@@ -426,5 +420,5 @@
-         let _ = std::fs::create_dir_all(dir);
-     }
--    std::fs::write(&path, r.json().write())
-+    std::fs::write(&path, priced_report(r.json()))
-         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
-     let header = format!(
-@@ -505,5 +499,5 @@
-         let _ = std::fs::create_dir_all(dir);
-     }
--    std::fs::write(&path, r.json().write())
-+    std::fs::write(&path, priced_report(r.json()))
-         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
-     let header = format!(
-@@ -603,5 +597,5 @@
-         let _ = std::fs::create_dir_all(dir);
-     }
--    std::fs::write(&path, r.json().write())
-+    std::fs::write(&path, priced_report(r.json()))
-         .unwrap_or_else(|e| die(&format!("cannot write {}: {e}", path.display())));
-     let header = format!(
-@@ -913,3 +907,5 @@
-     match args.first().map(String::as_str) {
-+        Some("--lab-price-data") => println!("{}", endfall_sim::data::data_json()),
-+        Some("portal-check") => portal_check::run(),
-         Some("report") => report(&args[1..]),
-         Some("plans") => plans(&args[1..]),
++    const fn base_def(self) -> &'static UpgradeDef {
+         match self {
+             Upgrade::Weapons => &WEAPONS,

@@ -18,7 +18,10 @@ on:
         type: string
         default: https://ebbfall.com/
   schedule:
-    - cron: '17 6 * * 1' # Mondays, 06:17 UTC
+    # Mondays and Thursdays, 06:17 UTC. GitHub's macOS arm64 runners are sometimes not free for 15 minutes, and then the
+    # iOS jobs are cancelled ("not acquired by Runner of type hosted"): the second run keeps one busy day from losing the
+    # week's iOS check.
+    - cron: '17 6 * * 1,4'
 
 permissions:
   contents: read

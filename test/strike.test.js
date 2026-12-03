@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { STRIKE, strikePose, inReach, MUZZLE_FLASH, MELEE_PUFF, IMPACT, impactOf, MACHINES, SHOT_LOOK, PEOPLE_SHOT, TOWER_SHOT, deathOf, AIR_PUFF, DUST, DEATH_DUST, HIT_DUST, AIR_HIT_LIFT, HIT_LIFT, hitLift } from '../src/client/look.js';
+import { STRIKE, strikePose, inReach, MUZZLE_FLASH, MELEE_PUFF, IMPACT, impactOf, MACHINES, SHOT_LOOK, PEOPLE_SHOT, TOWER_SHOT, deathOf, AIR_SCRAPS, DUST, DEATH_DUST, HIT_DUST, AIR_HIT_LIFT, HIT_LIFT, hitLift } from '../src/client/look.js';
 import { fx, burst, partSize, updateFx } from '../src/client/fx.js';
 import { UNITS, BUILDINGS } from '../src/engine/constants.js';
 
@@ -83,16 +83,21 @@ test('only machines explode when they fall; fighters turn to dust', () => {
   for (const k of ['siegeTank', 'bastion', 'scythe', 'monolith', 'shrike', 'lumen', 'umbra']) assert.ok(MACHINES.has(k), `${k} explodes`);
 });
 
-test('a fallen Balloon puffs as canvas up where it flew; fighters turn to dust; machines and buildings explode', () => {
+test('a fallen Balloon tears into scraps of canvas up where it flew; fighters turn to dust; machines and buildings explode', () => {
   assert.equal(deathOf('observer', true), 'air', 'the Balloon');
   assert.equal(deathOf('shrike', true), 'machine', 'the Drone, a flying machine');
   assert.equal(deathOf('trooper', false), 'dust');
   assert.equal(deathOf('siegeTank', false), 'machine');
   assert.equal(deathOf(null, false), 'collapse', 'a building (look.js BLDG_DEATH)');
   assert.ok(!MACHINES.has('observer'), 'the Balloon stays out of the machines');
-  assert.equal(AIR_PUFF.tint, 0xe8dcc0, 'canvas, not dust');
-  assert.notEqual(AIR_PUFF.tint, DUST);
-  assert.ok(AIR_PUFF.vy > 0 && AIR_PUFF.lift > 0, 'up where it flew, sinking');
+  const A = AIR_SCRAPS;
+  assert.equal(A.anim, 'scrap', 'scraps of canvas: not a round puff, which read as a stone');
+  assert.ok(A.lift > 0 && A.drop > 0 && A.dropMin > 0 && A.dropMin <= 1, 'up where it flew, sinking');
+  assert.ok(A.drop * A.life[1] < 80, 'slowly: about down to the ground over its life (a Balloon flies some 60 px up), not a stone\'s drop');
+  assert.ok(A.n >= 3 && A.n <= 8, 'a few scraps: cheap to draw');
+  assert.ok(A.life[0] <= A.life[1] && A.scale[0] <= A.scale[1] && A.sway > 0 && A.swayHz > 0, 'each its own, swaying as it falls');
+  assert.ok(A.scale[1] / A.scale[0] >= 1.5, 'sizes that differ');
+  assert.ok(A.drapes >= 1 && A.drapes <= 3 && A.drapeAnim === 'drape' && A.drapeDrop < 1 && A.drapeLife[0] >= A.life[0], 'a bigger, softer drape or two among them, slower');
 });
 
 test('dust is the pale round trail tinted earth, never the gray puff (its dark tone tinted reads as a stone)', () => {

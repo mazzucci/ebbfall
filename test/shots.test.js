@@ -89,3 +89,23 @@ test('the Sentry mast\'s shot is drawn from between its barrels to its aim, whic
   near(a0.x, at.x, 'the arrow leaves the bow'); near(a0.y, at.y, 'the arrow leaves the bow'); near(a1.x, 200, 'and lands on its aim'); near(a1.y, 40, 'and lands on its aim');
   near(last.x, 200, 'lands on its aim'); near(last.y, 40, 'lands on its aim'); near(mid.rot, Math.atan2(40 - m.y, 200 - m.x), 'points along its line');
 });
+
+test('the Cannon\'s smoke and its round flash leave its barrel\'s mouth, turned with its aim, not its middle', async () => {
+  const { MUZZLE_SMOKE, MUZZLE_FLASH, MUZZLE_AT, mouthOf, muzzlePoint } = await import('../src/client/look.js');
+  const C = MUZZLE_SMOKE.siegeTank;
+  assert.ok(C.scale > 0, 'its puff\'s size');
+  assert.equal(mouthOf('siegeTank'), C, 'its round flash at the same mouth');
+  assert.equal(mouthOf('umbra'), MUZZLE_FLASH.umbra, 'a rifle\'s flash where its cone is');
+  assert.equal(mouthOf('monolith'), MUZZLE_AT, 'the Rover\'s launcher as before');
+  // The barrel's mouth on its 16 shot poses (world px from its ground point, read off the art: facing 0 is east, 4
+  // toward the viewer): within a few px of muzzlePoint's.
+  const MOUTH = [[20, -24], [16, -18], [12, -13], [4, -15], [0, -15], [-7, -13], [-10, -14], [-17, -17], [-20, -26], [-13, -32], [-12, -34], [-4, -38], [0, -36], [3, -35], [9, -35], [16, -32]];
+  MOUTH.forEach(([x, y], k) => {
+    const m = muzzlePoint(0, 0, k * Math.PI / 8, C);
+    assert.ok(Math.hypot(m.x - x, m.y - y) <= 4.5, `facing ${k}: (${m.x.toFixed(1)}, ${m.y.toFixed(1)}) by the mouth (${x}, ${y})`);
+  });
+  assert.ok(C.toward > 0 && C.towardFade > 0 && C.towardFade < 1, 'facing us, the puff starts below the bore and thinner: the bore stays clear');
+  assert.ok(C.minPx > 0 && C.maxK >= 1, 'fuller on a phone\'s closer-out zoom, within limits');
+  // (the older spot, 14 px out and 10 up, sat on the carriage: facing away it was 26 px under the mouth)
+  assert.ok(Math.abs(muzzlePoint(0, 0, -Math.PI / 2, C).y - -36) <= 4.5);
+});

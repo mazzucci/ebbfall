@@ -95,8 +95,17 @@ export const HEAVY_TRAIL = { px: 30, alpha: 0.4 };
  *  `b` is the client's mirror of it, src/engine/core.js). */
 export const chimneyActive = (b) => !!(b.done && (b.queue.length || b.research));
 
-/** Muzzle smoke: the unit kinds that leave a puff where they fire (a `fire` event at the shooter), and how big. */
-export const MUZZLE_SMOKE = { siegeTank: 1.4 };
+/** Muzzle smoke: the unit kinds that leave a puff at their gun's mouth when they fire (a `fire` event at the shooter):
+ *  how big (`scale`), how long it lives (`life`, s; solid at first, thinning out) and where the mouth is (muzzlePoint's
+ *  `fwd`, `up` and `depth`), the puff `lead` px out ahead of it, blown out of it. Facing the viewer the mouth's dark
+ *  bore shows, so the puff starts `toward` px further down the screen and at `towardFade` of its opacity (all of both
+ *  facing straight at us, less as it turns away), leaving the bore clear: smoke leaving it, not a cap on it. Drawn at
+ *  least `minPx` screen px a world px of its scale (`scale` x max(1, minPx / zoom), at most `maxK` times): fuller on
+ *  a phone's closer-out zoom. The Cannon fires set up: on its 16
+ *  shot poses the barrel's mouth sits on an ellipse round a point 25 px over its ground point, 20 px out to either side
+ *  and 11 toward or away from the viewer (the barrel raised, so its mouth is higher facing away than facing us). Its
+ *  round flash goes there too (`mouthOf`). */
+export const MUZZLE_SMOKE = { siegeTank: { scale: 1.8, life: 1.1, lead: 3, toward: 11, towardFade: 0.7, minPx: 1.4, maxK: 1.3, fwd: 20, up: 25, depth: 0.55 } };
 /** Every fire (`boom_small`: a machine's death, a shell's, a rocket's and a siege blast's, the Data center's fall) is
  *  drawn this much larger than its look's own scale: the painted burst (gl/fx.js), soft-edged, read smaller than the
  *  older frame with its solid dark rim at the same size. */
@@ -108,7 +117,7 @@ export const IMPACT = { arrow: 'glint', ballista_bolt: 'glint', tracer: 'glint',
 /** The impact of a `hit` event (src/engine/core.js gives it the shot's `proj`, its shooter's kind `by` and `people`). */
 export const impactOf = (e) => (e.proj ? IMPACT[shotArt(e.by, e.proj, e.people)] ?? 'spark' : 'weld');
 /** The units that fall as machines (a small explosion and its light); every other unit falls as a fighter, into a
- *  puff of earth-colored dust (no fire, no scorch), or a flyer into a puff of canvas (AIR_PUFF). */
+ *  puff of earth-colored dust (no fire, no scorch), or a flyer into scraps of canvas (AIR_SCRAPS). */
 export const MACHINES = new Set(['siegeTank', 'bastion', 'scythe', 'monolith', 'shrike', 'lumen', 'umbra']);
 /** The dust's tint: earth, so a melee blow's puff or a fallen fighter reads as dust, not smoke. Always on the pale
  *  round `trail`, never the `puff`, whose dark third tone the tint turns olive (a stone, not dust). */
@@ -124,12 +133,18 @@ export const HIT_LIFT = { observer: 0.3 };
 export const AIR_HIT_LIFT = 0.6;
 /** The lift of a shot landing on a flyer of kind `air` (HIT_LIFT). */
 export const hitLift = (air) => HIT_LIFT[air] ?? AIR_HIT_LIFT;
-/** A fallen flyer that is no machine (the Balloon): no fireball and no dust off the ground, but a puff of pale canvas
- *  where it flew, `lift` of its drawn height (render.js unitTop) above its ground point, sinking as it fades. The
- *  rocket's pale round smoke (`trail`), not the gray `puff`, which under the canvas tint reads as a stone; about as
- *  wide as the envelope. */
-export const AIR_PUFF = { anim: 'trail', lift: 0.7, tint: 0xe8dcc0, scale: 4.2, life: 1.0, vy: 20, fade: 0.85 };
-/** How a unit of kind `unit` falls (`air`: it flies): 'machine' (it explodes), 'air' (AIR_PUFF) or 'dust' (a
+/** A fallen flyer that is no machine (the Balloon): no fireball and no dust off the ground, but its envelope torn into
+ *  canvas where it flew, `lift` of its drawn height (render.js unitTop) above its ground point (a round puff there,
+ *  pale or gray, read as a stone). `n` scraps (gl/fx.js `scrap`: strips of the envelope's cream canvas with a tan seam,
+ *  rippling as they flutter, each from its own point of the ripple) of sizes between `scale`, and `drapes` bigger, softer
+ *  sheets of it (gl/fx.js `drape`: two seams, a sagging hem rippling slower) at `drapeScale`, scattered up to `spread`
+ *  px round that point and thrown out at `burst` px/s (slowing fast, half as much up and down the screen), then sinking
+ *  at a steady `drop` px/s (each between `dropMin` and 1 of it; a drape `drapeDrop` of that, slower) and swaying `sway`
+ *  px/s from side to side, `swayHz` times a second (a drape `drapeSway` as wide, at `drapeHz`): cloth in the air,
+ *  slower than anything that falls. Each lives between `life` s (a drape `drapeLife`) and fades over it. */
+export const AIR_SCRAPS = { anim: 'scrap', lift: 0.7, n: 7, spread: 18, burst: 46, drop: 26, dropMin: 0.7, sway: 30, swayHz: 0.8, life: [1.6, 2.2], scale: [1.0, 1.9], fade: 1,
+  drapes: 2, drapeAnim: 'drape', drapeScale: [1.1, 1.35], drapeDrop: 0.7, drapeSway: 1.3, drapeHz: 0.5, drapeLife: [2.0, 2.5] };
+/** How a unit of kind `unit` falls (`air`: it flies): 'machine' (it explodes), 'air' (AIR_SCRAPS) or 'dust' (a
  *  fighter's puff of earth); a building (`unit` null): 'collapse' (BLDG_DEATH). */
 export const deathOf = (unit, air) => (!unit ? 'collapse' : MACHINES.has(unit) ? 'machine' : air ? 'air' : 'dust');
 /** The gray of a fall's smoke: on the soft round `trail` (the chunky `puff` breaks up at 3x above scale 2), at `fade`. */
@@ -313,8 +328,11 @@ export const HIT_LOOK = {
   heavy: { hit: 'blow', size: 0.9, flashK: 1.7, chip: { anim: 'glint', scale: 1.5, life: 1.3 }, scuff: { n: 6, r: 10, speed: 45, scale: 0.8, life: 0.4 }, light: HIT_STEEL, muzzle: 0.7, muzzleLight: 0xfff0d0, weight: 2 },
   siege: { hit: 'blast', size: 1.0, flashK: 1, chip: { anim: 'spark', scale: 1, life: 1 }, light: 0xff9a3a, muzzle: 0.9, muzzleLight: 0xff9a3a, weight: 3 },
 };
-/** Where a gun's round flash goes without a MUZZLE_FLASH spot of its own (the Cannon's barrel, the Rover's launcher). */
+/** Where a gun's round flash goes without a MUZZLE_FLASH or MUZZLE_SMOKE spot of its own (the Rover's launcher). */
 export const MUZZLE_AT = { fwd: 14, up: 10 };
+/** Where a ranged shooter of kind `kind` has its gun's mouth, for its round flash (muzzlePoint): its MUZZLE_FLASH
+ *  spot, else its MUZZLE_SMOKE spot (the Cannon's barrel), else MUZZLE_AT. */
+export const mouthOf = (kind) => MUZZLE_FLASH[kind] ?? MUZZLE_SMOKE[kind] ?? MUZZLE_AT;
 /** The tower of people `people` (its builds: the one with a weapon), whose shots carry no shooter kind. */
 export const towerOf = (people, FACTIONS, BUILDINGS) => {
   const f = FACTIONS[people]; return f ? [...f.buildBasic, ...f.buildAdvanced].find(k => BUILDINGS[k]?.weapon) : undefined;

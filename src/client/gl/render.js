@@ -7,7 +7,7 @@ import { AlphaFilter, Application, CanvasSource, ColorMatrixFilter, Container, G
 import { G, map, idx, TILE, MW, MH, WW, WH, BUILDINGS, UNITS, clamp, mapPreview, canPlace, visibleEnt, allRevealed, inLockstep, enemies, ground, RADIO, areaOf, needsArea, FACTIONS } from '../../engine/index.js';
 import { noteBuildings, shownBldgs } from '../memory.js';
 import { fx, partSize } from '../fx.js';
-import { BLDG_DEATH, BLDG_LOOK, selOval as selOvalOf, headFrame, portalOpen, chimneyActive, UNIT_FPS, UNIT_POSE, strikePose, inReach, deathOf, bldgDeath, ghostAt, portalGhost, BURN_FLASH, AIR_PUFF, DEATH_DUST, HIT_DUST, hitLift, SEAT_COLORS, SEAT_TINTS, UNIT_ART_SCALE, colorOf, shotArt, SHOT_TRAIL, SHOT_LIT, SHOT_STYLE, SHOT_BAR, SHOT_GLOW, HEAVY_TRAIL, HIT_LOOK, HIT_STEEL, WALKER_HIT_LIFT, MUZZLE_AT, FIRE_SCALE, hitTier, towerOf, muzzlePoint, SHOT_FROM, firedBy, shotDrawn } from '../look.js';
+import { BLDG_DEATH, BLDG_LOOK, selOval as selOvalOf, headFrame, portalOpen, chimneyActive, UNIT_FPS, UNIT_POSE, strikePose, inReach, deathOf, bldgDeath, ghostAt, portalGhost, BURN_FLASH, AIR_SCRAPS, DEATH_DUST, HIT_DUST, hitLift, SEAT_COLORS, SEAT_TINTS, UNIT_ART_SCALE, colorOf, shotArt, SHOT_TRAIL, SHOT_LIT, SHOT_STYLE, SHOT_BAR, SHOT_GLOW, HEAVY_TRAIL, HIT_LOOK, HIT_STEEL, WALKER_HIT_LIFT, MUZZLE_AT, FIRE_SCALE, hitTier, towerOf, muzzlePoint, SHOT_FROM, firedBy, shotDrawn } from '../look.js';
 import { REVEAL, revealRows, revealMatrix, frameOf, slabOf, slabMarks, DONE, DONE_PUFF, BUILD_BAR, WORK, doneAt, donePuffs, siteHurt, strikeCount, strikeAt, atSite, STRIKE_FX } from '../construct.js';
 import { sfx } from '../audio.js';
 import { inRange, unionArcs } from '../range.js';
@@ -758,14 +758,17 @@ const dying = [], pending = [], blinks = [];
 
 // ---- effects ----
 const effects = [], fxPool = [], lightPool = [], FX_POOL = 256;
-/** Spawn a one-shot animated effect; the animations are the art index's (boom_small, trail, flash, spark, glint, muzzle) and the painted `puff`.
- *  `fade`: its opacity at the start, falling to nothing over its life (a trail's puffs overlap into one soft streak). */
+/** Spawn a one-shot animated effect; the animations are the art index's (boom_small, trail, flash, spark, glint, muzzle, scrap) and the painted `puff`.
+ *  `fade`: its opacity at the start, falling to nothing over its life (a trail's puffs overlap into one soft streak).
+ *  `drop`: a steady fall (px/s) on top of `vy`, which slows; `sway`: px/s from side to side, `swayHz` times a second,
+ *  rocking it a little round its `rot` as it goes;
+ *  `loop`: its frames played round from `phase` (0 to 1 of them) instead of once (a scrap of canvas rippling). */
 export function addEffect(anim, x, y, o = {}) {
   const frames = sheet.animations[anim === 'boom_small' ? BOOMS[(Math.random() * BOOMS.length) | 0] : anim]; if (!frames || !nearView(x, y)) return; // (a fire: one of its castings, so two blasts side by side do not match)
   const s = fxPool.pop() || new Sprite(); L.fx.addChild(s); // (from the pool: a fight spawns and ends hundreds; added again, so the newest is on top)
   s.texture = frames[0]; s.anchor.set(...(o.anchor ?? [0.5, 0.5])); // (`anchor`: a muzzle's cone from its base)
   s.position.set(x, y); s.rotation = o.rot || 0; s.scale.set((o.scale || 1) * (anim === 'boom_small' ? FIRE_SCALE : 1)); s.tint = o.tint ?? 0xffffff; s.alpha = o.fade || 1; s.visible = true;
-  const e = { s, frames, anim, x, y, t: 0, life: o.life || frames.length * 0.07, vx: o.vx || 0, vy: o.vy || 0, fade: o.fade || 0 };
+  const e = { s, frames, anim, x, y, t: 0, life: o.life || frames.length * 0.07, vx: o.vx || 0, vy: o.vy || 0, fade: o.fade || 0, drop: o.drop || 0, sway: o.sway || 0, swayHz: o.swayHz || 1, loop: !!o.loop, k0: o.phase ? Math.floor(o.phase * frames.length) : 0, ph: (o.phase || 0) * Math.PI * 2, rot: o.rot || 0 };
   if (o.light) { const l = e.l = lightPool.pop() || light(0xffffff, 1, 0.8); l.tint = o.light; l.scale.set(o.lightScale || 1); l.alpha = 0.8; l.position.set(x, y); l.visible = true; }
   effects.push(e);
 }
@@ -778,21 +781,31 @@ function dropEffect(e) {
  *  is now, its scale and tint): read-only, for the tests. */
 export const effectsShown = () => effects.map(e => ({ anim: e.anim, x: e.x, y: e.y, sx: e.s.x, sy: e.s.y, scale: e.s.scale.x, tint: e.s.tint, at: e.t / e.life })); // (`at`: how far through its life, 0 to 1)
 /** Where a death at ground point (x, y) plays, its y: a flyer that is no machine (the Balloon) up where it flew
- *  (look.js AIR_PUFF `lift` of its drawn height), anything else on the ground. */
-export const deathY = (y, unit) => (unit && deathOf(unit, UNITS[unit]?.air) === 'air' ? y - unitTop(unit) * AIR_PUFF.lift : y);
+ *  (look.js AIR_SCRAPS `lift` of its drawn height), anything else on the ground. */
+export const deathY = (y, unit) => (unit && deathOf(unit, UNITS[unit]?.air) === 'air' ? y - unitTop(unit) * AIR_SCRAPS.lift : y);
 /** A unit or building died (`unit`: the unit's kind, null for a building; look.js deathOf). A fighter falls into a puff
- *  of earth-colored dust, a flyer that is no machine (the Balloon) into a puff of canvas up where it flew, sinking (no
- *  fire, no light, no scorch for either); a machine explodes, sized to it, with sparks and a scorch mark; a building
- *  collapses (`collapse`: no fire), into rubble of its people's (`race`). */
+ *  of earth-colored dust, a flyer that is no machine (the Balloon) into scraps of canvas up where it flew, fluttering
+ *  down (no fire, no light, no scorch for either); a machine explodes, sized to it, with sparks and a scorch mark; a
+ *  building collapses (`collapse`: no fire), into rubble of its people's (`race`). */
 export function boom(x, y, r, race, unit = null) {
   const how = deathOf(unit, unit && UNITS[unit]?.air);
-  if (how === 'air') { const { anim, tint, scale, life, vy, fade } = AIR_PUFF; addEffect(anim, x, deathY(y, unit), { vy, life, scale, tint, fade }); return; }
+  if (how === 'air') { canvasScraps(x, deathY(y, unit)); return; }
   if (how === 'dust') { const { anim, tint, scale, life, vy, fade, dy } = DEATH_DUST; addEffect(anim, x, y + dy, { vy, life, scale, tint, fade }); return; }
   if (how === 'collapse') { collapse(x, y, r, race); return; }
   addEffect('boom_small', x, y, { light: 0xff9a3a, lightScale: 0.7, life: 0.4, scale: 1 }); // (a machine: the only death with fire, with the shells')
   for (let i = 0; i < 4; i++) { const a = Math.random() * 6.28, v = 40 + Math.random() * 90; addEffect('spark', x, y, { vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.35 + Math.random() * 0.3 }); }
   const scorch = new Sprite(tex('light')); scorch.anchor.set(0.5); scorch.tint = 0x000000; scorch.alpha = 0.45; scorch.scale.set(r / 24); scorch.position.set(x, y + 2); L.decals.addChild(scorch);
   decals.push({ s: scorch, t: 0, life: 25 });
+}
+/** A Balloon's envelope torn apart at (x, y) (look.js AIR_SCRAPS): its scraps and its drapes (the drapes first, near
+ *  the middle) thrown out round it, each from its own point of its ripple, then fluttering down. */
+function canvasScraps(x, y) {
+  const A = AIR_SCRAPS, between = ([a, b]) => a + Math.random() * (b - a), all = A.n + A.drapes;
+  for (let i = 0; i < all; i++) {
+    const drape = i < A.drapes, a = (i + Math.random() * 0.7) / all * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), d = A.spread * (drape ? 0.3 : 0.35 + Math.random() * 0.65);
+    const drop = A.drop * (A.dropMin + Math.random() * (1 - A.dropMin)) * (drape ? A.drapeDrop : 1);
+    addEffect(drape ? A.drapeAnim : A.anim, x + c * d, y + s * d * 0.6, { vx: c * A.burst, vy: s * A.burst * 0.5, drop, sway: A.sway * (drape ? A.drapeSway : 1), swayHz: drape ? A.drapeHz : A.swayHz, loop: true, phase: Math.random(), life: between(drape ? A.drapeLife : A.life), scale: between(drape ? A.drapeScale : A.scale), rot: (Math.random() - 0.5) * (drape ? 0.8 : 1.6), fade: A.fade });
+  }
 }
 /** A building fell at (x, y) (radius r, its people `race`): it collapses (look.js bldgDeath), its sprite a ghost a moment
  *  longer if it was drawn live (the pool's object at that spot), its rubble on the ground. */
@@ -832,11 +845,14 @@ export function castFx(x, y, ability) {
 /** A Medic's heal (green) or a Halo's mend (the pale aqua of the Halo's own light, not the violet of crystals and
  *  weapons) landing on its patient. */
 export function healFx(x, y, tx, ty, mend = false) { addEffect('heal', tx, ty - 6, { life: 0.4, light: mend ? 0x7ce8d4 : 0x6dff9a, lightScale: 0.35, tint: mend ? 0xc0fff2 : 0xffffff }); void x; void y; }
-/** A Cannon fires: a puff of smoke at its muzzle, out ahead of it (`face`, radians) and a little up, blown forward. */
-export function muzzleFx(x, y, face, size = 1) {
-  const mx = x + Math.cos(face) * 14, my = y + Math.sin(face) * 9 - 10;
-  addEffect('puff', mx, my, { vx: Math.cos(face) * 30, vy: Math.sin(face) * 20 - 12, life: 0.9, scale: size, fade: 0.9 });
-  addEffect('flash', mx, my, { life: 0.12, light: 0xffc070, lightScale: 0.5, scale: 0.6 });
+/** A Cannon fires from ground point (x, y) aiming along `face` (radians): a puff of smoke at its barrel's mouth
+ *  (look.js MUZZLE_SMOKE: where it is, how big, and clear of the bore when it faces us), blown forward along the aim and
+ *  a little up, and a small flash. */
+export function muzzleFx(x, y, face, smoke) {
+  const m = muzzlePoint(x, y, face, smoke), c = Math.cos(face), s = Math.sin(face) * (smoke.depth ?? 1), k = smoke.lead || 0;
+  const at = Math.max(0, Math.sin(face)), size = smoke.scale * clamp((smoke.minPx || 0) / cam.zoom, 1, smoke.maxK || 1); // (`at`: how much it faces us)
+  addEffect('puff', m.x + c * k, m.y + s * k + (smoke.toward || 0) * at, { vx: c * 30, vy: s * 30 - 12, life: smoke.life || 0.9, scale: size, fade: 1 - (1 - (smoke.towardFade ?? 1)) * at });
+  addEffect('flash', m.x, m.y, { life: 0.12, light: 0xffc070, lightScale: 0.5, scale: 0.6 });
 }
 /** A rifle's flash at its mouth, a pale cone turned along the aim (look.js MUZZLE_FLASH: `fwd` px ahead of the ground point (x, y) along `face`,
  *  radians, the ground's depth as the camera sees it, and `up` px above it), brief, with a warm light. */
@@ -887,10 +903,11 @@ export function tierHit(x, y, tier, how, melee = false, feet = null) {
   }
 }
 /** A ranged weapon of tier `tier` fires from ground point (x, y) aiming along `face` (radians): for a heavy or siege
- *  one, a big round flash at its gun's mouth (`at`: look.js MUZZLE_FLASH's spot, else MUZZLE_AT), with a light. */
+ *  one, a big round flash at its gun's mouth (`at`: look.js mouthOf, a muzzlePoint spot), with a light. */
 export function tierMuzzle(x, y, face, tier, at = MUZZLE_AT) {
   const look = HIT_LOOK[tier]; if (!look?.muzzle) return;
-  addEffect('flash', x + Math.cos(face) * at.fwd, y + Math.sin(face) * at.fwd - at.up, { life: 0.14, light: look.muzzleLight, lightScale: 0.8 * look.muzzle, scale: look.muzzle });
+  const m = muzzlePoint(x, y, face, at);
+  addEffect('flash', m.x, m.y, { life: 0.14, light: look.muzzleLight, lightScale: 0.8 * look.muzzle, scale: look.muzzle });
 }
 const decals = [];
 
@@ -905,8 +922,9 @@ function updateEffects(dt) {
       e.t = 0; // (shorter than this frame, a weld's spark: drawn once, whole, then gone)
     }
     e.drawn = true;
-    const k = Math.min(e.frames.length - 1, Math.floor(e.t / e.life * e.frames.length));
+    const n = e.frames.length, k = e.loop ? (e.k0 + Math.floor(e.t / e.life * n)) % n : Math.min(n - 1, Math.floor(e.t / e.life * n));
     e.s.texture = e.frames[k]; e.s.x += e.vx * dt; e.s.y += e.vy * dt; e.vx *= 0.92; e.vy *= 0.97;
+    if (e.drop) { const w = e.ph + e.t * e.swayHz * Math.PI * 2; e.s.y += e.drop * dt; e.s.x += e.sway * Math.cos(w) * dt; e.s.rotation = e.rot + 0.35 * Math.sin(w); } // (cloth falling: steady, swaying and rocking with the sway)
     if (e.fade) e.s.alpha = e.fade * (1 - e.t / e.life);
     if (e.l) { e.l.alpha = 0.8 * (1 - e.t / e.life); e.l.position.copyFrom(e.s.position); }
   }

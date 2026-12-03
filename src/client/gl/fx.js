@@ -80,7 +80,7 @@ export const FX = [];
 const one = (name, w, h, ax, ay, paint) => FX.push({ name, w, h, ax, ay, paint });
 const anim = (name, n, w, h, ax, ay, paint) => { for (let f = 0; f < n; f++) one(`${name}_${f}`, w, h, ax, ay, (g) => paint(g, f)); };
 /** The animations by name: their frames' names in order (what the art's index gave before). */
-export const FX_ANIMS = { boom_small: 6, boom_small_b: 6, boom_small_c: 6, flash: 3, spark: 4, glint: 3, muzzle: 3, trail: 4 };
+export const FX_ANIMS = { boom_small: 6, boom_small_b: 6, boom_small_c: 6, flash: 3, spark: 4, glint: 3, muzzle: 3, trail: 4, scrap: 12, drape: 12 };
 /** The fire's three castings (the same six frames from three seeds): the renderer plays one of them for each blast,
  *  so two side by side do not match. */
 export const BOOMS = ['boom_small', 'boom_small_b', 'boom_small_c'];
@@ -139,6 +139,56 @@ anim('trail', 4, 12, 12, 0.5, 0.5, (g, f) => {
 anim('muzzle', 3, 14, 10, 0.07, 0.5, (g, f) => {
   const s = [1, 0.72, 0.44][f], a = [1, 0.9, 0.7][f];
   oval(g, 1 + 6 * s, 5, 6.4 * s, 3.2 * s, FLAME, 0.85 * a, 0.3); oval(g, 1 + 3.6 * s, 5, 4 * s, 2 * s, HOT, 0.95 * a, 0.4); oval(g, 1 + 2 * s, 5, 2.2 * s, 1.1 * s, WHITE, a, 0.5);
+});
+// A scrap of a Balloon's canvas, torn off as it falls: a strip of the envelope's cream cloth rippling as it flutters
+// (its long edges one wave, travelling along it, `waves` times over its frames), lit on each ripple's face toward the
+// sun (upper left) and shaded in its troughs, a strong tan seam across it where two gores were sewn and the net's rope
+// ran, one end torn ragged; turning a little (its length the turn's, `turns` times over its frames). No ink outline: a
+// faint warm edge so it holds on pale dirt. Played round from a point of its own (render.js canvasScraps), so no two
+// ripple together.
+/** The ripple: how many waves travel along it and how many times it turns over its frames; its half length and half
+ *  width (world px), the wave's height and its length (radians a px). */
+export const SCRAP = { waves: 2, turns: 1, half: 5, wide: 2.6, amp: 1.1, k: 0.75 };
+/** The envelope's canvas, lit and in shade (its cream, a little warmer than the rope-net's white bands), its edge and
+ *  its seams' tan. */
+const CANVAS_LIT = [246, 234, 206], CANVAS_SHADE = [196, 174, 136], CANVAS_EDGE = 'rgba(112,84,50,0.5)', SEAM = 'rgb(150,102,52)';
+/** A gradient across `-half..half` lit where cos(x k - ph) is low (a ripple's face toward the sun), shaded where high. */
+function ripple(g, half, k, ph) {
+  const q = g.createLinearGradient(-half, 0, half, 0);
+  for (let i = 0; i <= 16; i++) { const x = -half + 2 * half * i / 16, v = (1 + Math.cos(x * k - ph)) / 2; q.addColorStop(i / 16, `rgb(${CANVAS_LIT.map((c, j) => Math.round(c + (CANVAS_SHADE[j] - c) * v)).join(',')})`); }
+  return q;
+}
+anim('scrap', FX_ANIMS.scrap, 12, 12, 0.5, 0.5, (g, f) => {
+  const { waves, turns, half, wide, amp, k } = SCRAP, t = f / FX_ANIMS.scrap, ph = t * waves * Math.PI * 2;
+  g.translate(6, 6); g.rotate(-0.3); g.scale(0.78 + 0.22 * Math.cos(t * turns * Math.PI * 2), 1);
+  const wave = (x) => amp * Math.sin(x * k - ph), N = 14, top = [], bot = [];
+  for (let i = 0; i <= N; i++) { const x = -half + 2 * half * i / N; top.push([x, -wide + wave(x)]); bot.push([x, wide + wave(x)]); }
+  const tear = [[half + 0.5, -wide * 0.4], [half - 0.5, 0.1], [half + 0.6, wide * 0.6]].map(([x, y]) => [x, y + wave(x)]); // (the torn end)
+  trace(g, [...top, ...tear, ...bot.reverse()]); g.lineJoin = 'round'; g.lineWidth = 0.8; g.strokeStyle = CANVAS_EDGE; g.stroke(); g.fillStyle = ripple(g, half, k, ph); g.fill();
+  const sx = -1.4; line(g, sx, -wide + wave(sx) + 0.2, sx, wide + wave(sx) - 0.2, 1.8, SEAM); // (the seam)
+});
+// A drape: a bigger, softer sheet of the envelope torn away whole, a bell of cloth narrower at its top, two of its
+// seams running down it and spreading as the gores widen, its hem sagging low in the middle in soft scallops that ripple
+// (slower than a scrap's, `waves` over its frames), shaded toward the hem where it folds under; turning a little
+// (`turns`). Played round from a point of its own, as the scraps.
+/** The drape's ripple and size (world px): waves and turns over its frames, its hem's half width and its top's (of the
+ *  hem's), its top's height, the hem's height at the sides and its sag in the middle, the hem's wave height and length
+ *  (radians a px). */
+export const DRAPE = { waves: 1, turns: 1, half: 8.4, neck: 0.62, top: -5.4, hem: 2.2, sag: 2.6, amp: 1.0, k: 0.62 };
+anim('drape', FX_ANIMS.drape, 20, 16, 0.5, 0.5, (g, f) => {
+  const { waves, turns, half, neck, top, hem, sag, amp, k } = DRAPE, t = f / FX_ANIMS.drape, ph = t * waves * Math.PI * 2;
+  g.translate(10, 7.6); g.scale(0.86 + 0.14 * Math.cos(t * turns * Math.PI * 2), 1);
+  const up = (x) => top - 0.9 * (1 - (x / (half * neck)) ** 2) + 0.35 * Math.sin(x * k - ph);
+  const low = (x) => hem + sag * (1 - (x / half) ** 2) + amp * Math.sin(x * k - ph) + 0.45 * Math.sin(x * 1.9 + ph * 2);
+  const N = 16, edge = [], side = (sgn) => { const x0 = sgn * half * neck, y0 = up(x0), y1 = low(sgn * half); for (let i = 1; i < 6; i++) { const u = i / 6; edge.push([x0 + (sgn * half - x0) * Math.sin(u * Math.PI / 2), y0 + (y1 - y0) * u]); } };
+  for (let i = 0; i <= N; i++) { const x = (-1 + 2 * i / N) * half * neck; edge.push([x, up(x)]); }
+  side(1);
+  for (let i = N; i >= 0; i--) { const x = (-1 + 2 * i / N) * half; edge.push([x, low(x)]); }
+  side(-1); edge.splice(edge.length - 5, 5, ...edge.slice(edge.length - 5).reverse()); // (the left side, from the hem up)
+  trace(g, edge); g.lineJoin = 'round'; g.lineWidth = 0.9; g.strokeStyle = CANVAS_EDGE; g.stroke(); g.fillStyle = ripple(g, half, k, ph); g.fill();
+  const fold = g.createLinearGradient(0, top, 0, hem + sag + amp); fold.addColorStop(0, 'rgba(255,250,236,0.25)'); fold.addColorStop(0.55, 'rgba(0,0,0,0)'); fold.addColorStop(1, 'rgba(120,96,64,0.3)'); // (lit at the top, folding under at the hem)
+  trace(g, edge); g.fillStyle = fold; g.fill();
+  for (const sx of [-2.6, 2.8]) { const b = sx * 1.7; line(g, sx, up(sx) + 0.4, b, low(b) - 0.4, 1.8, SEAM); } // (two seams, spreading as the gores widen)
 });
 // A stone ball: dull iron, the sun a small bright point on its upper left, no rim.
 one('cannonball', 8, 8, 0.5, 0.5, (g) => {

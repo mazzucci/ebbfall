@@ -254,6 +254,50 @@ fn building_alerts_require_a_living_ally_crossing_from_outside_within_the_window
 }
 
 #[test]
+fn an_alert_is_answerable_with_three_attackers_and_a_calm_ally_and_counts_on_the_focal_seat() {
+    let mut w = trace::world(&cell(Format::Teams2v2).setup(1, false));
+    w.units.clear();
+    let (x, y) = (w.bldgs[0].x, w.bldgs[0].y);
+    let seat = w.bldgs[0].team;
+    let ally = (0..4u8).find(|&s| s != seat && w.allies(seat, s)).unwrap();
+    let foe = (0..4u8).find(|&s| w.enemies(seat, s)).unwrap();
+    let helper = w.make_unit(UnitKind::Trooper, ally, x + 800.0, y);
+    let alert = Event::Attacked {
+        team: seat,
+        x,
+        y,
+        building: true,
+    };
+    let mut help = Reinforcements::new(Some(seat));
+    // Two attackers: not answerable; then three: answerable, and answered as the helper walks in.
+    w.make_unit(UnitKind::Trooper, foe, x + 40.0, y);
+    w.make_unit(UnitKind::Trooper, foe, x + 60.0, y);
+    w.events = vec![alert.clone()];
+    help.observe(&w, 3);
+    w.events.clear();
+    w.make_unit(UnitKind::Trooper, foe, x + 80.0, y);
+    w.tick = 1;
+    help.observe(&w, 3);
+    w.tick = 2;
+    help.observe(&w, 3);
+    w.tick = 3;
+    w.events = vec![alert];
+    help.observe(&w, 3);
+    w.events.clear();
+    w.tick = 4;
+    w.units.iter_mut().find(|u| u.id == helper).unwrap().x = x + 100.0;
+    help.observe(&w, 3);
+    for tick in 5..=7 {
+        w.tick = tick;
+        help.observe(&w, 3);
+    }
+    let r = help.finish();
+    assert_eq!(r.eligible, 2);
+    assert_eq!((r.answerable, r.answerable_answered), (1, 1));
+    assert_eq!((r.focus_answerable, r.focus_answered), (1, 1));
+}
+
+#[test]
 fn two_seeds_are_sorted_and_repeat_across_thread_counts() {
     let batch = || Batch {
         formats: vec![Format::Teams2v2],

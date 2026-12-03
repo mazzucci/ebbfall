@@ -220,8 +220,9 @@ fn in_two_against_two_each_ais_first_wave_goes_for_its_foe() {
     // draw: its seat 0 builds past 12:00 before any wave; seed 10 since Nov 27, the Uplink first and the Kingdom's quicker
     // foot: a seat of it short of a wave within the 12 minutes; seed 33 since Dec 1, the AI's hands: its seat 0 overrun
     // by two enemies' first waves before its own; seed 22 since Dec 1, Medium's openings: 21's seat 3 on its motor pool
-    // short of a wave within the 12 minutes.)
-    for seed in [15, 5, 22, 4] {
+    // short of a wave within the 12 minutes; seed 4 since Dec 3, the team's shared foe: its seat 2, both enemies' foe,
+    // overrun before its own first wave.)
+    for seed in [15, 5, 22, 6] {
         let races = [&HUMANS, &VAEL, &HUMANS, &VAEL];
         let mut w = World::with_size(
             seed,

@@ -19,8 +19,9 @@ npm test           # headless sim tests (node --test), no browser needed
 npm run sim        # scripted 10-minute game per difficulty on the Rust sim, prints economy/army snapshots
 npm run lab -- report   # the balance lab (crates/endfall-lab/README.md): a fixed batch of AI-vs-AI games natively,
                         # win rates with 95% intervals, target checks (PASS/WARN), key figures; JSON in target/lab/
-npm run lab -- many --levels Easy,Medium --seeds 10 --threads 1   # many-seat completion, tick timing, reinforcement,
-                        # allied wave overlap and paired idle-seat targeting on the named maps
+npm run lab -- many --levels Easy,Medium --seeds 10 --threads 1   # many-seat completion, tick timing, reinforcement
+                        # (all alerts and the answerable ones, and on the idle seat), allied wave overlap and paired
+                        # idle-seat targeting on the named maps
 npm run lab -- compare A.json B.json   # two reports cell by cell, paired seed for seed when they share seeds (a
                         # bootstrap interval and an exact sign-flip test): what moved, and whether more than the noise
 npm run lab -- report --seeds 30 --seed-start 101 --cross-every-size   # the confirming batch: 30 fresh seeds, the
@@ -130,6 +131,11 @@ starts, spawning, builders, water) is described in GAMEPLAY.md. The rules:
   `World::set_ai_styles` and the lab's own plan inputs (`World::set_ai_plans`) stay lab-only and are not hashed.
 - Two-start habits the goldens pin stay on two-start maps only; anything new for maps of more starts is gated on
   `map.bases.len() > 2`, and AI rules for several enemies on more than one enemy still in.
+- Multi-seat AI rules gate on seats and allies, never on the map (Dec 3): the team rules (ai/team.rs) play only while
+  the seat has an ally still in (`World::has_ally`), and free-for-all rules only with more than two seats and no ally.
+  Every two-seat game reads neither, whatever its map's starts: a menu duel and the goldens' games are on 96x96 maps
+  with four starts, where a `map.bases.len() > 2` gate would change them. This keeps the two-start goldens' intent: a
+  duel plays as before, and only the 2v2 golden (`EXPECTED_TEAMS_AI`, golden.js "teams-2v2-ai") moves with a team rule.
 - Positions are in world pixels (`TILE = 32`); `tx, ty` are tile coordinates; ranges and sight are in tiles.
 - Walkability: every walkability check for a unit takes its `Foot` (`World::foot(kind)`, `Map::passable`,
   `nearest_passable`, `astar`, `los`); `blocked` and `nearest_free` stay class-free. Placement for the player and the
@@ -199,7 +205,10 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
 
 - `crates/endfall-sim/tests/gameplay/` (one test binary: `common.rs` helpers, then `orders`, `construction`, `economy`,
   `income` (the AI's income bonus: its multiplier exactly over many trips, 1.0 as before, replays with fractions pending),
-  `combat`, `leash`, `ai`, `styles`, `maps`, `mines`, `seats`, `paths`, `water`, `tide`, `peoples`, `radio`,
+  `combat`, `leash`, `ai`, `styles`, `maps`, `mines`, `seats`, `team` (play beside allies: an AI answers an attack on
+  an ally's base, not a lone poke nor while its own base is attacked, and its helpers come home once the ally's base is
+  clear; every ally plays against the same foe, 2v2 and 4v4; an AI follows the attack it sees a person ally make; a
+  duel and a free-for-all never read the team rules), `paths`, `water`, `tide`, `peoples`, `radio`,
   `expedition`, `summary`, `plans`, `random_play`, ...): the game summary (`summary`: the same seed and orders give the same
   summary byte for byte, it moves no state hash, a seat's view of its foe holds only what its sight showed (an enemy
   Factory and expansion out of sight left out until a Guard walks up), a person's units come near enemy buildings make
@@ -361,7 +370,7 @@ claude/               play against Claude: PLAN_VOCAB.md (the plan vocabulary Cl
 crates/endfall-lab/   the balance lab (README.md): a binary on the sim as a library, all I/O, clocks and threads
                       here; batch.rs (the cells and seeds, one game played and recorded, threads in a fixed order),
                       many.rs (many-seat cells, seeded matches and idle/control pairs), many/metrics.rs (tick timing,
-                      allied responses and wave arrivals), many/report.rs (format totals and targeting intervals),
+                      allied responses, the answerable ones and those on the idle seat, and wave arrivals), many/report.rs (format totals and targeting intervals),
                       many/tests.rs (seat layouts, observer scenarios and the reproducible batch),
                       report.rs (figures, Wilson intervals, target checks, key figures, Markdown and JSON), styles.rs
                       (each level's win rate by the style its seats drew, against itself and across the levels, and
@@ -506,7 +515,20 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       allies) and Game.radioWide. The AI raises one Uplink at home as its next building once its Lab
                       stands, and again when it falls, `uplink_due` in ai/build.rs; its forward Uplinks went on Nov 27); economy.rs keeps each seat's places (`World::supply`, `recalc_supply`)
   src/ai/             scripted opponent: mod.rs (its turn every 16 ticks, each brain on a tick of its own, phase by phase),
-                      economy, build, research, produce, army, press, scouting, and hands.rs (Dec 1; Stelian: one brain, a
+                      economy, build, research, produce, army, press, scouting, team.rs (Dec 3, the PM: play beside
+                      allies, only while the seat has an ally still in, `World::has_ally`, its numbers `Diff::team`:
+                      an attack on an ally's base it sees, worth two line units or more and within reach of its rally,
+                      draws its idle fighters at home, nearest first, until with the ally's own there they are worth a
+                      third more than the attackers (from two thirds of its army at home, all of it against an attack
+                      bigger than that), or its wave out not yet at its goal and nearer the attack (`tend_help`,
+                      `divert_wave`; never while an armed enemy is at its own buildings; more from home every 10 s while
+                      the attack still outweighs them; home after the ally's base is clear 10 s, 90 s at most; its
+                      helpers hashed); every ally plays against the team's foe (`team_foe_of`: the
+                      enemy an ally's fighters press at a building it sees, else the one nearest the team's starts,
+                      ties by seat from the team's lowest: the same for every ally, a person's attack drawing it as an
+                      AI's does), gathers at the team's rendezvous short of the foe's start (`rendezvous`), goes in once
+                      an ally on its way out is there too (45 s at most) and sends half its count or more to join an
+                      ally pressing the foe (`joins_ally`, `WaveWhy::Joined`)), and hands.rs (Dec 1; Stelian: one brain, a
                       profile per level, never pro speed): the phases never touch the world, every player-equivalent
                       order goes through `World::ai_order`, waits in the seat's backlog, is charged against its level's
                       profile in priority order (fight, army, economy, build, produce, scout; an order whose attention

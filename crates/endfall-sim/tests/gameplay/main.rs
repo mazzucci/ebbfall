@@ -37,6 +37,7 @@ mod seats;
 mod siege;
 mod styles;
 mod summary;
+mod team;
 mod tide;
 mod vision;
 mod water;

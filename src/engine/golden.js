@@ -21,7 +21,7 @@ export const GOLDEN = [
   { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [2463376426, 1944804434, 1582803110] }, // (re-pinned Dec 2: the honest income bonus)
   { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [3804293065, 2893132792, 490385014] },
   { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [163323197, 3785121915, 3729358592] },
-  { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [663005197, 3145206933, 4192414402] }, // (re-pinned Nov 18)
+  { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [663005197, 304885632, 4055173857] }, // (re-pinned Dec 3: play beside allies, ai/team.rs)
   { name: 'builder-steps-off', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 0], build: ['depot', 84, 13, 110], want: [2494479886, 1865040041, 430314886] },
 ];
 

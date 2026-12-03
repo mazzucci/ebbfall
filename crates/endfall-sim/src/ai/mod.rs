@@ -11,6 +11,7 @@ mod press;
 mod produce;
 mod research;
 mod scouting;
+mod team;
 
 use crate::data::*;
 use crate::jsmath::{self, PI, dist};
@@ -161,6 +162,10 @@ pub(crate) struct Ai {
     /// Its hands (hands.rs): the orders its phases gave, charged against its level's profile and carried out after its
     /// reaction delay. Hashed.
     pub hands: Hands,
+    /// With an ally still in (team.rs): the team's foe as of this turn (`World::team_foe_of`; None: `foe_of` as in a
+    /// duel), and its helpers out at an ally's base (hashed).
+    pub team_foe: Option<u8>,
+    pub helping: Option<team::Help>,
 }
 
 impl Ai {
@@ -356,6 +361,8 @@ impl World {
             cover: None,
             recalled: None,
             hands: Hands::default(),
+            team_foe: None,
+            helping: None,
         }
     }
 
@@ -443,12 +450,24 @@ impl World {
     /// Partners pick each other, so their waves meet on the way as in a duel (each seat going for the next one round
     /// the ring, every wave would find a base whose army is out, and every economy would fall at once). With two
     /// seats, the other one.
+    /// With an ally still in, the team's foe instead (team.rs, `team_foe_of`: the same for every ally), as of the
+    /// seat's turn.
     pub(crate) fn foe(&self) -> u8 {
-        self.foe_of(self.ai_turn)
+        let t = self.ai_turn;
+        self.ai
+            .get(t as usize)
+            .and_then(Option::as_ref)
+            .and_then(|a| a.team_foe)
+            .unwrap_or_else(|| self.foe_of(t))
     }
     /// `foe` of seat `me` (tests: whom its scout and waves look for).
     #[doc(hidden)]
     pub fn foe_of(&self, me: u8) -> u8 {
+        if self.has_ally(me)
+            && let Some(s) = self.team_foe_of(me)
+        {
+            return s;
+        }
         let n = self.seats() as u8;
         let (mx, my) = self.map.bases[me as usize];
         (0..n)
@@ -518,6 +537,14 @@ impl World {
         if a.turns == 1 {
             self.draw_style();
         }
+        // (with an ally still in, the team's foe for this turn: team.rs)
+        let e = self.seat();
+        let team_foe = if self.has_ally(e) {
+            self.team_foe_of(e)
+        } else {
+            None
+        };
+        self.ai_mut().team_foe = team_foe;
         self.update_knowledge();
         let (e, t) = (self.seat(), self.time);
         let my_b: Vec<Id> = self
@@ -643,6 +670,10 @@ pub(crate) struct Brain {
     enemy_air: usize,
     /// Its answer to enemy flyers so far (`AiScript::answer_weight`: Archers, Ballistas worth two).
     anti_air: usize,
+    /// An attack on an ally's base it sees, with an ally still in (team.rs, `ally_call`), and whether an armed enemy
+    /// is at its own buildings (its own base first: team.rs, `tend_help`).
+    call: Option<team::Call>,
+    threatened: bool,
     saving: bool,
 }
 

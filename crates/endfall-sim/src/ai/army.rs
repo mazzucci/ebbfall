@@ -396,6 +396,13 @@ impl World {
             .sum();
         brain.intruder = intruder;
         brain.raid = raid;
+        // (an attack on an ally's base, with an ally still in: team.rs)
+        brain.threatened = threat;
+        brain.call = if self.has_ally(e) {
+            self.ally_call()
+        } else {
+            None
+        };
         brain.enemy_air = enemy_air;
         brain.anti_air = anti_air;
     }
@@ -449,6 +456,12 @@ impl World {
         let army = self.tend_hunt(army, rally, t, intruder.is_some());
         // Guards at its own expansion stay out of the waves too (picked from what is left: not the raiders).
         let army = self.tend_guards(army);
+        // Its helpers at an ally's base stay out of them too (team.rs; only with an ally still in).
+        let army = if self.has_ally(self.seat()) || self.ai().helping.is_some() {
+            self.tend_help(army, brain.call, brain.threatened, rally, t)
+        } else {
+            army
+        };
         let stalled = self.stalled(t);
         self.ai_mut().stall = stalled;
         // The home reserve stays out of them as well (but in a stalled game's push that takes everything,
@@ -702,6 +715,7 @@ impl World {
             .flatten()
             .chain(ai.raiders.iter())
             .chain(ai.hunters.iter())
+            .chain(ai.helping.iter().flat_map(|h| h.units.iter()))
             .copied()
             .collect();
         for &a in army {
@@ -838,6 +852,19 @@ impl World {
         // (covering its mine after a regroup, `Diff::cover_mine`: the next wave leaves once most of the army stands by it)
         let covering = !first_out && !self.covered(army, t);
         let short = short || covering;
+        // (with an ally still in: half its count or more goes now to join an ally's attack, whatever its gap and strength,
+        // never before its first wave's time; team.rs)
+        let team = self.has_ally(self.seat());
+        let joins = team
+            && !ordered
+            && !held
+            && !ai.attacking
+            && t > first
+            && !army.is_empty()
+            && army.len() * 2 >= need
+            && army.len() >= floor
+            && self.joins_ally();
+        let (short, gap) = if joins { (false, false) } else { (short, gap) };
         if !ordered && (held || ai.attacking || short || gap || t <= first) {
             let (attacking, under) = (ai.attacking, t - ai.attacked_at < 5.0);
             if !attacking && short {
@@ -857,7 +884,7 @@ impl World {
             self.ai_mut().notes.wave = why;
             return;
         }
-        if !ordered && !due_by && !self.strong_enough(army, t) {
+        if !ordered && !due_by && !joins && !self.strong_enough(army, t) {
             let looking = self.ai().looking.is_some();
             self.ai_mut().notes.wave = Some(if looking {
                 Slip::Looking
@@ -868,6 +895,8 @@ impl World {
         }
         let why = if ordered {
             WaveWhy::Ordered
+        } else if joins && (army.len() < need || gap) {
+            WaveWhy::Joined
         } else if pushes && army.len() < need {
             WaveWhy::StallPush
         } else if army.len() >= need {
@@ -890,10 +919,13 @@ impl World {
         } else {
             army
         };
-        let stage = if d.stage > 0.0 {
-            self.stage_point((gx, gy), d.stage)
-        } else {
+        // (with an ally still in, at the team's rendezvous: the same spot for every ally; team.rs)
+        let stage = if d.stage <= 0.0 {
             None
+        } else if team {
+            self.rendezvous(d.stage)
+        } else {
+            self.stage_point((gx, gy), d.stage)
         };
         // (a plan's fields over its level's play after the opening too, as over the opening: Dec 2, a plan's later waves
         // were dropped with the opening after its first wave)
@@ -1682,8 +1714,16 @@ impl World {
                 .iter()
                 .filter(|&&a| dist(self.u(a).x, self.u(a).y, sx, sy) < STAGE_NEAR)
                 .count();
-            if near as f64 >= main.len() as f64 * STAGE_SHARE || t - since > self.level().stage_wait
-            {
+            let gathered = near as f64 >= main.len() as f64 * STAGE_SHARE;
+            // (with an ally still in, it also waits for an ally on its way out, `TeamPlay::rv_wait` at most; team.rs)
+            let go = if self.has_ally(self.seat()) {
+                let mine: f64 = main.iter().map(|&a| army_worth(self.u(a).kind)).sum();
+                (gathered && self.allies_ready(sx, sy, mine))
+                    || t - since > self.level().team.rv_wait.max(self.level().stage_wait)
+            } else {
+                gathered || t - since > self.level().stage_wait
+            };
+            if go {
                 self.ai_mut().staging = None;
                 for &a in &main {
                     let ox = (self.rnd() - 0.5) * 80.0;

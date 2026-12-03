@@ -55,6 +55,40 @@ pub(super) struct Responses {
     pub eligible: usize,
     pub censored: usize,
     pub latencies: Vec<u32>,
+    /// The answerable episodes (`answerable`) observed through the deadline, and those answered.
+    pub answerable: usize,
+    pub answerable_answered: usize,
+    /// The answerable episodes on the focal seat of an idle-format game, and those answered.
+    pub focus_answerable: usize,
+    pub focus_answered: usize,
+}
+
+/// An attack an ally can be asked to answer: `ANSWERABLE_ATTACKERS` or more armed enemies within the fight radius of
+/// the alert as it fires, and a living ally of the seat whose own buildings have no armed enemy within it.
+const ANSWERABLE_ATTACKERS: usize = 3;
+
+fn answerable(w: &World, seat: u8, x: f64, y: f64) -> bool {
+    let threat = |u: &endfall_sim::world::Unit, s: u8| {
+        w.enemies(s, u.team) && !w.out[u.team as usize] && u.kind.def().threat() && !u.inside()
+    };
+    let near = |ux: f64, uy: f64, bx: f64, by: f64| {
+        (ux - bx).powi(2) + (uy - by).powi(2) <= FIGHT_RADIUS * FIGHT_RADIUS
+    };
+    let attackers = w
+        .units
+        .iter()
+        .filter(|u| threat(u, seat) && near(u.x, u.y, x, y))
+        .count();
+    let calm = |s: u8| {
+        !w.bldgs.iter().filter(|b| b.team == s).any(|b| {
+            w.units
+                .iter()
+                .any(|u| threat(u, s) && near(u.x, u.y, b.x, b.y))
+        })
+    };
+    attackers >= ANSWERABLE_ATTACKERS
+        && (0..w.seats() as u8)
+            .any(|s| s != seat && w.allies(seat, s) && !w.out[s as usize] && calm(s))
 }
 
 const FIGHT_RADIUS: f64 = 12.0 * TILE; // the sim summary's fight radius
@@ -65,6 +99,7 @@ struct Episode {
     y: f64,
     start: u32,
     outside: Vec<Id>,
+    answerable: bool,
 }
 
 impl Episode {
@@ -97,18 +132,38 @@ impl Episode {
 pub(super) struct Reinforcements {
     pending: Vec<Episode>,
     result: Responses,
+    /// The idle format's focal seat.
+    focus: Option<u8>,
 }
 
 impl Reinforcements {
+    pub fn new(focus: Option<u8>) -> Self {
+        Self {
+            focus,
+            ..Self::default()
+        }
+    }
+
     pub fn observe(&mut self, w: &World, window: u32) {
+        let focus = self.focus;
         self.pending.retain_mut(|e| {
             let latency = w.tick - e.start;
-            if e.crossings(w) {
+            let answered = e.crossings(w);
+            if answered {
                 self.result.latencies.push(latency);
             } else if latency < window {
                 return true;
             }
-            self.result.eligible += 1;
+            let r = &mut self.result;
+            r.eligible += 1;
+            if e.answerable {
+                r.answerable += 1;
+                r.answerable_answered += usize::from(answered);
+                if focus == Some(e.seat) {
+                    r.focus_answerable += 1;
+                    r.focus_answered += usize::from(answered);
+                }
+            }
             false
         });
         for event in &w.events {
@@ -127,6 +182,7 @@ impl Reinforcements {
                     y,
                     start: w.tick,
                     outside: vec![],
+                    answerable: answerable(w, team, x, y),
                 };
                 episode.crossings(w);
                 self.pending.push(episode);

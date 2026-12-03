@@ -123,11 +123,15 @@ impl Record {
             .with("eligible", self.responses.eligible)
             .with("censored", self.responses.censored)
             .with("response_latency_ticks", self.responses.latencies.clone())
+            .with("answerable", self.responses.answerable)
+            .with("answerable_answered", self.responses.answerable_answered)
             .with("waves", self.waves.json());
         if let Some(focus) = self.focus {
             j = j
                 .with("focus_seat", u32::from(focus))
                 .with("idle", self.idle)
+                .with("focus_answerable", self.responses.focus_answerable)
+                .with("focus_answered", self.responses.focus_answered)
                 .with(
                     "enemy_first_waves",
                     self.first
@@ -155,6 +159,8 @@ struct Totals {
     eligible: usize,
     censored: usize,
     latencies: Vec<f64>,
+    answerable: usize,
+    answerable_answered: usize,
     waves: Waves,
 }
 
@@ -170,6 +176,8 @@ impl Totals {
         self.censored += g.responses.censored;
         self.latencies
             .extend(g.responses.latencies.iter().copied().map(f64::from));
+        self.answerable += g.responses.answerable;
+        self.answerable_answered += g.responses.answerable_answered;
         self.waves.overlapping += g.waves.overlapping;
         self.waves.alone += g.waves.alone;
         self.waves.never_arrived += g.waves.never_arrived;
@@ -192,6 +200,12 @@ impl Totals {
             .with("answered", self.latencies.len())
             .with("response_rate", rate(self.latencies.len(), self.eligible))
             .with("median_latency_ticks", median(&self.latencies))
+            .with("answerable", self.answerable)
+            .with("answerable_answered", self.answerable_answered)
+            .with(
+                "answerable_rate",
+                rate(self.answerable_answered, self.answerable),
+            )
             .with("waves", self.waves.json())
     }
 }
@@ -277,6 +291,8 @@ impl Run {
         let mut formats = BTreeMap::<Format, Totals>::new();
         let mut targeting = BTreeMap::<Geometry, [Share; 2]>::new();
         let mut kingdom = BTreeMap::new();
+        // The idle format's answerable attacks on its focal seat: (answered, eligible) in the computer and idle arms.
+        let mut focus_answers = [(0, 0); 2];
         for (c, g) in &self.games {
             let cell = &self.cells[*c];
             formats.entry(cell.format).or_default().add(g);
@@ -292,6 +308,9 @@ impl Run {
                     .add(cell, &g.completion);
             }
             if let Some(focus) = g.focus {
+                let arm = &mut focus_answers[usize::from(g.idle)];
+                arm.0 += g.responses.focus_answered;
+                arm.1 += g.responses.focus_answerable;
                 for f in &g.first {
                     targeting.entry(f.geometry).or_default()[usize::from(g.idle)]
                         .add(f.target, focus);
@@ -330,6 +349,27 @@ impl Run {
                 t.waves.overlapping,
                 t.waves.alone,
                 t.waves.never_arrived
+            )
+            .unwrap();
+        }
+        md.push_str("\nAnswerable alerts: three or more armed enemies within 12 tiles of the alert, and a living ally with none at its own buildings.\n\n| Format | Answerable answered / eligible (rate, 95% Wilson interval) |\n|---|---|\n");
+        for (&format, t) in &formats {
+            writeln!(
+                md,
+                "| {} | {} |",
+                format.name(),
+                show_share(t.answerable_answered, t.answerable)
+            )
+            .unwrap();
+        }
+        let has_focus = self.games.iter().any(|(_, g)| g.focus.is_some());
+        if has_focus {
+            let [(ck, cn), (ik, in_)] = focus_answers;
+            writeln!(
+                md,
+                "\nIdle format, answerable attacks on the focal seat answered by its allies: idle {}, computer {}.",
+                show_share(ik, in_),
+                show_share(ck, cn)
             )
             .unwrap();
         }
@@ -416,6 +456,21 @@ impl Run {
             );
         if !kingdom_rows.is_empty() {
             json = json.with("kingdom_by_map", kingdom_rows);
+        }
+        if has_focus {
+            let arm = |(k, n): (usize, usize)| {
+                Json::obj()
+                    .with("answered", k)
+                    .with("answerable", n)
+                    .with("rate", rate(k, n))
+                    .with("wilson95", interval(k, n))
+            };
+            json = json.with(
+                "focus_answers",
+                Json::obj()
+                    .with("idle", arm(focus_answers[1]))
+                    .with("computer", arm(focus_answers[0])),
+            );
         }
         if !targeting.is_empty() {
             json = json.with(
@@ -522,12 +577,18 @@ mod tests {
             eligible: 4,
             censored: 0,
             latencies: vec![30, 90],
+            answerable: 3,
+            answerable_answered: 2,
+            ..Responses::default()
         };
         let mut timeout = record(false, -1, 900);
         timeout.responses = Responses {
             eligible: 2,
             censored: 1,
             latencies: vec![75],
+            answerable: 1,
+            answerable_answered: 0,
+            ..Responses::default()
         };
         for game in [win, timeout, record(true, -1, 300)] {
             totals.add(&game);
@@ -545,6 +606,14 @@ mod tests {
                 j.f("censored")
             ),
             (0.5, 75., 1.)
+        );
+        assert_eq!(
+            (
+                j.f("answerable"),
+                j.f("answerable_answered"),
+                j.f("answerable_rate")
+            ),
+            (4., 2., 0.5)
         );
     }
 

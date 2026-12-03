@@ -540,6 +540,8 @@ pub enum WaveWhy {
     StallPush,
     /// A plan's intent (attack now).
     Ordered,
+    /// Half its count or more, to join its allies' attack (ai/team.rs, `joins_ally`).
+    Joined,
 }
 
 /// Why an AI's wave ended (came home or fell).
@@ -557,6 +559,8 @@ pub enum WaveEnd {
     CalledHome,
     /// A plan's intent (pull back).
     PulledBack,
+    /// Turned to help an ally under attack (ai/team.rs, `divert_wave`).
+    Helped,
 }
 
 /// What an AI notes about its plan as it plays (`World::ai_notes`): why each step waits, why its last wave went and

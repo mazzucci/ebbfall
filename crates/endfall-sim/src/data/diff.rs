@@ -1,5 +1,6 @@
 //! The scripted opponent's tuning per difficulty: a level is mostly how well it plays, not what it is given (Hard
-//! gathers 10% faster than the player, so it beats Medium; Brutal 30%).
+//! gathers 18% faster than the player, so it beats Medium; Brutal 30%: `Diff::income`, exactly that much more of every
+//! load and every paying building's rate since Dec 2, `World::bonus_load`).
 
 /// A time for a step it never takes.
 pub const NEVER: f64 = f64::MAX;
@@ -539,8 +540,13 @@ pub const DIFF: [Diff; 4] = [
         // the Expedition's Hard won all of its games against it on 96, the lab, 30 seeds. Kept again in step 3b, the
         // Kingdom's openings in: Hard over Medium fell from 92% and 85% (96, 128) at 1.10 to 58% and 51% at 1.05 and 27%
         // and 30% at 1.00, the lab, 12 seeds. A worker's load is rounded (`World::gather_return`): at 1.05 a Villager's
-        // 7 and a Bot's 9 stay 7 and 9, its trips 5% shorter only, where 1.10 brings 8 and 10 a trip)
-        income: 1.1,
+        // 7 and a Bot's 9 stay 7 and 9, its trips 5% shorter only, where 1.10 brings 8 and 10 a trip. Dec 2, the honest
+        // bonus (the PM): each load times the multiplier with the rounding's fraction carried per seat, trips as long as
+        // anyone's, so x1.10 now gathers 10% more where it gathered some 20-25% more before. 1.18, the smallest that keeps
+        // Hard over Medium in its band, by the lab: 12-seed screens of Hard over Medium on 96 and 128, 74% and 77% at
+        // 1.10, 82% and 73% at 1.15, 86% and 71% at 1.16, 88% and 73% at 1.17, 91% and 74% at 1.18, 92% and 77% at 1.19,
+        // 91% and 78% at 1.20; the 30-seed confirm in the PR)
+        income: 1.18,
         wave: 8,
         wave_grow: 3,
         harv: 11,
@@ -647,7 +653,8 @@ pub const DIFF: [Diff; 4] = [
         clear_crowds: true,
         towers_first: false,
     },
-    // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 10%), and
+    // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 18%; until Dec 2 the rounded loads and
+    // shorter trips made its 1.3 some 55-75% more, and Hard's 1.1 some 20-25%), and
     // building supply far enough ahead (two at a time) that the extra income becomes army, not a bank. Three
     // factories to start, like Hard: with four, the Kingdom AI's builders spent so long off the line (a Kingdom builder
     // stays until its building stands) that it gathered far less than the Expedition AI. It trains its workers before

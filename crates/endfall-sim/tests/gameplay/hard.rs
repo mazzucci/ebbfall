@@ -233,8 +233,9 @@ fn hard_s_expedition_finishes_its_wins() {
     assert_eq!(hard.for_people(BldgKind::Core).finish_from, NEVER);
     // (Hard's income stays 1.10 for both peoples: at 1.00 for the Kingdom alone, owner-v1 won 62% of its defended games
     // against it, 4% before, and the Expedition's Hard all of its games against the Kingdom's on 96; the PR's lab. Step
-    // 3b's trial for both: at 1.05 Hard beat Medium 58% and 51% of its games on 96 and 128, at 1.00 27% and 30%)
-    assert_eq!(hard.income, 1.1);
+    // 3b's trial for both: at 1.05 Hard beat Medium 58% and 51% of its games on 96 and 128, at 1.00 27% and 30%. Dec 2,
+    // the honest bonus: 1.18, 18% more gold, the smallest that keeps Hard over Medium in its band, the lab)
+    assert_eq!(hard.income, 1.18);
 }
 
 #[test]

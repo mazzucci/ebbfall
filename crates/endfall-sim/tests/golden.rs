@@ -89,9 +89,9 @@ fn scripted(w: &mut World, tick: u32) {
 // at its third check, Hard's buildings clear of its own crowds (`Diff::clear_crowds`): its Kingdom places a building
 // elsewhere than on a clump of its own units. Step 3b: dust-hard and dust-hard-scripted at their third check (10:00), Hard's
 // Kingdom AI playing its drawn opening. Dec 2, the honest income bonus (each load times the multiplier with its fraction
-// carried per seat, trips as long as anyone's): dust-hard, dust-hard-scripted and dust-brutal-scripted at every check
-// (Hard's and Brutal's workers stay inside a mine as long as a person's from their first trip); the Easy and Medium games
-// unchanged.
+// carried per seat, trips as long as anyone's; Hard's at 1.18): dust-hard, dust-hard-scripted and dust-brutal-scripted
+// at every check (Hard's and Brutal's workers stay inside a mine as long as a person's from their first trip, so at 10 s
+// these games hash as the Easy and Medium ones on the same start); the Easy and Medium games unchanged.
 const GAMES: [(&str, usize, bool, bool); 7] = [
     ("dust-easy", 0, false, false),
     ("dust-medium-rotated", 1, true, false),
@@ -105,9 +105,9 @@ const GAMES: [(&str, usize, bool, bool); 7] = [
 const EXPECTED: [[u32; 3]; 7] = [
     [2322280130, 2384037918, 3869499037],
     [4169792112, 2462555609, 1709222647],
-    [2322280130, 3023383617, 494020505],
+    [2322280130, 867530881, 852008867],
     [2322280130, 1089320847, 3125824822],
-    [2208656008, 3655118035, 4176731702],
+    [2208656008, 1290420503, 3465553249],
     [2463376426, 1681558589, 956375920],
     [2463376426, 1944804434, 1582803110],
 ];
@@ -241,11 +241,11 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // Hard's buildings clear of its own crowds: the scripted player's loss to Hard 2 ticks later; step 3b, Hard's Kingdom
 // playing its drawn opening: the scripted player's loss at 9:54, Hard training 41; Dec 2, the honest income bonus: the
 // level 3 mirror ends at 15:36, won by the second seat (7:34 and the first seat before), and the scripted player's loss at
-// 9:55, Hard training 36: Brutal's x1.3 and Hard's x1.1 now a third and a tenth more gold, not some 70% and 25%)
+// 9:53, Hard training 39: Brutal's x1.3 now 30% more gold, not some 55-75%, and Hard's x1.18 18%)
 const EXPECTED_RESULTS: [&str; 3] = [
     "79/62/68/0 lost_to 62 | 90/68/62/0 lost_to 68 | over false winner -1 conceded -1 at 36000",
     "80/84/42/0 lost_to 84 | 93/42/84/17 lost_to 42 | over true winner 1 conceded -1 at 28102",
-    "1/5/0/0 lost_to 5 | 36/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 17878",
+    "1/5/0/0 lost_to 5 | 39/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 17814",
 ];
 
 #[test]

@@ -15,7 +15,7 @@ export const levelOf = (d) => (d === 3 ? 2 : d);
 export const DIFF_TIPS = [
   'Small, slow attacks from the eighth minute, one group at a time, and an army of 14 at most: for learning',
   'One plan a game at an even pace, its first attack between the sixth and tenth minute, with no bonus',
-  'Attacks sooner and harder, and gathers a little faster than you (10% more)',
+  'Attacks sooner and harder, and gathers 18% faster than you',
   'Attacks sooner and harder still, and gathers 30% faster than you',
 ];
 

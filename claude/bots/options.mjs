@@ -1,5 +1,6 @@
 import { DEFAULT_MAP, MAPS, SIZES, mapById } from '../../src/client/maps.js';
 import { mulberry } from '../../src/engine/util.js';
+import { prepareWasmPrices } from '../../crates/endfall-lab/experiment.mjs';
 import { profiles } from './profile.mjs';
 
 export function mapIndex(value) {
@@ -54,5 +55,6 @@ export function profileName(name) {
 
 export function matchOptions(v) {
   return {profile:profileName(v.profile ?? 'master'), deadline:integer(v.deadline ?? 200,1,60000),
-    ticks:integer(v.ticks ?? 54000,1,0xffffffff)};
+    ticks:integer(v.ticks ?? 54000,1,0xffffffff),
+    prices:v.prices === undefined ? undefined : prepareWasmPrices(v.prices)};
 }

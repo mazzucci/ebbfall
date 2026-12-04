@@ -74,6 +74,7 @@ export function botTotals(matches) {
 
 export function markdown(report) {
   const text = ['# Ebbfall bot league','',
+    ...(report.prices ? ['Price sheet: ' + report.prices.name, ''] : []),
     `Profile ${report.profile}. ${report.gamesPerPairMap} game(s) per pairing per map, starting at seed ${report.seedStart}.`,'',
     'Rates divide wins by games played, including capped games. Faults are excluded. Pairings above 70% and length buckets above 75% are flagged.',''];
   const line = cells => '| ' + cells.map(c => String(c).replaceAll('|','\\|').replaceAll('\n',' ')).join(' | ') + ' |';

@@ -1,6 +1,6 @@
 # Pipe bot API v1
 
-Build the WASM game with `npm run build:wasm`. From the game checkout run
+For a run with ordinary prices, build the WASM game with `npm run build:wasm`. From the game checkout run
 
 ```sh
 node claude/bots/run.mjs --bot "node ../ebbfall-sparring/bots/example-kingdom/bot.js" --map "Dust Quarter" --seed 42
@@ -23,6 +23,20 @@ Use `--map <name>` to play one map (default `Dust Quarter`). Use `--maps "a,b,c"
 | 128×128 | Iron Compass, Sunken Court, Gray Warrens | `Random 128` |
 
 The host rejects 64×64 maps. Fixed maps use their catalog terrain seed. Random maps use the game seed to generate their layout, kind and name. `--as kingdom|expedition` sets seat 0. Use `--vs easy|medium|hard` for the built-in computer, or `--opponent "<command>"` for a second pipe bot. Seat 1 takes the other faction. Add `--mirror` to give both seats the first bot’s faction. Each process runs in its own sandbox with its own read-only source, private temp, state, view, seed, receipts and reply deadline. The game seed determines the starting side, and the simulation places the two seats on opposite starts, leaving the other starts free. The match header records the resolved map name, kind, size, side and map seed for replay.
+
+## Price sheets
+
+Both `league.mjs` and `run.mjs` take `--prices FILE`. Use the native lab's JSON format and run from the game checkout. For example, to test a Portal costing 250 gold with a 78-second build time, supply your entrant folders in the two roster flags.
+
+```sh
+nice -n 15 node claude/bots/league.mjs --kingdom bots/k1,bots/k2 --expedition bots/e1,bots/e2 \
+  --maps "Dust Quarter,Iron Compass" --games 20 --seed-start 1001 --parallel 4 \
+  --prices crates/endfall-lab/prices/portal-250.json --out target/leagues/portal-250
+```
+
+The lab pins HEAD, validates the sheet against that revision's definitions and builds the patched WASM under `target/lab/builds/`. Every match worker uses that package, including for the definitions sent to both bots at init. Repeating a run with the same revision, generator and canonical sheet reuses the build. An empty sheet (`{}`) uses the staged control and reproduces ordinary gameplay for the same revision, seeds and bot decisions. See the [lab README](../../crates/endfall-lab/README.md#native-price-sheets) for fields and examples.
+
+The match header and `league.json` record `prices.name`, the revision, the generator cache key, the canonical manifest and the resolved old/new values (times in seconds). `league.md` names the sheet above the map summary. Keep the cached package to replay these logs. Replay locates it from the header and verifies its WASM digest, so the original sheet file can move.
 
 ## Exchange
 

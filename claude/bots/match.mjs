@@ -5,7 +5,7 @@ import { now, span, Trace } from './trace.mjs';
 import { limits } from './limits.mjs';
 import { BotSeat } from './seat.mjs';
 import { profiles } from './profile.mjs';
-import { botSeed, build, createGame, peoples } from './game.mjs';
+import { botSeed, createGame, loadEngine, peoples } from './game.mjs';
 
 export async function play(options, source, game_seed, selection = DEFAULT_MAP, opponent) {
   const { faction, deadline, ticks, out, profile = 'master', opponentProfile = profile } = options;
@@ -18,15 +18,17 @@ export async function play(options, source, game_seed, selection = DEFAULT_MAP, 
   const vs = opponent ? null : options.vs ?? 'easy';
   const setup = { map:{...map,side}, map_seed, game_seed, seat:0, factions,
     levels:[0, vs ? ['easy','medium','hard'].indexOf(vs) : 0], ai:[0,Number(!opponent)] };
-  const game = createGame(setup);
+  const { Game, schema, build } = loadEngine(options.prices);
+  const game = createGame(setup, Game);
   const sources = opponent ? [source,opponent] : [source];
   const rules = sources.map((_,i) => profiles[i ? opponentProfile : profile]);
   const match = { name:'ebbfall.match', trace_id:span(16), span_id:span(8), match_id:'match-' + randomUUID(),
     start_time_unix_nano:now(), settings:{as:faction,vs,map:definition.name}, ...setup, build_id:build.wasmSha256, versions:build,
+    prices:options.prices,
     isolation:'linux-namespaces-chroot-seccomp-v1', limits:{...limits,profiles:rules,deadline,ticks},
     bot_seed:botSeed(game_seed,0), bot_seeds:sources.map((_,i) => botSeed(game_seed,i)), bot_versions:[], observation_ms:0 };
   const trace = new Trace(out,match);
-  const seats = sources.map((s,i) => new BotSeat(game,i,s,rules[i],trace));
+  const seats = sources.map((s,i) => new BotSeat(game,i,s,rules[i],trace,schema));
   const failed = () => seats.find(s => s.failure !== undefined);
   try {
     for (const s of seats) await s.exchange(game,'init',0,deadline);

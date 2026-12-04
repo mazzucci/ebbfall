@@ -1,18 +1,20 @@
 // Fresh Game, original setup and recorded wire commands only. Commands on the terminal tick count.
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { build, createGame } from './game.mjs';
+import { createGame, loadEngine } from './game.mjs';
 const input = createReadStream(process.argv[2]);
 const lines = createInterface({input});
 const {value:line} = await lines[Symbol.asyncIterator]().next();
 lines.close();
 input.destroy();
 const match = JSON.parse(line);
-if (match.name !== 'ebbfall.match' || match.build_id !== build.wasmSha256) throw Error('Replay requires the recorded WASM build');
+if (match.name !== 'ebbfall.match') throw Error('Expected a match header');
+const { Game, build } = loadEngine(match.prices);
+if (match.build_id !== build.wasmSha256) throw Error('Replay requires the recorded WASM build');
 if (match.bot_versions?.some(v => v.sourceArchived === false)) {
   console.warn('Source archive was skipped for this run. Replaying recorded commands.');
 }
-const game = createGame(match);
+const game = createGame(match, Game);
 function advance(tick) {
   if (!Number.isSafeInteger(tick) || tick < game.tick() || tick > match.terminal_tick) throw Error('Invalid command tick');
   game.advanceBot(tick);

@@ -225,11 +225,12 @@ fn hard_s_kingdom_reinforces_a_wave_that_stands_at_the_foe_s_buildings() {
 
 #[test]
 fn hard_s_expedition_finishes_its_wins() {
-    // Hard's Expedition finishes from 20:00 (`Diff::finish_from`: its idle fighters at home join a wave out once a wave
+    // Hard's Expedition finishes from 15:00 (`Diff::finish_from`: its idle fighters at home join a wave out once a wave
     // of its has reached the foe), as Easy does: its won games ran to the 30-minute cap with one attacker left on its
-    // wave. Hard's Kingdom does not finish so: it reinforces a winning wave instead (`Diff::reinforce_every`).
+    // wave (from 20:00 until Dec 4: its mirrors still ran to the cap). Hard's Kingdom does not finish so: it reinforces
+    // a winning wave instead (`Diff::reinforce_every`).
     let hard = DIFF[2];
-    assert_eq!(hard.for_people(BldgKind::Conflux).finish_from, 1200.0);
+    assert_eq!(hard.for_people(BldgKind::Conflux).finish_from, 900.0);
     assert_eq!(hard.for_people(BldgKind::Core).finish_from, NEVER);
     // (Hard's income stays 1.10 for both peoples: at 1.00 for the Kingdom alone, owner-v1 won 62% of its defended games
     // against it, 4% before, and the Expedition's Hard all of its games against the Kingdom's on 96; the PR's lab. Step

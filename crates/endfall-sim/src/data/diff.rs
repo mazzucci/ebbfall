@@ -716,9 +716,12 @@ pub const DIFF: [Diff; 4] = [
                 reinforce: Some((30.0, 4)),
                 ..PeopleTune::of(super::BldgKind::Core)
             },
+            // (its finishing from 15:00, 20:00 until Dec 4: its mirrors ran to the cap, a won game's last waves
+            // trickling out; the forced-opening harness, 12 seeds, the motor pool's and the Portal's mirror games 44 of 192
+            // time-outs at 20:00 and 32 at 15:00)
             PeopleTune {
                 tech_at: Some(255.0),
-                finish_from: Some(1200.0),
+                finish_from: Some(900.0),
                 ..PeopleTune::of(super::BldgKind::Conflux)
             },
         ],

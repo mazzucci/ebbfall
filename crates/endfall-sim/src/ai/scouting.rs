@@ -125,7 +125,8 @@ impl World {
     }
 
     /// The sweep: the player's start, then every shard field and a coarse grid of open ground, by distance from
-    /// the start, round and round.
+    /// the start, round and round. In a free-for-all's endgame every other enemy start still in comes right after the
+    /// foe's (ffa.rs, `endgame_starts`).
     pub(crate) fn sweep_point(&self) -> (f64, f64) {
         let start = (self.foe_base().0 * TILE, self.foe_base().1 * TILE);
         let mut pts: Vec<(f64, f64)> = self.map.nodes.iter().map(|n| (n.x, n.y)).collect();
@@ -155,7 +156,7 @@ impl World {
                 .then(a.1.partial_cmp(&b.1).unwrap())
         });
         // One stop per area: a field's crystals (or a grid point beside them) are a single place to look.
-        let mut stops: Vec<(f64, f64)> = Vec::new();
+        let mut stops: Vec<(f64, f64)> = self.endgame_starts();
         for p in pts {
             if stops.iter().all(|q| dist(p.0, p.1, q.0, q.1) > 7.0 * TILE) {
                 stops.push(p);

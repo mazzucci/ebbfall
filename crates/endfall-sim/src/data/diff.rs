@@ -261,7 +261,43 @@ pub struct Diff {
     /// Its play beside allies (ai/team.rs), in games where it has an ally still in: helping an ally under attack, the
     /// team's shared foe, its rendezvous and joining an ally's attack.
     pub team: TeamPlay,
+    /// Its play in a free-for-all (ai/ffa.rs: more than two seats, none allied with another): whose army a wave must beat,
+    /// when a raid calls its wave home, its foe, and the endgame.
+    pub ffa: FfaPlay,
 }
+
+/// The AI's play in a free-for-all (ai/ffa.rs), read only in a game of more than two seats where no seat has an ally
+/// (`World::free_for_all`): a duel and a team game never read it. Worth is gold (`army_worth`), times in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FfaPlay {
+    /// A raid at home calls its wave out back only when the raiders it sees are worth at least `recall_ratio` times its
+    /// army at home (and the wave is not winning at a building).
+    pub recall_ratio: f64,
+    /// Its foe is the nearest enemy still in, or the one whose fighters, worth `avenge_min` or more, last came at its
+    /// buildings, within `avenge_for`, if that one's start lies no more than `avenge_reach` times as far.
+    pub avenge_min: f64,
+    pub avenge_for: f64,
+    pub avenge_reach: f64,
+    /// The endgame: from `end_from`, with `end_seats` or fewer still in, it goes for the weakest enemy it knows of, sends
+    /// everything (a push: no reserve, no strength check, to its last unit), sends its idle fighters at home to its wave
+    /// out every `end_reinforce_every` once `end_reinforce_group` or more, and sweeps every enemy start still in.
+    pub end_from: f64,
+    pub end_seats: usize,
+    pub end_reinforce_every: f64,
+    pub end_reinforce_group: usize,
+}
+
+/// Every level in a free-for-all (the PM's plan, Dec 3: free-for-alls ran to the 45-minute cap in 9 of 24 games).
+const FFA: FfaPlay = FfaPlay {
+    recall_ratio: 1.5,
+    avenge_min: 125.0,
+    avenge_for: 120.0,
+    avenge_reach: 1.5,
+    end_from: 1500.0,
+    end_seats: 3,
+    end_reinforce_every: 30.0,
+    end_reinforce_group: 3,
+};
 
 /// The AI's play beside allies (ai/team.rs), read only in games where its seat has an ally still in (`World::has_ally`):
 /// a duel never reads it. Worth is gold (`army_worth`), distances in tiles, times in seconds.
@@ -513,6 +549,7 @@ pub const DIFF: [Diff; 4] = [
         clear_crowds: false,
         towers_first: false,
         team: TEAM_EASY,
+        ffa: FFA,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -614,6 +651,7 @@ pub const DIFF: [Diff; 4] = [
         clear_crowds: false,
         towers_first: false,
         team: TEAM,
+        ffa: FFA,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -738,6 +776,7 @@ pub const DIFF: [Diff; 4] = [
         clear_crowds: true,
         towers_first: false,
         team: TEAM,
+        ffa: FFA,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 18%; until Dec 2 the rounded loads and
     // shorter trips made its 1.3 some 55-75% more, and Hard's 1.1 some 20-25%), and
@@ -838,5 +877,6 @@ pub const DIFF: [Diff; 4] = [
         clear_crowds: false,
         towers_first: false,
         team: TEAM,
+        ffa: FFA,
     },
 ];

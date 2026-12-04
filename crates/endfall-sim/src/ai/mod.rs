@@ -6,6 +6,7 @@
 mod army;
 mod build;
 mod economy;
+mod ffa;
 mod hands;
 mod press;
 mod produce;
@@ -166,6 +167,12 @@ pub(crate) struct Ai {
     /// duel), and its helpers out at an ally's base (hashed).
     pub team_foe: Option<u8>,
     pub helping: Option<team::Help>,
+    /// In a free-for-all (ffa.rs): its foe as of this turn (`World::ffa_foe_of`; None in any other game), the enemy
+    /// whose fighters last came at its buildings and when, and each enemy's army as it last saw it, by seat (worth,
+    /// when). The last two hashed, and only ever set in a free-for-all.
+    pub ffa_foe: Option<u8>,
+    pub hit_by: Option<(u8, f64)>,
+    pub sightings: Vec<(f64, f64)>,
 }
 
 impl Ai {
@@ -363,6 +370,9 @@ impl World {
             hands: Hands::default(),
             team_foe: None,
             helping: None,
+            ffa_foe: None,
+            hit_by: None,
+            sightings: Vec::new(),
         }
     }
 
@@ -450,14 +460,14 @@ impl World {
     /// Partners pick each other, so their waves meet on the way as in a duel (each seat going for the next one round
     /// the ring, every wave would find a base whose army is out, and every economy would fall at once). With two
     /// seats, the other one.
-    /// With an ally still in, the team's foe instead (team.rs, `team_foe_of`: the same for every ally), as of the
-    /// seat's turn.
+    /// With an ally still in, the team's foe instead (team.rs, `team_foe_of`: the same for every ally), and in a
+    /// free-for-all its own (ffa.rs, `ffa_foe_of`), as of the seat's turn.
     pub(crate) fn foe(&self) -> u8 {
         let t = self.ai_turn;
         self.ai
             .get(t as usize)
             .and_then(Option::as_ref)
-            .and_then(|a| a.team_foe)
+            .and_then(|a| a.team_foe.or(a.ffa_foe))
             .unwrap_or_else(|| self.foe_of(t))
     }
     /// `foe` of seat `me` (tests: whom its scout and waves look for).
@@ -468,6 +478,10 @@ impl World {
         {
             return s;
         }
+        self.ffa_foe_of(me).unwrap_or_else(|| self.nearest_foe(me))
+    }
+    /// The enemy whose start lies nearest seat `me`'s (`foe` in a duel; see there).
+    pub(crate) fn nearest_foe(&self, me: u8) -> u8 {
         let n = self.seats() as u8;
         let (mx, my) = self.map.bases[me as usize];
         (0..n)
@@ -545,6 +559,9 @@ impl World {
             None
         };
         self.ai_mut().team_foe = team_foe;
+        // (in a free-for-all, its own foe for this turn: ffa.rs)
+        let ffa_foe = self.ffa_foe_of(e);
+        self.ai_mut().ffa_foe = ffa_foe;
         self.update_knowledge();
         let (e, t) = (self.seat(), self.time);
         let my_b: Vec<Id> = self
@@ -667,6 +684,8 @@ pub(crate) struct Brain {
     intruder: Option<Id>,
     /// Armed enemies at our buildings, counted only with more than one enemy still in (0 otherwise).
     raid: usize,
+    /// In a free-for-all, the worth of those armed enemies (ffa.rs, `attackers_at`; 0 otherwise).
+    raid_worth: f64,
     enemy_air: usize,
     /// Its answer to enemy flyers so far (`AiScript::answer_weight`: Archers, Ballistas worth two).
     anti_air: usize,

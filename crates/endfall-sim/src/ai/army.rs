@@ -266,12 +266,16 @@ impl World {
         // An enemy near our buildings (answered by the army below; also stops saving for research).
         let mut intruder = None;
         // The enemy army it sees now (armed units, workers left out), by value: the most lately seen is what its next
-        // wave must beat (a sighting smaller than the last one recent enough does not lower it).
+        // wave must beat (a sighting smaller than the last one recent enough does not lower it). In a free-for-all, its
+        // foe's only (ffa.rs): a third army passing by is not what its wave meets at the foe's.
+        let ffa = self.free_for_all();
+        let foe = self.foe();
+        let counts = |team: u8| !ffa || team == foe;
         let sighted: Vec<Id> = self
             .units
             .iter()
             .filter(|u| self.hostile(u.team) && !u.kind.def().worker && u.kind.def().armed())
-            .filter(|u| self.ai_sees_unit(u))
+            .filter(|u| counts(u.team) && self.ai_sees_unit(u))
             .map(|u| u.id)
             .collect();
         let worth = |w: &World, ids: &[Id]| -> f64 {
@@ -281,8 +285,16 @@ impl World {
                 .sum()
         };
         let seen = worth(self, &sighted);
-        // (what it saw, less what of it has fallen since: a wave it wiped out no longer counts)
-        let left = worth(self, &self.ai().army_seen_ids);
+        // (what it saw, less what of it has fallen since: a wave it wiped out no longer counts; in a free-for-all, less
+        // what of it is no longer its foe's)
+        let kept: Vec<Id> = self
+            .ai()
+            .army_seen_ids
+            .iter()
+            .copied()
+            .filter(|&id| !ffa || self.unit(id).is_some_and(|u| counts(u.team)))
+            .collect();
+        let left = worth(self, &kept);
         let mine = self.own_army_worth(e);
         let age = self.level().sighting_age;
         let ai = self.ai_mut();
@@ -342,6 +354,14 @@ impl World {
         } else {
             0
         };
+        // (in a free-for-all: the raiders' worth, who came at its buildings and each enemy's army it saw; ffa.rs)
+        let raid_worth = if ffa {
+            let at = self.attackers_at(&my_b);
+            self.note_ffa(&at, t);
+            at.iter().sum()
+        } else {
+            0.0
+        };
         // Repairs once the fighting at home is over: one harvester on the worst-hit building at a time.
         if intruder.is_none()
             && self.factions[e as usize].repairs
@@ -396,6 +416,7 @@ impl World {
             .sum();
         brain.intruder = intruder;
         brain.raid = raid;
+        brain.raid_worth = raid_worth;
         // (an attack on an ally's base, with an ally still in: team.rs)
         brain.threatened = threat;
         brain.call = if self.has_ally(e) {
@@ -415,6 +436,7 @@ impl World {
             rally,
             intruder,
             raid,
+            raid_worth,
             ..
         } = brain.clone();
         // Its machines at home until its Uplink stands (`held_machines`): they defend inside its area and stay out of
@@ -424,7 +446,7 @@ impl World {
             self.ai_defend(&army, &held, intr, rally);
         }
         self.leash_home_army(&army, &held, &brain.my_b, rally);
-        self.recall_wave(&army, raid, intruder, t);
+        self.recall_wave(&army, (raid, raid_worth), intruder, t);
         self.pull_back(&army, rally, t);
         // Raids on the enemy's workers (raiders stay out of the waves).
         let raider = self.factions[self.seat() as usize].ai.raider;
@@ -746,8 +768,16 @@ impl World {
 
     /// Home, wave: with `raid` armed enemies at our buildings (any enemy's: a third player's, or the foe's own wave
     /// that passed ours on the way), three or more and more than the army at home, the wave out comes back to fight
-    /// them (as when most of it fell, the next one waits its gap).
-    fn recall_wave(&mut self, army: &[Id], raid: usize, intruder: Option<Id>, t: f64) {
+    /// them (as when most of it fell, the next one waits its gap). In a free-for-all (ffa.rs) only when they are worth
+    /// (`raid_worth`) `FfaPlay::recall_ratio` times its army at home, and its wave is not winning at a building
+    /// (`wave_winning`): three raiders from anyone called home a wave that was taking a base.
+    fn recall_wave(
+        &mut self,
+        army: &[Id],
+        (raid, raid_worth): (usize, f64),
+        intruder: Option<Id>,
+        t: f64,
+    ) {
         let ai = self.ai();
         if raid < 3 || !ai.attacking {
             return;
@@ -759,7 +789,21 @@ impl World {
         let Some((x, y)) = intruder.and_then(|i| self.unit(i)).map(|u| (u.x, u.y)) else {
             return;
         };
-        if raid < 3 || raid <= home {
+        if raid < 3 {
+            return;
+        }
+        if self.free_for_all() {
+            let (wave, home): (Vec<Id>, Vec<Id>) =
+                army.iter().copied().partition(|a| attackers.contains(a));
+            let home_worth: f64 = home
+                .iter()
+                .filter(|&&a| self.u(a).kind.def().armed())
+                .map(|&a| army_worth(self.u(a).kind))
+                .sum();
+            if raid_worth < self.level().ffa.recall_ratio * home_worth || self.wave_winning(&wave) {
+                return;
+            }
+        } else if raid <= home {
             return;
         }
         for &a in army.iter().filter(|a| attackers.contains(a)) {
@@ -795,8 +839,10 @@ impl World {
     /// and the difficulty's first-wave time and gap have passed.
     fn ai_launch_wave(&mut self, army: &[Id], t: f64, (gx, gy): (f64, f64)) {
         use crate::world::{Slip, WaveWhy};
-        // (a stalled game: it masses for up to `STALL_HOLD` s, to the cap, then goes all in)
-        let massing = self.ai().stall && t - self.stall_began() < STALL_HOLD;
+        // (a stalled game: it masses for up to `STALL_HOLD` s, to the cap, then goes all in; a free-for-all's endgame
+        // pushes at once, ffa.rs)
+        let endgame = self.ffa_endgame(self.seat());
+        let massing = self.ai().stall && t - self.stall_began() < STALL_HOLD && !endgame;
         let d = self.level();
         let ai = self.ai();
         let scale = self.factions[self.seat() as usize].ai.wave_scale;
@@ -821,9 +867,8 @@ impl World {
         let short = army.len() < need && !full && !crushes;
         // (a push that takes everything, `Diff::push_all`: once its hold is up it goes with what it has, half its count
         // at least; the Expedition's Hard sat thirteen minutes on a short wave, its raiders, guards and reserve kept out)
-        let pushes = d.push_all
-            && self.ai().stall
-            && !massing
+        // (and in a free-for-all's endgame at any level: ffa.rs)
+        let pushes = (d.push_all && self.ai().stall && !massing || endgame)
             && army.len() * 2 >= need
             && army.len() >= floor;
         let short = (short && !pushes)
@@ -884,7 +929,8 @@ impl World {
             self.ai_mut().notes.wave = why;
             return;
         }
-        if !ordered && !due_by && !joins && !self.strong_enough(army, t) {
+        // (a free-for-all's endgame sends everything, whatever its strength check: ffa.rs)
+        if !ordered && !due_by && !joins && !endgame && !self.strong_enough(army, t) {
             let looking = self.ai().looking.is_some();
             self.ai_mut().notes.wave = Some(if looking {
                 Slip::Looking
@@ -953,7 +999,7 @@ impl World {
         }
         ai.attacking = true;
         ai.wave_size = army.len();
-        ai.push = ai.stall;
+        ai.push = ai.stall || endgame;
         // A second prong: with a big enough wave and another base of the foe known well away from the goal (an
         // expansion), its fastest third goes there while the rest hits the goal.
         let foe = self.foe();
@@ -1317,7 +1363,8 @@ impl World {
     fn tend_reserve(&mut self, army: Vec<Id>, rally: Pt, t: f64) -> Vec<Id> {
         let seat = self.seat();
         let share = self.level().reserve;
-        let pushing = self.ai().stall && self.level().push_all;
+        // (nor in a free-for-all's endgame, which sends everything: ffa.rs)
+        let pushing = self.ai().stall && self.level().push_all || self.ffa_endgame(seat);
         // (and none against a beaten foe: a foe with no army to come at it is passive too, and a quarter of a winning
         // army kept home against it let the foe's rebuilt Castles stand past the 30-minute cap)
         if share <= 0.0
@@ -1640,7 +1687,9 @@ impl World {
         // (a stalled game's push fights to its last unit: a wave that walked home at 40% met a defense as full as
         // ever next time)
         let push = ai.push;
-        let lost = ai.known.is_empty() && t - ai.last_wave > 240.0;
+        // (in a free-for-all's endgame a wave that has found nothing keeps sweeping: ffa.rs)
+        let sweeping = ai.known.is_empty() && self.ffa_endgame(self.seat());
+        let lost = ai.known.is_empty() && t - ai.last_wave > 240.0 && !sweeping;
         let alive: Vec<Id> = army
             .iter()
             .copied()
@@ -1657,7 +1706,8 @@ impl World {
             let u = w.u(a);
             u.cd < -WAVE_QUIET && t - u.struck > WAVE_QUIET
         };
-        let stalled = t - ai.last_wave > WAVE_QUIET && alive.iter().all(|&a| quiet(self, a));
+        let stalled =
+            !sweeping && t - ai.last_wave > WAVE_QUIET && alive.iter().all(|&a| quiet(self, a));
         if !ai.reached {
             let reached = alive.iter().any(|&a| {
                 let u = self.u(a);

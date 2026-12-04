@@ -952,7 +952,7 @@ impl World {
             WaveWhy::Ordered
         } else if joins && (army.len() < need || gap) {
             WaveWhy::Joined
-        } else if army.len() < need && pushes {
+        } else if pushes && army.len() < need {
             WaveWhy::StallPush
         } else if army.len() >= need {
             WaveWhy::Count

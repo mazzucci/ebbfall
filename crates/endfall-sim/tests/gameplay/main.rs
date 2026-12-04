@@ -14,6 +14,7 @@ mod easy;
 mod economy;
 mod expedition;
 mod expedition_early;
+mod ffa;
 mod firm;
 mod guided;
 mod hands;

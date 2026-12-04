@@ -881,6 +881,11 @@ impl World {
                 h.hash(&mut mix);
             }
         }
+        // Its free-for-all memory (ai/ffa.rs: who last came at its buildings, each enemy's army it saw), only ever set in a
+        // free-for-all (a duel and a team game hash as before).
+        for a in self.ai.iter().flatten() {
+            a.hash_ffa(&mut mix);
+        }
         // The tide, when it is on (a game without it hashes as before): the level, the cycle, the seats' switches.
         if let Some(t) = &self.tide {
             mix(self.water as i32);

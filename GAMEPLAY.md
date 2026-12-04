@@ -25,8 +25,9 @@ code must keep and the commands; ARCHITECTURE.md maps the code. Keep this file t
   person ally's attack as an AI's. In a free-for-all (Dec 4, ai/ffa.rs: more than two seats, none allied) its waves
   weigh only its foe's army, a raid at home calls its wave back only when it outweighs the army at home by half and the
   wave is not winning, it turns on the last enemy to come at its buildings (within two minutes, if not much farther than
-  the nearest), and from 25:00 with three seats or fewer in it goes for the weakest enemy it knows with everything,
-  reinforcing as it goes, and sweeps every enemy start still in. Each AI seat may have its own difficulty (`World::diff_of`,
+  the nearest), and from 25:00 with three seats or fewer in it goes for the weakest enemy it knows, masses its army to
+  its cap (five minutes at most once it has a wave's count) and sends everything, reinforcing as it goes, and sweeps
+  every enemy start still in. Each AI seat may have its own difficulty (`World::diff_of`,
   `Game.withSeats`' optional `diffs`). `World::tuning` gives the plan (balance lab only: a whole `Diff` per seat,
   `World::set_ai_plans`), else the level's numbers as the seat's drawn style plays them: each AI seat draws its style,
   hidden, from the seeded RNG at its first turn (`World::set_ai_styles` forces one, lab and tests only). What being an

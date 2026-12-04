@@ -278,11 +278,14 @@ pub struct FfaPlay {
     pub avenge_min: f64,
     pub avenge_for: f64,
     pub avenge_reach: f64,
-    /// The endgame: from `end_from`, with `end_seats` or fewer still in, it goes for the weakest enemy it knows of, sends
-    /// everything (a push: no reserve, no strength check, to its last unit), sends its idle fighters at home to its wave
-    /// out every `end_reinforce_every` once `end_reinforce_group` or more, and sweeps every enemy start still in.
+    /// The endgame: from `end_from`, with `end_seats` or fewer still in, it goes for the weakest enemy it knows of; its
+    /// next wave masses until its cap, or for `end_mass` after its last wave left once it has its count, then sends
+    /// everything (a push: no reserve, no strength check, to its last unit); while its wave is out and not outmatched it
+    /// sends its idle fighters at home after it every `end_reinforce_every` once `end_reinforce_group` or more; and it
+    /// sweeps every enemy start still in.
     pub end_from: f64,
     pub end_seats: usize,
+    pub end_mass: f64,
     pub end_reinforce_every: f64,
     pub end_reinforce_group: usize,
 }
@@ -295,6 +298,7 @@ const FFA: FfaPlay = FfaPlay {
     avenge_reach: 1.5,
     end_from: 1500.0,
     end_seats: 3,
+    end_mass: 300.0,
     end_reinforce_every: 30.0,
     end_reinforce_group: 3,
 };

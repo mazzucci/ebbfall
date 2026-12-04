@@ -212,7 +212,8 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   duel and a free-for-all never read the team rules), `ffa` (finishing a free-for-all: a wave weighs only its foe's
   army, a raid calls a wave home only when worth 1.5 times the army at home and the wave is not winning at a building,
   an AI turns on the last enemy to come at its buildings within two minutes unless its start is over 1.5 times as far,
-  and from 25:00 with three seats in goes for the weakest enemy it knows; a duel and a team game read none of it),
+  and from 25:00 with three seats in goes for the weakest enemy it knows; a duel and a team game read none of it;
+  the endgame's massing, push, reinforcements and sweep are unit tests in ai/ffa.rs),
   `paths`, `water`, `tide`, `peoples`, `radio`,
   `expedition`, `summary`, `plans`, `random_play`, ...): the game summary (`summary`: the same seed and orders give the same
   summary byte for byte, it moves no state hash, a seat's view of its foe holds only what its sight showed (an enemy
@@ -542,10 +543,11 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       nearest enemy, or the last whose fighters worth 125 came at its buildings, within two minutes, if
                       that one's start is no more than 1.5 times as far (`ffa_foe_of`, `Ai::hit_by`); from 25:00 with
                       three seats or fewer in, the endgame (`ffa_endgame`): the weakest enemy it knows a building of
-                      (fewest known, then the smallest army it saw, `Ai::sightings`, then the nearest), every wave a
-                      push with no reserve and no strength check, its idle fighters at home joining a winning wave every
-                      30 s, three or more, at any level, and a sweep of every enemy start still in that a wave keeps up
-                      until it finds something; `hit_by` and `sightings` hashed, set only in a free-for-all), and hands.rs (Dec 1; Stelian: one brain, a
+                      (fewest known, then the smallest army it saw, `Ai::sightings`, then the nearest), every wave
+                      massed to its cap (or for 5 minutes since the last left, with its count) and sent as a push with
+                      no reserve and no strength check, its idle fighters at home joining the wave out every 30 s,
+                      three or more, while it is not outmatched, at any level, and a sweep of every enemy start still
+                      in that a wave keeps up until it finds something; `hit_by` and `sightings` hashed, set only in a free-for-all), and hands.rs (Dec 1; Stelian: one brain, a
                       profile per level, never pro speed): the phases never touch the world, every player-equivalent
                       order goes through `World::ai_order`, waits in the seat's backlog, is charged against its level's
                       profile in priority order (fight, army, economy, build, produce, scout; an order whose attention

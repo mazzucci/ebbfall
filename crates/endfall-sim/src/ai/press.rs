@@ -17,10 +17,12 @@ impl World {
     /// and hunters left out by the caller), once `reinforce_group` or more, join the wave, at most every
     /// `reinforce_every` seconds (a wave that broke into a base went on alone while its army at home stood idle, and
     /// the foe rebuilt). In a free-for-all's endgame at any level, every `FfaPlay::end_reinforce_every` once
-    /// `end_reinforce_group` or more (ffa.rs).
+    /// `end_reinforce_group` or more, wherever its wave stands while not outmatched (ffa.rs: a wave that won the fight
+    /// on the way went on alone and fell at the foe's base).
     pub(super) fn reinforce_winning(&mut self, army: &[Id], t: f64, (gx, gy): (f64, f64)) {
         let d = self.level();
-        let (every, group) = if self.ffa_endgame(self.seat()) {
+        let endgame = self.ffa_endgame(self.seat());
+        let (every, group) = if endgame {
             (d.ffa.end_reinforce_every, d.ffa.end_reinforce_group)
         } else {
             (d.reinforce_every, d.reinforce_group)
@@ -37,7 +39,12 @@ impl World {
             .copied()
             .filter(|&a| self.unit(a).is_some())
             .collect();
-        if !self.wave_winning(&alive) {
+        let winning = if endgame {
+            !alive.is_empty() && !self.outmatched(&alive)
+        } else {
+            self.wave_winning(&alive)
+        };
+        if !winning {
             return;
         }
         let home: Vec<Id> = army

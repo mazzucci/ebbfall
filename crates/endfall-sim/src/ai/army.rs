@@ -840,7 +840,7 @@ impl World {
     fn ai_launch_wave(&mut self, army: &[Id], t: f64, (gx, gy): (f64, f64)) {
         use crate::world::{Slip, WaveWhy};
         // (a stalled game: it masses for up to `STALL_HOLD` s, to the cap, then goes all in; a free-for-all's endgame
-        // pushes at once, ffa.rs)
+        // masses its own way, below)
         let endgame = self.ffa_endgame(self.seat());
         let massing = self.ai().stall && t - self.stall_began() < STALL_HOLD && !endgame;
         let d = self.level();
@@ -867,12 +867,21 @@ impl World {
         let short = army.len() < need && !full && !crushes;
         // (a push that takes everything, `Diff::push_all`: once its hold is up it goes with what it has, half its count
         // at least; the Expedition's Hard sat thirteen minutes on a short wave, its raiders, guards and reserve kept out)
-        // (and in a free-for-all's endgame at any level: ffa.rs)
-        let pushes = (d.push_all && self.ai().stall && !massing || endgame)
+        let pushes = d.push_all
+            && self.ai().stall
+            && !massing
             && army.len() * 2 >= need
             && army.len() >= floor;
         let short = (short && !pushes)
             || (massing && !self.at_cap(self.seat()) && !self.crushing(army, need, t));
+        // (a free-for-all's endgame at any level: it masses until its cap, or for `FfaPlay::end_mass` since its last wave
+        // left once it has its count, then goes with everything, whatever its strength: waves of its count traded evenly
+        // with the foe's for the last fifteen minutes, a massed army wins the fight on the way and takes the base; ffa.rs)
+        let short = if endgame {
+            !full && (t - ai.last_wave < d.ffa.end_mass || army.len() < need.max(floor).max(1))
+        } else {
+            short
+        };
         // (the guided first game: its first wave when the guide releases it, `GUIDED_FIRST`)
         let first = if self.guided {
             d.first.min(GUIDED_FIRST)
@@ -943,7 +952,7 @@ impl World {
             WaveWhy::Ordered
         } else if joins && (army.len() < need || gap) {
             WaveWhy::Joined
-        } else if pushes && army.len() < need {
+        } else if army.len() < need && pushes {
             WaveWhy::StallPush
         } else if army.len() >= need {
             WaveWhy::Count

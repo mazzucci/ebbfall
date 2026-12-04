@@ -3,8 +3,9 @@
 //! (`World::free_for_all`), so a duel and every team game play exactly as before. A wave must beat its foe's army, not
 //! the biggest army of anyone's it saw (army.rs, `ai_watch`); a raid calls its wave home only when it outweighs the army
 //! at home and the wave is not winning (`recall_wave`); its foe is the nearest enemy or the last to come at its buildings
-//! (`ffa_foe_of`); and from `FfaPlay::end_from`, with few seats left, the endgame: the weakest enemy it knows of, every
-//! wave a push with steady reinforcements, and a sweep of every enemy start still in. It reads only what it sees: the
+//! (`ffa_foe_of`); and from `FfaPlay::end_from`, with few seats left, the endgame: the weakest enemy it knows of, waves
+//! massed to its cap (or for `FfaPlay::end_mass`) and sent as pushes with steady reinforcements, and a sweep of every
+//! enemy start still in. It reads only what it sees: the
 //! starts, its fog, the buildings it remembers. Numbers: `Diff::ffa` (`FfaPlay`).
 
 use super::army::{REACHED, army_worth};
@@ -241,8 +242,7 @@ mod tests {
     use crate::world::World;
 
     /// Seat 1's AI at Medium in a free-for-all of four on 96x96 at 25:00 (seat 3 out when `endgame`, else every seat
-    /// in), ten Troopers at home, its last wave at 23:20 and its next waiting for sixteen: the world, its army and its
-    /// brain.
+    /// in), ten Troopers at home, its last wave at 23:20 and its next waiting for ten: the world, its army and its brain.
     fn late(endgame: bool) -> (World, Vec<Id>, Brain) {
         let mut w = World::with_size(
             5,
@@ -272,7 +272,7 @@ mod tests {
         w.update_fog();
         let ai = w.ai_mut();
         ai.last_wave = 1400.0;
-        ai.wave = 16;
+        ai.wave = 10;
         ai.rally = Some(Pt { x: hx, y: hy });
         let my_b = w
             .bldgs
@@ -293,23 +293,35 @@ mod tests {
     }
 
     #[test]
-    fn the_endgame_sends_everything_whatever_its_strength_check() {
-        // Ten Troopers, a wave of sixteen due, thirty of the foe's seen just now: before the endgame it waits; in it, a
-        // push with all ten (no reserve), fought to the last unit.
+    fn the_endgame_masses_then_sends_everything_whatever_its_strength_check() {
+        // Ten Troopers, its wave of ten due, thirty of the foe's seen just now. Before the endgame it waits for strength;
+        // in it, it masses for five minutes after its last wave left, short of its cap (100 s: it waits), then goes with
+        // all ten (no reserve), whatever its strength, as a push fought to the last unit (400 s).
         let trooper = super::army_worth(UnitKind::Trooper);
-        for endgame in [false, true] {
+        let cases = [
+            (false, 1300.0, false),
+            (true, 1400.0, false),
+            (true, 1100.0, true),
+        ];
+        for (endgame, last, goes) in cases {
             let (mut w, army, mut b) = late(endgame);
             w.ai_mut().army_seen = (30.0 * trooper, 1499.0, 0.0);
+            w.ai_mut().last_wave = last;
             w.ai_army(&mut b);
             let ai = w.ai();
-            if endgame {
-                assert!(ai.attacking && ai.push, "a push");
+            assert_eq!(ai.attacking, goes, "endgame {endgame}, last wave at {last}");
+            if goes {
+                assert!(ai.push, "a push");
                 assert_eq!(ai.attackers.as_ref().map(Vec::len), Some(army.len()));
                 assert!(ai.reserve.is_empty());
-            } else {
-                assert!(!ai.attacking, "short of its count: it waits");
             }
         }
+        // Short of its count after five minutes, it masses on.
+        let (mut w, _, mut b) = late(true);
+        w.ai_mut().wave = 16;
+        w.ai_mut().last_wave = 1100.0;
+        w.ai_army(&mut b);
+        assert!(!w.ai().attacking, "ten of sixteen: it masses on");
     }
 
     #[test]

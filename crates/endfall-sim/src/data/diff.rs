@@ -57,17 +57,23 @@ pub struct Diff {
     pub sighting_age: f64,
     pub look_for: f64,
     pub all_in_after: f64,
-    /// Its first wave never goes blind (an opening's): with no sighting of the foe's army at all, it first sends a unit
-    /// to look, as for a stale one (waiting up to `look_for` seconds), and goes by what it saw (nothing seen: it goes).
-    /// False: a wave with no sighting goes at once.
+    /// Its first wave never goes blind (an opening's; Dec 3, the Expedition's first eight minutes): with no sighting of
+    /// the foe's army at all it first sends a unit to look, as for a stale one, and the look runs its course (for up to
+    /// `look_for` seconds, while its looker lives: the first of the foe's army it meets is rarely all of it); then it
+    /// goes by what it saw (nothing seen: by `foe_share` alone). False: a wave with no sighting goes at once. (Medium's
+    /// motor pool sent its first wave at 5:30 never having seen the foe, its all-in clock run out since the game's
+    /// start, worth 630 against the Kingdom's 675, and lost it; it won 1 game in 22 against the Kingdom, the lab, 12
+    /// seeds.)
     pub look_first: bool,
-    /// A floor under the foe's army it expects (an opening's first wave): this share of what it holds itself, its bank,
-    /// units and buildings by price (`World::own_holdings`): a foe on an economy like its own has put about that much
-    /// into its army, whatever part of it a look saw (0: none).
+    /// A floor under the foe's army it expects (an opening's first wave): its wave waits until it is worth this share of
+    /// what it holds itself, its bank, units and buildings by price (`World::own_holdings`), besides its margin over
+    /// what it saw: a foe on an economy like its own has put about that much into its army, whatever part of it a look
+    /// saw (the Kingdom's army is a third of what it holds from 4:00 to 8:00 at Medium; 0: none).
     pub foe_share: f64,
-    /// Its air factory waits for its mixed-in unit's price once a raider of its stands (an opening's: the Motor pool's
-    /// Buggies), not a cheaper raider in its place whenever the bank falls short (the cheaper unit's price came first
-    /// every time, and its Factory trained Drones only). False: a raider while it cannot pay for the mixed-in unit.
+    /// Its air factory waits for its mixed-in unit's price once a raider of its stands (an opening's: the motor pool's
+    /// Buggies), not a cheaper raider in its place whenever the bank falls short (the cheaper price came first every time,
+    /// and Medium's motor pool trained Drones only until 8:00). False: a raider while it cannot pay for the mixed-in
+    /// unit.
     pub mix_waits: bool,
     /// A stalled game (the PM, Nov 13: games that grind): from this game time, a seat whose side has razed no enemy
     /// building for `stall_window` seconds masses its next wave for up to `STALL_HOLD` seconds (to the cap, or until it

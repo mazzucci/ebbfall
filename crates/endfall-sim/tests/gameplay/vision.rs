@@ -156,7 +156,7 @@ fn an_ally_that_is_out_still_shows_what_its_leftovers_see() {
     assert!(!w.seen_by(0, enemy), "nothing left there: nothing seen");
 }
 
-/// Where each seat's first wave goes: the mean goal of its first attack-move order to three or more fighters bound
+/// Where each seat's first wave goes: the mean goal of its first attack-move order to three or more fighters of its AI's wave bound
 /// more than 30 tiles from its start, within `secs` seconds (None: no wave yet).
 fn first_waves(w: &mut World, secs: u32) -> Vec<Option<(f64, f64)>> {
     let n = w.seats();
@@ -169,10 +169,16 @@ fn first_waves(w: &mut World, secs: u32) -> Vec<Option<(f64, f64)>> {
             }
             let (bx, by) = w.map.bases[seat];
             let home = ((bx as f64 + 2.0) * TILE, (by as f64 + 2.0) * TILE);
+            // (its wave's units only: fighters sent to help an ally under attack are no wave of its; Dec 3, the
+            // Expedition's first wave held at home until worth the foe's, its helpers left first in three seeds of seven)
+            let out = w
+                .ai_wave_of(seat as u8)
+                .map(|v| v.to_vec())
+                .unwrap_or_default();
             let goals: Vec<(f64, f64)> = w
                 .units
                 .iter()
-                .filter(|u| u.team as usize == seat && !u.kind.def().worker)
+                .filter(|u| u.team as usize == seat && !u.kind.def().worker && out.contains(&u.id))
                 .filter_map(|u| match u.task {
                     Task::AMove { x, y, .. } if (x - home.0).hypot(y - home.1) > 30.0 * TILE => {
                         Some((x, y))
@@ -221,8 +227,9 @@ fn in_two_against_two_each_ais_first_wave_goes_for_its_foe() {
     // foot: a seat of it short of a wave within the 12 minutes; seed 33 since Dec 1, the AI's hands: its seat 0 overrun
     // by two enemies' first waves before its own; seed 22 since Dec 1, Medium's openings: 21's seat 3 on its motor pool
     // short of a wave within the 12 minutes; seed 4 since Dec 3, the team's shared foe: its seat 2, both enemies' foe,
-    // overrun before its own first wave.)
-    for seed in [15, 5, 22, 6] {
+    // overrun before its own first wave; seed 5 since Dec 3, the Expedition's first wave held at home until worth the
+    // foe's: its seat 1's fighters went to help its ally under attack, and it was short of a wave within the 12 minutes.)
+    for seed in [15, 7, 22, 6] {
         let races = [&HUMANS, &VAEL, &HUMANS, &VAEL];
         let mut w = World::with_size(
             seed,

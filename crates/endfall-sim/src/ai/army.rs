@@ -1243,7 +1243,15 @@ impl World {
             return go(self, LaunchWhy::NeverSeen, 0.0);
         }
         let fresh = seen > 0.0 && t - when <= d.sighting_age;
-        if fresh {
+        // (and its look runs its course: the first of the foe's army its looker meets is rarely all of it)
+        let still_looking = blind
+            && self
+                .ai()
+                .looking
+                .is_some_and(|(id, at)| t - at < d.look_for && self.unit(id).is_some());
+        if fresh && still_looking {
+            return false;
+        } else if fresh {
             self.ai_mut().looking = None;
         } else if d.look_for > 0.0 {
             // Look first: one unit to the foe's base, unless one is out looking already.

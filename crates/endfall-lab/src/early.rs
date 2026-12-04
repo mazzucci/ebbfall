@@ -196,9 +196,7 @@ pub fn early(levels: &[usize], sizes: &[i32], first: u32, seeds: u32, threads: u
             for name in groups {
                 let gs: Vec<&Game> = games
                     .iter()
-                    .filter(|g| {
-                        g.level == l && g.size == s && (name == "all" || g.opening == name)
-                    })
+                    .filter(|g| g.level == l && g.size == s && (name == "all" || g.opening == name))
                     .collect();
                 if gs.is_empty() {
                     continue;

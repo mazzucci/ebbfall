@@ -25,6 +25,7 @@ npm run lab -- tiers --steady    # the same against Medium itself teching (--gre
 npm run lab -- turtle            # a Medium seat that never attacks against Medium on Standard (200 games)
 npm run lab -- trace --size 96 --races Kingdom,Expedition --levels Medium --seed 3   # one game, traced
 npm run lab -- summary --races Kingdom,Expedition --levels Medium --seed 3   # one game's summary JSON (96x96, 15 min)
+npm run lab -- early --seeds 12   # the Expedition's first 8 minutes: banks, army, why its bank floats, its first wave
 npm run lab -- duel --plan 1.w14.f9m.m24 --seed 7 --out s.json   # play against Claude: a plan code on Hard vs Hard
 npm run lab -- duel --plan-file p --answers a --digest d.json --delay 15   # with check-ins answered from a file
 npm run lab -- plan-gate --seeds 30   # plain Hard against Hard with an empty plan, seed for seed (8 cells, ~18 min)
@@ -578,3 +579,19 @@ and raiders, the enemy siege it saw) and its buildings by kind, then how it ende
 home, a wave stuck, an AI that stops building or attacking) from a grind (waves trading, both rebuilding). Flags:
 `--size` (96), `--map` (Standard), `--races` (one per seat, by name or key: four for four seats), `--levels` (one, or
 one per seat), `--teams 0,0,1,1`, `--seed`, `--side` (the seats' turn on the map, 0), `--cap` (30 min), `--every`.
+
+### `early`
+
+```sh
+npm run lab -- early --levels Medium,Hard --sizes 96,128 --seeds 12 --seed-start 1 --threads 3
+```
+
+The Expedition's first eight minutes in the report's Kingdom-against-Expedition games (the same cells and seeds, both
+seat orders), played to 8:00. Per level, size and Expedition opening (and all of them): each side's bank, workers, army
+worth, buildings (by price, its headquarters left out) and gold mined at 2:00, 4:00, 6:00 and 8:00; the Expedition's
+mean bank over each two-minute window, put down to what its AI's last turn did with its gold (`AiNotes::spend`, read by
+no rule): saving (for research or its natural, its factories stopped), a price held back for a building or for its
+gate's elite, short of places, every factory busy, nothing to train, no factory yet, its orders still in its hands, or
+other (short of a unit's own price: gold trickling in); and its first wave by 8:00: when, its worth, the Kingdom's army
+then, and why it went (`LaunchWhy`, `WaveWhy`; none when its window's end sent it). For telling where a bank floats:
+slow hands, a hold for something that never comes, a worker pause, a supply block or too few factories.

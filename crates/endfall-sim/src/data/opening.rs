@@ -298,8 +298,9 @@ pub static OPENINGS: &[Opening] = &[
     // Hard, the Expedition: one Recruiting post, a Sentry mast by its mine and another at 4:00, its Lab early and its
     // Portal next once five escorts stand (`Diff::gate_first`), its Uplink only after the Portal's first elite
     // (`Diff::relay_after_gate`), a Rover per two Sellswords and an Android per three (its top tier from 4:00, its
-    // Factory and its natural later): eight with a Rover out between 6:00 and 9:00, once worth what a look saw and a
-    // third of what it holds (`Diff::look_first`, `foe_share`); every wave of its rallies home when visibly outmatched.
+    // Factory and its natural later): eight with a Rover out between 6:00 and 9:00; every wave of its rallies home when
+    // visibly outmatched. (It does not wait for its wave's worth, `Diff::look_first`, as the other tech openings do: so
+    // it won 75% against Hard's Kingdom and the Kingdom 35% on 96, the lab, 30 seeds; 66% and 38% as it is.)
     Opening {
         name: "Portal",
         hq: EXPEDITION,
@@ -319,9 +320,6 @@ pub static OPENINGS: &[Opening] = &[
             first_by: 540.0,
             first_needs: Some(UnitKind::Monolith),
             wave: 8,
-            look_first: true,
-            foe_share: 0.33,
-            all_in_after: NEVER,
             ..d
         },
         until_first: true,

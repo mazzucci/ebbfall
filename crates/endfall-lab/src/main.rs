@@ -818,6 +818,29 @@ fn read(path: &str) -> Json {
 /// `trace`: one game, a line per seat every `--every` s (default 30): `--size 96 --map Standard
 /// --races Kingdom,Expedition --levels Medium[,Easy] --seed 3 --cap 30`; `--races` names every seat (four for four
 /// seats), `--teams 0,0,1,1`, `--side N` the seats' turn on the map (default 0).
+/// `early`: the Expedition's first eight minutes in the report's games (`endfall_lab::early`): `--levels Medium,Hard`,
+/// `--sizes 96,128`, `--seeds 12`, `--seed-start 1`, `--threads 3`.
+fn early(args: &[String]) {
+    let (mut levels, mut sizes, mut seeds, mut first, mut threads) =
+        (vec![1, 2], vec![96, 128], 12, 1, 3);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().unwrap_or_else(|| die("a value")).clone();
+        match a.as_str() {
+            "--levels" => levels = val().split(',').map(parse_level).collect(),
+            "--sizes" => sizes = val().split(',').map(|s| s.parse().unwrap()).collect(),
+            "--seeds" => seeds = val().parse().unwrap(),
+            "--seed-start" => first = val().parse().unwrap(),
+            "--threads" => threads = val().parse().unwrap(),
+            _ => die(&format!("unknown flag {a}")),
+        }
+    }
+    print!(
+        "{}",
+        endfall_lab::early::early(&levels, &sizes, first, seeds, threads)
+    );
+}
+
 fn trace(args: &[String]) {
     let (s, cap, every) = setup(args, 96, true);
     if measure::single(&s) {
@@ -1129,6 +1152,7 @@ fn main() {
         Some("owner") => owner(&args[1..]),
         Some("tiers") => tiers(&args[1..]),
         Some("trace") => trace(&args[1..]),
+        Some("early") => early(&args[1..]),
         Some("summary") => summary(&args[1..]),
         Some("duel") => duel(&args[1..]),
         Some("plan-gate") => plan_gate(&args[1..]),

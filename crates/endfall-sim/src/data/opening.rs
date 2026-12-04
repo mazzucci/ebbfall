@@ -156,8 +156,12 @@ pub static OPENINGS: &[Opening] = &[
         until_first: true,
         then: |d| d,
     },
-    // Medium, the Expedition: its Factory and its Lab at 2:30, the Factory first, a Buggy beside each Sellsword, its
-    // natural sooner (its style, Boom), nine out with a Drone among them between 5:30 and 8:00.
+    // Medium, the Expedition: one Recruiting post (its second at 5:00), its Lab at 2:00 and its Factory by 3:00, a Buggy
+    // beside each Sellsword, waited for (`Diff::mix_waits`), all game; its natural at its level's 7:00, not its style's
+    // 5:30 (Boom): nine out with a Drone among them between 5:30 and 8:00, once worth what a look saw of the foe's army
+    // by its margin and a third of what it holds (`Diff::look_first`, `foe_share`). (Until Dec 3 its natural at 5:30,
+    // saved for with its factories stopped, its push out at 5:30 blind, worth 630 against the Kingdom's 675, its Factory
+    // buying Drones only: it won 1 of 22 against the Kingdom, the lab, 12 seeds.)
     Opening {
         name: "Motor pool",
         hq: EXPEDITION,
@@ -170,15 +174,26 @@ pub static OPENINGS: &[Opening] = &[
             first: 330.0,
             first_by: 480.0,
             first_needs: Some(UnitKind::Shrike),
+            expand_shift: d.expand_shift + 90.0,
+            mix_waits: true,
+            rax: 1,
             wave: 9,
+            look_first: true,
+            foe_share: 0.33,
+            all_in_after: NEVER,
             ..d
         },
         until_first: true,
-        then: |d| d,
+        then: |d| Diff {
+            mix_over: &[(UnitKind::Scythe, 1, 0.0)],
+            mix_waits: true,
+            ..d
+        },
     },
     // Medium, the Expedition: a Sentry mast by its mine, its Lab early and its Portal next once five escorts stand, an
     // Android per two Sellswords and a Rover per three (its Bruisers fewer and later, its Factory and its natural later,
-    // the energy saved for it), its top tier from 4:00: seven with an Android out between 7:00 and 10:00.
+    // the energy saved for it), its top tier from 4:00: seven with an Android out between 7:00 and 10:00, once worth what
+    // a look saw of the foe's army by its margin and a third of what it holds (`Diff::look_first`, `foe_share`).
     Opening {
         name: "Portal",
         hq: EXPEDITION,
@@ -200,6 +215,9 @@ pub static OPENINGS: &[Opening] = &[
             first_by: 600.0,
             first_needs: Some(UnitKind::Umbra),
             wave: 7,
+            look_first: true,
+            foe_share: 0.33,
+            all_in_after: NEVER,
             ..d
         },
         until_first: true,
@@ -244,7 +262,9 @@ pub static OPENINGS: &[Opening] = &[
     },
     // Hard, the Expedition: one Recruiting post, its Factory first at 2:00 and its Lab after it (`Diff::air_first`:
     // Drones first, then a Buggy beside each Sellsword), masts at 2:30 and 4:00: sixteen out with a Buggy among them
-    // between 6:30 and 8:00; every wave of its rallies home when visibly outmatched. (Twelve between 5:00 and 6:30 until
+    // between 6:30 and 8:00 once worth what a look saw and a third of what it holds (`Diff::look_first`, `foe_share`), its
+    // natural after its window (at 7:00 it saved for it, its factories stopped, as its push went); every wave of its
+    // rallies home when visibly outmatched. (Twelve between 5:00 and 6:30 until
     // Dec 3: its army out when the Kingdom's first company came, and into the Castle watch's towers. Against the Cavalry
     // and siege's quicker Cannons it won 30% of its Hard games so, 39% now, in the 30-seed confirm.)
     Opening {
@@ -263,6 +283,10 @@ pub static OPENINGS: &[Opening] = &[
             first_by: 480.0,
             first_needs: Some(UnitKind::Scythe),
             wave: 16,
+            expand_shift: d.expand_shift + 60.0,
+            look_first: true,
+            foe_share: 0.33,
+            all_in_after: NEVER,
             ..d
         },
         until_first: true,
@@ -275,7 +299,8 @@ pub static OPENINGS: &[Opening] = &[
     // Portal next once five escorts stand (`Diff::gate_first`), its Uplink only after the Portal's first elite
     // (`Diff::relay_after_gate`), a Rover per two Sellswords and an Android per three (its top tier from 4:00, its
     // Factory and its natural later): eight with a Rover out between 6:00 and 9:00; every wave of its rallies home when
-    // visibly outmatched.
+    // visibly outmatched. (It does not wait for its wave's worth, `Diff::look_first`, as the other tech openings do: so
+    // it won 75% against Hard's Kingdom and the Kingdom 35% on 96, the lab, 30 seeds; 66% and 38% as it is.)
     Opening {
         name: "Portal",
         hq: EXPEDITION,

@@ -385,7 +385,9 @@ crates/endfall-lab/   the balance lab (README.md): a binary on the sim as a libr
                       human's opening: a plain scripted player alone, its bank, its waits for gold and its production's
                       busy share from 1:00 to 8:00; in report), trace.rs (one game of any seats and teams, each
                       seat's gold, workers, buildings, army and AI wave state at intervals: a stall from a grind; a
-                      seat may follow a lab plan, `--plans`), duel.rs (play against Claude: `duel`, a written plan code
+                      seat may follow a lab plan, `--plans`), early.rs (the Expedition's first eight minutes in the
+                      report's games: banks, workers, army, buildings and gold mined at 2, 4, 6 and 8 minutes, where its
+                      bank floats by what its AI did with its gold, `AiNotes::spend`, and its first wave), duel.rs (play against Claude: `duel`, a written plan code
                       on Hard against an AI, with check-ins answered from a file, each answer landing `--delay`
                       game-seconds later; `plan-gate`, plain Hard against Hard with an empty plan, seed for seed), the `summary` command (main.rs: one game's summary JSON, src/summary/), bets.rs (rush, defense, tech: the 3x3, from Medium's tuning or `--level Hard`; and expand wide and mass, the owner's opening against each plan), owner.rs (the owner's
                       opening, a frozen scripted Expedition, `owner-v1`: an early second Data center, turbines, a mass

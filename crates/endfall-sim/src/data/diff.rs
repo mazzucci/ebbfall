@@ -57,6 +57,24 @@ pub struct Diff {
     pub sighting_age: f64,
     pub look_for: f64,
     pub all_in_after: f64,
+    /// Its first wave never goes blind (an opening's; Dec 3, the Expedition's first eight minutes): with no sighting of
+    /// the foe's army at all it first sends a unit to look, as for a stale one, and the look runs its course (for up to
+    /// `look_for` seconds, while its looker lives: the first of the foe's army it meets is rarely all of it); then it
+    /// goes by what it saw (nothing seen: by `foe_share` alone). False: a wave with no sighting goes at once. (Medium's
+    /// motor pool sent its first wave at 5:30 never having seen the foe, its all-in clock run out since the game's
+    /// start, worth 630 against the Kingdom's 675, and lost it; it won 1 game in 22 against the Kingdom, the lab, 12
+    /// seeds.)
+    pub look_first: bool,
+    /// A floor under the foe's army it expects (an opening's first wave): its wave waits until it is worth this share of
+    /// what it holds itself, its bank, units and buildings by price (`World::own_holdings`), besides its margin over
+    /// what it saw: a foe on an economy like its own has put about that much into its army, whatever part of it a look
+    /// saw (the Kingdom's army is a third of what it holds from 4:00 to 8:00 at Medium; 0: none).
+    pub foe_share: f64,
+    /// Its air factory waits for its mixed-in unit's price once a raider of its stands (an opening's: the motor pool's
+    /// Buggies), not a cheaper raider in its place whenever the bank falls short (the cheaper price came first every time,
+    /// and Medium's motor pool trained Drones only until 8:00). False: a raider while it cannot pay for the mixed-in
+    /// unit.
+    pub mix_waits: bool,
     /// A stalled game (the PM, Nov 13: games that grind): from this game time, a seat whose side has razed no enemy
     /// building for `stall_window` seconds masses its next wave for up to `STALL_HOLD` seconds (to the cap, or until it
     /// crushes the foe's army), never while the foe is at its buildings, then goes all in and fights to its last unit:
@@ -427,6 +445,9 @@ pub const DIFF: [Diff; 4] = [
         sighting_age: 120.0,
         look_for: 60.0,
         all_in_after: NEVER,
+        look_first: false,
+        foe_share: 0.0,
+        mix_waits: false,
         stall_from: NEVER,
         push_all: false,
         army_first: false,
@@ -527,6 +548,9 @@ pub const DIFF: [Diff; 4] = [
         sighting_age: 120.0,
         look_for: 60.0,
         all_in_after: 300.0, // (since the arc: with caps of 100 and more the cap rarely sends it all in, and a margin-bound wave could wait for ever)
+        look_first: false,
+        foe_share: 0.0,
+        mix_waits: false,
         stall_from: 900.0,
         push_all: false,
         army_first: true,
@@ -632,6 +656,9 @@ pub const DIFF: [Diff; 4] = [
         sighting_age: 120.0,
         look_for: 60.0,
         all_in_after: 240.0, // (since the arc: with caps of 100 and more the cap rarely sends it all in, and a margin-bound wave could wait for ever)
+        look_first: false,
+        foe_share: 0.0,
+        mix_waits: false,
         stall_from: 900.0,
         push_all: true,
         army_first: true,
@@ -747,6 +774,9 @@ pub const DIFF: [Diff; 4] = [
         sighting_age: 120.0,
         look_for: 60.0,
         all_in_after: 240.0, // (since the arc: with caps of 100 and more the cap rarely sends it all in, and a margin-bound wave could wait for ever)
+        look_first: false,
+        foe_share: 0.0,
+        mix_waits: false,
         stall_from: 900.0,
         push_all: true,
         army_first: true,

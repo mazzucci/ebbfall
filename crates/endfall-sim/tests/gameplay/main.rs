@@ -13,6 +13,7 @@ mod crowd;
 mod easy;
 mod economy;
 mod expedition;
+mod expedition_early;
 mod firm;
 mod guided;
 mod hands;

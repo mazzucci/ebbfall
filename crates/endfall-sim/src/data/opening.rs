@@ -261,12 +261,15 @@ pub static OPENINGS: &[Opening] = &[
         },
     },
     // Hard, the Expedition: one Recruiting post, its Factory first at 2:00 and its Lab after it (`Diff::air_first`:
-    // Drones first, then a Buggy beside each Sellsword), masts at 2:30 and 4:00: sixteen out with a Buggy among them
-    // between 6:30 and 8:00 once worth what a look saw and a third of what it holds (`Diff::look_first`, `foe_share`), its
-    // natural after its window (at 7:00 it saved for it, its factories stopped, as its push went); every wave of its
-    // rallies home when visibly outmatched. (Twelve between 5:00 and 6:30 until
-    // Dec 3: its army out when the Kingdom's first company came, and into the Castle watch's towers. Against the Cavalry
-    // and siege's quicker Cannons it won 30% of its Hard games so, 39% now, in the 30-seed confirm.)
+    // Drones first, then a Buggy beside each Sellsword, waited for once a Drone stands, `Diff::mix_waits`), masts at 2:30
+    // and 4:00: sixteen out with a Buggy among them between 6:30 and 8:00 once worth what a look saw and a third of what it
+    // holds (`Diff::look_first`, `foe_share`), its natural after its window (at 7:00 it saved for it, its factories
+    // stopped, as its push went); every wave of its rallies home when visibly outmatched. (Twelve between 5:00 and 6:30
+    // until Dec 3: its army out when the Kingdom's first company came, and into the Castle watch's towers. Against the
+    // Cavalry and siege's quicker Cannons it won 30% of its Hard games so, 39% now, in the 30-seed confirm. Its Drones
+    // lost in a fight came back as Drones until Dec 4, the cheaper price first whenever its bank fell short: it won 33% of
+    // its games against Hard's Kingdom so, 43% with its Buggies waited for, the forced-opening harness, 8 seeds; the
+    // Cavalry and siege's two Castles beat it either way, 1 game in 32.)
     Opening {
         name: "Motor pool",
         hq: EXPEDITION,
@@ -283,6 +286,7 @@ pub static OPENINGS: &[Opening] = &[
             first_by: 480.0,
             first_needs: Some(UnitKind::Scythe),
             wave: 16,
+            mix_waits: true,
             expand_shift: d.expand_shift + 60.0,
             look_first: true,
             foe_share: 0.33,
@@ -420,7 +424,10 @@ pub static OPENINGS: &[Opening] = &[
     // its Barracks (`Diff::towers_first`), two Barracks and its Blacksmith from 2:00, then the Workshop and a Ballista per
     // four of its line (a Cannon per four from 8:00): fourteen out between 7:00 and 9:00, waiting for a Ballista until
     // 9:00 (its two Barracks spend as the gold comes: its Blacksmith and Workshop come late, and its first Ballista most
-    // often after its push); every wave of its rallies home when visibly outmatched.
+    // often after its push); every wave of its rallies home when visibly outmatched. Its natural at 8:00 on 96, its
+    // level's 10:00 on bigger maps. (At 7:00 on 96 until Dec 4, its level's: its factories stopped for the Castle as the
+    // Expedition's machines came, its Blacksmith waited, and it won 26% of its games on 96 against Hard's Expedition
+    // against 62% on 128, the forced-opening harness, 12 seeds; 46% on 96 at 8:00.)
     Opening {
         name: "Castle watch",
         hq: KINGDOM,
@@ -430,6 +437,7 @@ pub static OPENINGS: &[Opening] = &[
             rax: 2,
             towers: &[120.0, 300.0, 480.0],
             towers_first: true,
+            expand_at_of: &[(BldgKind::Core, 480.0, 600.0)],
             tech_at: 120.0,
             air_at: 600.0,
             mix_over: &[(UnitKind::Bastion, 4, 0.0), (UnitKind::SiegeTank, 4, 480.0)],

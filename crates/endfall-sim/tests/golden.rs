@@ -243,11 +243,13 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // Hard's buildings clear of its own crowds: the scripted player's loss to Hard 2 ticks later; step 3b, Hard's Kingdom
 // playing its drawn opening: the scripted player's loss at 9:54, Hard training 41; Dec 2, the honest income bonus: the
 // level 3 mirror ends at 15:36, won by the second seat (7:34 and the first seat before), and the scripted player's loss at
-// 9:53, Hard training 39: Brutal's x1.3 now 30% more gold, not some 55-75%, and Hard's x1.18 18%)
+// 9:53, Hard training 39: Brutal's x1.3 now 30% more gold, not some 55-75%, and Hard's x1.18 18%; Dec 4, the computer
+// balance pass: Hard's Castle watch takes its natural at 8:00 on 96, not 7:00, so the scripted player's loss comes 6
+// ticks sooner, Hard training 45)
 const EXPECTED_RESULTS: [&str; 3] = [
     "79/62/68/0 lost_to 62 | 90/68/62/0 lost_to 68 | over false winner -1 conceded -1 at 36000",
     "80/84/42/0 lost_to 84 | 93/42/84/17 lost_to 42 | over true winner 1 conceded -1 at 28102",
-    "1/5/0/0 lost_to 5 | 39/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 17814",
+    "1/5/0/0 lost_to 5 | 45/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 17808",
 ];
 
 #[test]

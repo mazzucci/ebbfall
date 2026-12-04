@@ -1,6 +1,7 @@
 //! Hard's Expedition follows its drawn opening (the AI rework, step 3): each of its three openings (`data::opening`)
 //! reaches the army it is built for and sends it in its window, and the Sellswords' recall (`Diff::recall_at`) brings a
-//! wave that meets more fighters than it has left home, to return bigger with a Bruiser.
+//! wave that meets more fighters than it has left home, to return bigger with a Bruiser; the motor pool waits for its
+//! Buggies (`Diff::mix_waits`).
 
 use super::common::*;
 
@@ -145,4 +146,44 @@ fn four_sellswords_meeting_more_fighters_come_home_and_return_with_eight_and_a_b
         kinds.len() >= 8 && (bruisers >= 1 || waited),
         "its return at {t:.0}: {kinds:?}"
     );
+}
+
+#[test]
+fn the_hard_motor_pool_waits_for_its_buggy_when_its_drones_fall() {
+    // (`Diff::mix_waits`: once a Drone stands, its Factory waits for its Buggy's price instead of buying a cheaper Drone;
+    // until Dec 4 the Drone's price came first whenever its bank fell short, and Drones lost in a fight came back as Drones)
+    for seed in [1, 2, 3] {
+        let mut w = against_idle(seed, "Motor pool");
+        while w.time < 345.0 {
+            w.step();
+            w.events.clear();
+        }
+        // (its Drones fall to two, its bank to 70: a Drone's price, not a Buggy's)
+        let gone: Vec<Id> = w
+            .units
+            .iter()
+            .filter(|u| u.team == ENEMY && u.kind == UnitKind::Shrike)
+            .map(|u| u.id)
+            .skip(2)
+            .collect();
+        assert!(!gone.is_empty(), "seed {seed}: Drones by 5:45");
+        w.units.retain(|u| !gone.contains(&u.id));
+        w.res[ENEMY as usize][0] = 70;
+        let mut queued = Vec::new();
+        while w.time < 360.0 {
+            w.step();
+            w.events.clear();
+            for b in w
+                .bldgs
+                .iter()
+                .filter(|b| b.team == ENEMY && b.kind == BldgKind::Kiln)
+            {
+                queued.extend(b.queue.iter().copied());
+            }
+        }
+        assert!(
+            queued.contains(&UnitKind::Scythe) && !queued.contains(&UnitKind::Shrike),
+            "seed {seed}: its Factory queued {queued:?}"
+        );
+    }
 }

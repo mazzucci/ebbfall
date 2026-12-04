@@ -2,7 +2,7 @@
 //! at home (`Diff::hunt`), and reinforcing a winning wave (`Diff::reinforce_every`). Its scout's rounds that find the
 //! expansions are in scouting.rs (`tend_rescout`), its waves in army.rs.
 
-use super::army::{CONTACT_NEAR, REACHED, SECOND_PRONG_GAP, army_worth};
+use super::army::{CONTACT_NEAR, SECOND_PRONG_GAP, army_worth};
 use super::*;
 
 /// Its hunt (`Diff::hunt`): it hits what it finds within `HUNT_NEAR` px of the expansion, sizes up its defense within
@@ -16,15 +16,19 @@ impl World {
     /// (`outmatched`) and no foe at its own buildings (the caller's), its idle fighters at home (its reserve, guards
     /// and hunters left out by the caller), once `reinforce_group` or more, join the wave, at most every
     /// `reinforce_every` seconds (a wave that broke into a base went on alone while its army at home stood idle, and
-    /// the foe rebuilt).
+    /// the foe rebuilt). In a free-for-all's endgame at any level, every `FfaPlay::end_reinforce_every` once
+    /// `end_reinforce_group` or more, wherever its wave stands while not outmatched (ffa.rs: a wave that won the fight
+    /// on the way went on alone and fell at the foe's base).
     pub(super) fn reinforce_winning(&mut self, army: &[Id], t: f64, (gx, gy): (f64, f64)) {
         let d = self.level();
+        let endgame = self.ffa_endgame(self.seat());
+        let (every, group) = if endgame {
+            (d.ffa.end_reinforce_every, d.ffa.end_reinforce_group)
+        } else {
+            (d.reinforce_every, d.reinforce_group)
+        };
         let ai = self.ai();
-        if d.reinforce_every >= NEVER
-            || !ai.attacking
-            || ai.staging.is_some()
-            || t - ai.reinforced_at < d.reinforce_every
-        {
+        if every >= NEVER || !ai.attacking || ai.staging.is_some() || t - ai.reinforced_at < every {
             return;
         }
         let Some(mut attackers) = ai.attackers.clone() else {
@@ -35,15 +39,12 @@ impl World {
             .copied()
             .filter(|&a| self.unit(a).is_some())
             .collect();
-        let at_building = alive.iter().any(|&a| {
-            let u = self.u(a);
-            self.bldgs.iter().any(|b| {
-                self.hostile(b.team)
-                    && self.ai_sees(b.x, b.y)
-                    && dist(u.x, u.y, b.x, b.y) < REACHED + b.r
-            })
-        });
-        if !at_building || self.outmatched(&alive) {
+        let winning = if endgame {
+            !alive.is_empty() && !self.outmatched(&alive)
+        } else {
+            self.wave_winning(&alive)
+        };
+        if !winning {
             return;
         }
         let home: Vec<Id> = army
@@ -52,7 +53,7 @@ impl World {
             .filter(|a| !attackers.contains(a) && self.ai_task(*a) == Task::Idle)
             .filter(|&a| Self::hits_of(self.u(a).kind).0)
             .collect();
-        if home.len() < d.reinforce_group.max(1) {
+        if home.len() < group.max(1) {
             return;
         }
         for &a in &home {

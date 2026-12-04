@@ -1,6 +1,6 @@
 //! Hard's Kingdom follows its drawn opening (the AI rework, step 3b): each of its four openings (`data::opening`) reaches
 //! the army it is built for and sends it in its window, nothing of its at the foe before then; the Castle watch builds its
-//! Watchtower before its Blacksmith (`Diff::towers_first`).
+//! Watchtower before its Blacksmith (`Diff::towers_first`) and saves for its natural from 8:00 on 96.
 
 use super::common::*;
 
@@ -146,6 +146,29 @@ fn the_castle_watch_raises_its_watchtower_by_3_30_before_its_blacksmith() {
         assert!(
             forge.is_none_or(|f| tower < Some(f)),
             "seed {seed}: placed before its Blacksmith"
+        );
+    }
+}
+
+#[test]
+fn the_castle_watch_saves_for_its_natural_from_8_00_on_96() {
+    // (from 7:00 until Dec 4, its level's: its factories stopped for the Castle as the Expedition's machines came, its
+    // Blacksmith waited, its push went at 9:00 without a Ballista, and it won 26% of its games on 96 against Hard's
+    // Expedition, 62% on 128, where its natural is due at 10:00; the forced-opening harness, 12 seeds)
+    for seed in [1, 2] {
+        let mut w = against_idle(seed, "Castle watch", 96);
+        let mut first = None;
+        while w.time < 540.0 && first.is_none() {
+            w.step();
+            w.events.clear();
+            if w.ai_notes(ENEMY).is_some_and(|n| n.spend.saving) {
+                first = Some(w.time);
+            }
+        }
+        let t = first.unwrap_or_else(|| panic!("seed {seed}: saving for its natural by 9:00"));
+        assert!(
+            t >= 480.0,
+            "seed {seed}: saving from {t:.0}, not before 8:00"
         );
     }
 }

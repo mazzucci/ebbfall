@@ -82,8 +82,11 @@ async function cornerOn(o, what, scope, card = '', { sound = true } = {}) {
   assert.deepEqual(u.got, [], `${what}: nothing under the corner ${u.corner}`);
 }
 async function topBarOn(o, what) {
-  assert.ok(await o.page.locator('#corner').isHidden(), `${what}: no corner`);
-  assert.ok(await o.shown('#btnSound') && await o.shown('#btnFull'), `${what}: the top bar's pair`);
+  // (waited for, not read at once: WebKit can hide the corner a frame after the card closes)
+  const hidden = await o.page.locator('#corner').waitFor({ state: 'hidden', timeout: 5000 }).then(() => true, () => false);
+  assert.ok(hidden, `${what}: no corner`);
+  const pair = await Promise.all(['#btnSound', '#btnFull'].map(s => o.page.locator(s).waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)));
+  assert.ok(pair.every(Boolean), `${what}: the top bar's pair`);
 }
 
 for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE], ['portrait', PORTRAIT], ['small phone', SMALL], ['smallest phone', TINY]]) {

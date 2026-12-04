@@ -1,11 +1,12 @@
 import { BotPipe, StderrTail } from './pipe.mjs';
-import { botSeed, schema } from './game.mjs';
+import { botSeed } from './game.mjs';
 import { encode, opName, rallyUnchanged } from './orders.mjs';
 import { attentionMap, Budget, effectiveApm } from './profile.mjs';
 import { now } from './trace.mjs';
 
 export class BotSeat {
-  constructor(game, seat, source, profile, trace) {
+  constructor(game, seat, source, profile, trace, schema) {
+    this.schema = schema;
     this.seat = seat;
     this.source = source;
     this.profile = profile;
@@ -94,7 +95,7 @@ export class BotSeat {
       for (const [index,order] of reply.orders.entries()) {
         const attempt = {tick,round:decision.round,index,order};
         decision.attempts.push(attempt);
-        const wire = encode(order,schema);
+        const wire = encode(order,this.schema);
         // A site needs a builder, as a player's placement sends the nearest selected worker.
         const reason = !wire ? 'Malformed order' : order.op === 'place' && order.builder == null ? 'Builder required'
           : game.botCheck(this.seat,wire);

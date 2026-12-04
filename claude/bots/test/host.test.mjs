@@ -365,6 +365,59 @@ test('league schedules the cross product and the computer on each side', t => {
   assert.match(readFileSync(join(out,'league.md'),'utf8'),/3 \(60.0%\)/);
 });
 
+const priceSheet = name => path('../../../crates/endfall-lab/prices/' + name + '.json');
+
+test('an empty price sheet reproduces the ordinary fixture duel', t => {
+  function duel(...flags) {
+    const run = batch(t,'--opponent','node '+path('fixture/bot.cjs')+' pass',...flags);
+    assert.equal(run.status,0,run.stderr+run.stdout);
+    const {path:file} = JSON.parse(run.stdout.split('\n')[0]);
+    return readFileSync(file,'utf8').trimEnd().split('\n').map(JSON.parse);
+  }
+  const [plain,...turns] = duel();
+  const [empty,...stagedTurns] = duel('--prices',priceSheet('current'));
+  assert.equal(plain.result,'lost');
+  assert.deepEqual(empty.prices.manifest,{});
+  assert.deepEqual(empty.prices.resolved,{});
+  assert.equal(empty.state_hash,plain.state_hash);
+  assert.equal(empty.result,plain.result);
+  assert.equal(empty.terminal_tick,plain.terminal_tick);
+  assert.equal(JSON.stringify(empty.commands),JSON.stringify(plain.commands));
+  const decisions = rows => rows.map(({seat,round,observed_tick,status,attempts,notes}) =>
+    [seat,round,observed_tick,status,attempts,notes]);
+  assert.deepEqual(decisions(stagedTurns),decisions(turns));
+});
+
+test('a priced league records the sheet and both fixture seats see the compiled prices', t => {
+  const out = temp(t), bot = 'node '+path('fixture/bot.cjs')+' prices';
+  const run = cli(t,'../league.mjs',['--kingdom',bot,'--expedition',bot,'--games','2','--parallel','2',
+    '--prices',priceSheet('portal-250'),'--ticks','32','--deadline','2000','--out',out]);
+  assert.equal(run.status,0,run.stderr+run.stdout);
+  const report = JSON.parse(readFileSync(join(out,'league.json')));
+  assert.equal(report.prices.name,'portal-250.json');
+  assert.deepEqual(report.prices.manifest,{bldgs:{eclipse:{cost:250,time_x:1.3}}});
+  assert.deepEqual(report.prices.resolved,{bldgs:{eclipse:{cost:{old:350,new:250},time:{old:60,new:78}}}});
+  assert.match(report.prices.revision,/^[a-f0-9]{40}$/);
+  assert.match(readFileSync(join(out,'league.md'),'utf8'),/^# Ebbfall bot league\s+Price sheet: portal-250\.json/);
+  assert.equal(report.matches.length,2);
+  for (const m of report.matches) {
+    const file = join(out,m.path);
+    const [header,...turns] = readFileSync(file,'utf8').trimEnd().split('\n').map(JSON.parse);
+    assert.deepEqual(header.prices,report.prices);
+    assert.deepEqual(turns.filter(d => d.type === 'init').map(d => JSON.parse(d.notes)),[[250,78],[250,78]]);
+    checkReplay(t,file,header.state_hash);
+  }
+});
+
+test('an invalid price sheet is refused before a fixture match starts', t => {
+  const dir = temp(t), file = join(dir,'bad.json'), out = join(dir,'runs');
+  writeFileSync(file,JSON.stringify({units:{umbra:{cost:-1}}}));
+  const run = cli(t,'../run.mjs',['--bot','node '+path('fixture/bot.cjs'),'--prices',file,'--out',out]);
+  assert.notEqual(run.status,0);
+  assert.match(run.stderr,/units\.umbra\.cost must be an integer in 0\.\.1000000/);
+  assert.equal(existsSync(out),false);
+});
+
 test('length thresholds include exactly 10 and 18 minutes in the middle bucket', () => {
   const wins = [17999,18000,32400,32401].map(tick => ({kingdom:'k',expedition:'e',map:'m',result:'lost',winner:'expedition',tick}));
   const table = standings([...wins,{...wins[0],result:'fault',winner:null}]);

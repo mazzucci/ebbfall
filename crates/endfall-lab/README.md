@@ -1,7 +1,7 @@
 # Balance lab
 
 Plays fixed batches of AI-vs-AI games natively on the sim, compares two batches, and prints a formula sheet from the
-game's own tables. Price and map sheets run experiments in a private native build. Lab results go to stdout
+game's own tables. Price and map sheets run experiments in a private native build. The bot host also supports price sheets in a staged WASM build. Lab results go to stdout
 (Markdown) and `target/lab/` (JSON, CSV; gitignored).
 
 ## Commands
@@ -66,7 +66,7 @@ With `--prices`, `experiment.mjs` pins HEAD and extracts the locked Rust workspa
 supplies the original tables. `price-sheet.mjs` validates the manifest and generates typed replacements at
 the unit, building and upgrade definition lookups in that copy. The runner checks the entire compiled data export
 against the expected changes before caching the binary by revision, generator and canonical manifest. A source
-patch mismatch stops the build. The regular npm entry point, WASM and the shipped game's build inputs stay independent.
+patch mismatch stops the build. The native experiment leaves the shipped game and its WASM build inputs untouched.
 
 Each treated batch JSON has a `prices` object with the full revision, manifest and resolved old/new values
 (`time` in seconds). Default treatment outputs go to `target/lab/prices/<manifest-hash>/`. Use `--out` to choose another
@@ -82,6 +82,23 @@ The opening check follows a Medium Expedition AI playing its Portal opening agai
 next purchase. The check watches each tick for a finished Portal and an Android in its queue, for up to 25 game
 minutes. The integration test runs the same seeds with both the control and Portal sheets, checks the empty
 sheet's tiny report byte for byte against an ordinary run, and verifies a treatment's recorded prices.
+
+### Bot league price sheets
+
+Use the same sheet with pipe bots through `league.mjs` or `run.mjs`. This example uses one entrant folder for each faction.
+
+```sh
+nice -n 15 node claude/bots/league.mjs --kingdom bots/k1 --expedition bots/e1 \
+  --games 20 --seed-start 1001 --prices crates/endfall-lab/prices/portal-250.json --out target/leagues/portal-250
+```
+
+The host uses the same pinned source, definition patch and validation as the native lab. It builds the JS bindings
+and WASM inside the staged copy, verifies the compiled tables for a treatment, and caches the package under
+`target/lab/builds/` by revision, generator and canonical manifest hash. All league workers share that build.
+An empty sheet exercises the staged control. Each match header records the sheet name, manifest and resolved
+changes, and the league report names the sheet at the top. See the
+[bot protocol](../../claude/bots/PROTOCOL.md#price-sheets) for replay and roster details.
+
 ### `many`
 
 ```sh

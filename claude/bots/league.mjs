@@ -29,7 +29,7 @@ function roster(value) {
   return [...new Set(list.map(v => v.trim()))].map(label => ({label,cmd:command(label)}));
 }
 
-const flags = ['kingdom','expedition','maps','games','seed-start','parallel','profile','computer','mirror','out','ticks','deadline'];
+const flags = ['kingdom','expedition','maps','games','seed-start','parallel','profile','computer','mirror','out','prices','ticks','deadline'];
 const strings = Object.fromEntries(flags.map(k => [k,{type:'string'}]));
 const {values:v} = parseArgs({options:{...strings,nice:{type:'boolean'}}});
 // New worker threads inherit the launching thread's niceness on Linux, as do their bot children.
@@ -51,7 +51,7 @@ const matches = results.map(({result,tick,path,seats,starts},i) => {
   return {...labels,mirror:settings.mirror,players,map:botMapLabel(map),size:map.size,seed,starts,result,
     seat0:players[0].side,winnerSeat,winner:players[winnerSeat]?.side ?? null,tick,seats,path:relative(out,path)};
 });
-const report = {profile:settings.profile,gamesPerPairMap:games * (v.mirror ? 2 : 1),seedStart,
+const report = {prices:settings.prices,profile:settings.profile,gamesPerPairMap:games * (v.mirror ? 2 : 1),seedStart,
   ...standings(matches),...surveyTables(matches),bots:botTotals(matches),matches};
 writeFileSync(join(out,'league.json'),JSON.stringify(report,null,2)+'\n');
 writeFileSync(join(out,'league.md'),markdown(report));

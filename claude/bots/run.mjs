@@ -6,7 +6,7 @@ import { batch, summary } from './batch.mjs';
 import { sparringFolder } from './source.mjs';
 
 function options() {
-  const flags = ['bot','opponent','as','vs','profile','opponent-profile','games','seeds','seed','map','maps','parallel','deadline','ticks','out'];
+  const flags = ['bot','opponent','as','vs','profile','opponent-profile','games','seeds','seed','map','maps','parallel','prices','deadline','ticks','out'];
   const strings = Object.fromEntries(flags.map(k => [k,{type:'string'}]));
   const {values:v} = parseArgs({options:{...strings,mirror:{type:'boolean'}}});
   if (!v.bot || (v.seed !== undefined && v.seeds !== undefined)) throw Error('Supply --bot and choose --seed or --seeds');

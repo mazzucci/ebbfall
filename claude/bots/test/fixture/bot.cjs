@@ -21,6 +21,10 @@ readline.createInterface({input:process.stdin}).on('line',line => {
     const notes = JSON.stringify({home:[tx,ty],starts:state.starts.map(s => [s.seat,s.tx,s.ty])});
     return console.log(JSON.stringify({orders:m.state.seat === 1 ? [{op:'concede'}] : [],state,notes}));
   }
+  if (mode === 'prices' && m.type === 'init') {
+    const portal = m.staticMap.definitions.buildings.eclipse;
+    return console.log(JSON.stringify({orders:[],state,notes:JSON.stringify([portal.cost[0],portal.build])}));
+  }
   if (mode === 'stderr') {
     const turn = m.type === 'init' ? 0 : m.tick / 16;
     for (let i = 0; i < 30; i++) process.stderr.write('turn ' + turn + ' line ' + i + '\r\n');

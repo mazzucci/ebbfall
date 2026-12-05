@@ -149,10 +149,16 @@ test('every map in a multiplayer room has a readable preview and Ready stays on 
     const host = await page(device, `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`);
     try {
       await host.tap('#btnOnline');
+      const back = host.p.locator('#btnOnlineBack');
+      const joinBack = await back.boundingBox();
       await host.p.locator('#onlineName').fill('Ann');
       await host.tap('#btnNewRoom');
       await host.p.locator('#onlineRoom').waitFor();
       await checkMapPreviews(host.p, true, !device.hasTouch);
+      const roomBack = await back.boundingBox();
+      for (const key of ['x', 'width', 'height']) {
+        assert.equal(Math.round(roomBack[key]), Math.round(joinBack[key]), `room and join Back share ${key} at ${device.viewport.width}×${device.viewport.height}`);
+      }
     } finally { await host.ctx.close(); }
   }
 });

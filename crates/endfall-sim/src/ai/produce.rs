@@ -906,7 +906,11 @@ mod tests {
 pub(crate) fn tech_hold(tech: [i32; 2], line: [i32; 2], before_line: bool) -> [i32; 2] {
     [0, 1].map(|i| {
         let half = tech[i] / 2;
-        if before_line { half.max(tech[i] - line[i]) } else { half }
+        if before_line {
+            half.max(tech[i] - line[i])
+        } else {
+            half
+        }
     })
 }
 
@@ -919,7 +923,11 @@ mod tech_hold_tests {
         // The Expedition's Lab at 200: a line unit needs its price plus what is held, never less than the Lab's 200.
         for line in [50, 80, 90, 91, 92, 95, 100, 120, 150, 250] {
             let h = tech_hold([200, 0], [line, 0], true);
-            assert!(line + h[0] >= 200, "a line unit at {line} needs {}", line + h[0]);
+            assert!(
+                line + h[0] >= 200,
+                "a line unit at {line} needs {}",
+                line + h[0]
+            );
             assert!(h[0] >= 100, "never less than half held");
         }
         // At today's 100 the hold is unchanged: half.
@@ -929,4 +937,3 @@ mod tech_hold_tests {
         assert_eq!(tech_hold([300, 0], [60, 0], false), [150, 0]);
     }
 }
-

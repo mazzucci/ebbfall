@@ -10,6 +10,7 @@ import { updateHud, invalidateCard, cardItems, myFaction, aName } from './client
 import { $, ui, toast, setHint, setSelection } from './client/ui.js';
 import { bindInput, camKeys, drag, input, stopGlide } from './client/input.js';
 import { sfx, audio, audioState, renderSfx, gameSound } from './client/audio.js';
+import { simPingKind } from './client/pings.js';
 import { fx, burst, updateFx } from './client/fx.js';
 import { initTools, updateTools, onAttacked, resetTools } from './client/tools.js';
 import { resetMemory } from './client/memory.js';
@@ -175,10 +176,10 @@ function meleeTarget(u) {
 /** Turn sim events into client effects. */
 function drainEvents() {
   tutorialCombat(G.events);
-  for (const e of G.events) {
+  for (const [i, e] of G.events.entries()) {
     if (e.t === 'sfx') sfx(e.name);
     else if (e.t === 'toast') toast(e.msg, e.bad);
-    else if (e.t === 'ping') ping(e.x, e.y); // (something of ours finished, or needs a look)
+    else if (e.t === 'ping') ping(e.x, e.y, simPingKind(G.events, i));
     else if (e.t === 'burst') { if (nearView(e.x, e.y)) burst(e.x, deathY(e.y, e.unit), e.team === G.me ? ALLY : FOE, e.n); boom(e.x, e.y, e.r, G.factions[e.team], e.unit); if (seen(e)) sfx('boom', e); } // (debris on screen only, where the death plays: a Balloon's up where it flew)
     else if (e.t === 'hit') { const tier = shotTier(e); tierHit(e.x, hitY(e.y, e.air, e.air ? null : struckWalker(e)), tier, impactOf(e)); if (seen(e)) sfx('hit', { ...e, weight: HIT_LOOK[tier].weight }); } // (on a flyer or a walker: up on its body; its look and sound by how hard it hits what it hit)
     else if (e.t === 'fire') { sfx(e.w, e); muzzle(e); }

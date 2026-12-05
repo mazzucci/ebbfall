@@ -12,7 +12,7 @@ import { test, start, stop, browserContext, baseUrl, board, DESKTOP, PHONE, notI
 import { startRelay } from '../../relay/server.mjs';
 import { PROTO } from '../../relay/room.js';
 
-import { pauseLayout } from './menu-layout.mjs';
+import { pauseLayout, checkMapPreviews, setupDevices } from './menu-layout.mjs';
 
 let relay;
 before(async () => { await start(); if (!(await anyHere())) return; relay = startRelay({ port: 0, latency: 40, jitter: 60 }); await relay.ready; }); // (none of its tests in this shard: no relay)
@@ -143,6 +143,19 @@ async function sameWorld(a, b, n, what) {
   assert.ok(common.length > n, `${what} (${common.length} ticks in common)`);
   for (const t of common) assert.equal(ta.get(t), tb.get(t), `the same world at tick ${t}`);
 }
+
+test('every map in a multiplayer room has a readable preview and Ready stays on screen', async () => {
+  for (const device of setupDevices) {
+    const host = await page(device, `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`);
+    try {
+      await host.tap('#btnOnline');
+      await host.p.locator('#onlineName').fill('Ann');
+      await host.tap('#btnNewRoom');
+      await host.p.locator('#onlineRoom').waitFor();
+      await checkMapPreviews(host.p, true, !device.hasTouch);
+    } finally { await host.ctx.close(); }
+  }
+});
 
 test('two players: open a room, join by its link, ready, play in lockstep, and leaving concedes', { engines: true }, async () => {
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;

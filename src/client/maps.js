@@ -56,6 +56,14 @@ export function fitMap(i, players) {
   const size = sizeFor(players), random = mapById(i)?.random === true;
   return MAPS.find(m => m.size === size && (!random || m.random)).id;
 }
+/** Every start of a map from the menu's preview (engine `mapPreview`: one byte a tile, 4 over each start's 4x4 tiles):
+ *  the tile at each block's middle, in reading order. The same whoever is seated where. */
+export function startsOf(preview, w, h) {
+  const out = [], at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h ? preview[y * w + x] : 0);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (at(x, y) === 4 && at(x - 1, y) !== 4 && at(x, y - 1) !== 4) out.push({ tx: x + 2, ty: y + 2 });
+  return out;
+}
+
 /** A map's line in the menus' list: its name and the players it seats ("Iron Compass · up to 8"). */
 export const mapLabel = (i) => `${mapById(i).name} · up to ${seatsOf(i)}`;
 /** What the menus say when map `i` is chosen: its label, and its line if it has one. */

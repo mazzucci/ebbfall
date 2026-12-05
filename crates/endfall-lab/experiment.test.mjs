@@ -26,8 +26,8 @@ test('empty staged sheet reproduces the ordinary report byte for byte; a treatme
   rmSync(file);
   run(...args, '--prices', sheet('current'));
   assert.deepEqual(readFileSync(file), plain);
-  const manifest = { units: { umbra: { cost: 450, supply: 4 } }, bldgs: { eclipse: { time_x: 1.3 } },
-    upgrades: { weapons: { cost: [100, 150, 200] }, trade: { time: [20, 30] } } };
+  const manifest = { caps: { grid_max: 130 }, units: { umbra: { cost: 450, supply: 4 } },
+    bldgs: { eclipse: { time_x: 1.3 } }, upgrades: { weapons: { cost: [100, 150, 200] }, trade: { time: [20, 30] } } };
   const custom = join(dir, 'test prices.json');
   writeFileSync(custom, JSON.stringify(manifest));
   run(...args, '--prices', custom);
@@ -37,11 +37,22 @@ test('empty staged sheet reproduces the ordinary report byte for byte; a treatme
   }).trim());
   assert.deepEqual(prices.manifest, manifest);
   assert.deepEqual(prices.resolved, {
+    caps: { grid_max: { old: 150, new: 130 } },
     units: { umbra: { cost: { old: 525, new: 450 }, supply: { old: 5, new: 4 } } },
     bldgs: { eclipse: { time: { old: 60, new: 78 } } },
     upgrades: { weapons: { cost: { old: [100, 175, 250], new: [100, 150, 200] } },
       trade: { time: { old: [60, 75], new: [20, 30] } } },
   });
+});
+
+test('cap-k200 lets a Kingdom AI use more than 120 population in a long game', () => {
+  const trace = run('trace', '--races', 'Kingdom,Kingdom,Kingdom,Kingdom', '--teams', '0,1,0,1',
+    '--levels', 'Hard3', '--map', 'DeepFields', '--size', '128', '--seed', '3', '--cap', '45',
+    '--every', '30', '--prices', sheet('cap-k200'));
+  // A trace reports used/available. Count population already in use by a Kingdom seat.
+  const peak = Math.max(...Array.from(trace.matchAll(/\bsup\s+(\d+)\//g), m => Number(m[1])));
+  assert.ok(peak > 120 && peak <= 200, `Kingdom peak population was ${peak}`);
+  console.log(`cap-k200, seed 3: Kingdom peak sampled population ${peak}`);
 });
 
 test('the Medium Portal opening completes its Portal and queues an Android on paired seeds', () => {

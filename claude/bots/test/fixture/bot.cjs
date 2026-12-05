@@ -22,8 +22,9 @@ readline.createInterface({input:process.stdin}).on('line',line => {
     return console.log(JSON.stringify({orders:m.state.seat === 1 ? [{op:'concede'}] : [],state,notes}));
   }
   if (mode === 'prices' && m.type === 'init') {
-    const portal = m.staticMap.definitions.buildings.eclipse;
-    return console.log(JSON.stringify({orders:[],state,notes:JSON.stringify([portal.cost[0],portal.build])}));
+    const {buildings:{eclipse},consts:{pop_max,grid_max}} = m.staticMap.definitions;
+    const notes = JSON.stringify({cost:eclipse.cost[0],build:eclipse.build,pop_max,grid_max});
+    return console.log(JSON.stringify({orders:[],state,notes}));
   }
   if (mode === 'stderr') {
     const turn = m.type === 'init' ? 0 : m.tick / 16;

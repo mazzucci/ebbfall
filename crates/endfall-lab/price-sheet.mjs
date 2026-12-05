@@ -22,6 +22,17 @@ function value(field, n, path) {
 export function resolveSheet(sheet, data) {
   const manifest = {}, resolved = {};
   for (const [group, kinds] of entries(sheet, 'price sheet')) {
+    if (group === 'caps') {
+      for (const [key, cap] of entries(kinds, group)) {
+        if (!['pop_max', 'grid_max'].includes(key)) throw new Error(`unknown cap caps.${key}`);
+        if (!Number.isInteger(cap) || cap < 40 || cap > 400) {
+          throw new Error(`caps.${key} must be an integer in 40..400`);
+        }
+        (manifest.caps ??= {})[key] = cap;
+        (resolved.caps ??= {})[key] = { old: data.consts[key], new: cap };
+      }
+      continue;
+    }
     if (!Object.hasOwn(tables, group)) throw new Error(`unknown price table ${group}`);
     const upgrades = group === 'upgrades';
     for (const [key, fields] of entries(kinds, group)) {
@@ -92,8 +103,11 @@ function priceRule(group, kinds) {
 // The sim's kinds! macro also declares abilities. Every untreated lookup falls
 // through to the original match, including kinds this generator doesn't name.
 export function priceLookup(resolved) {
-  const rules = Object.entries(resolved).map(([group, kinds]) => priceRule(group, kinds));
-  return 'macro_rules! lab_price {\n' + rules.join('') + '    ($kind:expr, $type:ident) => { $kind.base_def() };\n}\n';
+  const { caps = {}, ...kinds } = resolved;
+  const capRules = Object.entries(caps).map(([key, change]) => `    (${key}, $base:literal) => { ${change.new} };\n`);
+  const rules = Object.entries(kinds).map(([group, defs]) => priceRule(group, defs));
+  return 'macro_rules! lab_cap {\n' + capRules.join('') + '    ($key:ident, $base:literal) => { $base };\n}\n'
+    + 'macro_rules! lab_price {\n' + rules.join('') + '    ($kind:expr, $type:ident) => { $kind.base_def() };\n}\n';
 }
 
 // Predict the full data export so that a misapplied override (or collateral
@@ -102,6 +116,10 @@ export function expectedData(data, resolved) {
   const copy = structuredClone(data);
   for (const [group, kinds] of Object.entries(resolved)) {
     for (const [key, fields] of Object.entries(kinds)) {
+      if (group === 'caps') {
+        copy.consts[key] = fields.new;
+        continue;
+      }
       const def = copy[tables[group]][key];
       for (const [name, { new: next }] of Object.entries(fields)) {
         const price = n => name === 'cost' ? [n, 0] : n;

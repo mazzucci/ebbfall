@@ -156,12 +156,14 @@ pub static OPENINGS: &[Opening] = &[
         until_first: true,
         then: |d| d,
     },
-    // Medium, the Expedition: one Recruiting post (its second at 5:00), its Lab at 2:00 and its Factory by 3:00, a Buggy
+    // Medium, the Expedition: one Recruiting post (its second at 5:00), its Lab at 1:45 and its Factory by 3:00, a Buggy
     // beside each Sellsword, waited for (`Diff::mix_waits`), all game; its natural at its level's 7:00, not its style's
     // 5:30 (Boom): nine out with a Drone among them between 5:30 and 8:00, once worth what a look saw of the foe's army
     // by its margin and a third of what it holds (`Diff::look_first`, `foe_share`). (Until Dec 3 its natural at 5:30,
     // saved for with its factories stopped, its push out at 5:30 blind, worth 630 against the Kingdom's 675, its Factory
-    // buying Drones only: it won 1 of 22 against the Kingdom, the lab, 12 seeds.)
+    // buying Drones only: it won 1 of 22 against the Kingdom, the lab, 12 seeds. Its Lab at 2:00 until Dec 5: with the Lab
+    // and its Uplink slower to raise since, tech paying in time, its Factory stood at 5:30, not 4:50, and its first Buggy
+    // came after 6:00.)
     Opening {
         name: "Motor pool",
         hq: EXPEDITION,
@@ -169,7 +171,7 @@ pub static OPENINGS: &[Opening] = &[
         style: Style::Boom,
         tune: |d| Diff {
             air_at: 210.0,
-            tech_at: 120.0,
+            tech_at: 105.0,
             mix_over: &[(UnitKind::Scythe, 1, 0.0)],
             first: 330.0,
             first_by: 480.0,
@@ -354,9 +356,10 @@ pub static OPENINGS: &[Opening] = &[
             ..d
         },
     },
-    // Hard, the Kingdom: two Barracks training Archers, a Guard per six of them: fourteen out between 6:00 and 7:00; its
-    // line Archers all game, a Guard per three after its first wave, every wave of its rallying home when visibly
-    // outmatched.
+    // Hard, the Kingdom: two Barracks training Archers, a Guard per six of them, its Blacksmith from 4:00: fourteen out
+    // between 6:00 and 7:00; its line Archers all game, a Guard per three after its first wave, every wave of its rallying
+    // home when visibly outmatched. (Its Blacksmith at its level's 2:30 until Dec 5: at 210 gold since, tech paying in
+    // time, it came at 3:30 and its push left late, half its size, on 128.)
     Opening {
         name: "Archer company",
         hq: KINGDOM,
@@ -366,6 +369,7 @@ pub static OPENINGS: &[Opening] = &[
             rax: 2,
             line: Some(UnitKind::Lancer),
             mix_over: &[(UnitKind::Trooper, 6, 0.0)],
+            tech_at: 240.0,
             first: 360.0,
             first_by: 390.0,
             wave: 14,

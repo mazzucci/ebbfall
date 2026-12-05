@@ -587,7 +587,8 @@ fn a_beaten_attack_wave_falls_back() {
         .unwrap();
     c.hp = 1e9;
     c.maxhp = 1e9;
-    // Wait for the first wave to get well on its way.
+    // Wait for the first wave to get well on its way (up to 12:00: this seat's Castle watch may wait for its Ballista
+    // to its window's end at 10:00, as it does here since Dec 5, its Blacksmith and Workshop slower to raise).
     let (cx, cy) = core(&w, ENEMY);
     let home = ((cx as f64 + 2.0) * TILE, (cy as f64 + 2.0) * TILE);
     let away = |w: &World, id: Id| {
@@ -595,7 +596,7 @@ fn a_beaten_attack_wave_falls_back() {
             .is_some_and(|u| ((u.x - home.0).powi(2) + (u.y - home.1).powi(2)).sqrt() > 600.0)
     };
     let mut wave = Vec::new();
-    for _ in 0..30 * 600 {
+    for _ in 0..30 * 720 {
         w.step();
         wave = w.ai_wave().unwrap_or_default();
         if wave.len() >= 6 && wave.iter().all(|&id| away(&w, id)) {

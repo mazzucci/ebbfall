@@ -358,17 +358,19 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
                     // (its style over it: Easy's Boom a worker more and its first wave a minute later; Medium's and
                     // Hard's Pressure and Boom move their first wave and its size)
                     let d = w.tuning(s);
-                    // (Medium's Portal raises its Lab at 2:30, its motor pool its Lab and its Castle watch its
-                    // Blacksmith at 2:00, their openings', Dec 2)
+                    // (Medium's Portal raises its Lab at 2:30, its motor pool its Lab at 1:45 (2:00 until Dec 5) and its
+                    // Castle watch its Blacksmith at 2:00, their openings', Dec 2)
                     // (Hard's Expedition's: its Sellswords' Lab at 5:00, its motor pool's and its Portal's at 2:30; Hard's
-                    // Kingdom's Blacksmith at 2:30, its Castle watch's at 2:00 and its two Castles' at 4:00, step 3b)
+                    // Kingdom's Blacksmith at 2:30, its Castle watch's at 2:00 and its two Castles' at 4:00, step 3b; its
+                    // Archer company's at 4:00 since Dec 5)
                     let tech_at = match (level, w.ai_opening(s)) {
                         (2, Some("Four sellswords")) => 300.0,
                         (2, Some("Castle watch")) => 120.0,
-                        (2, Some("Cavalry and siege")) => 240.0,
+                        (2, Some("Cavalry and siege")) | (2, Some("Archer company")) => 240.0,
                         (2, Some(_)) => 150.0,
                         (_, Some("Portal")) => 150.0,
-                        (_, Some("Castle watch")) | (_, Some("Motor pool")) => 120.0,
+                        (_, Some("Castle watch")) => 120.0,
+                        (_, Some("Motor pool")) => 105.0,
                         _ => tech_at,
                     };
                     assert_eq!(

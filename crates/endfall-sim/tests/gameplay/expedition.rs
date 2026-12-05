@@ -451,7 +451,7 @@ fn one_portal_a_side_standing_or_going_up_and_it_takes_no_grid() {
     // Finished: still one only, still no grid.
     let bot = harvesters(&w, PLAYER)[0];
     w.start_build(bot, portal);
-    run(&mut w, 70);
+    run(&mut w, d.build as u32 + 10);
     assert!(w.bldg(portal).unwrap().done, "finished");
     assert_eq!(w.sup(PLAYER), grid, "none drawn while it stands");
     let (rx, ry) = spot(&w, BldgKind::Eclipse);

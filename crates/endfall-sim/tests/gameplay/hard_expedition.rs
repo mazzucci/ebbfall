@@ -158,15 +158,23 @@ fn the_hard_motor_pool_waits_for_its_buggy_when_its_drones_fall() {
             w.step();
             w.events.clear();
         }
-        // (its Drones fall to two, its bank to 70: a Drone's price, not a Buggy's)
-        let gone: Vec<Id> = w
+        // (its Drones fall to two, its bank to 70: a Drone's price, not a Buggy's; its Buggies fall too, so one is owed
+        // for each Sellsword: since Dec 5, its Lab cheaper, two or three stand by 5:45, and the last one owed came
+        // within these 15 s, a Drone after it)
+        let drones: Vec<Id> = w
             .units
             .iter()
             .filter(|u| u.team == ENEMY && u.kind == UnitKind::Shrike)
             .map(|u| u.id)
             .skip(2)
             .collect();
-        assert!(!gone.is_empty(), "seed {seed}: Drones by 5:45");
+        assert!(!drones.is_empty(), "seed {seed}: Drones by 5:45");
+        let gone: Vec<Id> = w
+            .units
+            .iter()
+            .filter(|u| u.team == ENEMY && (drones.contains(&u.id) || u.kind == UnitKind::Scythe))
+            .map(|u| u.id)
+            .collect();
         w.units.retain(|u| !gone.contains(&u.id));
         w.res[ENEMY as usize][0] = 70;
         let mut queued = Vec::new();

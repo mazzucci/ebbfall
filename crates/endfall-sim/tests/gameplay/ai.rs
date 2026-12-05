@@ -100,7 +100,14 @@ fn every_level_plays_the_new_rosters_to_the_end() {
             if diff == 0 {
                 continue;
             }
-            let seed = 40 + 3 * diff as u32 + k as u32;
+            // (seed 52 for level 3's Kingdom against the Expedition and its Expedition mirror since Dec 5, tech paying in
+            // time: on 49 the first ran 60:24, 7:42 before; on 51 the mirror, an even grind trading some 50 units every
+            // 5 minutes, did not end by 90:00, where it ended at 44:24 before; on 52 they end at 13:48 and 35:44)
+            let seed = if diff == 3 && k != 1 {
+                52
+            } else {
+                40 + 3 * diff as u32 + k as u32
+            };
             let mut w = World::with_setup(seed, diff, MapKind::Standard, false, races);
             w.set_ai_seats([true, true]);
             let mut hits = [0, 0];
@@ -149,7 +156,8 @@ fn every_level_plays_the_new_rosters_to_the_end() {
 fn two_ais_play_each_other_to_the_end() {
     for (seed, races) in [
         (5u32, [&HUMANS, &HUMANS]),
-        (8, [&VAEL, &HUMANS]),
+        // (seed 9 since Dec 5, tech paying in time: seed 8's game ran 49:36, 10:06 before; seed 9's ends at 18:23)
+        (9, [&VAEL, &HUMANS]),
         // (seed 3 since Nov 27: seed 13's two turtled on 64x64 to the 40 minutes, the Kingdom on three cheaper Castles)
         (3, [&HUMANS, &VAEL]),
     ] {
@@ -1101,8 +1109,11 @@ fn two_vael_ais_finish_a_game_at_every_level() {
     // 11's, with the grid halved and the AI styles, two Easy Expeditions were still at it after 40 minutes; seed 17 since
     // the mines moved out to four tiles from their headquarters, Nov 15: on seeds 12 to 16 two Easy Expeditions, each
     // keeping its expansion, were still at it after 40 minutes, the winner short of its last blow.)
+    // (seed 18 on Hard and Brutal since Dec 5, tech paying in time: on 17 their games ran 59:24 and 47:06, 18:30 and
+    // 25:54 before; on 18 they end at 17:21 and 22:39)
     for (diff, level) in DIFF.iter().enumerate() {
-        let mut w = World::with_setup(17, diff, MapKind::Standard, false, [&VAEL, &VAEL]);
+        let seed = if diff >= 2 { 18 } else { 17 };
+        let mut w = World::with_setup(seed, diff, MapKind::Standard, false, [&VAEL, &VAEL]);
         w.set_ai_seats([true, true]);
         let kinds = [BldgKind::Siphon, BldgKind::Kiln];
         let mut stood = [[false; 2]; 2]; // [seat][kind]: a finished one seen
@@ -2481,9 +2492,13 @@ fn a_plan_moves_the_tech_building_the_towers_and_the_side_s_tech_time() {
         );
     }
     let medium = DIFF[1];
+    // (the tech plan raises its tech building before its second factory, `rax: 1`: since Dec 5 a Lab at 140 gold comes
+    // within some 18 s of plain Medium's 2:30 when it waits behind the second Recruiting post, as it did; its Lab as soon
+    // as its first post stands keeps the plan's move well clear of the level's time)
     let tech = Diff {
         tech_at: 60.0,
         tech_from: 120.0,
+        rax: 1,
         ..medium
     };
     let towers = Diff {

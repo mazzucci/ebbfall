@@ -165,8 +165,8 @@ fn golden_hashes_pin_a_vael_game() {
 /// play.
 // Re-pinned Nov 29 on Dust Quarter alongside the Expedition player game; Dec 3 (5:00 only), the Expedition's first eight
 // minutes: Medium's motor pool from one Recruiting post, waiting for its Buggies, its natural at its level's time; Dec 5
-// (5:00 only), tech pays in time.
-const EXPECTED_VAEL_AI: [u32; 3] = [163323197, 3785121915, 2087862581];
+// (5:00 only), tech pays in time, and Medium's motor pool raising its Lab at 1:45, not 2:00, to keep its Factory's time.
+const EXPECTED_VAEL_AI: [u32; 3] = [163323197, 3785121915, 4291602629];
 
 #[test]
 fn golden_hashes_pin_a_vael_ai_against_the_human_ai() {
@@ -196,7 +196,7 @@ fn golden_hashes_pin_a_vael_ai_against_the_human_ai() {
 /// Re-pinned Nov 29 on Dust Quarter. With the tide enabled its seeded cycle and switches
 /// enter the hash even on dry terrain. Wet terrain behavior lives in the tide gameplay scenarios. (Dec 3, 5:00 only:
 /// the Expedition's first eight minutes, as `EXPECTED_VAEL_AI`; golden.js's `NATIVE_TIDE_HASHES` with it; Dec 5, 5:00
-/// only, tech pays in time.)
+/// only, tech pays in time, Medium's motor pool's Lab at 1:45.)
 #[test]
 fn golden_hashes_pin_the_tide_on_dust_quarter() {
     let mut w = World::with_setup(1291, 1, MapKind::Standard, false, [&VAEL, &HUMANS]);
@@ -209,7 +209,7 @@ fn golden_hashes_pin_the_tide_on_dust_quarter() {
         }
         w.state_hash()
     });
-    assert_eq!(got, [2585615260, 370617716, 3147170068]);
+    assert_eq!(got, [2585615260, 370617716, 476720188]);
 }
 
 /// What the state hash does not cover, pinned too: each seat's end-card stats (built, lost, killed, razed), what it
@@ -289,8 +289,9 @@ fn golden_results_pin_stats_and_victory() {
 /// vision and the AIs' play with allies. Its WASM copy is "teams-2v2-ai" in src/engine/golden.js.
 // (re-pinned Nov 18: no Archer slow, its reload 2.2 s, the Drone at 4, the Ballista 24/56 every 2.4 s, the Buggy
 // shoots flyers; Dec 3, play beside allies, ai/team.rs: the team's shared foe, its rendezvous and helping an ally; Dec 3
-// again, 5:00 only, the Expedition's first eight minutes, data/opening.rs; Dec 5, 5:00 only, tech pays in time)
-const EXPECTED_TEAMS_AI: [u32; 3] = [663005197, 304885632, 1700718422];
+// again, 5:00 only, the Expedition's first eight minutes, data/opening.rs; Dec 5, 5:00 only, tech pays in time and
+// Medium's motor pool's Lab at 1:45)
+const EXPECTED_TEAMS_AI: [u32; 3] = [663005197, 304885632, 3259493542];
 
 #[test]
 fn golden_hashes_pin_two_against_two_ais() {

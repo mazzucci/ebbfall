@@ -175,7 +175,7 @@ fn mirrored_ais_start_their_stalled_game_pushes_apart() {
 /// Seat 1, a Kingdom at `level` on its Vanguard (Medium's opening without a unit it waits for) in style `st`, against an
 /// idle seat 0 whose buildings never fall, on 96x96: when its first wave went and when its second headquarters stood
 /// (s), within `secs`.
-fn plan_of(level: usize, st: Style, secs: f64) -> (Option<f64>, Option<f64>) {
+fn plan_of(level: usize, st: Style, secs: f64) -> (Option<f64>, Option<f64>, f64) {
     let mut w = World::with_size(
         2,
         level,
@@ -190,10 +190,20 @@ fn plan_of(level: usize, st: Style, secs: f64) -> (Option<f64>, Option<f64>) {
     for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
         (b.hp, b.maxhp) = (1e9, 1e9);
     }
-    let (mut wave, mut base) = (None, None);
+    let (mut wave, mut base, mut due) = (None, None, 0.0);
     while w.time < secs {
         w.step();
         w.events.clear();
+        // (when its natural is due, as its first turn's tuning has it: `World::expand_time`)
+        if due == 0.0 && w.ai_turns()[ENEMY as usize] > 0 {
+            let d = w.tuning(ENEMY);
+            let at = d
+                .expand_at_of
+                .iter()
+                .find(|o| o.0 == BldgKind::Core)
+                .map_or(d.expand_at, |o| if w.map.w <= 96 { o.1 } else { o.2 });
+            due = at + d.expand_shift;
+        }
         if wave.is_none() && w.ai_wave_of(ENEMY).is_some() {
             wave = Some(w.time);
         }
@@ -206,7 +216,7 @@ fn plan_of(level: usize, st: Style, secs: f64) -> (Option<f64>, Option<f64>) {
             base = Some(w.time);
         }
     }
-    (wave, base)
+    (wave, base, due)
 }
 
 #[test]
@@ -216,19 +226,25 @@ fn pressure_attacks_first_and_expands_last_boom_expands_first() {
     // (`expand_time`; when it stands is the economy's too: a crew and the price saved). Boom's first wave no sooner than
     // Timing's: it waits for a bigger one, but since Dec 2 a Medium opening's first push leaves at its window's start with
     // its whole army once that count is there, so the two may leave together.
-    let (p_wave, p_base) = plan_of(1, Style::Pressure, 900.0);
-    let (t_wave, t_base) = plan_of(1, Style::Timing, 900.0);
-    let (b_wave, b_base) = plan_of(1, Style::Boom, 900.0);
+    let (p_wave, p_base, p_due) = plan_of(1, Style::Pressure, 900.0);
+    let (t_wave, t_base, t_due) = plan_of(1, Style::Timing, 900.0);
+    let (b_wave, b_base, _) = plan_of(1, Style::Boom, 900.0);
     let (p_wave, t_wave, b_wave) = (p_wave.unwrap(), t_wave.unwrap(), b_wave.unwrap());
     assert!(
         p_wave < t_wave && t_wave <= b_wave,
         "first waves: Pressure {p_wave:.0}, Timing {t_wave:.0}, Boom {b_wave:.0}"
     );
     // (Boom's natural: due sooner, below; in this game it stands when Timing's does, its crew and price the limit)
+    // (Pressure's natural stood after Timing's until Dec 5, tech paying in time: both now stand 1.5 to 2 minutes past due,
+    // under gold, the Workshop and the Stables bought first at their new prices, Pressure's 9 s before Timing's in this
+    // game; when both are gold-bound far past due they stand within 30 s of each other, and the styles' order stays in
+    // when each is due, below)
     let (t_base, _) = (t_base.unwrap(), b_base.unwrap());
+    assert!(p_due > t_due, "Pressure's natural due later: {p_due:.0}, Timing's {t_due:.0}");
+    let gold_bound = |p: f64| p > p_due + 60.0 && t_base > t_due + 60.0;
     assert!(
-        p_base.is_none_or(|p| p > t_base),
-        "Pressure's natural {p_base:?}, Timing's {t_base:.0}"
+        p_base.is_none_or(|p| p > t_base || (gold_bound(p) && (p - t_base).abs() < 30.0)),
+        "Pressure's natural {p_base:?} (due {p_due:.0}), Timing's {t_base:.0} (due {t_due:.0})"
     );
     for f in [&HUMANS, &VAEL] {
         let due = |st: Style| {

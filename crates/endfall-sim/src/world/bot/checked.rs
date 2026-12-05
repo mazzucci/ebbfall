@@ -59,6 +59,14 @@ impl View {
             if units.is_empty() {
                 return Err("Empty selection");
             }
+            // (a member that died since the bot's observation is dropped, not the whole order: a group order is checked
+            // when its delay is up, and in a fight some of its units fall meanwhile; a handle never seen, or a unit not
+            // the seat's, is still refused)
+            let dead = |h: Id| id(h).is_some_and(|i| w.unit(i).is_none());
+            units.retain(|&h| !dead(h));
+            if units.is_empty() {
+                return Err("Unknown own entity");
+            }
             let mut seen = BTreeSet::new();
             for u in units {
                 own(u, false)?;

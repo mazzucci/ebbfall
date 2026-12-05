@@ -11,5 +11,7 @@ export const limits = {
   fileDescriptors: 64,
   nodeOldSpaceMiB: 64,
   stderrLines: 50,
-  stderrLineChars: 500
+  stderrLineChars: 500,
+  // a process's init and its first turn after: at least this long (ms), whatever the match's deadline
+  firstDeadlineMs: 2000
 };

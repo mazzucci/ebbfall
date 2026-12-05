@@ -208,3 +208,44 @@ fn two_local_views_resolve_the_same_handle_for_their_own_seats() {
     replay.advance_bot(48);
     assert_eq!(live.state_hash(), replay.state_hash());
 }
+
+#[test]
+fn a_group_order_keeps_its_living_members_when_some_died_before_its_check() {
+    let mut w = rich(17);
+    let view = View::new(&w, PLAYER);
+    let base = w.map.nodes.len() as Id;
+    // (three of its own units: the handle and the id each resolves to)
+    let own: Vec<(Id, Id)> = (base + 1..base + 80)
+        .filter_map(|h| match view.checked(&w, Command::Stop { unit: h }) {
+            Ok(Command::Stop { unit }) => Some((h, unit)),
+            _ => None,
+        })
+        .take(3)
+        .collect();
+    assert_eq!(own.len(), 3);
+    let group = |hs: Vec<Id>| Command::GroupAttackMove {
+        units: hs,
+        x: 320.0,
+        y: 320.0,
+    };
+    w.damage(own[1].1, 1e9, None);
+    w.step();
+    assert!(w.unit(own[1].1).is_none(), "the middle one fell");
+    match view.checked(&w, group(own.iter().map(|o| o.0).collect())) {
+        Ok(Command::GroupAttackMove { units, .. }) => assert_eq!(units, vec![own[0].1, own[2].1]),
+        other => panic!("the living members carry on: {other:?}"),
+    }
+    // A handle never seen still refuses the whole order.
+    assert_eq!(
+        view.checked(&w, group(vec![own[0].0, base + 5000])),
+        Err("Unknown own entity")
+    );
+    // None left: refused.
+    w.damage(own[0].1, 1e9, None);
+    w.damage(own[2].1, 1e9, None);
+    w.step();
+    assert_eq!(
+        view.checked(&w, group(vec![own[0].0, own[1].0, own[2].0])),
+        Err("Unknown own entity")
+    );
+}

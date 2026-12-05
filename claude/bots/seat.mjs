@@ -3,6 +3,7 @@ import { botSeed } from './game.mjs';
 import { encode, opName, rallyUnchanged } from './orders.mjs';
 import { attentionMap, Budget, effectiveApm } from './profile.mjs';
 import { now } from './trace.mjs';
+import { limits } from './limits.mjs';
 
 export class BotSeat {
   constructor(game, seat, source, profile, trace, schema) {
@@ -81,7 +82,11 @@ export class BotSeat {
         this.receipts.sort((a,b) => a.round-b.round || a.index-b.index);
         message = {type,tick,obs,state:this.state,receipts:this.receipts};
       }
-      const reply = await this.pipe.request(message,deadline);
+      // (a process just started, and its first turn after, get at least `limits.firstDeadlineMs`: a JIT-less runtime under a
+      // shared machine's load can take longer than a turn's deadline to load and answer the first time)
+      const first = type === 'init' || this.turnsSinceInit === 0;
+      this.turnsSinceInit = type === 'init' ? 0 : (this.turnsSinceInit ?? 0) + 1;
+      const reply = await this.pipe.request(message,first ? Math.max(deadline,limits.firstDeadlineMs) : deadline);
       if (!reply) {
         this.missed++;
         decision.status = 'missed';

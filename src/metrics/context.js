@@ -18,13 +18,16 @@ function itchParent(value) {
   } catch { return false; }
 }
 
+export function deviceContext(w) {
+  const short = Math.min(w.screen.width, w.screen.height);
+  const long = Math.max(w.screen.width, w.screen.height);
+  return { input: w.matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse',
+    device: short < 600 ? 'phone' : short / long >= 0.64 && long <= 1366 ? 'tablet' : 'desktop' };
+}
+
 export function context(w) {
   const q = new URLSearchParams(w.location.search);
   const framed = w.top !== w && [w.document.referrer, ...Array.from(w.location.ancestorOrigins || [])].some(itchParent);
-  const short = Math.min(w.screen.width, w.screen.height);
-  const long = Math.max(w.screen.width, w.screen.height);
-  return { build: typeof __COMMIT__ === 'string' ? __COMMIT__.slice(0, 7) : 'dev',
-    input: w.matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse',
-    device: short < 600 ? 'phone' : short / long >= 0.64 && long <= 1366 ? 'tablet' : 'desktop',
+  return { build: typeof __COMMIT__ === 'string' ? __COMMIT__.slice(0, 7) : 'dev', ...deviceContext(w),
     source: framed ? 'itch' : [q.get('utm_source'), q.get('from')].find(validSource) || 'direct' };
 }

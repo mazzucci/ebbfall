@@ -12,6 +12,7 @@ pub mod jsmath;
 mod lockstep;
 pub mod map;
 pub mod path;
+mod replay_inputs;
 mod rng;
 pub mod snapshot;
 pub mod summary;

@@ -696,3 +696,6 @@ dialog.trailer .note{margin:6px 0 0;font:12px var(--mono);color:var(--fg);text-a
   :is(#start,#online,#options) .row>.ib:not(.big),#menuLinks{font-size:var(--t-menu-s)}
   #menuHome .rec,.tok .lw,.tok .stag:not(:empty),.tok .act,.sheet .hd .sub,.sheet .opt .lbl,.setting .line,.pausegrid small,dialog.trailer .credit,dialog.trailer .x{font-size:var(--t-menu-min)}
 }
+
+dialog.training-setup{color:var(--fg);max-width:min(380px,calc(100vw - 24px));margin:auto}
+dialog.training-setup button+button{margin-left:8px}

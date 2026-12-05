@@ -1649,7 +1649,7 @@ test('phone: a long-press on a command button shows what it is and costs, withou
     const info = d.page.locator('#cmdInfo');
     assert.ok(await info.isVisible(), 'details show while held');
     const text = await info.textContent();
-    assert.match(text, /Blacksmith/); assert.match(text, /300/); assert.match(text, /Needs a Barracks/);
+    assert.match(text, /Blacksmith/); assert.match(text, /210/); assert.match(text, /Needs a Barracks/); // (its price: 300 until Dec 5, tech paying in time)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await d.page.waitForTimeout(150);
     assert.equal(await d.eval(() => endfall.ui.place), null, 'the long-press did not start placing a Blacksmith');

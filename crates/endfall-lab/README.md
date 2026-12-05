@@ -48,8 +48,22 @@ For example, this sheet combines three changes (the first screen below tests the
 | `time_x` | Multiply the original duration by this positive finite factor. | One multiplier per active level. |
 
 Choose either `time` or `time_x` per kind. Resolved seconds must also be positive and finite.
-The checked-in sheets in `prices/` are `current.json` ({}), `android-450.json` (525 → 450 base gold)
-and `portal-250.json` (350 → 250 gold, 60 → 78 seconds).
+The optional top-level `caps` object accepts `pop_max` for the Kingdom (default 120) and `grid_max`
+for the Expedition (default 150). Each takes an integer from 40 through 400. Omit either key to keep its
+value from the pinned sim. These limits apply to supply from all buildings and to the AI's full-supply rules.
+
+In `prices/`, `current.json` is the empty control, `android-450.json` lowers the Android's base price to 450,
+and `portal-250.json` sets the Portal to 250 gold and 78 seconds. A dash in the table means the sheet uses
+the pinned sim value.
+
+| Sheet | Kingdom cap | Expedition cap | Supply per Cottage / Castle / Substation / Data center |
+| --- | ---: | ---: | --- |
+| `cap-k150.json` | 150 | — | — |
+| `cap-k180.json` | 180 | — | — |
+| `cap-k200.json` | 200 | — | — |
+| `cap-k200-e130.json` | 200 | 130 | — |
+| `supply-houses.json` | — | — | 12 / 12 / 15 / 12 |
+| `cap-k200-houses.json` | 200 | — | 16 / 12 / 15 / 12 |
 
 Run the first paired screen from the workspace root.
 
@@ -64,12 +78,12 @@ including Hard vs Medium on 96). It writes three reports in `target/lab/price-sc
 With `--prices`, `experiment.mjs` pins HEAD and extracts the locked Rust workspace into a temporary directory under
 `target/lab/builds/`. Uncommitted gameplay or batch changes are outside that revision. A native control build
 supplies the original tables. `price-sheet.mjs` validates the manifest and generates typed replacements at
-the unit, building and upgrade definition lookups in that copy. The runner checks the entire compiled data export
+the unit, building and upgrade definition lookups and the two cap constants in that copy. The runner checks the entire compiled data export
 against the expected changes before caching the binary by revision, generator and canonical manifest. A source
 patch mismatch stops the build. The native experiment leaves the shipped game and its WASM build inputs untouched.
 
 Each treated batch JSON has a `prices` object with the full revision, manifest and resolved old/new values
-(`time` in seconds). Default treatment outputs go to `target/lab/prices/<manifest-hash>/`. Use `--out` to choose another
+(`time` in seconds, cap overrides under `prices.resolved.caps`). Default treatment outputs go to `target/lab/prices/<manifest-hash>/`. Use `--out` to choose another
 path. The empty sheet preserves the ordinary report layout and default output path.
 
 ```sh

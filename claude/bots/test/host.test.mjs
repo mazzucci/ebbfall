@@ -390,21 +390,26 @@ test('an empty price sheet reproduces the ordinary fixture duel', t => {
 
 test('a priced league records the sheet and both fixture seats see the compiled prices', t => {
   const out = temp(t), bot = 'node '+path('fixture/bot.cjs')+' prices';
+  const sheet = join(temp(t),'portal-caps.json');
+  const manifest = {caps:{pop_max:200,grid_max:130},bldgs:{eclipse:{cost:250,time_x:1.3}}};
+  writeFileSync(sheet,JSON.stringify(manifest));
   const run = cli(t,'../league.mjs',['--kingdom',bot,'--expedition',bot,'--games','2','--parallel','2',
-    '--prices',priceSheet('portal-250'),'--ticks','32','--deadline','2000','--out',out]);
+    '--prices',sheet,'--ticks','32','--deadline','2000','--out',out]);
   assert.equal(run.status,0,run.stderr+run.stdout);
   const report = JSON.parse(readFileSync(join(out,'league.json')));
-  assert.equal(report.prices.name,'portal-250.json');
-  assert.deepEqual(report.prices.manifest,{bldgs:{eclipse:{cost:250,time_x:1.3}}});
-  assert.deepEqual(report.prices.resolved,{bldgs:{eclipse:{cost:{old:350,new:250},time:{old:60,new:78}}}});
+  assert.equal(report.prices.name,'portal-caps.json');
+  assert.deepEqual(report.prices.manifest,manifest);
+  assert.deepEqual(report.prices.resolved,{caps:{pop_max:{old:120,new:200},grid_max:{old:150,new:130}},
+    bldgs:{eclipse:{cost:{old:350,new:250},time:{old:60,new:78}}}});
   assert.match(report.prices.revision,/^[a-f0-9]{40}$/);
-  assert.match(readFileSync(join(out,'league.md'),'utf8'),/^# Ebbfall bot league\s+Price sheet: portal-250\.json/);
+  assert.match(readFileSync(join(out,'league.md'),'utf8'),/^# Ebbfall bot league\s+Price sheet: portal-caps\.json/);
   assert.equal(report.matches.length,2);
   for (const m of report.matches) {
     const file = join(out,m.path);
     const [header,...turns] = readFileSync(file,'utf8').trimEnd().split('\n').map(JSON.parse);
     assert.deepEqual(header.prices,report.prices);
-    assert.deepEqual(turns.filter(d => d.type === 'init').map(d => JSON.parse(d.notes)),[[250,78],[250,78]]);
+    const values = {cost:250,build:78,pop_max:200,grid_max:130};
+    assert.deepEqual(turns.filter(d => d.type === 'init').map(d => JSON.parse(d.notes)),[values,values]);
     checkReplay(t,file,header.state_hash);
   }
 });

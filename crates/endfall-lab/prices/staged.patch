@@ -7,6 +7,17 @@
 +include!("lab_prices.rs");
 
  mod diff;
+@@ -40,8 +42,8 @@
+ /// together with the grid's). 100, 120 and 140 by the map's width before.
+-pub const POP_MAX: i32 = 120;
++pub const POP_MAX: i32 = lab_cap!(pop_max, 120);
+ /// The Expedition's most grid, the same on every map: what its machines, its mercenaries and its buildings draw while
+ /// they exist (PRD: the Expedition runs on energy, Nov 14: "Energy builds things; the grid keeps them running"). Halved
+ /// on Nov 14 with every grid number (300, the Data center 55, a Substation 20, a machine two a place), so the grid reads
+ /// as the Kingdom's population does: the Data center gives 22 and a Substation 10, so thirteen Substations fill it.
+-pub const GRID_MAX: i32 = 150;
++pub const GRID_MAX: i32 = lab_cap!(grid_max, 150);
+ /// The least distance, in tiles center to center, between two headquarters of one seat (Stelian, Nov 14: a Castle or a
 @@ -100,4 +102,7 @@
          impl $Kind {
              pub fn def(self) -> &'static $Def {

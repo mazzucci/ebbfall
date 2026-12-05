@@ -35,10 +35,10 @@ test('a local sparring log plays to its recorded result at 8×', { timeout: 3000
     await page.waitForTimeout(250);
     assert.equal(await page.locator('#clock').textContent(), paused);
     await page.getByRole('button', { name: 'Play', exact: true }).click();
-    // (the fixture's game runs to 8:32 since Dec 2, the honest income bonus (18:32 from step 3b): about 65 s at 8× on a
-    // headless desktop)
+    // (the fixture's game runs to 8:43 since Dec 5, Hard's Vanguard and Archer company taking their natural at 9:00 on 96
+    // (8:32 from Dec 2, the honest income bonus; 18:32 from step 3b): about 65 s at 8× on a headless desktop)
     await page.getByText('Recorded result', { exact: false }).waitFor({ timeout: 220000 });
-    assert.match(await page.locator('#result').textContent(), /Defeat at 08:32\. Final state hash matches/);
+    assert.match(await page.locator('#result').textContent(), /Defeat at 08:43\. Final state hash matches/);
     assert.equal(await rows.last().getAttribute('aria-current'), 'step');
     await rows.nth(1).click();
     await page.waitForFunction(() => document.querySelector('#clock').textContent.startsWith('00:30'));
@@ -69,8 +69,8 @@ test('a dropped version-mismatched trace can seek and finish with a hash warning
     await page.waitForFunction(() => document.querySelector('#clock').textContent.startsWith('08:30'), null, { timeout: 90000 });
     await page.getByLabel('Speed').selectOption('8');
     await page.getByRole('button', { name: 'Play', exact: true }).click();
-    // (from 8:30 to the game's end at 8:32, since Dec 2)
+    // (from 8:30 to the game's end at 8:43, since Dec 5)
     await page.getByText(/Final state hash differs/).waitFor({ timeout: 180000 });
-    assert.match(await page.locator('#result').textContent(), /Defeat at 08:32/);
+    assert.match(await page.locator('#result').textContent(), /Defeat at 08:43/);
   } finally { await ctx.close(); }
 });

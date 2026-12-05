@@ -146,7 +146,7 @@ async function sameWorld(a, b, n, what) {
 
 test('two players: open a room, join by its link, ready, play in lockstep, and leaving concedes', { engines: true }, async () => {
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
-  const a = await page(DESKTOP, relayQ);
+  const a = await page({ ...DESKTOP, serviceWorkers: 'block' }, relayQ);
   try {
     assert.ok(await a.p.locator('#btnOnline').isVisible(), 'MULTIPLAYER on the menu when a relay is known');
     await a.tap('#btnOnline');
@@ -165,7 +165,15 @@ test('two players: open a room, join by its link, ready, play in lockstep, and l
     assert.match(relay.rooms.get(code).seats[0].build, /^[0-9a-f]{12}$/, "the opener's seat holds its sim build (a friend's must match)");
     // The friend opens the shared link on a phone: the join form, the code filled in, the invitation said; a name,
     // then JOIN.
-    const b = await page(PHONE, `${relayQ}&room=${code}`);
+    const b = await page({ ...PHONE, serviceWorkers: 'block' }, `${relayQ}&room=${code}`);
+    let uploads = 0;
+    for (const x of [a, b]) {
+      await x.p.route('**/api/training/games', route => { uploads++; return route.fulfill({ status: 204 }); });
+      await x.p.evaluate(() => {
+        window.__ebbfallTestTraining = true;
+        localStorage.setItem('endfall.training.key', 'ac'.repeat(32));
+      });
+    }
     assert.equal(await b.p.locator('#roomCode').inputValue(), shown(code));
     assert.equal(await b.p.locator('#onlineStatus').textContent(), `You're invited to room ${shown(code)}: type your name, then JOIN`);
     assert.equal(await b.p.locator('#onlineName').getAttribute('placeholder'), 'Your name');
@@ -226,6 +234,7 @@ test('two players: open a room, join by its link, ready, play in lockstep, and l
       assert.ok(await a.p.locator('#start').isVisible(), 'Ann is back on the menu');
       await eventually(() => new URL(a.p.url()).searchParams.get('room'), null, 'leaving the game takes the room\'s code off the address bar');
       await eventually(() => new URL(b.p.url()).searchParams.get('room'), code2, 'the new room\'s code in the friend\'s');
+      assert.equal(uploads, 0, 'neither leaving nor winning online uploads an enrolled device’s game');
       assert.deepEqual([...toasts].filter(t => /left/.test(t)), [], 'no news of her own leaving');
       assert.deepEqual(a.errors, []); assert.deepEqual(b.errors, []);
     } finally { await b.ctx.close(); }

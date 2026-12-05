@@ -50,6 +50,7 @@ npm run test:e2e   # end-to-end gameplay through the real UI in headless Chromiu
                    # Chromium over ten jobs); `d.skipUntil` fast-forwards
                    # in the page until a condition holds (prefer it to `until` for a plain wait)
 node tools/stats.mjs [--help] # last seven days of anonymous game counters; CF_ACCOUNT_ID and CF_API_TOKEN (Account Analytics Read)
+node tools/training-games.mjs --help # manage device approvals and read private owner recordings
 node tools/e2e-times.mjs <run id>... # refresh test/e2e/times.json from green ci.yml runs' e2e logs (each test's median); plan [n]: the shards
 node tools/devices/smoke.mjs # the device smoke (tools/devices/README.md): local Playwright, the iOS Simulator, an
                              # Android emulator or BrowserStack's real devices
@@ -89,6 +90,50 @@ A device's second start is countable once. The report shows how many second star
 starts. The buckets cannot distinguish repeated starts on a returning device for a unique count of all returning devices.
 test/metrics.test.js covers the client, test/site-metrics.test.js the worker, test/game-stats.test.js the report, and
 test/e2e/metrics.e2e.mjs exercises the OPTIONS switch and real beacons under Playwright.
+
+### Private training recordings
+
+Open `https://ebbfall.com/?training=setup` on the owner's phone. src/training/setup.js and key.js generate 32 random
+bytes locally and keep their hex encoding in `endfall.training.key`. Enrollment sends the SHA-256 of the bytes.
+The PM runs `pending` and compares the card's fingerprint with the first 16 hex characters after `pending:`.
+Pass the matching **full 64-character hash** to `approve`. The CLI writes `allow:<hash>` in TRAINING through the
+Cloudflare API. The Worker allows uploads whenever that key exists, including when its value is empty. Use `revoke`
+to delete the key. Both changes take effect as KV propagates. Choosing Turn off on the phone removes the bearer and
+retry queue from that browser.
+
+At a solo end card or a concession on leaving or restarting, main.js calls src/training/recorder.js. record.js takes
+the replay inputs directly from the live WASM Game (crates/endfall-sim/src/replay_inputs.rs and bot_game.rs).
+`setup` holds the menu map ID, kind, size, side, map seed, optional game seed, global difficulty, computer-seat flags, peoples,
+team numbers, per-seat levels and starting plans. `commands` contains the sim's ordered tick, issuing seat and numeric
+wire command. Apply commands with `replayBotCommand` and plan deltas with `planDelta` before stepping their tick,
+including any orders on the terminal tick. Length is in ticks at 30 Hz. The record adds the result, shipped commit,
+touch or mouse and device class. The tutorial, online games, watched games, benchmarks and WebDriver are excluded.
+Only WebDriver on loopback honors the injected boolean `window.__ebbfallTestTraining`.
+
+queue.js journals up to five gzipped games in localStorage and retries on the next load. A large retry uses an ordinary
+foreground fetch above the browser's 64 KiB keepalive limit. site/training.js handles the two POST endpoints.
+Enrollment is limited to four requests per address per minute. The TrainingBudget Durable Object in training-budget.js
+reserves up to 20 pending slots globally and 60 uploads per approved device per UTC day across Worker locations.
+Pending KV keys expire in seven days. Games arrive as gzip (2 MiB compressed limit, 25 MiB expanded for KV), pass
+the field allowlists in training-schema.js and are stored as JSON in TRAINING under `game:<ISO time>:<six hex>` for 90 days. Metadata contains
+the eight-character device hash prefix, build, result and rounded minutes.
+
+Set `CF_ACCOUNT_ID` and `CF_API_TOKEN` in the CLI environment. Workers KV Storage Read permits listing and
+downloading. Approving and revoking devices require Workers KV Storage Write on the same token.
+
+```sh
+node tools/training-games.mjs pending
+node tools/training-games.mjs approve "$hash"
+node tools/training-games.mjs list
+node tools/training-games.mjs get "$game_key" > game.json
+node tools/training-games.mjs revoke "$hash"
+```
+
+list follows KV cursors and prints one key with metadata per line. Set `game_key` to the complete key from a list row.
+test/training.test.js checks replay state hashes, gzip and retries. test/site-training.test.js covers worker storage,
+limits and privacy. test/training-games.test.js exercises the CLI against a fake API. test/e2e/training.e2e.mjs
+covers setup, a solo victory and Turn off. The two-player scenario in test/e2e/online.e2e.mjs checks both devices
+after one leaves and the other wins.
 
 ## Rules in detail
 

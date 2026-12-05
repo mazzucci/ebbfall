@@ -313,8 +313,8 @@ test('security headers: nosniff, the referrer policy, the device powers and the 
   assert.ok(!/X-Frame-Options/.test(text), "framing: the CSP's frame-ancestors only");
 });
 
-test("the Worker's module exports its handler and its Durable Object's class only (the Workers runtime refuses anything else)", async () => {
-  assert.deepEqual(Object.keys(await import('../site/worker.js')).sort(), ['FeedbackBudget', 'default'], 'and the Durable Object class its binding names (wrangler.toml)');
+test("the Worker's module exports its handler and its Durable Object classes only (the Workers runtime refuses anything else)", async () => {
+  assert.deepEqual(Object.keys(await import('../site/worker.js')).sort(), ['FeedbackBudget', 'TrainingBudget', 'default'], 'the Durable Object classes named in wrangler.toml');
 });
 
 test('the _headers file: the cache table at the addresses the pages are served at', () => {
@@ -348,6 +348,9 @@ test('wrangler.toml: dist/ as the assets, the pages at their canonical addresses
   // the relay's; the budget object, its class exported by worker.js.
   assert.match(toml, /\[\[send_email\]\]\nname = "FEEDBACK_EMAIL"\ndestination_address = "contact@ebbfall\.com"\n/);
   assert.match(toml, /\[\[ratelimits\]\]\nname = "FEEDBACK_LIMIT"\nnamespace_id = "1101"\nsimple = \{ limit = 2, period = 60 \}/);
+  assert.match(toml, /\[\[kv_namespaces\]\]\nbinding = "TRAINING"\nid = "573d669bff1544758636d895ec01cacc"/);
+  assert.match(toml, /name = "TRAINING_BUDGET"\nclass_name = "TrainingBudget"/);
+  assert.match(toml, /new_sqlite_classes = \["TrainingBudget"\]/);
   const relay = readFileSync(new URL('../relay/wrangler.toml', import.meta.url), 'utf8');
   const ids = (t) => [...t.matchAll(/^namespace_id = "(\d+)"$/gm)].map(m => m[1]);
   assert.ok(ids(toml).length && ids(toml).every(id => !ids(relay).includes(id)), 'namespace ids are the account\'s: none the relay\'s');
@@ -399,7 +402,7 @@ test("with dist/ built: the deploy's build step writes the beacon into every pag
   const copy = mkdtempSync(join(tmpdir(), 'endfall-site-'));
   try {
     cpSync(fileURLToPath(dist), copy, { recursive: true, filter: (src) => !/\.(png|webp|wasm|mp4|webm|woff2|js|map|css|json)$/.test(src) });
-    const run = (token) => execFileSync(process.execPath, [fileURLToPath(new URL('../site/build.mjs', import.meta.url)), copy], { env: { ...process.env, CF_ANALYTICS_TOKEN: token ?? '' }, encoding: 'utf8' });
+    const run = (token) => execFileSync(process.execPath, [fileURLToPath(new URL('../site/build.mjs', import.meta.url)), copy], { env: { ...process.env, CF_ANALYTICS_TOKEN: token ?? '' }, stdio: ['ignore', 'ignore', 'inherit'] });
     const all = pages(copy);
     assert.ok(all.length >= 8 && all.some(p => p.includes(join('docs', 'kingdom'))), `${all.length} pages`);
     run('tok3n_A-1');

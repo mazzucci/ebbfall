@@ -86,3 +86,20 @@ dataset = "ebbfall_games"
 name = "METRICS_LIMIT"
 namespace_id = "1103"
 simple = { limit = 60, period = 60 }
+
+[[kv_namespaces]]
+binding = "TRAINING"
+id = "573d669bff1544758636d895ec01cacc"
+
+[[ratelimits]]
+name = "TRAINING_ENROLL_LIMIT"
+namespace_id = "1104"
+simple = { limit = 4, period = 60 }
+
+[[durable_objects.bindings]]
+name = "TRAINING_BUDGET"
+class_name = "TrainingBudget"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["TrainingBudget"]

@@ -16,6 +16,7 @@ import { resetMemory } from './client/memory.js';
 import { initPause, paused, closePause, roomPaused, roomResumed } from './client/pause.js';
 import { updateClock } from './client/clock.js';
 import { launchPage, showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
+import { initLieutenant, resetLieutenant, updateLieutenant } from './client/lieutenant.js';
 import { initHelp, closeHelp } from './client/help.js';
 import { initShare, showShare } from './client/share.js';
 import { MAP_KINDS, onlineMap } from './client/maps.js';
@@ -81,6 +82,7 @@ function newOnlineGame(setup, seat, races) {
 function begin(reset) {
   closeHelp(); $('options').hidden = true; ended = false; outSaid = false;
   reset();
+  resetLieutenant(!online.playing && !watching());
   audio.voice = G.factions[G.me]; // (the announcer speaks in this side's race's voice)
   setSelection([]); ui.groups = {}; fx.list = []; invalidateCard(); resetTools(); resetMemory(); stopGlide();
   renderTerrain();
@@ -118,6 +120,7 @@ function giveUp() {
 function quitToTitle() {
   const solo = !online.playing && !menu.tutorial;
   giveUp(); stopOnline(); // (a leaving Net closes itself once its leave is out)
+  resetLieutenant(false);
   started = false; closePause(); $('end').hidden = true; closeHelp(); $('options').hidden = true; showMenu(solo ? launchPage : 'menuHome');
 }
 
@@ -216,6 +219,7 @@ function endLine(win) {
 }
 
 function endGame() {
+  resetLieutenant(false);
   const watched = watching(); endClaude(); // (a planned game's summary to the page)
   closePause(); setSelection([]); updateHud(); // (a console frozen mid-"Training" would sit under the result)
   const win = G.over && G.winner === G.teams[G.me]; // (the winner is a team; out of a game that goes on: lost)
@@ -251,7 +255,7 @@ function rematchButton(theyWant, iWant) {
 // ---- screens ----
 $('btnAgain').addEventListener('click', () => { const solo = !online.playing && !menu.tutorial; $('end').hidden = true; started = false; if (online.playing) online.net?.leave(); stopOnline(); showMenu(solo ? launchPage : 'menuHome'); }); // back to the menu: a new map, or the same opponent again (online: the room is left, and the friend told)
 $('btnRematch').addEventListener('click', () => { sfx('select'); if (online.playing) rematchButton(theyWantRematch, wantRematch()); else { enterFullscreen(); newGame(); } }); // (alone: full screen again on a touch screen, as START; online, READY does) the same map, seed, races and difficulty; online, another game in the room
-initLeaveDialog(); initTools(); initShare();
+initLeaveDialog(); initTools(); initShare(); initLieutenant();
 initPause({ onRestart: () => { giveUp(); newGame(); }, onQuit: () => { disarmLeaveGuard(); quitToTitle(); } });
 /** What the menu (menu.js) and the lobby (online.js) call, through src/boot.js, once this module has loaded. */
 export const game = {
@@ -319,7 +323,7 @@ function loop(now) {
   const draw = started && now - drawn >= (running() ? 12 : 50);
   if (draw) { drawn = now; render(ui.sel, ui.place, drag); }
   if (probe.on) probe.lap('render', draw);
-  hudTimer += el; if (hudTimer > 0.12) { hudTimer = 0; if (started) { updateHud(); updateClock(); updateTools(); updateTutorial(); } }
+  hudTimer += el; if (hudTimer > 0.12) { hudTimer = 0; if (started) { updateHud(); updateClock(); updateTools(); updateLieutenant(); updateTutorial(); } }
   if (probe.on) probe.lap('end');
   requestAnimationFrame(loop);
 }

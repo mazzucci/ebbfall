@@ -113,6 +113,12 @@ jobs:
           npm run test:e2e
         env:
           ENDFALL_SHARD: ${{ matrix.shard }}/10
+      - name: Save Lieutenant screenshots
+        if: ${{ !cancelled() && hashFiles('target/codex/shots/*.png') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lieutenant-shots-${{ matrix.shard }}
+          path: target/codex/shots/*.png
 
   # One check for every e2e shard, the one the ruleset requires (with build and rust), so the shards' count can change
   # without touching the ruleset. It always runs and is green only when the build and every shard passed: a required

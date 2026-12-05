@@ -52,7 +52,7 @@ const controls = () => JSON.parse(readFileSync(CONTROLS, 'utf8'));
 const opts = (rest) => Object.fromEntries(rest.map(p => { const i = p.indexOf('='); return [p.slice(0, i).trim(), p.slice(i + 1).trim()]; }));
 
 /** The pages, in the sitemap's order: [copy file, path]. The Expedition before the Kingdom: single player starts as it. */
-export const PAGES = [['home', '/docs/'], ['how-to-play', '/docs/how-to-play/'], ['expedition', '/docs/expedition/'], ['kingdom', '/docs/kingdom/'], ['about', '/docs/about/'], ['feedback', '/docs/feedback/']];
+export const PAGES = [['home', '/docs/'], ['how-to-play', '/docs/how-to-play/'], ['expedition', '/docs/expedition/'], ['kingdom', '/docs/kingdom/'], ['lieutenant', '/docs/lieutenant/'], ['about', '/docs/about/'], ['feedback', '/docs/feedback/']];
 
 /** A copy file: its head comment's fields (title, description, crumb, people) and the body after it. */
 export function readCopy(name) {

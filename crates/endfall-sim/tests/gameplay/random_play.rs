@@ -116,6 +116,15 @@ fn a_recorded_game_replays_to_the_same_state() {
         for (_, _, c) in &log {
             seen[c.code() as usize] = true;
         }
+        let mut duty_game = Game::new(seed, 1);
+        let mut duty_rng = Mulberry32::new(seed ^ 0xd071);
+        for _ in 0..120 {
+            random_duty(&mut duty_game, &mut duty_rng);
+            duty_game.step();
+        }
+        for (_, _, c) in duty_game.world().log.iter().flatten() {
+            seen[c.code() as usize] = true;
+        }
         let missing: Vec<usize> = (0..seen.len()).filter(|&k| !seen[k]).collect();
         assert!(
             missing.is_empty(),

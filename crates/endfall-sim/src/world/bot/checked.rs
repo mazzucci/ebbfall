@@ -169,6 +169,7 @@ impl View {
                 point(*x, *y)?;
             }
             Cast { units, .. } => group(units)?,
+            Duty { .. } => return Err("Player duty required"),
             Concede | SetRetreat { .. } => {}
         }
         Ok(cmd)

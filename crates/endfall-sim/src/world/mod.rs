@@ -10,6 +10,10 @@ pub mod bot;
 mod combat;
 mod command;
 mod construction;
+mod duties;
+mod duty_economy;
+mod duty_orders;
+mod duty_production;
 mod economy;
 mod flee;
 mod fog;
@@ -60,6 +64,7 @@ pub struct World {
     pub out_why: Vec<OutWhy>,
     /// Applied commands with their tick and seat, while recording (see `record`).
     pub log: Option<Vec<Logged>>,
+    pub duties: Vec<[Option<Duty>; 2]>,
     pub diff: usize,
     /// Each AI seat's difficulty, when they differ (`set_diffs`; empty: every AI plays `diff`). Read through `diff_of`.
     pub diffs: Vec<usize>,
@@ -247,6 +252,7 @@ impl World {
             out: Vec::new(),
             out_why: Vec::new(),
             log: None,
+            duties: Vec::new(),
             time: 0.0,
             tick: 0,
             units: Vec::new(),
@@ -758,6 +764,7 @@ impl World {
         self.tick_abilities(dt);
         self.update_fog();
         self.ai_tick();
+        self.tick_duties();
         if self.tick.is_multiple_of(ARMY_LOG_EVERY) {
             self.log_armies();
         }
@@ -860,6 +867,7 @@ impl World {
                 mix(t as i32 + 1);
             }
         }
+        self.hash_duties(&mut mix);
         // The seats' plans, once any is set (a game without one hashes as before): every replay must play the same plans.
         if self.seat_plans.iter().any(|p| p.is_some()) {
             for p in &self.seat_plans {

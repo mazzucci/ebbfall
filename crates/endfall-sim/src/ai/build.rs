@@ -38,14 +38,25 @@ impl World {
         room: f64,
         ok: &dyn Fn(&World, i32, i32) -> bool,
     ) -> Option<(i32, i32)> {
+        let angle = self.rnd() * PI * 2.0;
+        self.spot_for(self.seat(), kind, (cx, cy), from..room, angle, ok)
+    }
+
+    pub(crate) fn spot_for(
+        &self,
+        seat: u8,
+        kind: BldgKind,
+        (cx, cy): (f64, f64),
+        rings: std::ops::Range<f64>,
+        a0: f64,
+        ok: &dyn Fn(&World, i32, i32) -> bool,
+    ) -> Option<(i32, i32)> {
         let d = kind.def();
-        let a0 = self.rnd() * PI * 2.0;
         // (its own ground units, where it keeps clear of its crowds: `Diff::clear_crowds`)
-        let crowd: Vec<(f64, f64)> = if self.level().clear_crowds {
-            let me = self.seat();
+        let crowd: Vec<(f64, f64)> = if !self.is_ai(seat) || self.tuning(seat).clear_crowds {
             self.units
                 .iter()
-                .filter(|u| u.team == me && !u.kind.def().air)
+                .filter(|u| u.team == seat && !u.kind.def().air)
                 .map(|u| (u.x / TILE, u.y / TILE))
                 .collect()
         } else {
@@ -60,14 +71,14 @@ impl World {
                 .count()
                 >= CROWD
         };
-        let mut r = from;
-        while r < room {
+        let mut r = rings.start;
+        while r < rings.end {
             for k in 0..20 {
                 let a = a0 + k as f64 / 20.0 * PI * 2.0;
                 let tx = jsmath::round(cx + jsmath::cos(a) * r - d.w as f64 / 2.0) as i32;
                 let ty = jsmath::round(cy + jsmath::sin(a) * r - d.h as f64 / 2.0) as i32;
-                if !self.can_place(kind, tx, ty, self.seat())
-                    || !self.walkway_around(tx, ty, d.w, d.h)
+                if !self.can_place(kind, tx, ty, seat)
+                    || !self.walkway_for(seat, tx, ty, d.w, d.h)
                     || crowded(tx, ty)
                 {
                     continue;
@@ -113,7 +124,7 @@ impl World {
             6,
             (cx * TILE, cy * TILE),
         )?;
-        let reach = self.walkable_from(start);
+        let reach = self.walkable_from(start, self.worker_foot());
         let natural = self.expansion_spot(cx, cy);
         let me = self.seat() as usize;
         let ok = |w: &World, tx: i32, ty: i32| {
@@ -139,8 +150,7 @@ impl World {
     }
 
     /// Tiles this seat's workers can reach from `start` (4-neighbor steps over ground they may stand on).
-    fn walkable_from(&self, start: (i32, i32)) -> Vec<bool> {
-        let foot = self.worker_foot();
+    pub(crate) fn walkable_from(&self, start: (i32, i32), foot: crate::map::Foot) -> Vec<bool> {
         let mut seen = vec![false; self.map.rock.len()];
         let mut todo = vec![start];
         seen[self.map.idx(start.0, start.1)] = true;
@@ -195,8 +205,8 @@ impl World {
 
     /// The AI keeps a free one-tile walkway around everything it builds, so it never walls its own units in (ground
     /// its workers may stand on).
-    pub(crate) fn walkway_around(&self, tx: i32, ty: i32, w: i32, h: i32) -> bool {
-        let foot = self.worker_foot();
+    pub(crate) fn walkway_for(&self, seat: u8, tx: i32, ty: i32, w: i32, h: i32) -> bool {
+        let foot = self.foot(self.factions[seat as usize].worker);
         for y in -1..=h {
             for x in -1..=w {
                 if x >= 0 && y >= 0 && x < w && y < h {
@@ -213,8 +223,17 @@ impl World {
 
     /// The nearest harvester that is free to build: not carrying, not already building, not just failed to reach a site.
     pub(crate) fn free_builder(&self, harv: &[Id], x: f64, y: f64) -> Option<Id> {
+        self.nearest_builder(harv, x, y, self.ai().scout)
+    }
+
+    pub(crate) fn nearest_builder(
+        &self,
+        harv: &[Id],
+        x: f64,
+        y: f64,
+        scout: Option<Id>,
+    ) -> Option<Id> {
         let mut best: Option<(f64, Id)> = None;
-        let scout = self.ai().scout; // (out on its errand: it would never come back to build)
         for &h in harv {
             let u = self.unit(h).unwrap();
             if matches!(self.ai_task(h), Task::Build { .. } | Task::Repair { .. })
@@ -225,6 +244,7 @@ impl World {
                 continue;
             }
             let dd = dist(u.x, u.y, x, y);
+            // Both callers enumerate workers in entity ID order. Keep the first tie.
             if best.is_none_or(|(bd, _)| dd < bd) {
                 best = Some((dd, h));
             }
@@ -273,7 +293,17 @@ impl World {
     /// (the mine, or the expansion it was laid for, and the spot): a neighbor's natural may lie nearer than our own
     /// (a start nobody took is free ground).
     pub(crate) fn expansion_spot(&self, cx: f64, cy: f64) -> Option<(i32, i32)> {
-        let me = self.seat() as usize;
+        self.expansion_for(self.seat(), cx, cy, &|_, _| true)
+    }
+
+    pub(crate) fn expansion_for(
+        &self,
+        seat: u8,
+        cx: f64,
+        cy: f64,
+        reachable: &dyn Fn(i32, i32) -> bool,
+    ) -> Option<(i32, i32)> {
+        let me = seat as usize;
         let start = |s: usize| {
             let (x, y) = self.map.bases[s];
             (x as f64 + 2.0, y as f64 + 2.0)
@@ -288,14 +318,19 @@ impl World {
             .map
             .nodes
             .iter()
-            .filter(|n| n.amount > 300)
+            .filter(|n| {
+                n.amount > 300
+                    && (self.is_ai(seat) || self.explored[me][self.map.idx(n.tx, n.ty)] != 0)
+            })
             .filter(|n| {
                 let from = |(x, y): (f64, f64)| jsmath::hypot(n.tx as f64 - x, n.ty as f64 - y);
                 // (a mine with a headquarters by it, anyone's, is taken: a compact mine leaves room round it for a
                 // second Core, which a field's spread crystals did not; one `HQ_MINE_GAP` off it at its corner lies
                 // 11 tiles out)
                 let taken = self.bldgs.iter().any(|b| {
-                    b.kind.def().hq && from((b.tx as f64 + 2.0, b.ty as f64 + 2.0)) <= 12.0
+                    b.kind.def().hq
+                        && (self.is_ai(seat) || self.sees_bldg(seat, b))
+                        && from((b.tx as f64 + 2.0, b.ty as f64 + 2.0)) <= 12.0
                 });
                 // (an expansion's mine lies on the far side of its site from the main, and a site laid 6 tiles nearer
                 // its own start can have its mine a tile nearer a neighbor's: the site decides)
@@ -331,9 +366,10 @@ impl World {
                     let a = k as f64 / 16.0 * PI * 2.0;
                     let tx = jsmath::round(nx as f64 + jsmath::cos(a) * r as f64 - 2.0) as i32;
                     let ty = jsmath::round(ny as f64 + jsmath::sin(a) * r as f64 - 2.0) as i32;
-                    if self.can_place(self.factions[self.seat() as usize].hq, tx, ty, self.seat())
+                    if self.can_place(self.factions[seat as usize].hq, tx, ty, seat)
+                        && reachable(tx, ty)
                         && ours(tx as f64 + 2.0, ty as f64 + 2.0)
-                        && self.walkway_around(tx, ty, 4, 4)
+                        && self.walkway_for(seat, tx, ty, 4, 4)
                         && self.map.nodes.iter().all(|n| {
                             jsmath::hypot(
                                 n.x / TILE - (tx as f64 + 2.0),
@@ -1017,6 +1053,7 @@ impl World {
 
 #[cfg(test)]
 mod tests {
+    use super::CROWD;
     use crate::data::*;
     use crate::map::{MapKind, MapSize};
 
@@ -1132,6 +1169,54 @@ mod tests {
         };
         w.ai_build(&mut b);
         b.want
+    }
+
+    #[test]
+    fn duty_expansion_only_counts_headquarters_in_sight() {
+        let mut w = World::new(17, 1);
+        w.explored[0].fill(1);
+        w.vis[0].fill(0);
+        let b = &w.bldgs[0];
+        let center = (b.x / TILE, b.y / TILE);
+        let choose = |w: &World| w.expansion_for(0, center.0, center.1, &|_, _| true);
+        let site = choose(&w).unwrap();
+        let mine = w
+            .map
+            .nodes
+            .iter()
+            .min_by_key(|n| (site.0 + 2 - n.tx).pow(2) + (site.1 + 2 - n.ty).pow(2))
+            .unwrap();
+        let x = mine.tx + if site.0 < mine.tx { 4 } else { -5 };
+        let y = mine.ty;
+        w.make_building(BldgKind::Core, 1, x, y, true);
+        assert_eq!(choose(&w), Some(site));
+        w.vis[0][w.map.idx(x, y)] = 1;
+        assert_ne!(choose(&w), Some(site));
+    }
+
+    #[test]
+    fn duty_crowd_clearance_is_the_same_at_every_difficulty() {
+        let mut w = World::new(17, 0);
+        w.explored[0].fill(1);
+        let b = &w.bldgs[0];
+        let center = (b.x / TILE, b.y / TILE);
+        let choose =
+            |w: &World| w.spot_for(0, BldgKind::Barracks, center, 3.5..26., 0., &|_, _, _| true);
+        let (x, y) = choose(&w).unwrap();
+        for _ in 0..CROWD {
+            w.make_unit(
+                UnitKind::Trooper,
+                0,
+                (x as f64 + 1.) * TILE,
+                (y as f64 + 1.) * TILE,
+            );
+        }
+        let next = choose(&w).unwrap();
+        assert_ne!((x, y), next);
+        for diff in [1, 2] {
+            w.diff = diff;
+            assert_eq!(choose(&w), Some(next));
+        }
     }
 
     #[test]

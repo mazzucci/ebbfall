@@ -32,6 +32,7 @@ pub const HUMANS: Faction = Faction {
     ai: AiScript {
         rax: BldgKind::Barracks,
         tech: BldgKind::Forge,
+        tech_before_line: false,
         tech2: None,
         tower: BldgKind::Turret,
         relay: None,

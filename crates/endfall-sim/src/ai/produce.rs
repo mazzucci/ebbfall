@@ -54,7 +54,8 @@ impl World {
                 if self.level().gate_first && Some(w) == self.factions[e as usize].ai.tech2 {
                     if self.escorts_due(e) { [0, 0] } else { c }
                 } else if w == tech {
-                    c.map(|g| g / 2)
+                    let line = self.unit_cost(e, self.ai_line(e));
+                    tech_hold(c, line, self.factions[e as usize].ai.tech_before_line)
                 } else {
                     c
                 }
@@ -895,5 +896,44 @@ mod tests {
             w.make_building(BldgKind::Uplink, ENEMY, bx - 6, by + 4, false);
             assert!(!w.uplink_due(ENEMY), "one going up: no second");
         }
+    }
+}
+
+/// What a seat's factories hold back while its build order wants its tech building of price `tech`: half of it, so its
+/// line keeps training while it saves (UPDATE 7); with `before_line` (`AiScript::tech_before_line`), never less than the
+/// tech's price less its line unit's (`line`), so the line unit is never affordable strictly before the tech building
+/// is. At a tie the build step, which runs first in a turn, takes the gold.
+pub(crate) fn tech_hold(tech: [i32; 2], line: [i32; 2], before_line: bool) -> [i32; 2] {
+    [0, 1].map(|i| {
+        let half = tech[i] / 2;
+        if before_line {
+            half.max(tech[i] - line[i])
+        } else {
+            half
+        }
+    })
+}
+
+#[cfg(test)]
+mod tech_hold_tests {
+    use super::tech_hold;
+
+    #[test]
+    fn the_line_unit_is_never_affordable_before_the_tech_building_whatever_its_price() {
+        // The Expedition's Lab at 200: a line unit needs its price plus what is held, never less than the Lab's 200.
+        for line in [50, 80, 90, 91, 92, 95, 100, 120, 150, 250] {
+            let h = tech_hold([200, 0], [line, 0], true);
+            assert!(
+                line + h[0] >= 200,
+                "a line unit at {line} needs {}",
+                line + h[0]
+            );
+            assert!(h[0] >= 100, "never less than half held");
+        }
+        // At today's 100 the hold is unchanged: half.
+        assert_eq!(tech_hold([200, 0], [100, 0], true), [100, 0]);
+        // Without it (the Kingdom), half as before, whatever its line unit costs.
+        assert_eq!(tech_hold([300, 0], [100, 0], false), [150, 0]);
+        assert_eq!(tech_hold([300, 0], [60, 0], false), [150, 0]);
     }
 }

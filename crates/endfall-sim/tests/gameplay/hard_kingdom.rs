@@ -196,7 +196,8 @@ fn the_vanguard_and_the_archer_company_save_for_their_natural_from_9_00_on_96() 
                     placed = Some(w.time);
                 }
             }
-            let t = placed.unwrap_or_else(|| panic!("{opening} (seed {seed}): its natural placed by 14:00"));
+            let t = placed
+                .unwrap_or_else(|| panic!("{opening} (seed {seed}): its natural placed by 14:00"));
             assert!(
                 t >= 540.0,
                 "{opening} (seed {seed}): its natural placed at {t:.0}, not before 9:00"

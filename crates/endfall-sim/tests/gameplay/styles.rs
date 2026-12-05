@@ -240,7 +240,10 @@ fn pressure_attacks_first_and_expands_last_boom_expands_first() {
     // game; when both are gold-bound far past due they stand within 30 s of each other, and the styles' order stays in
     // when each is due, below)
     let (t_base, _) = (t_base.unwrap(), b_base.unwrap());
-    assert!(p_due > t_due, "Pressure's natural due later: {p_due:.0}, Timing's {t_due:.0}");
+    assert!(
+        p_due > t_due,
+        "Pressure's natural due later: {p_due:.0}, Timing's {t_due:.0}"
+    );
     let gold_bound = |p: f64| p > p_due + 60.0 && t_base > t_due + 60.0;
     assert!(
         p_base.is_none_or(|p| p > t_base || (gold_bound(p) && (p - t_base).abs() < 30.0)),

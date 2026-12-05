@@ -16,6 +16,58 @@ fn builder_at_back(people: &'static Faction) -> (World, Id, Id) {
 }
 
 #[test]
+fn tech_pays_in_time_each_people_s_three_tech_buildings_cost_less_and_go_up_slower() {
+    // Tech pays in time (Stelian's idea, Dec 3; Dec 5): each people's three tech buildings cost less gold and take 1.4
+    // times as long to raise, the Kingdom's Blacksmith, Workshop and Stables (300, 300 and 350 gold, 60, 80 and 95 s
+    // before) and the Expedition's Lab, Portal and Uplink (200, 350 and 275 gold, 45, 60 and 40 s). A builder at work
+    // raises each in its new time.
+    use BldgKind::*;
+    let rows: [(&Faction, BldgKind, i32, f64); 6] = [
+        (&HUMANS, Forge, 210, 84.0),
+        (&HUMANS, Factory, 210, 112.0),
+        (&HUMANS, Airfield, 250, 133.0),
+        (&VAEL, Loom, 140, 63.0),
+        (&VAEL, Eclipse, 250, 84.0),
+        (&VAEL, Uplink, 190, 56.0),
+    ];
+    for (people, kind, gold, secs) in rows {
+        let d = kind.def();
+        assert_eq!(d.cost, [gold, 0], "{}", d.name);
+        assert_eq!(d.build, secs, "{}", d.name);
+        let mut w = World::with_setup(5, 1, MapKind::Standard, false, [people, people]);
+        w.disable_ai();
+        flatten(&mut w, 20..40, 20..40);
+        let site = w.make_building(kind, PLAYER, 30, 30, false);
+        let b = w.bldg(site).unwrap();
+        let worker = w.make_unit(
+            people.worker,
+            PLAYER,
+            (b.tx as f64 + 0.5) * TILE,
+            (b.ty + b.h) as f64 * TILE + 0.5 * TILE,
+        );
+        assert!(w.start_build(worker, site), "{}", d.name);
+        let (mut from, mut to) = (None, None);
+        for _ in 0..200 * TPS {
+            w.step();
+            let b = w.bldg(site).unwrap();
+            if from.is_none() && b.progress > 0.0 {
+                from = Some(w.time);
+            }
+            if b.done {
+                to = Some(w.time);
+                break;
+            }
+        }
+        let took = to.expect("it stands") - from.expect("it started");
+        assert!(
+            (took - secs).abs() < 0.1,
+            "{}: up in {took:.2} s, not {secs} s",
+            d.name
+        );
+    }
+}
+
+#[test]
 fn builders_walk_from_the_back_to_the_nearest_free_front_tile_then_wait() {
     for people in [&HUMANS, &VAEL] {
         let (mut w, site, worker) = builder_at_back(people);

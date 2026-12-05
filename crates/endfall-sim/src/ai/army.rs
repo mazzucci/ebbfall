@@ -112,13 +112,18 @@ impl World {
             .iter()
             .filter(|u| u.team == e && fighter(u.kind))
             .count()
-            + self
-                .bldgs
-                .iter()
-                .filter(|b| b.team == e)
-                .flat_map(|b| b.queue.iter())
-                .filter(|&&k| fighter(k))
-                .count()
+            + self.fighters_training(e)
+    }
+
+    /// Seat `e`'s fighters queued (in its buildings' queues, or in its hands on their way there): not yet standing.
+    pub(crate) fn fighters_training(&self, e: u8) -> usize {
+        let fighter = |k: UnitKind| !k.def().worker && k.def().armed();
+        self.bldgs
+            .iter()
+            .filter(|b| b.team == e)
+            .flat_map(|b| b.queue.iter())
+            .filter(|&&k| fighter(k))
+            .count()
             + self.ai_queuing(e, &fighter)
     }
 
@@ -860,8 +865,10 @@ impl World {
         // does a wave that crushes what the foe has shown of its army, `crushing`)
         // (and the guided first game's opponent at its most fighters, `guided_army_full`: its four, short of the Easy
         // Kingdom's first wave of five since Nov 27)
+        // (at its level's most fighters, once those it queued stand: Dec 5, an Easy wave at its cap left with four of its
+        // seven while three were still training, a wave of six after it)
         let full = self.at_cap(self.seat())
-            || self.army_full(self.seat())
+            || (self.army_full(self.seat()) && self.fighters_training(self.seat()) == 0)
             || self.guided_army_full(self.seat(), t);
         let crushes = army.len() >= floor && self.crushing(army, need, t);
         let short = army.len() < need && !full && !crushes;

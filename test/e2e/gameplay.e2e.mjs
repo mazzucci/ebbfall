@@ -29,7 +29,8 @@ async function buildAndFinish(d, hotkey, type, harvesterIndex = 0, { hq = 'core'
   s = await d.state();
   const b = s.bldgs.find(b => b.team === 0 && b.type === type && b.tx === spot.tx && b.ty === spot.ty);
   assert.ok(b, `${type} placed (toasts: ${(await d.toasts()).join(' | ')})`);
-  assert.ok(await d.skipUntil((id) => endfall.G.bldgs.find(x => x.id === id)?.done, b.id, { seconds: 120 }), `${type} to finish within 120 s of game time (toasts: ${(await d.toasts()).join(' | ')})`);
+  // (180 s: the Stables take 133 s to raise since Dec 5, tech paying in time, and the builder walks there first)
+  assert.ok(await d.skipUntil((id) => endfall.G.bldgs.find(x => x.id === id)?.done, b.id, { seconds: 180 }), `${type} to finish within 180 s of game time (toasts: ${(await d.toasts()).join(' | ')})`);
   return b;
 }
 
@@ -1648,7 +1649,7 @@ test('phone: a long-press on a command button shows what it is and costs, withou
     const info = d.page.locator('#cmdInfo');
     assert.ok(await info.isVisible(), 'details show while held');
     const text = await info.textContent();
-    assert.match(text, /Blacksmith/); assert.match(text, /300/); assert.match(text, /Needs a Barracks/);
+    assert.match(text, /Blacksmith/); assert.match(text, /210/); assert.match(text, /Needs a Barracks/); // (its price: 300 until Dec 5, tech paying in time)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await d.page.waitForTimeout(150);
     assert.equal(await d.eval(() => endfall.ui.place), null, 'the long-press did not start placing a Blacksmith');

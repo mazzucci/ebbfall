@@ -57,8 +57,10 @@ pub fn spot_for(w: &World, team: u8, kind: BldgKind) -> (i32, i32) {
     panic!("no spot for {kind:?}");
 }
 
-/// Place `kind` with `builder` and run until it is finished (or fail after `limit` seconds).
+/// Place `kind` with `builder` and run until it is finished (or fail after `limit` seconds, or its own build time and a
+/// minute for the walk when that is longer: the Stables take 133 s since Dec 5, tech paying in time).
 pub fn build(w: &mut World, kind: BldgKind, builder: Id, limit: u32) -> Id {
+    let limit = limit.max(kind.def().build as u32 + 60);
     let (tx, ty) = spot(w, kind);
     let b = w
         .place_building(PLAYER, kind, tx, ty, Some(builder))

@@ -5,6 +5,7 @@
 // (src/engine starts it on import). What starts a game waits for it: Play, START GAME and TUTORIAL read LOADING… (the
 // lobby's READY too: online.js), and RELOAD if it could not load.
 import './style.css';
+import { retryTraining } from './training/recorder.js';
 import './client/basic.css';
 import './client/online-join.css';
 import { $, toast, LOAD_FAILED } from './client/ui.js';
@@ -21,6 +22,10 @@ import { initLoadLine, loadLine, loadOver } from './client/loadline.js';
 // ?bench: the device test plays a game of its own (main.js loads src/client/bench.js), with its own card: no menu.
 const BENCH = new URLSearchParams(location.search).has('bench');
 if (BENCH) $('start').hidden = true;
+if (new URLSearchParams(location.search).get('training') === 'setup') {
+  import('./training/setup.js').then(m => m.setupTraining());
+}
+retryTraining();
 
 /** main.js's `game` once it has loaded (null before); `failed` once it could not. */
 let game = null, failed = false;

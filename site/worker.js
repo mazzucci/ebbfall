@@ -15,9 +15,11 @@ import { SECURITY, CSP_REPORT } from './cache.js';
 import { ORIGIN, ROOM_PATH, VS_PATH, roomCode, roomPage, challengeCode, challengePage } from './preview.js';
 import { FEEDBACK_PATH, feedback } from './feedback.js';
 import { readCapped } from './body.js';
+import { training } from './training.js';
 import { metrics } from './metrics.js';
 import { MEDIA_PATH, media } from './media.js';
 
+export { TrainingBudget } from './training-budget.js';
 export { FeedbackBudget } from './feedback.js'; // (a Durable Object class: the Workers runtime takes it from the entry module)
 
 /** The game's address: www.ebbfall.com, and http, are sent here (as GitHub Pages did). */
@@ -94,6 +96,7 @@ async function answer(req, env) {
   }
   if (url.pathname.startsWith(MEDIA_PATH)) return media(req, env);
   if (url.pathname === CSP_REPORT) return cspReport(req);
+  if (url.pathname === '/api/training/enroll' || url.pathname === '/api/training/games') return training(req, env, url.pathname);
   if (url.pathname === FEEDBACK_PATH) return feedback(req, env, url);
   if (url.pathname.startsWith(ROOM_PATH)) return room(req, url);
   if (url.pathname.startsWith(VS_PATH)) return vs(req, url);

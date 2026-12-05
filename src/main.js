@@ -2,6 +2,7 @@
 // Loaded by src/boot.js behind the menu (the renderer waits for its art, and the sim for its WASM, below); the menu and
 // the lobby call in through `game`.
 import { counters, startFields } from './metrics/counters.js';
+import { recordFinished } from './training/recorder.js';
 import * as engine from './engine/index.js';
 import { G, DT, TILE, BUILDINGS, idx, resetGame, resetGameForSeat, resetGameSeats, step, advance, mirror, fmt, setResources, foes, enemies, FACTIONS, UNITS } from './engine/index.js';
 import { resize, render, renderTerrain, centerOn, ping, boom, deathY, hitY, healFx, castFx, muzzleFx, muzzleFlash, meleeHit, tierHit, tierMuzzle, cam, view, toWorld, nearView, ALLY, FOE, zoomLimit, startZoom, startOn, showFog, teamLayers, drawOrder, effectsShown, dyingShown, sitesShown, groundShown, shakeNow, rangeShown, targetsMarked, ghostHeadShown, rallyShown, unitTop, bldgArtTop, seatTint, spotTint, showBars, portrait } from './client/gl/render.js';
@@ -106,8 +107,13 @@ function leaveLine() {
 function giveUp() {
   counters.stop();
   if (online.playing) { if (started && !G.over) online.net?.leave(); return; } // (an online game: the relay concedes for us at once; not on the vs-AI record)
-  if (started && !G.over && !menu.tutorial && !BENCH && !watching()) recordResult(false, G.factions[G.me], G.diff);
+  const gaveUp = started && !ended && !G.over && !menu.tutorial && !BENCH && !watching();
   endClaude(); // (a planned game left: its summary to the page)
+  if (gaveUp) {
+    recordResult(false, G.factions[G.me], G.diff);
+    engine.concede(); // Leaving or restarting is a terminal order on this tick.
+    recordFinished(engine.liveGame(), 'conceded', menu.map);
+  }
 }
 function quitToTitle() {
   const solo = !online.playing && !menu.tutorial;
@@ -223,8 +229,12 @@ function endGame() {
   if (online.playing) online.net?.over(); // (the relay stops the clock once both games are over)
   rematchButton(theyWant(), online.rematch);
   $('end').hidden = false; $('btnRematch').focus(); sfx(win ? 'done' : 'boom'); gameSound(false); disarmLeaveGuard(); // (the wind fades out under the result)
-  counters.end(G.outWhy[G.me] === 'conceded' || G.conceded === G.me ? 'conceded' : win ? 'won' : 'lost');
-  if (!online.playing && !menu.tutorial && !BENCH && !watched) recordResult(win, G.factions[G.me], G.diff); // (after the card is up; a guided game is not counted; online games are not on the vs-AI record)
+  const result = G.outWhy[G.me] === 'conceded' || G.conceded === G.me ? 'conceded' : win ? 'won' : 'lost';
+  counters.end(result);
+  if (!online.playing && !menu.tutorial && !BENCH && !watched) {
+    recordResult(win, G.factions[G.me], G.diff);
+    recordFinished(engine.liveGame(), result, map.map);
+  }
 }
 /** The end card's REMATCH: alone, the same game again; online, another in the same room once the others want it too
  *  (`theyWant`: someone else does; `iWant`: this side asked), and none once someone has left. */

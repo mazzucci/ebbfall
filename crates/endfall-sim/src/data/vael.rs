@@ -53,6 +53,7 @@ pub const VAEL: Faction = Faction {
     ai: AiScript {
         rax: BldgKind::Siphon,
         tech: BldgKind::Loom,
+        tech_before_line: true,
         tech2: Some(BldgKind::Eclipse),
         tower: BldgKind::Ward,
         relay: Some(BldgKind::Uplink),

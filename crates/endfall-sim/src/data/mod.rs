@@ -389,6 +389,11 @@ pub struct Faction {
 pub struct AiScript {
     pub rax: BldgKind,
     pub tech: BldgKind,
+    /// While its build order wants `tech`, its factories hold back enough that its line unit is never affordable
+    /// before the tech building is (`tech_hold`). False: half the tech's price held, as before. (The Expedition, Dec 5:
+    /// with half of its 200-energy Lab held and its Bots' 9-energy loads, a Sellsword at 90 always took the gold
+    /// before the Lab could, which held the Lab back by minutes; at 100 the two tie and the build step goes first.)
+    pub tech_before_line: bool,
     /// A second tech building after `tech`, if the side has one (the Expedition's Portal): raised when a mixed-in unit
     /// it trains or unlocks is due (on a level that fields it) or one of its techs would serve (`World::tech2_due`).
     pub tech2: Option<BldgKind>,

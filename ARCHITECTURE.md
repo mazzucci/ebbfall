@@ -310,7 +310,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   `TURBINE_RATE`, five a Data center, as one Market at full Trade; Energy efficiency at the Lab, in place of Armor and
   Better drills, cutting what machines cost (paid and refunded at the price of the moment); no armor on its units,
   their hp carrying it; the Rover's heavy slow salvo; one Portal a seat, a second refused while one stands or goes up,
-  drawing no grid; the Android's numbers, its grid and its training time; the Lab unlocking the Uplink (275 gold; no satellite since Nov
+  drawing no grid; the Android's numbers, its grid and its training time; the Lab unlocking the Uplink (190 gold; no satellite since Nov
   13) and the Portal (an Uplink's until Nov 27), the Portal going up and training (Androids and Rovers) with no Uplink; Bots
   repairing buildings and no machine; melee Sellswords and Bruisers hitting only the ground up close,
   the Expedition AI at every level raising Substations, turbines (five a Data center at most) and posts, an Uplink, one Portal at most and training

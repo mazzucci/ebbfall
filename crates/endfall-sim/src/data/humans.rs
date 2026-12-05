@@ -308,9 +308,10 @@ pub(super) const FORGE: BldgDef = BldgDef {
     key: "forge",
     researches: &[Upgrade::Weapons, Upgrade::Armor, Upgrade::Entrenching],
     name: "Blacksmith",
-    cost: [300, 0], // (150 before the arc: the tech path a bet, about two minutes of income)
+    // (tech pays in time, Stelian's idea, Dec 3: cheaper and slower, 300 gold and 60 s until Dec 5; 150 before the arc)
+    cost: [210, 0],
     hp: 820.0,
-    build: 60.0,
+    build: 84.0,
     sight: 7.0,
     trains: &[],
     req: Some(BldgKind::Barracks),
@@ -320,11 +321,12 @@ pub(super) const FORGE: BldgDef = BldgDef {
 pub(super) const FACTORY: BldgDef = BldgDef {
     key: "factory",
     name: "Workshop",
-    cost: [300, 0], // (125 before the arc)
+    // (tech pays in time, Stelian's idea, Dec 3: 300 gold and 80 s until Dec 5; 125 and 60 s before the economy pass)
+    cost: [210, 0],
     w: 3,
     h: 3,
     hp: 800.0,
-    build: 80.0, // (60.0 s before the economy pass: a bet in time as well as gold)
+    build: 112.0,
     sight: 7.0,
     trains: &[UnitKind::Bastion, UnitKind::SiegeTank, UnitKind::Observer],
     req: Some(BldgKind::Barracks),
@@ -355,11 +357,12 @@ pub(super) const TURRET: BldgDef = BldgDef {
 pub(super) const AIRFIELD: BldgDef = BldgDef {
     key: "airfield",
     name: "Stables",
-    cost: [350, 0], // (150 before the arc)
+    // (tech pays in time, Stelian's idea, Dec 3: 350 gold and 95 s until Dec 5; 150 and 75 s before the economy pass)
+    cost: [250, 0],
     w: 3,
     h: 3,
     hp: 760.0,
-    build: 95.0, // (75.0 s before the economy pass: a bet in time as well as gold)
+    build: 133.0,
     sight: 8.0,
     trains: &[UnitKind::Rider, UnitKind::Knight],
     req: Some(BldgKind::Forge),

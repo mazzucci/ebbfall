@@ -557,12 +557,12 @@ fn the_android_is_a_slow_expensive_elite_machine_drawing_grid() {
 
 #[test]
 fn the_lab_unlocks_the_uplink_and_the_portal_which_trains_with_no_uplink() {
-    // One dish, no satellite (Stelian, Nov 13): the Uplink is refused until a Lab stands, and costs what the Uplink and
-    // its satellite did together. The Portal (Stelian, Nov 27: it needed an Uplink, and trained only while one stood,
+    // One dish, no satellite (Stelian, Nov 13): the Uplink is refused until a Lab stands (190 gold since Dec 5, tech
+    // paying in time; 275 before, what the Uplink and its satellite did together). The Portal (Stelian, Nov 27: it needed an Uplink, and trained only while one stood,
     // before) goes up once a Lab stands, with no Uplink, and trains with none standing.
     let mut w = expedition();
     let (ux, uy) = spot(&w, BldgKind::Uplink);
-    assert_eq!(BldgKind::Uplink.def().cost, [275, 0]);
+    assert_eq!(BldgKind::Uplink.def().cost, [190, 0]);
     assert_eq!(
         w.place_building(PLAYER, BldgKind::Uplink, ux, uy, None),
         Err("Requires Lab".to_string()),

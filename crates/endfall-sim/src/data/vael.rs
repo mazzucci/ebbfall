@@ -361,9 +361,10 @@ pub(super) const KILN: BldgDef = BldgDef {
 pub(super) const LOOM: BldgDef = BldgDef {
     key: "loom",
     name: "Lab",
-    cost: [200, 0], // (120 before the economy pass, Nov 13: a bet between units and construction)
+    // (tech pays in time, Stelian's idea, Dec 3: 200 gold and 45 s until Dec 5; 120 before the economy pass, Nov 13)
+    cost: [140, 0],
     hp: 800.0,
-    build: 45.0,
+    build: 63.0,
     sight: 7.0,
     req: Some(BldgKind::Siphon),
     // (the Expedition's research: its weapons, and its machines' price (Energy efficiency, in place of Armor and
@@ -398,11 +399,12 @@ pub(super) const WARD: BldgDef = BldgDef {
 pub(super) const ECLIPSE: BldgDef = BldgDef {
     key: "eclipse",
     name: "Portal",
-    cost: [350, 0], // (150 before the economy pass, Nov 13: one a player, the big bet)
+    // (tech pays in time, Stelian's idea, Dec 3: 350 gold and 60 s until Dec 5; 150 and 45 s before the economy pass, Nov 13: one a player, the big bet)
+    cost: [250, 0],
     hp: 1000.0,
     armor: 2.0,
     single: true,
-    build: 60.0, // (45.0 s before the economy pass: a bet in time as well as gold)
+    build: 84.0,
     sight: 7.0,
     req: Some(BldgKind::Loom),
     // (the gate's machines: the Android and the Rover, one queue)
@@ -412,17 +414,18 @@ pub(super) const ECLIPSE: BldgDef = BldgDef {
 /// The Uplink: a large dish that gives its side's machines the signal across the whole map (the Data center's small
 /// receiver reaches only its area; data/radio.rs), unarmed, once a Lab stands. It places nothing: buildings go up only
 /// near a Data center (since Nov 27; it extended placement as far as its 54-tile coverage before, and unlocked the
-/// Portal). 3x3 (a wide, squat dish). 275 gold: what the Uplink and the satellite it once needed cost together
-/// (Stelian, Nov 13: one dish, no satellite).
+/// Portal). 3x3 (a wide, squat dish). 190 gold since Dec 5 (275 from Nov 13: what the Uplink and the satellite it once
+/// needed cost together; Stelian, Nov 13: one dish, no satellite).
 pub(super) const UPLINK: BldgDef = BldgDef {
     key: "uplink",
     name: "Uplink",
-    cost: [275, 0], // (125 before the economy pass, then 150 with a 100-gold satellite before it, Nov 13)
+    // (tech pays in time, Stelian's idea, Dec 3: 275 gold and 40 s until Dec 5; 125 before the economy pass, then 150 with a 100-gold satellite, Nov 13)
+    cost: [190, 0],
     w: 3,
     h: 3,
     hp: 750.0,
     armor: 2.0,
-    build: 40.0,
+    build: 56.0,
     sight: 8.0,
     req: Some(BldgKind::Loom),
     ..BLDG

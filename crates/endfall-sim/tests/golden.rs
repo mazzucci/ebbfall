@@ -91,7 +91,8 @@ fn scripted(w: &mut World, tick: u32) {
 // Kingdom AI playing its drawn opening. Dec 2, the honest income bonus (each load times the multiplier with its fraction
 // carried per seat, trips as long as anyone's; Hard's at 1.18): dust-hard, dust-hard-scripted and dust-brutal-scripted
 // at every check (Hard's and Brutal's workers stay inside a mine as long as a person's from their first trip, so at 10 s
-// these games hash as the Easy and Medium ones on the same start); the Easy and Medium games unchanged.
+// these games hash as the Easy and Medium ones on the same start); the Easy and Medium games unchanged. Dec 5, tech pays in time (each people's three tech buildings cheaper and 1.4 times slower to raise): all
+// seven at their third check (5:00), where each AI's tech buildings go up, at their new prices and times.
 const GAMES: [(&str, usize, bool, bool); 7] = [
     ("dust-easy", 0, false, false),
     ("dust-medium-rotated", 1, true, false),
@@ -103,13 +104,13 @@ const GAMES: [(&str, usize, bool, bool); 7] = [
 ];
 
 const EXPECTED: [[u32; 3]; 7] = [
-    [2322280130, 2384037918, 3869499037],
-    [4169792112, 2462555609, 1709222647],
-    [2322280130, 867530881, 852008867],
-    [2322280130, 1089320847, 3125824822],
-    [2208656008, 1290420503, 3465553249],
-    [2463376426, 1681558589, 956375920],
-    [2463376426, 1944804434, 1582803110],
+    [2322280130, 2384037918, 4088296841],
+    [4169792112, 2462555609, 36764488],
+    [2322280130, 867530881, 214133852],
+    [2322280130, 1089320847, 2524250050],
+    [2208656008, 1290420503, 106644033],
+    [2463376426, 1681558589, 3775325823],
+    [2463376426, 1944804434, 1485908779],
 ];
 
 #[test]
@@ -138,8 +139,8 @@ fn golden_hashes_pin_behaviour_during_refactors() {
 }
 
 /// An Expedition player (the AI on the Kingdom): pinned like the others; an Expedition rule change updates it on
-/// purpose.
-const EXPECTED_VAEL: [u32; 3] = [3804293065, 2893132792, 490385014];
+/// purpose. (Dec 5, 5:00 only: tech pays in time.)
+const EXPECTED_VAEL: [u32; 3] = [3804293065, 2893132792, 2089962366];
 
 #[test]
 fn golden_hashes_pin_a_vael_game() {
@@ -163,8 +164,9 @@ fn golden_hashes_pin_a_vael_game() {
 /// The two AIs, the Expedition against the Kingdom: pins the Expedition's units, their AI and the matchup's balance in
 /// play.
 // Re-pinned Nov 29 on Dust Quarter alongside the Expedition player game; Dec 3 (5:00 only), the Expedition's first eight
-// minutes: Medium's motor pool from one Recruiting post, waiting for its Buggies, its natural at its level's time.
-const EXPECTED_VAEL_AI: [u32; 3] = [163323197, 3785121915, 106751462];
+// minutes: Medium's motor pool from one Recruiting post, waiting for its Buggies, its natural at its level's time; Dec 5
+// (5:00 only), tech pays in time.
+const EXPECTED_VAEL_AI: [u32; 3] = [163323197, 3785121915, 2087862581];
 
 #[test]
 fn golden_hashes_pin_a_vael_ai_against_the_human_ai() {
@@ -193,7 +195,8 @@ fn golden_hashes_pin_a_vael_ai_against_the_human_ai() {
 
 /// Re-pinned Nov 29 on Dust Quarter. With the tide enabled its seeded cycle and switches
 /// enter the hash even on dry terrain. Wet terrain behavior lives in the tide gameplay scenarios. (Dec 3, 5:00 only:
-/// the Expedition's first eight minutes, as `EXPECTED_VAEL_AI`; golden.js's `NATIVE_TIDE_HASHES` with it.)
+/// the Expedition's first eight minutes, as `EXPECTED_VAEL_AI`; golden.js's `NATIVE_TIDE_HASHES` with it; Dec 5, 5:00
+/// only, tech pays in time.)
 #[test]
 fn golden_hashes_pin_the_tide_on_dust_quarter() {
     let mut w = World::with_setup(1291, 1, MapKind::Standard, false, [&VAEL, &HUMANS]);
@@ -206,7 +209,7 @@ fn golden_hashes_pin_the_tide_on_dust_quarter() {
         }
         w.state_hash()
     });
-    assert_eq!(got, [2585615260, 370617716, 1753498859]);
+    assert_eq!(got, [2585615260, 370617716, 3147170068]);
 }
 
 /// What the state hash does not cover, pinned too: each seat's end-card stats (built, lost, killed, razed), what it
@@ -245,11 +248,13 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // level 3 mirror ends at 15:36, won by the second seat (7:34 and the first seat before), and the scripted player's loss at
 // 9:53, Hard training 39: Brutal's x1.3 now 30% more gold, not some 55-75%, and Hard's x1.18 18%; Dec 4, the computer
 // balance pass: Hard's Castle watch takes its natural at 8:00 on 96, not 7:00, so the scripted player's loss comes 6
-// ticks sooner, Hard training 45)
+// ticks sooner, Hard training 45; Dec 5, tech pays in time: the Medium mirror ends at 19:43, won by the second seat (it
+// ran to the cap before), the level 3 mirror at 16:49 (15:36 before), and the scripted player's loss 7 ticks sooner,
+// Hard training 44)
 const EXPECTED_RESULTS: [&str; 3] = [
-    "79/62/68/0 lost_to 62 | 90/68/62/0 lost_to 68 | over false winner -1 conceded -1 at 36000",
-    "80/84/42/0 lost_to 84 | 93/42/84/17 lost_to 42 | over true winner 1 conceded -1 at 28102",
-    "1/5/0/0 lost_to 5 | 45/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 17808",
+    "64/68/53/0 lost_to 68 | 93/53/68/15 lost_to 53 | over true winner 1 conceded -1 at 35498",
+    "95/99/67/0 lost_to 99 | 118/67/99/15 lost_to 67 | over true winner 1 conceded -1 at 30269",
+    "1/5/0/0 lost_to 5 | 44/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 17801",
 ];
 
 #[test]
@@ -284,8 +289,8 @@ fn golden_results_pin_stats_and_victory() {
 /// vision and the AIs' play with allies. Its WASM copy is "teams-2v2-ai" in src/engine/golden.js.
 // (re-pinned Nov 18: no Archer slow, its reload 2.2 s, the Drone at 4, the Ballista 24/56 every 2.4 s, the Buggy
 // shoots flyers; Dec 3, play beside allies, ai/team.rs: the team's shared foe, its rendezvous and helping an ally; Dec 3
-// again, 5:00 only, the Expedition's first eight minutes, data/opening.rs)
-const EXPECTED_TEAMS_AI: [u32; 3] = [663005197, 304885632, 544951880];
+// again, 5:00 only, the Expedition's first eight minutes, data/opening.rs; Dec 5, 5:00 only, tech pays in time)
+const EXPECTED_TEAMS_AI: [u32; 3] = [663005197, 304885632, 1700718422];
 
 #[test]
 fn golden_hashes_pin_two_against_two_ais() {

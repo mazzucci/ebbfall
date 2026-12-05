@@ -318,3 +318,54 @@ test('a desktop: units clicked one by one bring no hint', async () => {
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }
 });
+
+test('a tap or right-click on never-seen ground draws the move ring and sends the selected unit there', async () => {
+  for (const device of [PHONE, DESKTOP]) {
+    const d = await newGame(device, 0, 4242, { ai: false });
+    try {
+      // An idle soldier on open ground, away from workers and buildings. A walkable,
+      // unexplored destination near the middle keeps the tap clear of the HUD and edges.
+      const { id, goal } = await d.eval(() => {
+        const { G, engine: E } = endfall, T = E.TILE;
+        const clear = (x, y) => !E.blocked(x, y) && E.ground(x, y) === 'land';
+        const tx = Math.floor(E.MW / 2), ty = Math.floor(E.MH / 2);
+        for (let y = ty - 8; y <= ty + 8; y++) for (let x = tx - 8; x <= tx + 8; x++) {
+          if (!clear(x, y) || !clear(x + 16, y) || G.explored[E.idx(x + 16, y)]) continue;
+          return { id: E.debugSpawn(0, 'trooper', (x + 0.5) * T, (y + 0.5) * T), goal: [(x + 16.5) * T, (y + 0.5) * T] };
+        }
+        throw Error('no open destination');
+      });
+      await d.skip(0.2); await d.clickEntity(id);
+      assert.ok((await d.selection()).some(u => u.id === id));
+      const [sx, sy] = await d.screen(...goal);
+      // Sample the composed game canvas at the order itself, while its half-second
+      // animation is live even on a slow software renderer.
+      const dark = await d.eval(([sx, sy, wx, wy, touch]) => {
+        const cv = document.getElementById('game'), r = cv.getBoundingClientRect();
+        const scale = cv.width / r.width, w = 64;
+        const g = new OffscreenCanvas(w, w).getContext('2d');
+        const pixels = () => {
+          endfall.draw();
+          g.drawImage(cv, (sx-r.left-w/2)*scale, (sy-r.top-w/2)*scale, w*scale, w*scale, 0, 0, w, w);
+          return g.getImageData(0, 0, w, w).data;
+        };
+        cv.addEventListener(touch ? 'pointerup' : 'pointerdown', () => {
+          const p = pixels(); let green = 0;
+          for (let i = 0; i < p.length; i += 4) if (p[i+1] > 150 && p[i+1] > p[i]+60 && p[i+1] > p[i+2]+40) green++;
+          window.moveRingPixels = green;
+        }, { once: true });
+        const e = endfall.engine, before = pixels();
+        return !endfall.G.explored[e.idx(Math.floor(wx/e.TILE), Math.floor(wy/e.TILE))] &&
+          before.every((v, i) => i % 4 === 3 || v < 30);
+      }, [sx, sy, ...goal, d.touch]);
+      assert.ok(dark, 'the destination is black and unexplored before the order');
+      if (d.touch) await d.tapAt(sx, sy); else await d.page.mouse.click(sx, sy, { button: 'right' });
+      assert.ok(await d.eval(() => window.moveRingPixels > 12), 'the green ring is visible on the dark field');
+      assert.ok(await d.skipUntil(id => endfall.G.units.find(u => u.id === id)?.task.t === 'move', id, { step: 1/30, seconds: 1 }), 'the soldier received the move');
+      assert.ok(await d.skipUntil(([id, x, y]) => {
+        const u = endfall.G.units.find(u => u.id === id);
+        return Math.hypot(u.x-x, u.y-y) < 40;
+      }, [id, ...goal], { seconds: 90 }), 'the soldier reached the marked tile');
+    } finally { await d.close(); }
+  }
+});

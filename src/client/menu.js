@@ -16,7 +16,7 @@ import { store } from './store.js';
 import { initOffline } from './offline.js';
 import { initOptions } from './options.js';
 import { initFeedbackLinks } from './feedback.js';
-import { MAPS, DEFAULT_MAP, RANDOM_KINDS, mapName, fits, fitMap, mapLabel, mapById, retiredMap } from './maps.js';
+import { MAPS, DEFAULT_MAP, RANDOM_KINDS, mapName, startsOf, fits, fitMap, mapLabel, mapById, retiredMap } from './maps.js';
 import { PARAM, decode, encode, fromSetup, mapOf, line } from './challenge.js';
 import { PARAM as PLAN, WATCH, SEED, fromSearch, line as planLine } from './plan.js';
 import { initClaude, currentPlan, clearPlan } from './claude.js';
@@ -124,26 +124,35 @@ function renderSheet() {
 }
 narrow.addEventListener?.('change', () => { if (menu.board.length) renderSeats(); });
 
-// A map's thumbnail at its size: rock, gold mines, water and every start (a Random map: a question mark). The canvas is
-// drawn a pixel per tile (96 or 128 across) and shown at one size. The sim draws the map: until its WASM is in (the menu
-// comes first, src/boot.js), a plain ground, the map drawn when it is.
-const PREVIEW = ['#2a3442', '#7d8796', '#e8c04a', '#a24a2c', '#f5a524', '#3f6f7e', '#1f3a63']; // (ground, rock, gold mines, 3 unused (a mine shaft once), starts, shallows, deep water: the minimap's colors, gl/render.js)
+// One pixel per terrain tile. Mines keep their gold footprint; a pale, dark-rimmed
+// circle marks every possible start, including empty seats.
+const terrainRGBA = [0x41573e, 0x92958c, 0xffe181, 0x41573e, 0x41573e, 0x54939a, 0x325a80]
+  .map(rgb => [rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255]);
 let simReady = false;
 ready.then(() => { simReady = true; if (!$('start').hidden) renderMaps(); }, () => {});
 export function drawPreview(cv, i, seed, kind) {
   const g = cv.getContext('2d'), m = mapById(i), n = m.size;
   cv.width = n; cv.height = n;
-  if (!simReady && !m.random) { g.fillStyle = PREVIEW[0]; g.fillRect(0, 0, n, n); return; }
-  if (m.random) {
-    g.fillStyle = PREVIEW[0]; g.fillRect(0, 0, n, n);
-    g.fillStyle = '#8294aa'; g.font = `bold ${n * 0.6}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', n / 2, n / 2 + 2);
-    cv.title = 'A new map every time'; return;
+  cv.toggleAttribute('data-random', !!m.random);
+  cv.title = m.random ? 'A new map every time' : m.name;
+  cv.setAttribute('aria-label', m.random ? 'Random map, generated at game start' : m.name + ' terrain, gold mines and starting positions');
+  if (m.random || !simReady) {
+    g.fillStyle = '#2a3442'; g.fillRect(0, 0, n, n);
+    if (m.random) {
+      g.fillStyle = '#aebbcb'; g.font = `bold ${n * 0.5}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('?', n / 2, n * 0.40);
+      g.font = `bold ${n * 0.13}px sans-serif`; g.fillText('Random', n / 2, n * 0.74);
+    }
+    return;
   }
   const tiles = mapPreview(seed, kind, n), img = g.createImageData(n, n);
-  const rgb = PREVIEW.map(h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16)));
-  for (let t = 0; t < tiles.length; t++) img.data.set([...rgb[tiles[t]], 255], t * 4);
+  for (let t = 0; t < tiles.length; t++) img.data.set(terrainRGBA[tiles[t]], t * 4);
   g.putImageData(img, 0, 0);
-  cv.title = m.name;
+  for (const { tx, ty } of startsOf(tiles, n, n)) {
+    g.beginPath(); g.arc(tx, ty, n / 44, 0, Math.PI * 2);
+    g.fillStyle = '#bcf8df'; g.fill();
+    g.lineWidth = 1; g.strokeStyle = '#29483e'; g.stroke();
+  }
 }
 
 export function initMenu({ onStart }) {

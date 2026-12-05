@@ -19,7 +19,7 @@ export function onAttacked(e) {
   alerts.last = { x: e.x, y: e.y, t: performance.now() };
   // The last three places attacked (a new spot more than 8 tiles from the others), newest first: the chip cycles them.
   alerts.list = [alerts.last, ...alerts.list.filter(a => Math.hypot(a.x - e.x, a.y - e.y) > 8 * TILE)].slice(0, 3); alerts.at = 0;
-  ping(e.x, e.y);
+  ping(e.x, e.y, 'danger');
   // A fight you are looking at needs no siren; the ping and the ⚠ chip still mark it.
   const onScreen = e.x >= cam.x && e.x <= cam.x + view.w / cam.zoom && e.y >= cam.y && e.y <= cam.y + view.h / cam.zoom;
   if (!onScreen) { toast(e.building ? 'Your base is under attack!' : 'Your units are under attack!', true, true); sfx('alert'); say('attack', 0.6); } // (after the siren)
@@ -99,7 +99,7 @@ function watchCapitals() {
     const key = u.team + ':' + u.type; if (capitals.has(key)) continue;
     capitals.add(key);
     if (u.team === G.me) toast(`${u.d.name} ready`);
-    else if (enemies(G.me, u.team)) { toast(`Enemy ${u.d.name} sighted!`, true, true); sfx('alert'); ping(u.x, u.y); }
+    else if (enemies(G.me, u.team)) { toast(`Enemy ${u.d.name} sighted!`, true, true); sfx('alert'); ping(u.x, u.y, 'danger'); }
   }
 }
 
@@ -110,12 +110,12 @@ function watchNews() {
   if (G.over || (paused() && !(online.playing && !online.hold))) return; // (no news over the end card, none piling up during a pause; online the Menu card leaves the game running: news too)
   if (!news.flyer) {
     const f = G.units.find(u => enemies(G.me, u.team) && u.d.air && u.d.weapon && visibleEnt(u));
-    if (f) { news.flyer = true; toast('Enemy flyers spotted: get some anti-air', true, true); sfx('alert'); ping(f.x, f.y); }
+    if (f) { news.flyer = true; toast('Enemy flyers spotted: get some anti-air', true, true); sfx('alert'); ping(f.x, f.y, 'danger'); }
   }
   const now = performance.now();
   for (const u of idleHarvesters()) {
     if (!news.idleSince.has(u.id)) news.idleSince.set(u.id, now);
-    else if (news.idleSince.get(u.id) > 0 && now - news.idleSince.get(u.id) > 10000) { ping(u.x, u.y); news.idleSince.set(u.id, -1); } // (once per idle spell)
+    else if (news.idleSince.get(u.id) > 0 && now - news.idleSince.get(u.id) > 10000) { ping(u.x, u.y, 'notice'); news.idleSince.set(u.id, -1); } // (once per idle spell)
   }
   for (const id of news.idleSince.keys()) if (!G.units.some(u => u.id === id && u.task.t === 'idle')) news.idleSince.delete(id);
   const a = army().length;

@@ -445,7 +445,9 @@ export async function newGame(device = DESKTOP, diff = 1, seed = 4242, { ai = tr
       const [x, y] = await d.screen((tx + w.w / 2) * 32, (ty + w.h / 2) * 32);
       // Touch: the ghost appears under the finger and follows it; drag it onto this exact spot and let go, as a
       // player would.
-      if (touch) await d.dragTo(x + 48, y, x, y); else { await page.mouse.move(x, y); await page.mouse.click(x, y); }
+      if (cdp) await d.dragTo(x + 48, y, x, y);
+      else if (touch) await d.tapAt(x, y); // Tap-only drivers place the ghost where the finger lifts.
+      else { await page.mouse.move(x, y); await page.mouse.click(x, y); }
       await page.waitForTimeout(80);
     },
     /** One finger from (x0, y0) to (x1, y1) in a few steps, then lifted. */

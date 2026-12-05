@@ -802,9 +802,9 @@ src/client/           everything that touches the browser
                       Dust Quarter (96x96, two players) by default, a retired map ID opening the default; no FIRST
                       GAME there; `?seed=` selects the 96x96 random map and `?map=N` selects a stable map ID),
                       the footer line under the buttons, Learn more (the docs home, in a new tab), the stamp's
-                      tooltip and `data-build` the Version (the sim's build); the map list and preview the lobby
-                      shares; a challenge link (`?vs=`, challenge.js) opens the single-player page on its setup, its line
-                      in the footer, the parameter dropped from the address, nothing saved. Changing the board or map turns it
+                      tooltip and `data-build` the Version (the sim's build); the map list and terrain preview the lobby
+                      shares, with gold mines, start circles and a generic drawing for Random. A challenge link
+                      (`?vs=`, challenge.js) opens the single-player page on its setup, its line in the footer, the parameter dropped from the address, nothing saved. Changing the board or map turns it
                       into an ordinary custom game; a plan link (`?plan=`,
                       plan.js) sets the AI's plan until Back closes the board, its line in the footer, nothing saved
   seats.js            the board's eight fixed spots (a seat keeps its spot, and its spot's color in the game, whatever
@@ -926,7 +926,8 @@ src/client/           everything that touches the browser
                       English voices, the synth where it has none; unlocked in a gesture, cut by the pause card and mute.
                       The announcer is OFF in the game (audio.js `audio.announcer = null`, 2026-10-28) until the owner
                       finds a voice they like in voice-lab.html; 'device' or 'synth' turns it back on
-  fx.js               particles and markers (client-only, fed by sim events)
+  fx.js               client particles and order markers (the renderer draws local orders in screen space above fog)
+  pings.js            minimap event styles and drawing: danger rings, completion checks and notices (test/pings.test.js)
   trailer.js          the trailer on the menu's first page (index.html #menuTrailer and #trailerDlg; style.css): its
                       poster (public/menu/trailer.jpg, the King's card; in the offline cache), a still with a play
                       button, framed above the buttons, beside them on a phone on its side (a still, not a moving clip:

@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { planGround, planHash, startsOf, TRACK_FADE, TRACK_MIN } from '../src/client/gl/groundplan.js';
+import { startsOf } from '../src/client/maps.js';
+import { planGround, planHash, TRACK_FADE, TRACK_MIN } from '../src/client/gl/groundplan.js';
 import { rockKinds } from '../src/client/gl/ground.js';
 
 const pkg = new URL('../src/engine/pkg/', import.meta.url);

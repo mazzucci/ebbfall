@@ -1,6 +1,6 @@
 /* The join form shares the Simple setup frame and footer (basic.css). */
 .onlinePages { display: flex; flex-direction: column; }
-#onlineRoom:not([hidden]) ~ .foot .back { text-transform: uppercase; }
+#online .foot .back { flex: none; }
 #onlineJoin p { margin: 0; color: #acbccc; font: 14px/1.4 var(--display); }
 .joinName { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 18px 0; }
 .joinName label { font-weight: 600; }
@@ -14,7 +14,7 @@
 .joinSections section > :last-child { margin-top: auto; }
 .joincode { display: flex; width: 100%; align-items: center; gap: 8px; }
 #btnJoinRoom { flex: 0 1 120px; }
-#onlineJoin .ib, #onlineJoin:not([hidden]) ~ .foot .ib { min-height: 44px; padding: 0 16px; font-size: 14px; }
+#onlineJoin .ib, #onlineJoin:not([hidden]) ~ .foot .ib, #online .foot > .ib.back { min-height: 44px; padding: 0 16px; font-size: 14px; }
 #btnNewRoom { width: 150px; }
 #onlineJoin:not([hidden]) ~ .foot { min-height: 46px; }
 /* Keep the live region available between status messages without reserving an empty line. */

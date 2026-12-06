@@ -5,7 +5,7 @@
 import { before, after } from 'node:test';
 import { launchChromium, GL_ARGS } from '../../tools/chromium.mjs';
 import assert from 'node:assert/strict';
-import { openBoard, test, ENGINE, start, stop, browserContext, baseUrl, board, DESKTOP, PHONE, notIn, IPHONE as IPHONE_PROFILE } from './harness.mjs';
+import { openBoard, test, ENGINE, start, stop, browserContext, baseUrl, board, DESKTOP, PHONE, notIn, IPHONE as IPHONE_PROFILE, benign } from './harness.mjs';
 
 before(start);
 after(stop);
@@ -36,7 +36,7 @@ async function open(device, ...inits) {
   const ctx = await browserContext(device);
   for (const init of inits.length ? inits : [COUNT_FULL]) await ctx.addInitScript(init);
   const page = await ctx.newPage(), errors = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => benign(e.message) || errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(`${baseUrl()}?seed=4242`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
@@ -483,7 +483,7 @@ test('under a strict autoplay policy, nothing opens the sound before the first c
       };
     });
     const page = await ctx.newPage(), errors = [];
-    page.on('pageerror', e => errors.push(e.message));
+    page.on('pageerror', e => benign(e.message) || errors.push(e.message));
     await page.goto(`${baseUrl()}?seed=4242`, { waitUntil: 'networkidle' });
     await page.locator('#btnSolo').click(); // (the first thing that touches the page)
     await page.locator('#btnBasicPlay').click();

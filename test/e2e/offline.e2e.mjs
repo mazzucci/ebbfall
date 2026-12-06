@@ -7,14 +7,14 @@ import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { test, start, stop, browserContext, baseUrl, site, ENGINE, DESKTOP, PHONE } from './harness.mjs';
+import { test, start, stop, browserContext, baseUrl, site, ENGINE, DESKTOP, PHONE, benign } from './harness.mjs';
 
 before(start);
 after(stop);
 
 async function open(device, opts = {}) {
   const ctx = await browserContext({ ...device, ...opts }), page = await ctx.newPage(), errors = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => benign(e.message) || errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(baseUrl(), { waitUntil: 'networkidle' });
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });

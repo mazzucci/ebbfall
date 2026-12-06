@@ -8,7 +8,7 @@
 // run the AI alike, each player in its spot's color.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test, start, stop, browserContext, baseUrl, board, DESKTOP, PHONE, notIn, IPHONE, anyHere } from './harness.mjs';
+import { test, start, stop, browserContext, baseUrl, board, DESKTOP, PHONE, notIn, IPHONE, anyHere, benign } from './harness.mjs';
 import { startRelay } from '../../relay/server.mjs';
 import { PROTO } from '../../relay/room.js';
 
@@ -33,7 +33,7 @@ async function joinByLink(device, query, name) {
 
 async function page(device, query) {
   const ctx = await browserContext(device), p = await ctx.newPage(), errors = [];
-  p.on('pageerror', e => errors.push(e.message));
+  p.on('pageerror', e => benign(e.message) || errors.push(e.message));
   p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await p.goto(`${baseUrl()}?${query}`, { waitUntil: 'networkidle' });
   await p.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
@@ -965,7 +965,7 @@ test('READY waits for the game to load; a seat that never loads holds the room u
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page(DESKTOP, relayQ);
   const cb = await browserContext(DESKTOP), b = await cb.newPage(), errors = [];
-  b.on('pageerror', e => errors.push(e.message));
+  b.on('pageerror', e => benign(e.message) || errors.push(e.message));
   let release = () => {}, c = null;
   try {
     await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');

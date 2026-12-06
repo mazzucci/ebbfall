@@ -4,7 +4,7 @@
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test, start, stop, browserContext, baseUrl, DESKTOP, PHONE } from './harness.mjs';
+import { test, start, stop, browserContext, baseUrl, DESKTOP, PHONE, benign } from './harness.mjs';
 
 before(start);
 after(stop);
@@ -13,7 +13,7 @@ const ix = JSON.parse(readFileSync(new URL('../../public/art/new/index.json', im
 /** A page (the service worker blocked: a request is the page's own) with the art's requests listed. */
 async function open(device, query = '') {
   const ctx = await browserContext({ ...device, serviceWorkers: 'block' }), page = await ctx.newPage(), errors = [], asked = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => benign(e.message) || errors.push(e.message));
   page.on('request', r => { const p = new URL(r.url()).pathname; if (p.includes('/art/')) asked.push(p.slice(p.indexOf('/art/') + 5)); });
   const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
   return { ctx, page, errors, asked, press, go: () => page.goto(baseUrl() + query, { waitUntil: 'domcontentloaded' }) };

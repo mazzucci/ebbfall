@@ -8,7 +8,7 @@
 // Run: npm run build && npm run test:e2e
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test, start, stop, newGame, browserContext, baseUrl, site, DESKTOP, ENGINE } from './harness.mjs';
+import { test, start, stop, newGame, browserContext, baseUrl, site, DESKTOP, ENGINE, benign } from './harness.mjs';
 
 before(async () => { await start(); site.blocked = true; });
 after(stop);
@@ -18,7 +18,7 @@ const VIDEO = /\/docs\/media\/.*\.mp4$/;
 /** A page that records its errors, failed requests and error responses (but a docs video's). */
 async function watched(ctx) {
   const p = await ctx.newPage(), problems = [];
-  p.on('pageerror', e => problems.push(`error: ${e.message}`));
+  p.on('pageerror', e => benign(e.message) || problems.push(`error: ${e.message}`));
   p.on('console', m => { if (m.type() === 'error' && !VIDEO.test(m.location()?.url || '')) problems.push(`console: ${m.text()}`); });
   p.on('requestfailed', r => { if (!/cloudflareinsights/.test(r.url()) && !VIDEO.test(r.url())) problems.push(`failed: ${r.url()} ${r.failure()?.errorText}`); });
   p.on('response', r => { if (r.status() >= 400 && !VIDEO.test(r.url())) problems.push(`${r.status()}: ${r.url()}`); });

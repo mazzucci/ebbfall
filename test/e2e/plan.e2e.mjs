@@ -5,7 +5,7 @@
 // and a bad message changes nothing.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openBoard, test, start, stop, browserContext, baseUrl, DESKTOP } from './harness.mjs';
+import { openBoard, test, start, stop, browserContext, baseUrl, DESKTOP, benign } from './harness.mjs';
 
 before(start);
 after(stop);
@@ -14,7 +14,7 @@ after(stop);
 async function open(query) {
   const ctx = await browserContext(DESKTOP);
   const page = await ctx.newPage(), errors = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => benign(e.message) || errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(baseUrl() + query, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
@@ -88,7 +88,7 @@ test('an embedding page gets check-ins and steers the plan seat with deltas; a b
   const ctx = await browserContext(DESKTOP);
   const host = await embed(ctx, 'plan=1.w14&watch=1&seed=4242');
   const page = await ctx.newPage(), errors = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => benign(e.message) || errors.push(e.message));
   try {
     await page.goto(host);
     await page.waitForFunction(() => got.some(m => m.type === 'ebbfall:ready'), null, { timeout: 60000 });

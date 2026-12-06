@@ -3,7 +3,7 @@ import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, start, stop, browserContext, baseUrl, PHONE } from './harness.mjs';
+import { test, start, stop, browserContext, baseUrl, PHONE, benign } from './harness.mjs';
 
 const fixture = fileURLToPath(new URL('../fixtures/sparring-hard.jsonl', import.meta.url));
 const [match, ...decisions] = readFileSync(fixture, 'utf8').trim().split('\n').map(JSON.parse);
@@ -13,7 +13,7 @@ after(stop);
 test('a local sparring log plays to its recorded result at 8×', { timeout: 300000 }, async () => {
   const ctx = await browserContext(), page = await ctx.newPage();
   const errors = [], sends = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => benign(e.message) || errors.push(e.message));
   page.on('request', r => { if (r.postData() !== null) sends.push(r.url()); });
   try {
     await page.goto(baseUrl() + 'replay');

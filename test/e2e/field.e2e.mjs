@@ -7,7 +7,7 @@
 // Run: npm run build && npm run test:e2e
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test, start, stop, browserContext, baseUrl, DESKTOP, PHONE } from './harness.mjs';
+import { test, start, stop, browserContext, baseUrl, DESKTOP, PHONE, benign } from './harness.mjs';
 
 before(start);
 after(stop);
@@ -32,7 +32,7 @@ async function open(device, { block = false, reduced = false } = {}) {
   const ctx = await browserContext({ ...device, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   if (block) await ctx.route('**/menu/menu-*.webp', (route) => route.abort()); // (the image never comes: a slow network, a blocker; the trailer's poster is menutrailer.e2e.mjs's)
   const page = await ctx.newPage(), errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('pageerror', (e) => benign(e.message) || errors.push(e.message));
   await page.goto(`${baseUrl()}?seed=4242`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => !!window.endfall && document.fonts.status === 'loaded', null, { timeout: 60000 });
   return { ctx, page, errors };

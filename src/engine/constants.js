@@ -65,8 +65,8 @@ const UNIT_TEXT = {
 };
 // ("Needs a X." is added from the tables, so a description never names its requirement itself.)
 const BLDG_TEXT = {
-  core: { hot: 'L', what: 'Trains Villagers, stores gold', desc: 'Trains Villagers and stores gold. +20 population. A new base: build it by a gold mine.' },
-  depot: { hot: 'W', what: 'Supplies +8 population', desc: '+8 population.' },
+  core: { hot: 'L', what: 'Trains Villagers, stores gold', desc: `Trains Villagers and stores gold. +${D.buildings.core.supply} population. A new base: build it by a gold mine.` },
+  depot: { hot: 'W', what: `Supplies +${D.buildings.depot.supply} population`, desc: `+${D.buildings.depot.supply} population.` },
   // (the Market: its verb, `verb` and `doing`, for the panel and the guide)
   extractor: { hot: 'X', what: 'Earns gold, no workers', verb: 'earns', doing: 'Earning', desc: 'Earns gold by itself, with no workers. One per Castle. Researches Trade, for more gold.' },
   barracks: { hot: 'C', what: 'Trains Guards and Archers', desc: 'Trains Guards and Archers.' },

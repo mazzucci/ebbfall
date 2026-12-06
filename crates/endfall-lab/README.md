@@ -48,7 +48,7 @@ For example, this sheet combines three changes (the first screen below tests the
 | `time_x` | Multiply the original duration by this positive finite factor. | One multiplier per active level. |
 
 Choose either `time` or `time_x` per kind. Resolved seconds must also be positive and finite.
-The optional top-level `caps` object accepts `pop_max` for the Kingdom (default 120) and `grid_max`
+The optional top-level `caps` object accepts `pop_max` for the Kingdom (default 200) and `grid_max`
 for the Expedition (default 150). Each takes an integer from 40 through 400. Omit either key to keep its
 value from the pinned sim. These limits apply to supply from all buildings and to the AI's full-supply rules.
 

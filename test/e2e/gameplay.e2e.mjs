@@ -43,8 +43,9 @@ test('a depot built through the UI finishes and raises supply', { engines: true 
   const d = await newGame(DESKTOP);
   try {
     await d.grant(500, 0);
+    assert.equal((await d.state()).sup[1], 12);
     await buildAndFinish(d, 'w', 'depot');
-    assert.deepEqual((await d.state()).sup[1], 28); // (the Castle's 20 and the Cottage's 8)
+    assert.equal((await d.state()).sup[1], 28);
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }
 });
@@ -1742,14 +1743,13 @@ const queueLayout = (d) => d.page.evaluate(() => {
 // outlines): the portrait, the name and the health stay where they are from the first unit queued to a full queue and
 // as units finish, on a desktop and on a phone, for both races. Idle, a factory shows no slots: its line has the room.
 for (const [race, R] of [['humans', { hq: 'core', worker: 'harvester', factory: ['c', 'barracks'], unit: 'Guard' }],
-  ['vael', { hq: 'conflux', worker: 'lumen', factory: ['i', 'siphon'], unit: 'Sellsword' }]]) { // (a Recruiting post's six places hold five Sellswords)
+  ['vael', { hq: 'conflux', worker: 'lumen', factory: ['i', 'siphon'], unit: 'Sellsword' }]]) {
   test(`the production queue fills from the left and nothing in the console moves (${race})`, { chromium: CDP_TOUCH }, async () => {
     for (const device of [DESKTOP, PHONE]) {
       const d = await newGame(device, 1, 4242, { ai: false, race });
       const where = `${race}, ${d.touch ? 'phone' : 'desktop'}`;
       try {
         await d.grant(5000, 5000);
-        if (R.supply) await buildAndFinish(d, ...R.supply, 0, R); // (room for five 2-supply Sellswords)
         const f = await buildAndFinish(d, ...R.factory, 1, R);
         await d.clickEntity(f.id);
         const queued = async () => (await d.state()).bldgs.find(b => b.id === f.id).queue.length;
@@ -1980,8 +1980,8 @@ for (const [label, device] of [['desktop', DESKTOP], ['landscape phone', { ...PH
       const cardBox = () => d.page.locator('#cmd').boundingBox();
       const pick = async (b) => { for (let i = 0; i < 16 && !(await d.selection()).some(e => e.id === b.id); i++) { if (i) await d.page.waitForTimeout(150 + 50 * i); await d.clickEntity(b.id); } };
       await pick(depot);
-      await d.page.waitForFunction(() => document.getElementById('selWhat').textContent === 'Supplies +8 population');
-      assert.equal(await line(), 'Supplies +8 population', 'the Cottage says what it is for');
+      await d.page.waitForFunction(() => document.getElementById('selWhat').textContent === 'Supplies +16 population');
+      assert.equal(await line(), 'Supplies +16 population', 'the Cottage says what it is for');
       const [life, what] = await Promise.all([d.page.locator('#life').boundingBox(), d.page.locator('#selWhat').boundingBox()]);
       assert.ok(what.y >= life.y + life.height - 0.5, `under the health bar: ${JSON.stringify([life, what])}`);
       assert.equal(await d.page.locator('#selInfo').count(), 0, 'no "i"');
@@ -2621,7 +2621,7 @@ test('as the Expedition: a Bot refused on a full grid says so, a Substation buil
     // Set up: Bots until the Data center's grid is all drawn.
     await d.eval(([x, y]) => { const need = endfall.engine.UNITS.lumen.supply; for (let i = 0; i < 40 && endfall.G.sup[0][0] + need <= endfall.G.sup[0][1]; i++) endfall.engine.debugSpawn(0, 'lumen', x + (i % 6) * 14, y); }, [hq.x - 40, hq.y + 110]);
     await d.page.waitForTimeout(300);
-    await d.hudText('#rSupply', /^22\/22$/);
+    await d.hudText('#rSupply', /^12\/12$/);
     assert.ok(await d.page.locator('#resSup.low').isVisible(), 'the grid full (none left for a Bot\'s one): the figure warns');
     await d.clickEntity(hq.id);
     await d.pressCard('Bot');
@@ -2631,7 +2631,7 @@ test('as the Expedition: a Bot refused on a full grid says so, a Substation buil
     const t = await d.eval(() => { const e = [...document.querySelectorAll('#msg .toast')].find(t => /grid/.test(t.textContent)), r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: innerWidth, h: innerHeight, cut: e.scrollWidth > e.clientWidth + 1 }; });
     assert.ok(t.l >= 0 && t.r <= t.w && t.t >= 0 && t.b <= t.h && !t.cut, `the toast whole on screen: ${JSON.stringify(t)}`);
     await buildAndFinish(d, 'w', 'substation', 0, V);
-    await d.hudText('#rSupply', /\/32$/);
+    await d.hudText('#rSupply', /\/27$/);
     await d.clickEntity(hq.id);
     await d.pressCard('Bot');
     assert.deepEqual((await d.state()).bldgs.find(b => b.id === hq.id).queue, ['lumen'], `a Substation up: the Bot trains (toasts: ${(await d.toasts()).join(' | ')})`);

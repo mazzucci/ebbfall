@@ -156,10 +156,16 @@ fn an_ally_that_is_out_still_shows_what_its_leftovers_see() {
     assert!(!w.seen_by(0, enemy), "nothing left there: nothing seen");
 }
 
-/// Where each seat's first wave goes: the mean goal of its first attack-move order to three or more fighters of its AI's wave bound
-/// more than 30 tiles from its start, within `secs` seconds (None: no wave yet).
-fn first_waves(w: &mut World, secs: u32) -> Vec<Option<(f64, f64)>> {
+#[derive(Clone, Copy)]
+struct FirstWave {
+    goal: (f64, f64),
+    foe: u8,
+}
+
+/// The first attack-move into enemy territory by at least three wave fighters, and their foe at the time.
+fn first_waves(w: &mut World, secs: u32) -> Vec<Option<FirstWave>> {
     let n = w.seats();
+    let seats: Vec<_> = (0..n as u8).collect();
     let mut waves = vec![None; n];
     for _ in 0..secs * TPS {
         w.step();
@@ -188,10 +194,17 @@ fn first_waves(w: &mut World, secs: u32) -> Vec<Option<(f64, f64)>> {
                 .collect();
             if goals.len() >= 3 {
                 let k = goals.len() as f64;
-                *wave = Some((
+                let goal = (
                     goals.iter().map(|g| g.0).sum::<f64>() / k,
                     goals.iter().map(|g| g.1).sum::<f64>() / k,
-                ));
+                );
+                // A new wave can still be following its old orders to defend an ally until its attack order arrives.
+                if w.enemies(seat as u8, nearest_start(w, goal, &seats)) {
+                    *wave = Some(FirstWave {
+                        goal,
+                        foe: w.foe_of(seat as u8),
+                    });
+                }
             }
         }
         if waves.iter().all(|v| v.is_some()) {
@@ -243,10 +256,9 @@ fn in_two_against_two_each_ais_first_wave_goes_for_its_foe() {
         assert!(w.set_teams(&[0, 0, 1, 1]));
         // (the openings of the early windows, Dec 1: seed 15's Expedition seat 1 on its Portal sent nothing in 12 minutes)
         openings(&mut w, "Vanguard", "Motor pool");
-        let foes: Vec<u8> = (0..4).map(|s| w.foe_of(s)).collect();
         let waves = first_waves(&mut w, 720);
         for seat in 0..4u8 {
-            let Some(goal) = waves[seat as usize] else {
+            let Some(FirstWave { goal, foe }) = waves[seat as usize] else {
                 panic!(
                     "seed {seed}: seat {seat}: no first wave within 12 minutes (7 before the second round's slower economy)"
                 )
@@ -254,7 +266,7 @@ fn in_two_against_two_each_ais_first_wave_goes_for_its_foe() {
             let enemies: Vec<u8> = (0..4).filter(|&s| w.enemies(seat, s)).collect();
             assert_eq!(
                 nearest_start(&w, goal, &enemies),
-                foes[seat as usize],
+                foe,
                 "seed {seed}: seat {seat}'s first wave (to {goal:?}) goes for its foe"
             );
         }

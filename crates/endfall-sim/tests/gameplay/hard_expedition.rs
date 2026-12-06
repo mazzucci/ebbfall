@@ -167,23 +167,38 @@ fn the_hard_motor_pool_waits_for_its_buggy_when_its_drones_fall() {
             .skip(2)
             .collect();
         assert!(!gone.is_empty(), "seed {seed}: Drones by 5:45");
-        w.units.retain(|u| !gone.contains(&u.id));
-        w.res[ENEMY as usize][0] = 70;
-        let mut queued = Vec::new();
-        while w.time < 360.0 {
+        // Start with a Buggy due and an empty Factory. An order from before the losses
+        // says nothing about what the Factory chooses after them.
+        w.units
+            .retain(|u| !gone.contains(&u.id) && !(u.team == ENEMY && u.kind == UnitKind::Scythe));
+        let factory = w
+            .bldgs
+            .iter()
+            .find(|b| b.team == ENEMY && b.kind == BldgKind::Kiln && b.done)
+            .unwrap()
+            .id;
+        while !w.bldg(factory).unwrap().queue.is_empty() {
+            w.cancel_queue(factory, 0);
+        }
+        w.recalc_supply(ENEMY);
+        while w.time < 350.0 {
+            w.res[ENEMY as usize][0] = 70;
             w.step();
             w.events.clear();
-            for b in w
-                .bldgs
-                .iter()
-                .filter(|b| b.team == ENEMY && b.kind == BldgKind::Kiln)
-            {
-                queued.extend(b.queue.iter().copied());
-            }
+            assert!(
+                w.bldg(factory).unwrap().queue.is_empty(),
+                "seed {seed}: wait for the Buggy"
+            );
         }
-        assert!(
-            queued.contains(&UnitKind::Scythe) && !queued.contains(&UnitKind::Shrike),
-            "seed {seed}: its Factory queued {queued:?}"
+        w.res[ENEMY as usize][0] = 1000;
+        while w.time < 365.0 && w.bldg(factory).unwrap().queue.is_empty() {
+            w.step();
+            w.events.clear();
+        }
+        assert_eq!(
+            w.bldg(factory).unwrap().queue.first(),
+            Some(&UnitKind::Scythe),
+            "seed {seed}: the first order after the losses"
         );
     }
 }

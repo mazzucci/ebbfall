@@ -48,10 +48,11 @@ export function cap() {
     const f = FACTIONS[p.race], hq = BUILDINGS[f.hq], s = BUILDINGS[f.supply], max = p.grid ? FIGURES.gridMax : FIGURES.popMax;
     const pc = (n) => `${(n / max * 100).toFixed(2)}%`;
     return `<div class="cap"><p class="who">${mini(f.hq, 40, `The ${hq.name}`)}${mini(f.supply, 40, aName(s.name))}<b>${p.grid ? 'GRID' : 'POPULATION'}</b> up to ${max}</p>
-<div class="bar" role="img" aria-label="${esc(`${hq.name} +${hq.supply}, then +${s.supply} for each ${s.name}, up to ${max}`)}"><span class="hq ${styled(`width:${pc(hq.supply)}`)}">${esc(hq.name)} +${hq.supply}</span>${[0, 1, 2].map(() => `<span class="${styled(`width:${pc(s.supply)}`)}">+${s.supply}</span>`).join('')}<span class="rest">… ${max}</span></div>
-<p class="note2">${esc(s.name)} +${s.supply} each</p></div>`;
+<div class="bar" role="img" aria-label="${esc(`${hq.name} +${hq.supply}, then +${s.supply} for each ${s.name}, up to ${max}`)}"><span class="hq ${styled(`width:${pc(hq.supply)}`)}">+${hq.supply}</span>${[0, 1, 2].map(() => `<span class="${styled(`width:${pc(s.supply)}`)}">+${s.supply}</span>`).join('')}<span class="rest">… ${max}</span></div>
+<p class="note2">${esc(hq.name)} +${hq.supply}. ${esc(s.name)} +${s.supply} each</p></div>`;
   };
-  return `<figure class="dia caps">${PEOPLES.map(bar).join('')}<p class="low"><span class="read">POP 36/36</span> the number turns red and pulses when not even a worker fits</p></figure>`;
+  const full = FIGURES.castlePop + 3 * FIGURES.cottagePop;
+  return `<figure class="dia caps">${PEOPLES.map(bar).join('')}<p class="low"><span class="read">POP ${full}/${full}</span> the number turns red and pulses when not even a worker fits</p></figure>`;
 }
 
 /** The Expedition's area and signal: the Data center's area (its buildings go up inside it) in a frame that stands for

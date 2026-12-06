@@ -110,7 +110,7 @@ for (const [name, device] of [['desktop', DESKTOP], ['landscape phone', PHONE]])
       assert.ok(await d.skipUntil(() => endfall.G.res[0][0] >= 100));
       await building('substation');
       await step(6, 'Attack the Kingdom');
-      assert.equal(await page.locator('#rSupply').innerText(), `${used}/${cap + 10}`);
+      assert.equal(await page.locator('#rSupply').innerText(), `${used}/${cap + 15}`);
 
       const castle = s.bldgs.find(b => b.team === 1 && b.type === 'core');
       await press(page.locator('#btnArmy.pulse'));

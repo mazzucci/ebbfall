@@ -1191,7 +1191,7 @@ mod tests {
         assert_eq!(g.w.bldgs.len(), 2);
         assert_eq!(g.w.units.len(), 8);
         assert!(g.w.map.nodes.len() >= 6); // (a mine per field: each start's home and expansions)
-        assert_eq!(g.w.sup(PLAYER), [4, 20]);
+        assert_eq!(g.w.sup(PLAYER), [4, 12]);
     }
 
     #[test]

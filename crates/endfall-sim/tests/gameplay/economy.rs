@@ -180,7 +180,7 @@ fn supply_blocks_training_and_depots_raise_the_cap() {
     }
     assert_eq!(queued, 5, "queue holds five");
     let [used, cap] = w.sup(PLAYER);
-    assert_eq!((used, cap), (9, 20), "the Castle's 20 population");
+    assert_eq!((used, cap), (9, 12), "the Castle's 12 population");
     w.cancel_queue(core_id, 4);
     w.cancel_queue(core_id, 3);
     let res_before = w.res[PLAYER as usize][0];
@@ -192,21 +192,35 @@ fn supply_blocks_training_and_depots_raise_the_cap() {
 }
 
 #[test]
-fn the_caps_are_fixed_population_120_and_grid_150() {
+fn a_finished_house_adds_its_places_to_the_headquarters() {
+    for (mut w, house, places, limit) in [
+        (rich(7), BldgKind::Depot, 16, 200),
+        (rich_vael(7), BldgKind::Substation, 15, 150),
+    ] {
+        assert_eq!(w.sup_max(PLAYER), limit);
+        assert_eq!(w.sup(PLAYER)[1], 12);
+        let builder = harvesters(&w, PLAYER)[0];
+        build(&mut w, house, builder, 90);
+        assert_eq!(w.sup(PLAYER)[1], 12 + places, "{}", house.def().name);
+    }
+}
+
+#[test]
+fn the_caps_are_fixed_population_200_and_grid_150() {
     // The same on every map since Nov 14 (PRD: the Expedition runs on energy; 100, 120 and 140 population by the map's
     // width before, and the Expedition's Power and hired places apart): the Kingdom's population `POP_MAX`, the
     // Expedition's grid `GRID_MAX`. Supply buildings past the cap add nothing, and a seat at the cap is supply blocked.
-    assert_eq!((POP_MAX, GRID_MAX), (120, 150));
+    assert_eq!((POP_MAX, GRID_MAX), (200, 150));
     for (n, cap, f) in [
-        (96, 120, &HUMANS),
+        (96, 200, &HUMANS),
         (96, 150, &VAEL),
-        (128, 120, &HUMANS),
+        (128, 200, &HUMANS),
         (128, 150, &VAEL),
     ] {
         let mut w = World::with_size(7, 1, MapKind::Standard, MapSize::square(n), 0, &[f, f]);
         w.disable_ai();
         assert_eq!(w.sup_max(PLAYER), cap, "{n}x{n}");
-        // Supply buildings round the headquarters (Cottages or Sunpetals), one past what reaches the cap.
+        // Supply buildings round the headquarters (Cottages or Substations), one past what reaches the cap.
         let each = f.supply.def().supply;
         let hq = f.hq.def().supply;
         let need = ((cap - hq) as f64 / each as f64).ceil() as i32;
@@ -243,18 +257,18 @@ fn a_full_core_reports_supply_blocked() {
         .find(|b| b.team == PLAYER && b.kind == BldgKind::Core)
         .unwrap()
         .id;
-    // (19 of the Castle's 20 population used: four workers and fifteen more)
+    // (11 of the Castle's 12 population used: four workers and seven more)
     let (x, y) = (
         w.bldg(core_id).unwrap().x,
         w.bldg(core_id).unwrap().y + 80.0,
     );
-    for _ in 0..15 {
+    for _ in 0..7 {
         w.make_unit(UnitKind::Harvester, PLAYER, x, y);
     }
     w.recalc_supply(PLAYER);
-    assert_eq!(w.sup(PLAYER), [19, 20]);
+    assert_eq!(w.sup(PLAYER), [11, 12]);
     w.queue_unit(core_id, UnitKind::Harvester)
-        .expect("the twentieth fits");
+        .expect("the twelfth fits");
     assert_eq!(
         w.queue_unit(core_id, UnitKind::Harvester),
         Err("Population full. Build a Cottage.".to_string())

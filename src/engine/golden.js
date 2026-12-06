@@ -6,23 +6,23 @@
 export const CHECKS = [300, 2700, 9000];
 // The tide switch is native-only. golden.rs runs this companion to vael-ai-vs-human-ai
 // with the tide enabled, re-pinned on Dust Quarter on Nov 29.
-export const NATIVE_TIDE_HASHES = [2585615260, 370617716, 1753498859]; // (re-pinned Dec 3: the Expedition's first eight minutes)
+export const NATIVE_TIDE_HASHES = [3875738746, 4241193768, 1187171846]; // (re-pinned Dec 3: the Expedition's first eight minutes)
 
 /** Each: golden.rs's label, the setup (map: index into MapKind::ALL; factions: index into FACTIONS; ai: the seats
  *  the scripted opponent plays; teams and size, when not a duel's) and the hashes at CHECKS. */
-// Nov 29: all retired-map fixtures now play Dust Quarter (1291, Standard, 96 tiles).
+// Dec 6, 2026: re-pinned with golden.rs for the new supply rules.
 export const GOLDEN = [
-  { name: 'dust-easy', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2322280130, 2384037918, 3869499037] },
-  { name: 'dust-medium-rotated', seed: 1291, diff: 1, map: 0, side: 1, factions: [0, 0], ai: [0, 1], want: [4169792112, 2462555609, 1709222647] },
-  { name: 'dust-hard', seed: 1291, diff: 2, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2322280130, 867530881, 852008867] }, // (re-pinned Dec 2: Hard's buildings clear of its own crowds; step 3b, Hard's Kingdom openings; the honest income bonus)
-  { name: 'dust-medium', seed: 1291, diff: 1, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [2322280130, 1089320847, 3125824822] },
-  { name: 'dust-hard-scripted', seed: 1291, diff: 2, map: 0, side: 1, factions: [0, 0], ai: [0, 1], scripted: true, want: [2208656008, 1290420503, 3465553249] }, // (re-pinned in step 3b: Hard's Kingdom openings; Dec 2, the honest income bonus)
-  { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [2463376426, 1681558589, 956375920] },
-  { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [2463376426, 1944804434, 1582803110] }, // (re-pinned Dec 2: the honest income bonus)
-  { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [3804293065, 2893132792, 490385014] },
-  { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [163323197, 3785121915, 106751462] }, // (re-pinned Dec 3: the Expedition's first eight minutes, Medium's motor pool)
-  { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [663005197, 304885632, 544951880] }, // (re-pinned Dec 3: play beside allies, ai/team.rs; the Expedition's first eight minutes)
-  { name: 'builder-steps-off', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 0], build: ['depot', 84, 13, 110], want: [2494479886, 1865040041, 430314886] },
+  { name: 'dust-easy', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 1038505278, 1138812427] },
+  { name: 'dust-medium-rotated', seed: 1291, diff: 1, map: 0, side: 1, factions: [0, 0], ai: [0, 1], want: [2095078656, 332138947, 4038031427] },
+  { name: 'dust-hard', seed: 1291, diff: 2, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 215402320, 1917482642] }, // (re-pinned Dec 2: Hard's buildings clear of its own crowds; step 3b, Hard's Kingdom openings; the honest income bonus)
+  { name: 'dust-medium', seed: 1291, diff: 1, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 2925607799, 2251216719] },
+  { name: 'dust-hard-scripted', seed: 1291, diff: 2, map: 0, side: 1, factions: [0, 0], ai: [0, 1], scripted: true, want: [7866312, 2932670149, 1365651680] }, // (re-pinned in step 3b: Hard's Kingdom openings; Dec 2, the honest income bonus)
+  { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1956502378, 1853677021, 309145811] },
+  { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1956502378, 1575364179, 707635200] }, // (re-pinned Dec 2: the honest income bonus)
+  { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [1643579267, 3076965778, 4259799809] },
+  { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [3382366955, 1978086004, 2290799330] }, // (re-pinned Dec 3: the Expedition's first eight minutes, Medium's motor pool)
+  { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [2249821957, 760254457, 3898603511] }, // (re-pinned Dec 3: play beside allies, ai/team.rs; the Expedition's first eight minutes)
+  { name: 'builder-steps-off', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 0], build: ['depot', 84, 13, 110], want: [51135086, 437288049, 1689461214] },
 ];
 
 /** Play golden game `g` on `sim` (the WASM module's exports) and return its hashes at CHECKS. `slice(ticks)` is

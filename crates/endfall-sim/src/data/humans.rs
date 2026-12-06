@@ -277,7 +277,9 @@ pub(super) const DEPOT: BldgDef = BldgDef {
     name: "Cottage",
     cost: [100, 0],
     hp: 360.0,
-    supply: 16, // (8 until Dec 6, 2026: fewer Cottages can house a bigger army)
+    // Dec 6, 2026: on seeds 101–130, trimming 16 places to 12 brought Medium Kingdom wins
+    // against Expedition from 67%/61% to 59%/53% on 96/128 maps, closer to the earlier 57%.
+    supply: 12,
     build: 22.0,
     ..BLDG
 };

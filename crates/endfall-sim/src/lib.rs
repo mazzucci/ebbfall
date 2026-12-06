@@ -1245,7 +1245,7 @@ mod tests {
                 .iter()
                 .any(|b| b.team == PLAYER && b.kind == BldgKind::Depot && b.done)
         );
-        assert_eq!(g.w.sup(PLAYER)[1], 28);
+        assert_eq!(g.w.sup(PLAYER)[1], 24);
     }
 
     #[test]

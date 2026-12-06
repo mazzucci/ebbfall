@@ -136,7 +136,7 @@ test('placing a depot costs 100 gold and a harvester builds it', { skip }, () =>
   runSeconds(45);
   const depot = E.G.bldgs.find(b => b.type === 'depot' && b.team === E.PLAYER);
   assert.ok(depot && depot.done, 'depot finished');
-  assert.equal(E.G.sup[E.PLAYER][1], 28);
+  assert.equal(E.G.sup[E.PLAYER][1], 24);
 });
 
 test('orders report errors and a rally point shows up on the building', { skip }, () => {

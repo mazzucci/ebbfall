@@ -45,7 +45,7 @@ test('a depot built through the UI finishes and raises supply', { engines: true 
     await d.grant(500, 0);
     assert.equal((await d.state()).sup[1], 12);
     await buildAndFinish(d, 'w', 'depot');
-    assert.equal((await d.state()).sup[1], 28);
+    assert.equal((await d.state()).sup[1], 24);
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }
 });
@@ -1980,8 +1980,8 @@ for (const [label, device] of [['desktop', DESKTOP], ['landscape phone', { ...PH
       const cardBox = () => d.page.locator('#cmd').boundingBox();
       const pick = async (b) => { for (let i = 0; i < 16 && !(await d.selection()).some(e => e.id === b.id); i++) { if (i) await d.page.waitForTimeout(150 + 50 * i); await d.clickEntity(b.id); } };
       await pick(depot);
-      await d.page.waitForFunction(() => document.getElementById('selWhat').textContent === 'Supplies +16 population');
-      assert.equal(await line(), 'Supplies +16 population', 'the Cottage says what it is for');
+      await d.page.waitForFunction(() => document.getElementById('selWhat').textContent === 'Supplies +12 population');
+      assert.equal(await line(), 'Supplies +12 population', 'the Cottage says what it is for');
       const [life, what] = await Promise.all([d.page.locator('#life').boundingBox(), d.page.locator('#selWhat').boundingBox()]);
       assert.ok(what.y >= life.y + life.height - 0.5, `under the health bar: ${JSON.stringify([life, what])}`);
       assert.equal(await d.page.locator('#selInfo').count(), 0, 'no "i"');

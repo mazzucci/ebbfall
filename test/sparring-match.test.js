@@ -89,7 +89,7 @@ test('scripted seat completes a capped match, writes coach evidence and replays 
 // income bonus (Hard's 1.18, every load times it, trips as long as anyone's): it wins at 8:31, its end 12 ticks after, the
 // two decisions after it dropped; Dec 5, Hard's Vanguard and Archer company taking their natural at 9:00 on 96: it wins
 // at 8:43, its end 12 ticks after, at 8:44. Dec 6, with the new supply rules and the 9:00 natural, the Kingdom wins
-// at tick 22835. All 20 recorded decisions fit before the end, pinned 12 ticks after victory.)
+// at tick 22835. With the Cottage trimmed to 12, it wins at tick 15061. The first 17 decisions fit before victory.)
 test('the exported Dust Quarter defeat replays from disk with its own sight and terminal hash', () => {
   wasm.initSync({ module: readFileSync(new URL('../src/engine/pkg/endfall_sim_bg.wasm', import.meta.url)) });
   const log = parseTrace(readFileSync(new URL('./fixtures/sparring-hard.jsonl', import.meta.url), 'utf8'));
@@ -102,7 +102,12 @@ test('the exported Dust Quarter defeat replays from disk with its own sight and 
   assert.ok(shownBldgs().includes(enemy));
   E.revealAll(false);
   assert.ok(!shownBldgs().some(b => b.id === enemy.id), 'full-map playback did not give the agent a memory of the enemy base');
-  for (let tick = 0; tick < log.match.terminal_tick; tick += 240) go(tick);
+  const victoryTick = log.match.terminal_tick - 12; // the trace records its final hash 12 ticks after victory
+  for (let tick = 0; tick < victoryTick; tick += 240) go(tick);
+  go(victoryTick - 1);
+  assert.equal(E.G.over, false);
+  go(victoryTick);
+  assert.equal(E.G.over, true);
   go(log.match.terminal_tick);
   assert.equal(E.stateHash(), log.match.state_hash);
   assert.equal(E.G.over, true);

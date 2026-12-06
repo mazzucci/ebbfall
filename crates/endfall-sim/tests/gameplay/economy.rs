@@ -188,13 +188,13 @@ fn supply_blocks_training_and_depots_raise_the_cap() {
     assert_eq!(w.res[PLAYER as usize][0], res_before + 50, "cancel refunds");
     let h = harvesters(&w, PLAYER);
     build(&mut w, BldgKind::Depot, h[0], 90);
-    assert_eq!(w.sup(PLAYER)[1], 28);
+    assert_eq!(w.sup(PLAYER)[1], 24);
 }
 
 #[test]
 fn a_finished_house_adds_its_places_to_the_headquarters() {
     for (mut w, house, places, limit) in [
-        (rich(7), BldgKind::Depot, 16, 200),
+        (rich(7), BldgKind::Depot, 12, 200),
         (rich_vael(7), BldgKind::Substation, 15, 150),
     ] {
         assert_eq!(w.sup_max(PLAYER), limit);

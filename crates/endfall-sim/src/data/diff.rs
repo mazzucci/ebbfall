@@ -305,12 +305,14 @@ pub struct Answer {
 }
 
 /// Hard's Kingdom against the air (Stelian's 76 Drones, Dec 5: five Ballistas, no Watchtower after 8:21, none at its
-/// expansions, Weapons and Armor III bought meanwhile): five Drones' worth seen; its Ballistas' Blacksmith and Workshop,
+/// expansions, Weapons and Armor III bought meanwhile): ten Drones' worth seen (five called it on against the motor
+/// pool's escort of Drones, and its Archer company and Vanguard put their openings' gold into a Blacksmith: 41% and 56%
+/// of their games against Hard's Expedition, from 54% and 65%, the lab, 30 seeds); its Ballistas' Blacksmith and Workshop,
 /// and two Watchtowers by every base. Its anti-air count (`enemy_air`) is then the flyers it remembers, not those in
 /// sight only.
 const AIR: Answer = Answer {
     of: Threat::Air,
-    alarm: 325.0,
+    alarm: 650.0,
     memory: 300.0,
     unit: Some(super::UnitKind::Bastion),
     mix_over: &[],
@@ -335,9 +337,10 @@ const SWARM: Answer = Answer {
 };
 /// Hard's Expedition against Cannons (Stelian, Dec 5: 71 Sellswords trained into them from 15:00, 70 lost): two
 /// Cannons seen at once; its Portal, a Rover per two Sellswords and an Android per three, its Sellswords half its army
-/// at most.
+/// at most. (The Cannon only: counting every siege unit, its mirrors' Rovers alarmed both seats, and its mirrors'
+/// time-outs rose from 7 to 16 of 60, the lab, 30 seeds.)
 const SIEGE: Answer = Answer {
-    of: Threat::Siege,
+    of: Threat::Kinds(&[super::UnitKind::SiegeTank]),
     alarm: 550.0,
     memory: 300.0,
     unit: Some(super::UnitKind::Monolith),

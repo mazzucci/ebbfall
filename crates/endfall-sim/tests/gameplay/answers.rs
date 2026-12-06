@@ -120,7 +120,7 @@ fn a_hard_kingdom_shown_drones_raises_its_blacksmith_and_workshop_and_a_tower_by
                 .unwrap();
             w.make_building(BldgKind::Core, ENEMY, ex as i32, ey as i32, true);
         }
-        show(&mut shown, UnitKind::Shrike, 6);
+        show(&mut shown, UnitKind::Shrike, 12);
         let (alarmed, not) = first_placed(&mut shown, &mut plain, BldgKind::Forge, 450.0);
         let alarmed =
             alarmed.unwrap_or_else(|| panic!("seed {seed}: its Blacksmith by 7:30 once alarmed"));

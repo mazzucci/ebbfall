@@ -107,12 +107,9 @@ fn every_level_plays_the_new_rosters_to_the_end() {
             let mut tier = [0u8; 2]; // the most advanced unit each seat fielded
             // (within 50 since Nov 13: Kingdom mirrors grind, both armies fighting to the end; Hard's, seed 47, ends at
             // 44 minutes)
-            // With the Dec 6 supply rules, seed 51's Brutal Expedition mirror ends at 77:13.
-            let cap = if diff == 3 && races.iter().all(|f| f.grid) {
-                80.0
-            } else {
-                50.0
-            };
+            // (With the Dec 6 supply rules, seed 51's Brutal Expedition mirror ended at 77:13; at 44:47 since Hard reacts,
+            // its answer to the other's Rovers, `Answer`.)
+            let cap = 50.0;
             while !w.over && w.time < cap * 60.0 {
                 w.step();
                 for e in w.events.drain(..) {
@@ -1110,8 +1107,9 @@ fn two_vael_ais_finish_a_game_at_every_level() {
         w.set_ai_seats([true, true]);
         let kinds = [BldgKind::Siphon, BldgKind::Kiln];
         let mut stood = [[false; 2]; 2]; // [seat][kind]: a finished one seen
-        // Seed 17's Brutal mirror now finishes at 57:39. Both sides field machines throughout.
-        let minutes = if diff == 3 { 60 } else { 40 };
+        // (Seed 17's Brutal mirror finished at 57:39 with the Dec 6 supply rules, both sides fielding machines throughout;
+        // at 19:48 since Hard reacts, its answer to the other's Rovers, `Answer`.)
+        let minutes = 40;
         let mut t = 0;
         while !w.over && t < 30 * 60 * minutes {
             w.step();

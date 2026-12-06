@@ -406,6 +406,9 @@ impl World {
         } else {
             seen_air
         };
+        // (alarmed by air, `Answer`: the most flyers it saw at once lately, not only those in sight: out of sight two
+        // Drones were all a dozen Archers had to answer, and a mass of them came back to no answer)
+        let enemy_air = enemy_air.max(self.alarmed(Threat::Air).map_or(0, |s| s.count));
         // Its answer to them so far, in `anti_air` units (a Ballista is worth two Archers).
         let script = &self.factions[e as usize].ai;
         let anti_air = self

@@ -246,11 +246,12 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // level 3 mirror ends at 15:36, won by the second seat (7:34 and the first seat before), and the scripted player's loss at
 // 9:53, Hard training 39: Brutal's x1.3 now 30% more gold, not some 55-75%, and Hard's x1.18 18%; Dec 4, the computer
 // balance pass: Hard's Castle watch takes its natural at 8:00 on 96, not 7:00, so the scripted player's loss comes 6
-// ticks sooner, Hard training 45)
+// ticks sooner, Hard training 45; Dec 6, Hard reacts: the Castle watch goes between 6:00 and 7:00 with what it has, not
+// at 9:00 waiting for a Ballista, so the scripted player's loss comes at 6:55, Hard training 29)
 const EXPECTED_RESULTS: [&str; 3] = [
     "85/54/54/1 lost_to 54 | 78/54/54/0 lost_to 54 | over false winner -1 conceded -1 at 36000",
     "113/117/89/0 lost_to 117 | 137/89/117/10 lost_to 89 | over true winner 1 conceded -1 at 32507",
-    "1/5/0/0 lost_to 5 | 44/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 17846",
+    "1/5/0/0 lost_to 5 | 29/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 12455",
 ];
 
 #[test]

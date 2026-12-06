@@ -384,7 +384,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   Uplink standing, the Data center and the Uplink anywhere explored, a new Data center bringing its own area, a post and
   a turbine standing and working after their Data center falls), the
   Expedition's economy (`expedition`: energy and one grid, Nov 14: the
-  grid from the Data center (22) and Substations (10) up to `GRID_MAX` 150, the Kingdom's population `POP_MAX` 120, only
+  grid from the Data center (12) and Substations (15) up to `GRID_MAX` 150, the Kingdom's population `POP_MAX` 200, only
   units drawing it (buildings none, a building placed whatever the grid); machines and
   mercenaries alike refused on a full grid and trained once a Substation stands; a mercenary's grid freed by its death,
   a lost Substation leaving the use over the cap; "Not enough energy" and the grid's refusals; Wind turbines paying

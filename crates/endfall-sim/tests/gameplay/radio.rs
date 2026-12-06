@@ -640,6 +640,7 @@ fn once_its_lab_stands_the_expedition_ai_s_next_building_is_its_uplink_and_again
     // falls, raising it again comes first once more.
     for seed in [1, 2, 3, 4] {
         let mut w = uplink_game(seed);
+        w.set_ai_instant(true); // Check the next decision, without a placement order waiting from before the loss.
         while w.time < 600.0 && !w.has_bldg(ENEMY, BldgKind::Loom) {
             w.step();
         }

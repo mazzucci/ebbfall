@@ -94,7 +94,7 @@ test('a fresh game has two cores, eight harvesters and resource nodes', { skip }
   assert.equal(E.G.bldgs.length, 2);
   assert.equal(E.G.units.length, 8);
   assert.ok(E.map.nodes.length >= 6); // (a gold mine per field)
-  assert.deepEqual(E.G.sup[E.PLAYER], [4, 20]); // (the Castle holds 20 population)
+  assert.deepEqual(E.G.sup[E.PLAYER], [4, 12]); // (the Castle holds 12 population)
   assert.ok(E.G.units.every(u => u.task.t === 'gather' && u.task.node && u.task.node.kind === 'node'));
 });
 
@@ -284,7 +284,7 @@ test('the upgrade levels follow the seat records, every seat\'s, in the schema\'
 
 test('the grid reads as population: halved numbers, units only, Energy efficiency cuts what machines cost', () => {
   // (Stelian, Nov 14: every grid number halved, so the grid reads as the Kingdom's population; buildings draw none)
-  assert.deepEqual([C.GRID_MAX, C.BUILDINGS.conflux.supply, C.BUILDINGS.substation.supply], [150, 22, 10]);
+  assert.deepEqual([C.GRID_MAX, C.BUILDINGS.conflux.supply, C.BUILDINGS.substation.supply], [150, 12, 15]);
   assert.deepEqual(['lumen', 'scythe', 'shrike', 'prism', 'bruiser', 'umbra', 'monolith'].map(C.takes), [1, 1, 1, 1, 2, 5, 6]);
   for (const [k, d] of Object.entries(C.BUILDINGS)) assert.ok(!d.uses && !/draws? .*grid/i.test(d.desc), `${k} draws no grid`);
   // The sim's `World::unit_cost`: 10% less a level for a machine, rounded; a mercenary pays in full.

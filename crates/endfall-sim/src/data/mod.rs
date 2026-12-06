@@ -38,13 +38,10 @@ pub const PLAYER: u8 = 0;
 pub const ENEMY: u8 = 1;
 /// The most seats a World can have (bit masks of seats fit a u8: `Event::Fire::seen`, the snapshot's `hid`).
 pub const MAX_SEATS: usize = 8;
-/// The Kingdom's most population, the same on every map (PRD: the Expedition runs on energy, Nov 14: fixed caps, tuned
-/// together with the grid's). 100, 120 and 140 by the map's width before.
-pub const POP_MAX: i32 = 120;
-/// The Expedition's most grid, the same on every map: what its machines, its mercenaries and its buildings draw while
-/// they exist (PRD: the Expedition runs on energy, Nov 14: "Energy builds things; the grid keeps them running"). Halved
-/// on Nov 14 with every grid number (300, the Data center 55, a Substation 20, a machine two a place), so the grid reads
-/// as the Kingdom's population does: the Data center gives 22 and a Substation 10, so thirteen Substations fill it.
+/// The Kingdom's most population, the same on every map. 120 until Dec 6, 2026: its weaker units need numbers late.
+pub const POP_MAX: i32 = 200;
+/// The Expedition's most grid, the same on every map. Its machines and mercenaries draw grid while they exist.
+/// Halved from 300 on Nov 14 with every grid number.
 pub const GRID_MAX: i32 = 150;
 /// The least distance, in tiles center to center, between two headquarters of one seat (Stelian, Nov 14: a Castle or a
 /// Data center not too close to its own other base; anywhere else, no mine needed). Short of every expansion: on every

@@ -1,8 +1,8 @@
 //! The Expedition's economy (PRD: the Expedition runs on energy, Nov 14; the rework before it: power, hired guns, the
 //! satellite): no population. It spends energy (the sim's one cost slot, gold's number), from its Bots' thorium and its
 //! Wind turbines, and its units draw on the grid while they exist, its machines and its mercenaries alike (only units,
-//! as only units take the Kingdom's population; its buildings drew grid too until Nov 14), from the Data center's 22
-//! and its Substations' 10 each, up to `GRID_MAX` (every grid number halved on Nov 14). Energy efficiency, at the Lab
+//! as only units take the Kingdom's population; its buildings drew grid too until Nov 14), from the Data center's 12
+//! and its Substations' 15 each, up to `GRID_MAX` (every grid number halved on Nov 14). Energy efficiency, at the Lab
 //! in place of Armor, cuts what its machines cost. The Lab unlocks the Uplink, which unlocks the Portal: one a side,
 //! where the Android, a slow and expensive elite, is made. The hired guns fight in melee. The range's speed bonus and the Drone's leash: radio.rs.
 
@@ -57,20 +57,20 @@ fn the_expedition_runs_on_a_grid_and_has_no_population() {
     let bots = harvesters(&w, PLAYER).len() as i32;
     assert_eq!(
         w.sup(PLAYER),
-        [bots, 22],
-        "the Data center's 22 grid, the Bots' draw (one each)"
+        [bots, 12],
+        "the Data center's 12 grid, the Bots' draw (one each)"
     );
-    // A Substation: +10 grid, for 100 energy (the Expedition's Cottage); the Wind turbine gives none.
+    // A Substation: +15 grid, for 100 energy (the Expedition's Cottage); the Wind turbine gives none.
     let sub = BldgKind::Substation.def();
     assert_eq!(
         (sub.name, sub.cost, sub.supply),
-        ("Substation", [100, 0], 10)
+        ("Substation", [100, 0], 15)
     );
     assert_eq!(VAEL.supply, BldgKind::Substation);
     assert_eq!(BldgKind::Spire.def().supply, 0, "a turbine gives no grid");
     let bot = harvesters(&w, PLAYER)[0];
     build(&mut w, BldgKind::Substation, bot, 60);
-    assert_eq!(w.sup(PLAYER)[1], 32);
+    assert_eq!(w.sup(PLAYER)[1], 27);
     // Everything it trains draws on the one grid, read as the Kingdom's population (Stelian, Nov 14: every grid number
     // halved): a Bot, a Buggy or a swarm Drone one, a Bruiser two, an Android five, a Rover six; its mercenaries too, a
     // Sellsword one (no hired places since Nov 14: their quarters and contract upkeep).
@@ -92,7 +92,7 @@ fn the_expedition_runs_on_a_grid_and_has_no_population() {
         set_down(&mut w, *b);
         assert_eq!(w.sup(PLAYER)[0], before, "{b:?} draws no grid");
     }
-    // The grid's cap: its maximum, 150 on every map, as the Kingdom's population is 120.
+    // The grid's cap: its maximum, 150 on every map, as the Kingdom's population is 200.
     for _ in 0..14 {
         set_down(&mut w, BldgKind::Substation);
     }
@@ -104,10 +104,10 @@ fn the_expedition_runs_on_a_grid_and_has_no_population() {
 fn a_full_grid_refuses_a_bot_and_a_sellsword_alike_until_a_substation_stands() {
     let mut w = expedition();
     let used = w.sup(PLAYER)[0];
-    spawn(&mut w, UnitKind::Lumen, (22 - used) as usize);
+    spawn(&mut w, UnitKind::Lumen, (12 - used) as usize);
     assert_eq!(
         w.sup(PLAYER),
-        [22, 22],
+        [12, 12],
         "no grid left: short of a Bot's one"
     );
     let dc = hq(&w, PLAYER);
@@ -115,13 +115,13 @@ fn a_full_grid_refuses_a_bot_and_a_sellsword_alike_until_a_substation_stands() {
     assert_eq!(w.queue_unit(dc, UnitKind::Lumen), full);
     // One grid for machines and mercenaries: a full grid stops a Sellsword too (the hired places were apart until Nov 14).
     let post = set_down(&mut w, BldgKind::Siphon);
-    assert_eq!(w.sup(PLAYER), [22, 22], "a Recruiting post gives no places");
+    assert_eq!(w.sup(PLAYER), [12, 12], "a Recruiting post gives no places");
     assert_eq!(w.queue_unit(post, UnitKind::Prism), full);
     let bot = harvesters(&w, PLAYER)[0];
     build(&mut w, BldgKind::Substation, bot, 60);
     assert_eq!(w.queue_unit(dc, UnitKind::Lumen), Ok(()));
     assert_eq!(w.queue_unit(post, UnitKind::Prism), Ok(()));
-    assert_eq!(w.sup(PLAYER), [24, 32]);
+    assert_eq!(w.sup(PLAYER), [14, 27]);
     let before = count(&w, PLAYER, UnitKind::Lumen);
     run(&mut w, UnitKind::Lumen.def().build as u32 + 1);
     assert_eq!(count(&w, PLAYER, UnitKind::Lumen), before + 1, "trained");
@@ -144,7 +144,7 @@ fn a_mercenary_draws_grid_while_it_lives_and_a_lost_substation_stops_more() {
     spawn(&mut w, UnitKind::Prism, (cap - used - 3) as usize);
     w.damage(sub, 1e9, None);
     let [u2, c2] = w.sup(PLAYER);
-    assert_eq!(c2, cap - 10);
+    assert_eq!(c2, cap - 15);
     assert!(u2 > c2, "over the cap by the loss: {u2}/{c2}");
     assert_eq!(
         w.queue_unit(a, UnitKind::Prism),
@@ -536,6 +536,7 @@ fn the_android_is_a_slow_expensive_elite_machine_drawing_grid() {
     );
     // Trained at the Portal: five grid queued, and refused without them.
     let mut w = expedition();
+    set_down(&mut w, BldgKind::Substation);
     set_down(&mut w, BldgKind::Uplink);
     let p = set_down(&mut w, BldgKind::Eclipse);
     let [used, cap] = w.sup(PLAYER);
@@ -654,7 +655,7 @@ fn the_expedition_ai_builds_its_grid_and_turbines_and_trains_androids_from_one_p
  {
     // The Expedition's AI against a Kingdom that only stands, at every level (every starting building made to last, so
     // the game runs its course): it raises Recruiting posts, Substations as its grid fills (Easy fields few machines: a
-    // Substation only if its army fills its Data center's 22), Wind turbines as its Market (five a Data center at
+    // Substation only if its army fills its Data center's 12), Wind turbines as its Market (five a Data center at
     // most), an Uplink and a Portal, never more than one Portal standing or going up, trains Androids there, and never
     // stands above its places but as a lost building leaves it.
     // (seed 2: since the economy pass's scarcer gold the Kingdom's Medium beats the Expedition's line down in seed 11's

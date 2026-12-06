@@ -265,7 +265,7 @@ pub(super) const CORE: BldgDef = BldgDef {
     h: 4,
     hp: 1300.0,
     armor: 2.0,
-    supply: 20,
+    supply: 12, // (20 until Dec 6, 2026: more population comes from Cottages)
     build: 75.0,
     sight: 10.0,
     trains: &[UnitKind::Harvester],
@@ -277,7 +277,7 @@ pub(super) const DEPOT: BldgDef = BldgDef {
     name: "Cottage",
     cost: [100, 0],
     hp: 360.0,
-    supply: 8,
+    supply: 16, // (8 until Dec 6, 2026: fewer Cottages can house a bigger army)
     build: 22.0,
     ..BLDG
 };

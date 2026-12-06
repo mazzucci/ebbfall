@@ -295,10 +295,11 @@ pub(super) const CONFLUX: BldgDef = BldgDef {
     h: 4,
     hp: 1400.0,
     armor: 2.0,
-    supply: 22, // (grid: 55 from Nov 14, about the places its first two Recruiting posts gave its mercenaries before
+    // (grid: 55 from Nov 14, about the places its first two Recruiting posts gave its mercenaries before
     // (60 had the Expedition ahead on 96x96, the lab); halved with every grid number the same day (28), then 22 once
     // buildings drew no grid. Medium Kingdom vs Expedition over 60 seeds, 96x96 / 128x128, with the AI styles: 20
     // gave 44% / 66%, 22 37% / 58%, 24 38% / 58%; 28 had given 35% on 96x96 before the styles)
+    supply: 12, // (22 until Dec 6, 2026: more grid comes from Substations)
     build: 80.0,
     sight: 10.0,
     trains: &[UnitKind::Lumen],
@@ -322,13 +323,13 @@ pub(super) const SPIRE: BldgDef = BldgDef {
     req: Some(BldgKind::Siphon),
     ..BLDG
 };
-/// The Substation: +10 grid, the Expedition's Cottage (the Wind turbine's role and numbers before Nov 14).
+/// The Substation: +15 grid, the Expedition's Cottage (the Wind turbine's role and numbers before Nov 14).
 pub(super) const SUBSTATION: BldgDef = BldgDef {
     key: "substation",
     name: "Substation",
     cost: [100, 0],
     hp: 400.0,
-    supply: 10,
+    supply: 15, // (10 until Dec 6, 2026: each Substation supports more units)
     build: 25.0,
     sight: 6.0,
     ..BLDG

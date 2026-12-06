@@ -161,6 +161,7 @@ fn requested_buildings_include_player_sites_and_raise_their_prerequisites() {
 #[test]
 fn unit_mix_counts_live_and_queued_units_and_leaves_busy_producers_alone() {
     let mut w = rich(9);
+    finish(&mut w, 0, BldgKind::Depot); // room for both queues
     let a = finish(&mut w, 0, BldgKind::Barracks);
     let b = finish(&mut w, 0, BldgKind::Barracks);
     let guard = UnitKind::Trooper;

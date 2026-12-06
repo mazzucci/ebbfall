@@ -50,6 +50,8 @@ code must keep and the commands; ARCHITECTURE.md maps the code. Keep this file t
   would crowd another mine), with room for a headquarters on the near side. Any two mines lie `MINE_APART` (12) tiles
   apart or more, center to center, on every kind, size and start count. A map with a center field (`middle`) has one
   mine and its images on a ring round the middle, each midway between two neighboring starts: four 10 out with four, four 12 out on the axes with eight.
+- A Castle gives 12 population and each Cottage gives 16, up to 200 per Kingdom seat. A Data center gives 12 grid
+  and each Substation gives 15, up to 150 per Expedition seat. A building adds its places when it is finished.
 - Placing a headquarters (a Castle, a Data center): `HQ_MINE_GAP` tiles of ground from any gold mine, footprint to
   footprint ("Too close to a mine for a headquarters"), and `HQ_SPACING` (12) from the seat's own other headquarters
   ("Too close to your other base."); every other building, the Uplink included, only keeps a tile of ground from a mine

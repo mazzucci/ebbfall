@@ -1134,6 +1134,7 @@ mod tests {
         w.ai_turn = 1;
         let (bx, by) = w.map.bases[1];
         w.make_building(BldgKind::Barracks, 1, bx + 5, by, true);
+        w.make_building(BldgKind::Depot, 1, bx - 3, by, true); // room for either army
         for i in 0..mine {
             w.make_unit(
                 UnitKind::Trooper,

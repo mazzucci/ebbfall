@@ -317,7 +317,10 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   despite a missed cycle, nothing at the foe before it, a wave below 40% regrouping by its mine and the next leaving
   from there), Hard's Expedition's plans (`hard_expedition`: each opening's army in its window, nothing at the foe
   before it; four Sellswords meeting six Guards come home and return with eight and a Bruiser), Hard's Kingdom's
-  (`hard_kingdom`: four openings, each one's army in its window on both sizes, nothing at the foe before it), the AI's
+  (`hard_kingdom`: four openings, each one's army in its window on both sizes, nothing at the foe before it), Hard's
+  answers (`answers`: shown Drones, its Blacksmith sooner, its Workshop and a Watchtower by every base, no upgrade
+  until answered; shown Buggies, its Workshop and Cannons; the Expedition shown Cannons, its Portal sooner; Easy and
+  Medium none), the AI's
   placement
   (`placement`: Hard places no building on three or more of its own ground units, `Diff::clear_crowds`, where seed 17's
   turbine went under nine queueing Bots), Hard's AI (`hard`: the
@@ -698,6 +701,12 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       Kingdoms each kept a quarter home and neither came: Nov 15); its Portal
                       holds the price of the elite it trains next (`gate_hold`, the Android first); its crew grows with
                       each base past the first up to four (army.rs, produce.rs, economy.rs)
+                      Its answers to what it has seen (answer.rs, Hard and up, `Diff::reacts`, `data::Answer`; Dec 6):
+                      the most of a class (armed flyers, siege, a Buggy mass) seen at once, kept for a memory
+                      (`Ai::seen`); alarmed, it raises the buildings its answer's unit needs right after supply, holding
+                      their price from its units (`Diff::tech_hold`, a half on every level otherwise), fields the
+                      answer's mix with a least count, caps its line, wants towers by every base, expansions too, and
+                      researches nothing until answered; against air its anti-air counts the flyers it remembers
   src/lib.rs          the wasm-bindgen surface: Game (orders, queries, flat snapshot arrays, events)
   src/lockstep.rs     a networked Game: orders out to the relay, everyone's back on their tick (Notion: Multiplayer design)
   src/snapshot.rs     the snapshot records, each declared once (writer + field names the client reads by name)

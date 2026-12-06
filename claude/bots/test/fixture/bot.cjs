@@ -11,6 +11,11 @@ readline.createInterface({input:process.stdin}).on('line',line => {
     setTimeout(() => console.log(JSON.stringify({orders:[{op:'concede'}],state:{}})),10000);
     return;
   }
+  // (a slow start: its init and its first turn answer after 600 ms, every later turn at once)
+  if (mode === 'slow-start' && (m.type === 'init' || m.tick === 16)) {
+    setTimeout(() => console.log(JSON.stringify({orders:[],state:m.state})),600);
+    return;
+  }
   let orders = [];
   let state = m.state;
   if (m.type === 'init') state = {...state,seat:m.seat,profile:m.profile.name};

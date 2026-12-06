@@ -545,3 +545,10 @@ test('the stderr tail splits chunks into lines and flushes a killed process line
   tail.write('z\n');
   assert.equal(tail.toJSON().lines.at(-1),'y'.repeat(limits.stderrLineChars) + '…');
 });
+
+test('a process gets the longer first deadline for its init and its first turn, then the match deadline', async t => {
+  const {header,turns} = await match(t,'slow-start',{deadline:200});
+  assert.ok(turns.slice(0,2).every(d => d.status !== 'missed'),'the slow init and first turn are answered in time');
+  assert.equal(header.missed ?? turns.filter(d => d.status === 'missed').length,0);
+});
+

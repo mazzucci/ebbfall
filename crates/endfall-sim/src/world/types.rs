@@ -146,10 +146,14 @@ pub struct Unit {
     pub sh: f64,
     pub maxsh: f64,
     pub hit_at: f64,
-    /// When it was last damaged by anything (s; a worker runs), and when its player last sent it to a field (it
-    /// stays there a while even under fire).
+    /// Last time this unit took damage, in sim seconds.
     pub struck: f64,
+    /// Last direct player order to this worker, in sim seconds.
     pub told: f64,
+    /// Last direct gather order. The worker stays at that field briefly even under fire.
+    pub(crate) gather_told: f64,
+    /// A direct gather or explicit mine rally owns this mining assignment.
+    pub(crate) manual_mine: bool,
     pub r: f64,
     pub task: Task,
     /// The site this idle builder finished and the tick it finished. Cleared by any new order.
@@ -252,6 +256,9 @@ pub struct Bldg {
     pub queue: Vec<UnitKind>,
     pub prog: f64,
     pub rally: Option<Rally>,
+    pub(crate) manual_rally: bool,
+    pub(crate) duty_site: bool,
+    pub(crate) duty_training: bool,
     pub cd: f64,
     pub flash: f64,
     pub r: f64,
@@ -265,6 +272,11 @@ pub struct Bldg {
 }
 
 impl Bldg {
+    /// A finished producer with an empty training queue. Research occupies a separate slot.
+    pub(crate) fn idle_producer(&self) -> bool {
+        self.done && self.queue.is_empty() && !self.kind.def().trains.is_empty()
+    }
+
     /// Its footprint, for approach and edge distances.
     pub fn geo(&self) -> Geo {
         Geo::Rect {

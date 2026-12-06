@@ -7,7 +7,7 @@ import { encode } from '../../src/client/challenge.js';
 import { DEFAULT_MAP } from '../../src/client/maps.js';
 import { openBoard, test, start, stop, newGame, until, browserContext, baseUrl, board, DESKTOP, PHONE, CDP_TOUCH, ENGINE, notIn, IPHONE } from './harness.mjs';
 
-import { landingRow, pauseLayout } from './menu-layout.mjs';
+import { landingRow, pauseLayout, checkMapPreviews, setupDevices } from './menu-layout.mjs';
 
 before(start);
 after(stop);
@@ -18,9 +18,8 @@ const coreOf = (s) => myBldg(s, 'core')[0];
 /** The player's record on this device as stored (menu.js: [won, lost] per race and difficulty), not shown any more. */
 const storedRecord = (page) => page.evaluate(() => { try { return JSON.parse(localStorage.getItem('endfall.record')) || {}; } catch { return {}; } });
 
-/** Build `type` through the UI next to the headquarters and wait until it is finished. Returns the building. (The
- *  Expedition: `{ hq: 'conflux', worker: 'lumen' }`.) */
-async function buildAndFinish(d, hotkey, type, harvesterIndex = 0, { hq = 'core', worker = 'harvester' } = {}) {
+/** Place a building through the UI next to the headquarters. */
+async function placeNearHQ(d, hotkey, type, harvesterIndex = 0, { hq = 'core', worker = 'harvester' } = {}) {
   let s = await d.state();
   const core = myBldg(s, hq)[0], spot = await d.findSpot(type, { tx: core.tx + 1, ty: core.ty + 1 });
   assert.ok(spot, `room for a ${type}`);
@@ -29,6 +28,11 @@ async function buildAndFinish(d, hotkey, type, harvesterIndex = 0, { hq = 'core'
   s = await d.state();
   const b = s.bldgs.find(b => b.team === 0 && b.type === type && b.tx === spot.tx && b.ty === spot.ty);
   assert.ok(b, `${type} placed (toasts: ${(await d.toasts()).join(' | ')})`);
+  return b;
+}
+
+async function buildAndFinish(d, hotkey, type, harvesterIndex, people) {
+  const b = await placeNearHQ(d, hotkey, type, harvesterIndex, people);
   assert.ok(await d.skipUntil((id) => endfall.G.bldgs.find(x => x.id === id)?.done, b.id, { seconds: 120 }), `${type} to finish within 120 s of game time (toasts: ${(await d.toasts()).join(' | ')})`);
   return b;
 }
@@ -44,6 +48,39 @@ test('a depot built through the UI finishes and raises supply', { engines: true 
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }
 });
+
+for (const [device, scheme] of [[PHONE, 'dark'], [DESKTOP, 'light']]) {
+  test(`a completed Cottage marks its minimap location with the completion color (${scheme} system preference)`, async () => {
+    const d = await newGame(device, 0, 4242, { ai: false });
+    try {
+      await d.page.emulateMedia({ colorScheme: scheme });
+      await d.grant(500, 0);
+      const b = await placeNearHQ(d, 'w', 'depot');
+      const pixels = await d.eval(async ({ id, x, y }) => {
+        const building = () => endfall.G.bldgs.find(b => b.id === id);
+        for (let s = 0; s < 120 && !building().done; s++) endfall.skip(1);
+        if (!building().done) throw Error('Cottage did not finish');
+        const m = document.getElementById('minimap');
+        const cx = Math.floor(x * m.width / endfall.engine.WW), cy = Math.floor(y * m.height / endfall.engine.WH);
+        const r = Math.ceil(12 * m.width / 168);
+        // Fast-forward queues the event. Sample successive game frames here so a slow
+        // renderer or a round trip to the driver cannot miss the short-lived mark.
+        for (let frame = 0; frame < 60; frame++) {
+          await new Promise(requestAnimationFrame);
+          const rgba = m.getContext('2d').getImageData(cx - r, cy - r, 2 * r, 2 * r).data;
+          let mint = 0, red = 0;
+          for (let i = 0; i < rgba.length; i += 4) {
+            if (Math.abs(rgba[i] - 171) < 8 && Math.abs(rgba[i+1] - 241) < 8 && Math.abs(rgba[i+2] - 205) < 8) mint++;
+            if (rgba[i] > 240 && Math.abs(rgba[i+1] - 90) < 8 && Math.abs(rgba[i+2] - 90) < 8) red++;
+          }
+          if (mint >= 2 || red > 0) return { mint, red };
+        }
+        return { mint: 0, red: 0 };
+      }, b);
+      assert.ok(pixels.mint >= 2 && pixels.red === 0, scheme + ' completion mark: ' + JSON.stringify(pixels));
+    } finally { await d.close(); }
+  });
+}
 
 test('every finished production building offers its unit, and pressing it trains one', async () => {
   const d = await newGame(DESKTOP, 1, 4242, { ai: false });
@@ -3311,21 +3348,16 @@ test('the top bar keeps still when SOUND ON turns to SOUND OFF (a tablet on its 
   } finally { await d.close(); }
 });
 
-test('the menu shows a thumbnail of the chosen map, and a question mark for a random one', async () => {
-  const ctx = await browserContext(DESKTOP), page = await ctx.newPage();
-  try {
-    await page.goto(baseUrl(), { waitUntil: 'networkidle' });
-    await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
-    const pixels = () => page.evaluate(() => { const c = document.getElementById('mapPreview'); return Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data).join(','); });
-    await openBoard(page);
-    const first = await pixels();
-    await page.locator('#mapSel').selectOption({ label: 'Gold Crown · up to 4' });
-    const second = await pixels();
-    assert.notEqual(first, second, 'another map, another thumbnail');
-    assert.ok(new Set(second.split(',')).size > 8, 'rock, fields and starts in it');
-    await page.locator('#mapSel').selectOption({ label: 'Random · up to 4' });
-    assert.equal(await page.locator('#mapPreview').getAttribute('title'), 'A new map every time');
-  } finally { await ctx.close(); }
+test('every map in single-player setup has a readable preview and Play stays on screen', async () => {
+  for (const device of setupDevices) {
+    const ctx = await browserContext(device), page = await ctx.newPage();
+    try {
+      await page.goto(baseUrl());
+      await page.waitForFunction(() => !!window.endfall);
+      await openBoard(page);
+      await checkMapPreviews(page, false, !device.hasTouch);
+    } finally { await ctx.close(); }
+  }
 });
 
 // Single player's board (src/client/seats.js, menu.js): eight fixed spots, + SEAT in the lowest empty one, a seat's sheet

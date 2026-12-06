@@ -1,0 +1,76 @@
+#stage #btnLieutenant {
+  width: max-content;
+  min-width: var(--bw);
+  padding-inline: 5px;
+}
+#btnArmy[hidden] + #btnLieutenant { left: var(--bx); }
+#dutyChips { display: grid; justify-items: end; gap: 3px; }
+#dutyChips button { min-height: 28px; letter-spacing: 0; }
+#helpLieutenant h3 { margin: 8px 0 2px; font-size: 14px; color: var(--fg); }
+#helpLieutenant p { margin: 0; }
+#helpLieutenant a { color: var(--ally2); }
+
+#dutyPanel {
+  width: min(48rem, calc(100% - 28px));
+  max-height: calc(100% - 28px);
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--fg);
+  box-shadow: 0 10px 36px #000a;
+  font: 14px/1.35 var(--display);
+  overscroll-behavior: contain;
+}
+#dutyPanel::backdrop { background: rgb(5 10 16 / 58%); }
+#dutyPanel[open] { display: flex; flex-direction: column; }
+.duty-head, .duty-cards header, .duty-cards footer, .duty-row, .duty-presets {
+  display: flex; align-items: center; gap: 8px;
+}
+.duty-head { padding: 8px 12px; flex-wrap: wrap; }
+.duty-head h2 { font-size: 20px; margin: 0 auto 0 0; }
+#dutyClose { font-size: 22px; }
+#dutyPanel .ib { min-width: 44px; min-height: 44px; padding: 4px 10px; font-size: 14px; }
+#dutyPanel .ib:disabled { opacity: .48; cursor: default; }
+.duty-cards {
+  display: grid; min-height: 0; overflow: auto; gap: 8px;
+  padding: 0 10px 10px; touch-action: pan-y;
+}
+.duty-cards section {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  border: 1px solid var(--line2); border-radius: 7px; background: var(--panel2);
+}
+.duty-cards header, .duty-cards footer { padding: 6px 10px; }
+.duty-cards header { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.duty-cards h3 { margin: 0; font-size: 17px; }
+.duty-state { color: var(--ally2); font: 12px var(--mono); text-align: right; }
+.duty-fields { padding: 0 10px; }
+.duty-fields h4 { color: var(--muted); font-size: 12px; margin: 12px 0 3px; }
+.duty-fields p { margin: 2px 0 6px; font-size: 13px; }
+.duty-row { justify-content: space-between; min-height: 48px; border-bottom: 1px solid var(--line); }
+.duty-row:last-child { border-bottom: 0; }
+.duty-step { display: inline-flex; align-items: center; }
+.duty-step button, .duty-step input {
+  min-height: 44px; border: 1px solid var(--line2); background: var(--panel);
+  color: var(--fg); font: 16px var(--mono); text-align: center;
+}
+.duty-step input { width: 4ch; padding: 0; border-inline: 0; appearance: textfield; }
+.duty-step input::-webkit-inner-spin-button { appearance: none; }
+.duty-step button { width: 44px; cursor: pointer; border-radius: 4px 0 0 4px; }
+.duty-step button:last-child { border-radius: 0 4px 4px 0; }
+.duty-row input[role=switch] {
+  appearance: none; cursor: pointer; width: 48px; height: 28px; padding: 3px;
+  background: var(--bg); border: 1px solid var(--line2); border-radius: 20px;
+}
+.duty-row input[role=switch]::before {
+  content: ''; display: block; width: 20px; height: 20px; border-radius: 50%; background: var(--muted);
+}
+.duty-row input:checked { border-color: var(--ally); }
+.duty-row input:checked::before { transform: translateX(20px); background: var(--ally); }
+.duty-cards footer { margin-top: auto; border-top: 1px solid var(--line); }
+.duty-cards footer [data-action=set] { color: var(--ally2); border-color: var(--ally); }
+#dutyError { margin: 0; padding: 4px 12px; color: var(--bad); }
+@media (min-width: 630px) {
+  .duty-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; }
+  .duty-fields { overflow-y: auto; max-height: 23rem; overscroll-behavior: contain; touch-action: pan-y; }
+}

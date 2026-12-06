@@ -104,6 +104,57 @@ pub fn random_order_with(g: &mut Game, r: &mut Mulberry32, cheats: bool) {
     }
 }
 
+/// Duty fuzzing owns its RNG and game so the long-running legacy seeds keep their command streams.
+pub fn random_duty(g: &mut Game, r: &mut Mulberry32) {
+    let w = g.world();
+    match r.below(5) {
+        0 => {
+            let _ = g.set_duty(
+                "economy",
+                1.,
+                &[
+                    r.below(90) as f64,
+                    r.below(20) as f64,
+                    r.below(2200) as f64,
+                    r.below(2) as f64,
+                ],
+                -1.,
+            );
+        }
+        1 => {
+            let f = w.factions[PLAYER as usize];
+            let k = if r.below(3) == 0 {
+                999.
+            } else {
+                f.ai.rax.index() as f64
+            };
+            let _ = g.set_duty(
+                "production",
+                1.,
+                &[
+                    1.,
+                    k,
+                    r.below(11) as f64,
+                    1.,
+                    f.ai.basic.index() as f64,
+                    r.below(14) as f64,
+                ],
+                -1.,
+            );
+        }
+        2 => {
+            let _ = g.pause_duty("economy", r.below(2) == 0);
+        }
+        3 => {
+            let _ = g.clear_duty("production");
+        }
+        4 => {
+            let _ = g.clear_duty("economy");
+        }
+        _ => {}
+    }
+}
+
 /// A random plan code (claude/PLAN_VOCAB.md): random fields with values in and out of range, unit words of either
 /// people, intents in a delta, and now and then garbage the sim must refuse.
 pub fn random_plan_code(r: &mut Mulberry32, delta: bool) -> String {

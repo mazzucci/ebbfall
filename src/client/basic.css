@@ -83,8 +83,8 @@
 #menuBasic > .basicFooter, #menuSolo > .row, #onlineJoin:not([hidden]) ~ .foot { margin-top: 16px; }
 /* The same buttons in both rows: Back and the switch as wide as each other's, Play 150 px; on a desktop both pages
    in Advanced's 900 px column, so the row's buttons sit in the same places. */
-#menuBasic > .basicFooter .ib, #onlineJoin:not([hidden]) ~ .foot .back { min-width: 120px; }
-@media (max-width: 500px) { #start #menuBasic > .basicFooter .ib, #online #onlineJoin:not([hidden]) ~ .foot .back { min-width: 0; padding: 0 16px; } }
+#menuBasic > .basicFooter .ib, #online .foot > .ib.back { min-width: 120px; }
+@media (max-width: 500px) { #start #menuBasic > .basicFooter .ib, #online .foot > .ib.back { min-width: 0; padding: 0 16px; } }
 @media (min-width: 901px) and (min-height: 501px) { #start .card.menu:has(#menuBasic:not([hidden])):not(.tall) { padding-left: max(24px, calc((100% - 900px) / 2)); padding-right: max(24px, calc((100% - 900px) / 2)); } }
 /* (and the same type: Advanced's row as the basic view's) */
 #start #menuSolo > .row > .ib { font-size: 14px; }

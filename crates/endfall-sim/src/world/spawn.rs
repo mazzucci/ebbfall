@@ -45,6 +45,8 @@ impl World {
             hit_at: f64::NEG_INFINITY,
             struck: f64::NEG_INFINITY,
             told: f64::NEG_INFINITY,
+            gather_told: f64::NEG_INFINITY,
+            manual_mine: false,
             r: d.r,
             task: Task::Idle,
             finished_site: None,
@@ -94,6 +96,9 @@ impl World {
             queue: Vec::new(),
             prog: 0.0,
             rally: None,
+            manual_rally: false,
+            duty_site: false,
+            duty_training: false,
             cd: 0.0,
             flash: 0.0,
             r: d.w.max(d.h) as f64 * TILE / 2.0,
@@ -181,6 +186,7 @@ impl World {
                 // (a mine run dry since: the gather update retargets from there, as for any worker)
                 Some(n) if kind.def().worker => {
                     self.start_gather(u, n);
+                    self.um(u).manual_mine = b.manual_rally;
                 }
                 _ => self.move_to(u, rl.x, rl.y),
             }

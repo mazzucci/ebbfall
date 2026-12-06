@@ -30,6 +30,9 @@ impl Game {
     /// outside lockstep.
     pub(crate) fn send(&mut self, cmd: &Command) -> Option<Result<(), String>> {
         let l = self.lock.as_mut()?;
+        if matches!(cmd, Command::Duty { .. }) {
+            return Some(Err("Duties are single player only".into()));
+        }
         let w = cmd.encode();
         if Command::decode(&w) != Some((cmd.clone(), w.len())) {
             return Some(Err("That order cannot be sent".into()));
@@ -46,6 +49,9 @@ impl Game {
             return;
         };
         for cmd in Command::decode_all(words) {
+            if matches!(cmd, Command::Duty { .. }) {
+                continue;
+            }
             l.arrivals += 1;
             let entry = (tick, seat, l.arrivals, cmd);
             let at = l
@@ -83,6 +89,8 @@ impl Game {
             self.w.seat_plans.clear();
             self.w.init_ai();
         }
+        self.w.duties.fill([None, None]);
+        self.replay = None; // A local recording cannot feed commands into network turns.
         self.w.clear_game_seed(); // (nor a game seed)
         self.plans.clear();
         self.deltas.clear();

@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { TABS } from '../tools/docs/html.mjs';
 import { tmpdir } from 'node:os';
 
 const pkg = new URL('../src/engine/pkg/data.js', import.meta.url);
@@ -297,7 +298,10 @@ test('each page\'s head: its own title and description, canonical, cards; struct
     }
     // Every page links to every tab's page (the top bar), and to the game; the feedback form is linked from About (and
     // from the game's menu and help sheet: index.html).
-    for (const q of pages) if (q.path !== FEEDBACK) assert.ok(html.includes(`href="${q.path}"`), `${p.path} links to ${q.path}`);
+    for (const [path] of TABS) assert.ok(html.includes(`href="${path}"`), `${p.path} links to ${path}`);
+    if (['/docs/', '/docs/how-to-play/'].includes(p.path)) {
+      assert.ok(html.includes('href="/docs/lieutenant/"'), `${p.path} links to the solo orders guide`);
+    }
     const play = [...html.matchAll(/<a class="play" href="([^"]+)"/g)].map(m => m[1]);
     assert.ok(play.length >= 2, `${p.path}: header and footer Play links`);
     if (playHref(p.path) !== '/') assert.equal(play.length, 3, `${p.path}: also Play below the roster`);

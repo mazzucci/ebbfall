@@ -29,6 +29,8 @@ pub const HUMANS: Faction = Faction {
     repairs: true,
     grid: false,
     start_workers: 4,
+    duty_buildings: &[(BldgKind::Barracks, 2)],
+    duty_units: &[(UnitKind::Trooper, 2), (UnitKind::Lancer, 1)],
     ai: AiScript {
         rax: BldgKind::Barracks,
         tech: BldgKind::Forge,

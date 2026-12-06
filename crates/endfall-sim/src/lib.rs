@@ -8,6 +8,7 @@
 mod ai;
 mod bot_game;
 pub mod data;
+mod duty_game;
 pub mod jsmath;
 mod lockstep;
 pub mod map;
@@ -99,6 +100,38 @@ impl Game {
             return sent; // (it runs when the relay sends it back)
         }
         self.w.apply(self.me, cmd)
+    }
+
+    fn apply_replay_inputs(&mut self) {
+        if let Some(r) = &mut self.replay {
+            while let Some((tick, seat, cmd)) = r.log.get(r.next)
+                && *tick == self.w.tick
+            {
+                if *tick != r.end || !matches!(cmd, Command::Duty { .. }) {
+                    let _ = self.w.apply(*seat, cmd);
+                }
+                r.next += 1;
+            }
+            while let Some((tick, seat, code)) = r.deltas.get(r.next_delta)
+                && *tick == self.w.tick
+            {
+                let _ = self.w.plan_delta(*seat, code);
+                r.next_delta += 1;
+            }
+        }
+    }
+
+    // A player can give one last order after the final step (also in a zero-tick recording).
+    fn finish_replay_tick(&mut self) {
+        if let Some(r) = &mut self.replay
+            && r.end == self.w.tick
+        {
+            for (_, seat, cmd) in &r.log[r.next..] {
+                if matches!(cmd, Command::Duty { .. }) {
+                    let _ = self.w.apply(*seat, cmd);
+                }
+            }
+        }
     }
 
     /// Whether a knob outside the log may be used (never in a networked game: every world must stay the same).
@@ -274,21 +307,9 @@ impl Game {
             return;
         }
         self.run_due();
-        if let Some(r) = &mut self.replay {
-            while let Some((tick, seat, cmd)) = r.log.get(r.next)
-                && *tick == self.w.tick
-            {
-                let _ = self.w.apply(*seat, cmd);
-                r.next += 1;
-            }
-            while let Some((tick, seat, code)) = r.deltas.get(r.next_delta)
-                && *tick == self.w.tick
-            {
-                let _ = self.w.plan_delta(*seat, code);
-                r.next_delta += 1;
-            }
-        }
+        self.apply_replay_inputs();
         self.w.step();
+        self.finish_replay_tick();
         for view in self.bots.iter_mut().flatten() {
             view.observe(&self.w);
         }
@@ -360,6 +381,7 @@ impl Game {
             deltas,
             next_delta: 0,
         });
+        self.finish_replay_tick();
         true
     }
 

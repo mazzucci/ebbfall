@@ -6,13 +6,15 @@ import 'pixi.js/unsafe-eval'; // (PixiJS's eval-free shader and uniform code: th
 import { AlphaFilter, Application, CanvasSource, ColorMatrixFilter, Container, Graphics, ImageSource, Rectangle, RenderTexture, Sprite, Spritesheet, Texture, TextureSource } from 'pixi.js';
 import { G, map, idx, TILE, MW, MH, WW, WH, BUILDINGS, UNITS, clamp, mapPreview, canPlace, visibleEnt, allRevealed, inLockstep, enemies, ground, RADIO, areaOf, needsArea, FACTIONS } from '../../engine/index.js';
 import { noteBuildings, shownBldgs } from '../memory.js';
+import { drawPing } from '../pings.js';
 import { fx, partSize } from '../fx.js';
 import { BLDG_DEATH, BLDG_LOOK, selOval as selOvalOf, headFrame, portalOpen, chimneyActive, UNIT_FPS, UNIT_POSE, strikePose, inReach, deathOf, bldgDeath, ghostAt, portalGhost, BURN_FLASH, AIR_SCRAPS, DEATH_DUST, HIT_DUST, hitLift, SEAT_COLORS, SEAT_TINTS, UNIT_ART_SCALE, colorOf, shotArt, SHOT_TRAIL, SHOT_LIT, SHOT_STYLE, SHOT_BAR, SHOT_GLOW, HEAVY_TRAIL, HIT_LOOK, HIT_STEEL, WALKER_HIT_LIFT, MUZZLE_AT, FIRE_SCALE, hitTier, towerOf, muzzlePoint, SHOT_FROM, firedBy, shotDrawn } from '../look.js';
 import { REVEAL, revealRows, revealMatrix, frameOf, slabOf, slabMarks, DONE, DONE_PUFF, BUILD_BAR, WORK, doneAt, donePuffs, siteHurt, strikeCount, strikeAt, atSite, STRIKE_FX } from '../construct.js';
 import { sfx } from '../audio.js';
 import { inRange, unionArcs } from '../range.js';
 import { rockKinds, shadeLayers } from './ground.js';
-import { planGround, planHash, startsOf } from './groundplan.js';
+import { startsOf } from '../maps.js';
+import { planGround, planHash } from './groundplan.js';
 import { loadArt } from './artload.js';
 import { unitSize, workLook, ringSize, markRadius } from './newart.js';
 import { PUFF, paintPuff } from './puff.js';
@@ -259,6 +261,7 @@ const foePool = [];
 const occPool = []; // (sprites in `occl`, reused frame to frame)
 const bars = new Graphics(); L.overlay.addChild(bars);
 const lines = new Graphics(); L.overlay.addChild(lines);
+const orderRings = new Graphics(); screen.addChild(orderRings); // Local input feedback above the entire world, including fog.
 const box = new Graphics(); screen.addChild(box);
 const [ghost, ghostPaint] = teamSprite(L.overlay), [ghostHead, ghostHeadPaint] = teamSprite(L.overlay);
 const GHOST_FACING = 2; // (a head's facing in the placement ghost: right and toward the viewer)
@@ -1258,9 +1261,17 @@ export function render(selList, place, drag) {
   for (let i = pi; i < projPool.length; i++) { const s = projPool[i]; s.visible = false; s.l.visible = false; s.bar.visible = false; s.trail.visible = false; }
 
   let ki = 0;
+  orderRings.clear();
   for (const f of fx.list) {
     const k = 1 - f.t / f.life;
-    if (f.ring) { lines.ellipse(f.x, f.y, 8 + 18 * (1 - k), (8 + 18 * (1 - k)) * 0.6).stroke({ width: 2, color: hexn(f.color), alpha: k }); continue; }
+    if (f.ring) {
+      const x = world.x + f.x * cam.zoom, y = world.y + f.y * cam.zoom;
+      const r = (8 + 18 * (1 - k)) * cam.zoom, width = Math.max(2, 2 * cam.zoom);
+      const alpha = Math.min(1, 2 * k);
+      orderRings.ellipse(x, y, r, r * 0.6).stroke({ width: width + 2, color: 0x14221b, alpha });
+      orderRings.ellipse(x, y, r, r * 0.6).stroke({ width, color: hexn(f.color), alpha });
+      continue;
+    }
     const s = pooled(partPool, ki++, () => { const s = new Sprite(Texture.WHITE); s.anchor.set(0.5); L.fx.addChild(s); return s; });
     s.tint = hexn(f.color); s.alpha = k; s.position.set(Math.round(f.x), Math.round(f.y)); s.width = s.height = partSize(f, k);
   }
@@ -1386,8 +1397,8 @@ export const drawOrder = () => [...[...unitObjs].filter(([, o]) => o.node.parent
   ...[...bldgObjs].map(([id, o]) => ({ id, kind: 'bldg', i: L.ents.getChildIndex(o.body), shown: o.body.visible }))];
 
 const pings = [];
-/** Flash a spot on the minimap (attack alerts). */
-export function ping(x, y) { pings.push({ x, y, t: performance.now() }); }
+/** Mark a danger, completion or notice at its source on the minimap. */
+export function ping(x, y, kind) { pings.push({ x, y, kind, t: performance.now() }); }
 export function clearPings() { pings.length = 0; }
 
 let seatCssList;
@@ -1425,8 +1436,8 @@ function renderMinimap() {
   minimapRim(c, S, T); // (over the fog, unexplored black included: the whole union's outline, always)
   for (let i = pings.length - 1; i >= 0; i--) {
     const k = (now - pings[i].t) / 2500; if (k >= 1) { pings.splice(i, 1); continue; }
-    c.strokeStyle = `rgba(255,90,90,${1 - k})`; c.lineWidth = 2;
-    for (const r of [k, (k + 0.5) % 1]) { c.beginPath(); c.arc(pings[i].x * S, pings[i].y * T, 3 + r * 18, 0, 7); c.stroke(); }
+    const { x, y, kind } = pings[i];
+    drawPing(c, kind, x * S, y * T, k);
   }
   // The view box: a dark halo under a bright line, readable over terrain and fog alike.
   const vx = cam.x * S, vy = cam.y * T, vW = vw() * S, vH = vh() * T;

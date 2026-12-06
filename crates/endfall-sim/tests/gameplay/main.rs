@@ -10,6 +10,7 @@ mod combat;
 mod common;
 mod construction;
 mod crowd;
+mod duties;
 mod easy;
 mod economy;
 mod expedition;

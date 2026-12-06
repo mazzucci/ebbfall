@@ -50,6 +50,8 @@ pub const VAEL: Faction = Faction {
     repairs: true, // (its Bots repair buildings, as Villagers do; machines are not repaired: the arc, Nov 13)
     grid: true,
     start_workers: 4, // (TUNING)
+    duty_buildings: &[(BldgKind::Siphon, 1), (BldgKind::Kiln, 1)],
+    duty_units: &[(UnitKind::Prism, 1), (UnitKind::Shrike, 1)],
     ai: AiScript {
         rax: BldgKind::Siphon,
         tech: BldgKind::Loom,

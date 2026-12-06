@@ -130,6 +130,7 @@ impl World {
             if b.prog >= 1.0 {
                 b.prog = 0.0;
                 b.queue.remove(0);
+                b.duty_training = false;
                 self.spawn_from(bid, q);
             }
         }
@@ -160,6 +161,11 @@ impl World {
         };
         let reached = self.approach_settled(uid, g, r + 8.0, SETTLE, dt);
         if !reached && self.gave_up(uid, team, dt, "its building site") {
+            if self.bldg(b).is_some_and(|site| site.duty_site)
+                && !self.units.iter().any(|u| u.task == (Task::Build { b }))
+            {
+                self.cancel_construction(b);
+            }
             return;
         }
         if reached {
@@ -183,6 +189,7 @@ impl World {
             return false;
         }
         bd.done = true;
+        bd.duty_site = false;
         bd.progress = 1.0;
         // Snap to full unless it really took damage while going up (the per-tick sum lands an ulp short).
         bd.hp = if bd.maxhp - bd.hp < 0.5 {

@@ -260,6 +260,32 @@ export const cancelResearch = (b) => touch(game.cancelResearch(b.id));
 /** Cancel an unfinished building (75% refund). */
 export const cancelConstruction = (b) => touch(game.cancelConstruction(b.id));
 export const setRally = (b, x, y, node) => touch(game.setRally(b.id, x, y, node ? node.id : 0));
+/** Standing orders for the local seat. The Rust sim validates and clamps the complete replacement. */
+export function setDuty(kind, params, expires = null, version = 1) {
+  const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (!record(params) || !Number.isInteger(version) ||
+      (expires !== null && (!Number.isInteger(expires) || expires < 0))) return 'Malformed duty';
+  let values;
+  if (kind === 'economy') {
+    if (typeof params.expand !== 'boolean' || Object.keys(params).some(k => !['workers', 'buffer', 'reserve', 'expand'].includes(k))) return 'Malformed duty';
+    values = [params.workers, params.buffer, params.reserve, Number(params.expand)];
+  } else if (kind === 'production') {
+    if (Object.keys(params).some(k => k !== 'buildings' && k !== 'units')) return 'Malformed duty';
+    const pairs = (targets = {}, keys) => {
+      if (!record(targets)) return [NaN];
+      const entries = Object.entries(targets);
+      if (entries.length > keys.length) return [NaN];
+      return [entries.length, ...entries.flatMap(([key, n]) => [keys.indexOf(key), n])];
+    };
+    values = [...pairs(params.buildings, BLDG_KEYS), ...pairs(params.units, UNIT_KEYS)];
+  } else return 'Unknown duty';
+  if (!values.every(Number.isInteger)) return 'Malformed duty';
+  return err(game.setDuty(kind, version, Float64Array.from(values), expires ?? -1));
+}
+export const pauseDuty = (kind, paused = true) => typeof paused === 'boolean' ? err(game.pauseDuty(kind, paused)) : 'Malformed duty';
+export const clearDuty = kind => err(game.clearDuty(kind));
+export const dutyStatus = kind => JSON.parse(game.dutyStatus(kind));
+export const dutyPreset = name => JSON.parse(game.dutyPreset(name));
 /** Tests and tools only. */
 export const disableAi = () => game.disableAi();
 /** A plan for AI seat `seat` before the first step (play against Claude: claude/PLAN_VOCAB.md): null when set, else why

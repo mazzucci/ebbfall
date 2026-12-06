@@ -209,6 +209,7 @@ impl World {
         }
         let t = b.queue.remove(i);
         if i == 0 {
+            b.duty_training = false;
             b.prog = 0.0;
         }
         let team = b.team;
@@ -312,6 +313,9 @@ impl World {
     /// Every order goes through here, so a new kind of order cannot forget a reset.
     pub(crate) fn set_task(&mut self, uid: Id, task: Task) {
         let u = self.um(uid);
+        if !matches!(task, Task::Gather { .. }) {
+            u.manual_mine = false;
+        }
         u.task = task;
         u.finished_site = None;
         u.pace = None; // (a group order sets it again after)
@@ -467,6 +471,19 @@ impl World {
         self.release_mine(uid);
         self.set_task(uid, Task::Build { b });
         true
+    }
+
+    /// The common Build order, including its structured refusal for a standing order.
+    pub(super) fn assign_builder(&mut self, seat: u8, unit: Id, bldg: Id) -> Result<(), Waiting> {
+        if self
+            .unit(unit)
+            .is_none_or(|u| u.team != seat || !u.kind.def().worker)
+        {
+            return Err(Waiting::NoBuilderFree);
+        }
+        self.start_build(unit, bldg)
+            .then_some(())
+            .ok_or(Waiting::NeedsPrerequisite)
     }
 
     /// Whether `team` may place another `kind` under the one-a-seat rule (`BldgDef::single`, the Portal: none of its

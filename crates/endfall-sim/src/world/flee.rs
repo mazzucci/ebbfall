@@ -24,7 +24,7 @@ const IDLE_NEAR: f64 = 8.0;
 impl World {
     /// The nearest armed enemy (one that hits ground) `team` sees with (x, y) within its reach plus `margin` tiles
     /// (or within `tiles` when given): where it is, and whether it flies.
-    fn armed_foe_near(
+    pub(super) fn armed_foe_near(
         &self,
         team: u8,
         x: f64,
@@ -57,7 +57,7 @@ impl World {
     pub(crate) fn alarm(&self, uid: Id) -> Option<(f64, f64)> {
         let u = self.u(uid);
         let (x, y, team) = (u.x, u.y, u.team);
-        if self.time - u.told < TOLD {
+        if self.time - u.gather_told < TOLD {
             return None; // (its player just sent it here)
         }
         if u.task == Task::Idle

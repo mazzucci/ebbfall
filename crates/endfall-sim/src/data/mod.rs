@@ -7,6 +7,8 @@
 //! export have theirs.
 
 mod diff;
+mod duty;
+pub use duty::*;
 mod export;
 mod humans;
 mod opening;
@@ -382,6 +384,8 @@ pub struct Faction {
     pub start_workers: usize,
     /// How the scripted opponent plays this side.
     pub ai: AiScript,
+    pub duty_buildings: &'static [(BldgKind, i32)],
+    pub duty_units: &'static [(UnitKind, i32)],
 }
 
 /// The scripted opponent's recipe for a side: which building fills each role in its build order (besides the

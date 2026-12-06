@@ -506,3 +506,31 @@ test('every unit and building name has a proper plural (Buggies, Barracks; never
     assert.doesNotMatch(plural(d.name), /(ss|[^aeiou]ys)$/, d.name);
   }
 });
+
+test('standing orders round-trip through the client binding for the local people', { skip }, () => {
+  for (const race of ['humans', 'vael']) {
+    E.resetGame(17, 1, 0, 0, race);
+    const { version, economy, production } = E.dutyPreset('Steady');
+    assert.equal(version, 1);
+    assert.equal(economy.workers, 14);
+    assert.equal(E.dutyPreset('Greedy').economy.expand, true);
+    assert.equal(E.setDuty('economy', { ...economy, reserve: 9999 }, 45), null);
+    assert.equal(E.setDuty('production', production), null);
+    const order = E.dutyStatus('production');
+    assert.deepEqual(order.params, production);
+    assert.equal(order.owner, E.G.me);
+    assert.equal(order.setBy, 'player');
+    assert.equal(order.kind, 'production');
+    assert.equal(E.pauseDuty('production'), null);
+    assert.equal(E.dutyStatus('production').paused, true);
+    assert.equal(E.pauseDuty('production', false), null);
+    assert.ok(E.setDuty('production', { units: { nonsense: 2 } }));
+    assert.equal(E.dutyStatus('economy').params.reserve, 2000);
+    for (let i = 0; i < 15; i++) E.step();
+    assert.deepEqual(E.dutyStatus('economy').status, { state: 'waiting', reason: 'needsGold' });
+    for (let i = 0; i < 30; i++) E.step();
+    assert.equal(E.dutyStatus('economy'), null);
+    assert.equal(E.clearDuty('production'), null);
+    assert.equal(E.dutyStatus('production'), null);
+  }
+});

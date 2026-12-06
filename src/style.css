@@ -375,11 +375,12 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
 /* SELECT, HOME and ARMY (touch screens): one set of three, the same size, an icon over a small word, in a row above
    the minimap and as wide as it (--bx: the minimap's left in the stage, 16 px less the stage's 9; --bw: a third of
    its 150 px less two 4 px gaps). */
-:is(#btnBox,#btnHome,#btnArmy){--bx:7px;--bw:calc((150px - 8px) / 3);position:absolute;bottom:166px;z-index:3;width:var(--bw);height:48px;min-width:0;
+:is(#btnBox,#btnHome,#btnArmy,#btnLieutenant){--bx:7px;--bw:calc((150px - 8px) / 3);position:absolute;bottom:166px;z-index:3;width:var(--bw);height:48px;min-width:0;
   padding:3px 0 2px;box-sizing:border-box;flex-direction:column;gap:2px;justify-content:center;touch-action:manipulation}
-:is(#btnBox,#btnHome,#btnArmy) .ico{width:20px;height:20px} :is(#btnBox,#btnHome,#btnArmy) span{font-size:9px;letter-spacing:.04em;line-height:1}
+:is(#btnBox,#btnHome,#btnArmy,#btnLieutenant) .ico{width:20px;height:20px} :is(#btnBox,#btnHome,#btnArmy,#btnLieutenant) span{font-size:9px;letter-spacing:.04em;line-height:1}
 #btnBox{left:var(--bx);touch-action:none;user-select:none;-webkit-user-select:none} #btnHome{left:calc(var(--bx) + var(--bw) + 4px)}
 #btnArmy{left:calc(var(--bx) + 2 * (var(--bw) + 4px))}
+#btnLieutenant{left:calc(var(--bx) + 3 * (var(--bw) + 4px))}
 #btnBox .fig{stroke-width:1.6} /* (the figures inside the dashed box: a box of units, not full screen's brackets) */
 #btnBox.on{border-color:var(--ally2);color:#1a1205;background:var(--ally);box-shadow:0 0 10px rgba(245,165,36,.55)} /* armed: lit amber (tapped, held, or a finger held on the map) */
 /* While a box is armed the map's edge glows amber. */
@@ -394,7 +395,7 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
 @keyframes ringIn{to{opacity:1}} @keyframes ringFill{to{stroke-dashoffset:0}} @keyframes ringPop{from{transform:scale(1);opacity:1}to{transform:scale(1.35);opacity:0}}
 /* A narrow window (the panels in a band below, the corner free): the three in the map's corner, over the minimap
    and as wide as it (156 px; the stage clips its 1 px border, so the row starts inside it, 1 px short). */
-@media (max-width:620px){:is(#btnBox,#btnHome,#btnArmy){--bx:0px;--bw:calc((155px - 8px) / 3);bottom:8px}} /* (inside the stage's border, which clips) */
+@media (max-width:620px){:is(#btnBox,#btnHome,#btnArmy,#btnLieutenant){--bx:0px;--bw:calc((155px - 8px) / 3);bottom:8px}} /* (inside the stage's border, which clips) */
 @media (max-width:440px){#top{gap:5px;padding:0 6px} #top .ib.icon{padding:3px 6px}} /* (an upright phone: the top bar keeps to the screen) */
 @media (max-width:400px){#resSup .lbl{display:none}}
 @media (any-pointer:coarse){#hint{left:180px}} /* clear of SELECT, HOME and ARMY on tablets */
@@ -422,17 +423,17 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
   #hint{left:150px;bottom:calc(max(10px,env(safe-area-inset-bottom,0px)) + 72px);z-index:4}
   /* SELECT, HOME and ARMY in a row above the minimap and as wide as it, under the left thumb (so the right hand can
      drag the box): 40 px each, 4 px apart, 128 px in all. */
-  :is(#btnBox,#btnHome,#btnArmy){--bx:max(10px,env(safe-area-inset-left,0px));--bw:40px;position:fixed;z-index:5;
+  :is(#btnBox,#btnHome,#btnArmy,#btnLieutenant){--bx:max(10px,env(safe-area-inset-left,0px));--bw:40px;position:fixed;z-index:5;
     bottom:calc(max(10px,env(safe-area-inset-bottom,0px)) + 136px);height:44px}
-  :is(#btnBox,#btnHome,#btnArmy) .ico{width:18px;height:18px} :is(#btnBox,#btnHome,#btnArmy) span{font-size:8px}
+  :is(#btnBox,#btnHome,#btnArmy,#btnLieutenant) .ico{width:18px;height:18px} :is(#btnBox,#btnHome,#btnArmy,#btnLieutenant) span{font-size:8px}
   /* Toasts: above the three, under the left thumb's corner, two at most. */
   #msg{position:fixed;z-index:5;left:max(10px,env(safe-area-inset-left,0px));bottom:calc(max(10px,env(safe-area-inset-bottom,0px)) + 188px);max-width:45%}
   /* A narrow landscape phone (under 700 px: an iPhone SE, small Androids): the selection console needs the room, so
      the minimap stays 104 px and the three over it are icons only, 32 px each, as wide as it together. */
   @media (max-width:699px){
     #minimap{width:104px;height:104px} #info{width:min(480px,calc(100% - 340px))} #hint{left:126px}
-    :is(#btnBox,#btnHome,#btnArmy){--bw:32px;bottom:calc(max(10px,env(safe-area-inset-bottom,0px)) + 112px)}
-    :is(#btnBox,#btnHome,#btnArmy) span{display:none} :is(#btnBox,#btnHome,#btnArmy) .ico{width:20px;height:20px}
+    :is(#btnBox,#btnHome,#btnArmy,#btnLieutenant){--bw:32px;bottom:calc(max(10px,env(safe-area-inset-bottom,0px)) + 112px)}
+    :is(#btnBox,#btnHome,#btnArmy,#btnLieutenant) span{display:none} :is(#btnBox,#btnHome,#btnArmy,#btnLieutenant) .ico{width:20px;height:20px}
     #msg{bottom:calc(max(10px,env(safe-area-inset-bottom,0px)) + 164px)}
   }
   /* Grows at once (so a nudge has one finger-to-map ratio from the first move), shrinks back smoothly. */
@@ -628,7 +629,7 @@ dialog.trailer .note{margin:6px 0 0;font:12px var(--mono);color:var(--fg);text-a
   #stage{border:0;border-radius:0}
   #tools{top:calc(var(--st) + 57px);right:calc(var(--sr) + 9px)} #tut{top:calc(var(--st) + 57px);left:calc(var(--sl) + 9px)}
   #helpSheet{top:calc(var(--st) + 57px);right:calc(var(--sr) + 9px);max-height:calc(100% - var(--st) - 57px - var(--sb) - 9px)}
-  #msg,#hint,:is(#btnBox,#btnHome,#btnArmy){translate:calc(var(--hl) - 7px) calc(7px - var(--hb))}
+  #msg,#hint,:is(#btnBox,#btnHome,#btnArmy,#btnLieutenant){translate:calc(var(--hl) - 7px) calc(7px - var(--hb))}
 }
 /* The desktop HUD (a mouse in a window at least 1100 x 560 px; under it, and on every touch screen, all of the above as
    it is): the same floating layout at a monitor's size, each piece in one frame. The top bar becomes two corner
@@ -723,10 +724,10 @@ dialog.trailer .note{margin:6px 0 0;font:12px var(--mono);color:var(--fg);text-a
   /* SELECT, HOME and ARMY in a row above the minimap and as wide as it, the hint and the toasts above them (48 px tall
      at the least: a touch laptop's fingers) */
   #stage{--rh:max(48px,calc(var(--u)*48))}
-  :is(#btnBox,#btnHome,#btnArmy){translate:none;--bx:var(--m);--bw:calc((var(--mm) - 8px) / 3);height:var(--rh);bottom:calc(var(--m) + var(--mm) + var(--u)*10);padding:3px 0 2px;
+  :is(#btnBox,#btnHome,#btnArmy,#btnLieutenant){translate:none;--bx:var(--m);--bw:calc((var(--mm) - 8px) / 3);height:var(--rh);bottom:calc(var(--m) + var(--mm) + var(--u)*10);padding:3px 0 2px;
     background:var(--plate);border-color:var(--edge);border-radius:calc(var(--u)*6);box-shadow:var(--lift),var(--drop)}
-  :is(#btnBox,#btnHome,#btnArmy):hover{border-color:var(--ally)}
-  :is(#btnBox,#btnHome,#btnArmy) .ico{width:var(--i-m);height:var(--i-m)} :is(#btnBox,#btnHome,#btnArmy) span{font-size:var(--t-key);letter-spacing:0}
+  :is(#btnBox,#btnHome,#btnArmy,#btnLieutenant):hover{border-color:var(--ally)}
+  :is(#btnBox,#btnHome,#btnArmy,#btnLieutenant) .ico{width:var(--i-m);height:var(--i-m)} :is(#btnBox,#btnHome,#btnArmy,#btnLieutenant) span{font-size:var(--t-key);letter-spacing:0}
   #stage #hint{bottom:calc(var(--m) + var(--mm) + var(--u)*10 + var(--rh) + 8px)}
   :is(#stage:has(#btnBox[hidden]),#stage) #msg{left:var(--m);bottom:calc(var(--m) + var(--mm) + var(--u)*10 + var(--rh) + 42px)} /* (as specific as the mouse's own rule, which names #btnBox) */
   #options .card.small{max-width:480px} #options .chips .ib{white-space:nowrap} /* (a chip's words on one line) */

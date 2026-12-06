@@ -696,6 +696,14 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       await a.p.waitForFunction(() => document.querySelectorAll('#onlineBoard .tok').length === 2 && !/AWAY|OPEN SEAT/.test(document.getElementById('onlineBoard').textContent));
       await a.tap('#btnOnlineReady'); await b.tap('#btnOnlineReady');
       for (const x of [a, b]) await x.p.waitForFunction(() => endfall.online.playing && endfall.G.tick > 30, null, { timeout: START_MS });
+      for (const x of [a, b]) {
+        for (const id of ['btnLieutenant', 'dutyPanel', 'dutyChips']) {
+          assert.equal(await x.p.locator('#' + id).isVisible(), false, id + ' stays hidden online');
+        }
+        await x.tap('#btnHelp');
+        assert.equal(await x.p.locator('#helpLieutenant').isVisible(), false);
+        await x.tap('#btnHelpClose');
+      }
       const runs = (what) => advances([a, b], what);
       // Standing still: each page has run every turn it has, then for a second no turn comes and nothing runs (turns
       // arrive whether or not the page gets frames: a busy machine cannot hide one).

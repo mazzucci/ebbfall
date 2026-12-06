@@ -49,6 +49,7 @@ impl World {
         self.out.clear();
         self.out_why.clear();
         self.res.clear();
+        self.duties.clear();
         self.supply.clear();
         self.explored.clear();
         self.vis.clear();
@@ -66,6 +67,7 @@ impl World {
     fn push_seat(&mut self) {
         let tiles = (self.map_size.w * self.map_size.h) as usize;
         self.out.push(false);
+        self.duties.push([None, None]);
         self.out_why.push(OutWhy::In);
         self.res.push([50, 0]);
         self.supply.push([0, 0]);

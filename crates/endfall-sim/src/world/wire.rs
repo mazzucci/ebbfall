@@ -22,6 +22,10 @@ impl Command {
         };
         let mut out = vec![self.code() as f64];
         match self {
+            Command::Duty { owner, order } => {
+                out.push(*owner as f64);
+                encode_duty(order, &mut out);
+            }
             Command::Move { unit, x, y } | Command::AttackMove { unit, x, y } => {
                 out.extend([id(*unit), *x, *y])
             }
@@ -136,6 +140,10 @@ impl Command {
             19 => Command::SetRetreat {
                 on: r.whole(1)? == 1,
             },
+            20 => Command::Duty {
+                owner: r.whole(MAX_SEATS as u64 - 1)? as u8,
+                order: r.duty()?,
+            },
             _ => return None,
         };
         Some((cmd, r.at))
@@ -193,6 +201,101 @@ impl Reader<'_> {
     fn ids(&mut self) -> Option<Vec<Id>> {
         let n = self.whole(MAX_UNITS as u64)? as usize;
         (0..n).map(|_| self.id()).collect()
+    }
+}
+
+fn encode_duty(order: &DutyOrder, out: &mut Vec<f64>) {
+    match order {
+        DutyOrder::Set {
+            version,
+            params,
+            expires,
+        } => {
+            out.extend([
+                0.,
+                params.kind() as u8 as f64,
+                *version as f64,
+                expires.map_or(-1., f64::from),
+            ]);
+            match params {
+                DutyParams::Economy(p) => out.extend([
+                    p.workers as f64,
+                    p.buffer as f64,
+                    p.reserve as f64,
+                    p.expand as u8 as f64,
+                ]),
+                DutyParams::Production(p) => {
+                    out.push(p.buildings.len() as f64);
+                    for (k, n) in &p.buildings {
+                        out.extend([k.index() as f64, *n as f64]);
+                    }
+                    out.push(p.units.len() as f64);
+                    for (k, n) in &p.units {
+                        out.extend([k.index() as f64, *n as f64]);
+                    }
+                }
+            }
+        }
+        DutyOrder::Pause { kind, paused } => {
+            out.extend([1., *kind as u8 as f64, *paused as u8 as f64])
+        }
+        DutyOrder::Clear(kind) => out.extend([2., *kind as u8 as f64]),
+    }
+}
+
+impl Reader<'_> {
+    fn targets<K: Copy>(&mut self, kinds: &[K]) -> Option<Vec<(K, i32)>> {
+        let count = self.whole(kinds.len() as u64)?;
+        (0..count)
+            .map(|_| {
+                Some((
+                    *kinds.get(self.whole(kinds.len() as u64 - 1)? as usize)?,
+                    self.int()?,
+                ))
+            })
+            .collect()
+    }
+
+    fn duty(&mut self) -> Option<DutyOrder> {
+        let op = self.whole(2)?;
+        let kind = if self.whole(1)? == 0 {
+            DutyKind::Economy
+        } else {
+            DutyKind::Production
+        };
+        Some(match op {
+            0 => {
+                let version = self.whole(u8::MAX as u64)? as u8;
+                let expires = if self.w.get(self.at) == Some(&-1.) {
+                    self.next()?;
+                    None
+                } else {
+                    Some(self.id()?)
+                };
+                let params = match kind {
+                    DutyKind::Economy => DutyParams::Economy(EconomyDuty {
+                        workers: self.int()?,
+                        buffer: self.int()?,
+                        reserve: self.int()?,
+                        expand: self.whole(1)? == 1,
+                    }),
+                    DutyKind::Production => DutyParams::Production(ProductionDuty {
+                        buildings: self.targets(&BLDG_KINDS)?,
+                        units: self.targets(&UNIT_KINDS)?,
+                    }),
+                };
+                DutyOrder::Set {
+                    version,
+                    params,
+                    expires,
+                }
+            }
+            1 => DutyOrder::Pause {
+                kind,
+                paused: self.whole(1)? == 1,
+            },
+            _ => DutyOrder::Clear(kind),
+        })
     }
 }
 
@@ -273,6 +376,33 @@ mod tests {
                 units: vec![22],
                 x: 5.5,
                 y: 6.5,
+            },
+            Command::Duty {
+                owner: 1,
+                order: DutyOrder::Set {
+                    version: 1,
+                    params: duty_preset(&VAEL, false)[1].clone(),
+                    expires: Some(u32::MAX),
+                },
+            },
+            Command::Duty {
+                owner: 0,
+                order: DutyOrder::Set {
+                    version: 1,
+                    params: duty_preset(&HUMANS, false)[0].clone(),
+                    expires: None,
+                },
+            },
+            Command::Duty {
+                owner: 2,
+                order: DutyOrder::Pause {
+                    kind: DutyKind::Production,
+                    paused: true,
+                },
+            },
+            Command::Duty {
+                owner: 0,
+                order: DutyOrder::Clear(DutyKind::Economy),
             },
             Command::Concede,
             Command::SetRetreat { on: true },

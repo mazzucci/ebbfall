@@ -197,6 +197,42 @@ starts, spawning, builders, water) is described in GAMEPLAY.md. The rules:
 - Rust sim: f64 rules through `jsmath` helpers, no `HashMap`/`HashSet` iteration, validate ids/teams coming from JS
   (a panic poisons the `Game`), `wasm-bindgen` stays pinned with `=`.
 
+### Player standing orders
+
+Each local human seat can have an economy duty and a production duty. The HUD uses the bindings exported by
+`src/engine/core.js`. All mutations use the local Game's player command path and return null on success or an error
+string on refusal. The getters return plain objects.
+
+| JS method | Contract |
+| --- | --- |
+| `dutyPreset(name)` | Returns `{version, economy, production}` for the local people. Names are `Steady` and `Greedy`. Applying both takes two ordinary commands. |
+| `setDuty(kind, params, expires = null, version = 1)` | Sets or replaces one order, preserving its pause. Expiry must be a future absolute unsigned tick. |
+| `pauseDuty(kind, paused = true)` | Pauses at once. Pass false to resume at the next evaluation. |
+| `clearDuty(kind)` | Removes the order immediately. Existing construction and queues continue. |
+| `dutyStatus(kind)` | Returns null or `{version, owner, kind, params, paused, setBy, expires, status}`. |
+
+Kinds are `economy` and `production`. Economy takes `{workers, buffer, reserve, expand}` with a seat-wide worker target
+of 4–80, 0–16 spare places, a 0–2000 reserve shared by both duties and a boolean two-base expansion switch.
+Production takes `{buildings, units}`, objects keyed by the people's stable data keys, such as
+`{buildings: {barracks: 2}, units: {trooper: 2, lancer: 1}}`. Counts clamp to 0–8, one Portal, one Market or five Wind turbines per finished headquarters as applicable. Weights clamp to 0–10.
+Omitted and zero entries give a target of zero. Setters in this version record `setBy: "player"`.
+
+Status carries `{state: "active"}`, `{state: "paused"}`, or `{state: "waiting", reason}`. Reasons are
+`needsGold`, `atSupplyCap`, `needsPrerequisite`, `noBuilderFree`, `noSpaceToBuild` and `producersBusy`. A known prerequisite carries its stable building key in `status.building`. The runtime refreshes
+waiting reasons every 15 ticks. Pausing and clearing take effect on the issuing tick. Expiry clears on its exact tick.
+A duty can report a blocked goal while carrying out other work. Player worker orders have a 20-second grace period.
+Duty placement searches connected ground from a free builder. A duty site cut off before construction can proceed
+uses the ordinary cancellation refund. Player queues take priority. The replay viewer includes terminal duty edits
+at its last frame and preserves ordinary commands' original pre-step timing.
+
+The WASM `Game.setDuty(kind, version, values, expires)` accepts a Float64Array and uses -1 for no expiry.
+Economy values are workers, buffer, reserve and 0/1 expansion. Production values are a building-pair count,
+that many building-index/count pairs, a unit-pair count and that many unit-index/weight pairs, indexed by snapshot
+schema kind order. `Game.pauseDuty(kind, paused)` and `Game.clearDuty(kind)` use the same arguments as their JS
+wrappers. WASM mutations return an empty string on success. `Game.dutyStatus(kind)` and `Game.dutyPreset(name)`
+return JSON text. Wire command 20 carries owner and edit. Local replay records each edit. Lockstep refuses outgoing
+duties, discards incoming ones and clears any configured before joining.
+
 ### The gameplay tests' rules in detail
 
 - `crates/endfall-sim/tests/golden.rs`: whole games pinned to literal state hashes (native, and two of them in WASM in
@@ -457,6 +493,13 @@ crates/endfall-lab/   the balance lab (README.md): a binary on the sim as a libr
                       An empty map sheet bypasses the map patch. Active sheets share a binary per price treatment
                       and write separate reports under target/lab/maps/ keyed by both manifests
 crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Builds natively for cargo test.
+  src/data/duty.rs    standing-order contract, validation and presets using the production data in humans.rs and vael.rs
+  src/duty_game.rs    player-seat WASM methods for standing orders and HUD readback
+  src/world/duties.rs per-seat duty scheduler, expiry, command handling and hash
+  src/world/duty_orders.rs ordinary purchase and worker assignment paths used by both duties
+  src/world/duty_economy.rs worker target, safe mining, supply and expansion
+  src/world/duty_production.rs building targets, prerequisite order and weighted unit mix
+  tests/gameplay/duties.rs standing order gameplay, validation, replay and lockstep scenarios
   src/data/           the only source of game numbers: mod.rs (constants, kinds declared once by `kinds!`, the shape
                       of definitions and factions), humans.rs and vael.rs (each race's units, buildings and faction: the
                       Kingdom and the Expedition since the re-theme, their sim keys `humans` and `vael`), abilities.rs,
@@ -776,6 +819,8 @@ src/client/           everything that touches the browser
                       where `(pointer: fine)`
   options.js          anonymous game counts on every device, plus keyboard and mouse settings with a fine primary pointer.
                       Options opens from the landing page or Pause and focuses the first selected choice.
+  lieutenant.js, lieutenant.css   solo HUD button and status chips, standing-order editor, card actions and presets.
+                      The cards read canonical status on the HUD clock. The dialog sizes to its contents and scrolls.
   help.js             the in-game help sheet: the ? in the top bar (between the clock and FULL SCREEN) or the pause card's
                       HOW TO PLAY opens it in the stage's top-right corner (over the pause card, below the corner's
                       pair): the controls in a few lines (a mouse's five or touch's four, by the pointer), the goal in the
@@ -1046,6 +1091,8 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       for good on CLOSE, a hidden tab, the credit's link; START GAME on screen, a game started lets go
                       of it; offline it says it needs a connection; no frame without the poster; the same page whether
                       `tall` or not, fitting with PLAY OFFLINE's answer),
+                      lieutenant.e2e.mjs (phone and desktop duty controls, crew and supply growth, and screenshots
+                      in target/codex/shots; online.e2e.mjs checks that both online clients hide the controls),
                       hudsizes.e2e.mjs (the desktop HUD's size table at 1280x720, 1920x1080 and 2560x1440: --u never
                       over 1.1, no HUD text under 12 px and three sizes in all, the minimap, the portraits, the hint
                       over the minimap and the camera's room past the foot over a three-row card; a landscape phone's
@@ -1288,6 +1335,7 @@ tools/docs/           the docs microsite at /docs/ (PRD "Docs microsite"; the Vi
                       their sizes, words and the boxes the annotated ones mark).
                       public/docs/fonts/: IBM Plex Sans (OFL); the game's two fonts are copied from src/fonts/. The
                       Worker serves the docs' folders (site/worker.js `folder`); not stored for offline play.
+                      /docs/lieutenant/ (copy/lieutenant.html): standing orders, presets and controls for solo play.
                       /docs/feedback/ (copy/feedback.html, pages.mjs {{feedback}}): the feedback form, linked from
                       About and from the game's menu and help sheet (src/client/feedback.js), not a tab; the kinds,
                       the text's limit and the endpoint site/feedback.js's; docs.js fills in the details (the game's

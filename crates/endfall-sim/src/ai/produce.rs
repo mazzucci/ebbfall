@@ -11,6 +11,20 @@ pub(crate) const SIEGE_SEEN: usize = 2;
 const GATE_ESCORTS: usize = 5;
 
 impl World {
+    pub(crate) fn unit_and_queue_count(&self, e: u8, k: UnitKind) -> usize {
+        self.units
+            .iter()
+            .filter(|u| u.team == e && u.kind == k)
+            .count()
+            + self
+                .bldgs
+                .iter()
+                .filter(|b| b.team == e)
+                .flat_map(|b| b.queue.iter())
+                .filter(|&&q| q == k)
+                .count()
+    }
+
     /// Production: the right unit from each building, rally points, nothing while saving.
     pub(crate) fn ai_produce(&mut self, brain: &mut Brain) {
         let Brain {
@@ -26,19 +40,8 @@ impl World {
         // Production. The main factory answers enemy flyers (as far as the AI knows) with its anti-air (Archers,
         // Sellswords); the Kingdom's Workshop, once the Forge stands, answers them with Ballistas (then the Barracks
         // bring only half the answer in Archers); each factory mixes in what the side's mix calls for (`AiScript::mix`).
-        let mine = |w: &World, k: UnitKind| {
-            w.units
-                .iter()
-                .filter(|u| u.team == e && u.kind == k)
-                .count()
-                + w.bldgs
-                    .iter()
-                    .filter(|b| b.team == e)
-                    .flat_map(|b| b.queue.iter())
-                    .filter(|&&q| q == k)
-                    .count()
-                + w.ai_queuing(e, &|q| q == k)
-        };
+        let mine =
+            |w: &World, k: UnitKind| w.unit_and_queue_count(e, k) + w.ai_queuing(e, &|q| q == k);
         // A capital unit due: the other factories keep its price back too, or the army spends every coin and the
         // giant never comes. What is held back (for it, and for the building the build order wants next) only
         // counts against a unit for the resources that unit spends.
@@ -434,7 +437,7 @@ impl World {
         let idle = my_b
             .iter()
             .filter_map(|&id| self.bldg(id))
-            .any(|b| b.done && b.queue.is_empty() && b.kind.def().trains.contains(&k));
+            .any(|b| b.idle_producer() && b.kind.def().trains.contains(&k));
         if due && idle && k.def().req.is_none_or(|r| self.has_bldg(e, r)) {
             k.def().cost[0]
         } else {

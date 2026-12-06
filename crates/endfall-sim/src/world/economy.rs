@@ -251,6 +251,7 @@ impl World {
         match nd {
             Some(nd) => {
                 let u = self.um(uid);
+                u.manual_mine = false;
                 u.last_node = Some(nd);
                 u.task = Task::Gather {
                     node: nd,
@@ -284,7 +285,9 @@ impl World {
             // Full: try a less crowded mine close by (checked on arrival, then every half second while waiting).
             match self.less_crowded_field(uid, n, team) {
                 Some(m) => {
-                    self.um(uid).last_node = Some(m);
+                    let u = self.um(uid);
+                    u.manual_mine = false;
+                    u.last_node = Some(m);
                     Task::Gather {
                         node: m,
                         phase: Phase::Go,

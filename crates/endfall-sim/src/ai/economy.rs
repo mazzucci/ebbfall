@@ -43,7 +43,7 @@ impl World {
                 let n = self
                     .nearest_node(hx, hy, 800.0)
                     .or_else(|| self.nearest_node(hx, hy, 1200.0))
-                    .or_else(|| self.our_side_node(hx, hy));
+                    .or_else(|| self.our_side_node(self.seat(), hx, hy, &|_| true));
                 if let Some(n) = n {
                     self.ai_gather(Why::Economy, h, n);
                 }
@@ -54,8 +54,13 @@ impl World {
 
     /// Every mine near home dry (its idle workers would stand there for good): the nearest mine with gold to (x, y)
     /// that lies nearer one of our buildings than any enemy's, wherever it is (never the enemy's fields).
-    fn our_side_node(&self, x: f64, y: f64) -> Option<Id> {
-        let e = self.seat();
+    pub(crate) fn our_side_node(
+        &self,
+        e: u8,
+        x: f64,
+        y: f64,
+        allowed: &dyn Fn(&crate::map::Node) -> bool,
+    ) -> Option<Id> {
         let near = |n: &crate::map::Node, ours: bool| {
             self.bldgs
                 .iter()
@@ -63,7 +68,7 @@ impl World {
                     if ours {
                         b.team == e
                     } else {
-                        self.enemies(e, b.team)
+                        self.enemies(e, b.team) && (self.is_ai(e) || self.sees_bldg(e, b))
                     }
                 })
                 .map(|b| dist(b.x, b.y, n.x, n.y))
@@ -72,7 +77,7 @@ impl World {
         self.map
             .nodes
             .iter()
-            .filter(|n| n.amount > 0 && near(n, true) < near(n, false))
+            .filter(|n| n.amount > 0 && allowed(n) && near(n, true) < near(n, false))
             .min_by(|a, b| {
                 dist(a.x, a.y, x, y)
                     .total_cmp(&dist(b.x, b.y, x, y))

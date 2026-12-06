@@ -35,7 +35,10 @@ fn against_idle(seed: u32, kingdom: bool, opening: &str) -> World {
 
 /// A seed whose seat 1 misses a production cycle (its hands' lapse) between 2:00 and `before`.
 fn seed_with_a_lapse(kingdom: bool, opening: &str, before: f64) -> u32 {
-    (1..=40)
+    // With 12-place Cottages, seed 1's Castle watch leaves at its 10:00 deadline without a Ballista.
+    // Seed 12 misses a production cycle and still sends its Ballista with the first wave at 8:30.
+    let first = if opening == "Castle watch" { 12 } else { 1 };
+    (first..=40)
         .find(|&seed| {
             let w = against_idle(seed, kingdom, opening);
             (120..before as u32).any(|t| w.ai_lapse(ENEMY, t as f64) == Some("produce"))

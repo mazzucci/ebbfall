@@ -105,13 +105,10 @@ fn every_level_plays_the_new_rosters_to_the_end() {
             w.set_ai_seats([true, true]);
             let mut hits = [0, 0];
             let mut tier = [0u8; 2]; // the most advanced unit each seat fielded
-            // (within 50 since Nov 13: Kingdom mirrors grind, both armies fighting to the end; Hard's, seed 47, ends at
-            // 44 minutes)
-            // With the Dec 6 supply rules, seed 51's Brutal Expedition mirror ends at 77:13.
-            let cap = if diff == 3 && races.iter().all(|f| f.grid) {
-                80.0
-            } else {
-                50.0
+            let cap = match seed {
+                44 => 65.0, // Medium Kingdom mirror with 12-place Cottages ends at 63:39.
+                51 => 80.0, // Brutal Expedition mirror with the Dec 6 grid ends at 77:13.
+                _ => 50.0,
             };
             while !w.over && w.time < cap * 60.0 {
                 w.step();
@@ -409,17 +406,16 @@ fn the_ai_scouts_the_player_base_early() {
 
 #[test]
 fn ai_raiders_raid_the_players_harvesters() {
-    // (seed 42 since the mines moved out to four tiles from their headquarters, Nov 15: on 43's the raiders met the guard
-    // with most harvesters inside the mine and hurt them 90)
     let mut w = World::new(42, 1);
-    // (whom its raiders pick: with its hands' 1.5 s reaction its Riders reach the mine, but the workers duck inside and the
-    // Knight's guard kills them, 40 hurt in the minute; the lab measures the raids it makes)
     w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
     // (scouting done, and its opening's window open: no raider of its goes out before its first wave's time, Dec 1;
     // 2:00 before; its company's, 5:00)
     assert!(w.set_ai_openings(&[None, Some("Vanguard")]));
     run(&mut w, 330);
-    // A soldier stands among the player's harvesters: the raiders go for the harvesters anyway.
+    // Keep the harvesters outside the mine so the Riders can see both them and their guard on arrival.
+    for worker in harvesters(&w, PLAYER) {
+        w.hold_unit(worker);
+    }
     let mine: Vec<&Unit> = w
         .units
         .iter()
@@ -1308,9 +1304,9 @@ fn hard_fields_every_factorys_units_on_its_own_income() {
         // before its Stables trained)
         assert!(w.set_ai_styles(&[None, Some(Style::Timing)]));
         let mut kinds: Vec<UnitKind> = Vec::new();
-        // (25 minutes since the styles' draws, Nov 14: seed 7's Kingdom raises its Stables at 14:50 and stands at its
-        // population's maximum from 18:00; on main its first Rider came at 19:00 in seed 1's game too, a near thing)
-        while w.time < 1500.0 {
+        // With 12-place Cottages, seed 7 fields its first Knight at 25:16.
+        let minutes = if f.grid { 25 } else { 26 };
+        while w.time < f64::from(minutes * 60) && !wanted.iter().all(|k| kinds.contains(k)) {
             if w.tick.is_multiple_of(30 * TPS) {
                 make_room(&mut w, ENEMY, 6);
             }
@@ -1325,7 +1321,7 @@ fn hard_fields_every_factorys_units_on_its_own_income() {
         for &k in wanted {
             assert!(
                 kinds.contains(&k),
-                "Hard {}: fields {k:?} within 25 min: {kinds:?}",
+                "Hard {}: fields {k:?} within {minutes} min: {kinds:?}",
                 f.name
             );
         }

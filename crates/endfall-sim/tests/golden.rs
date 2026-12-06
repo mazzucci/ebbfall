@@ -1,7 +1,7 @@
 //! Golden state hashes: whole games (the AI on, so its decisions and RNG draws count) and a scripted player, pinned
 //! to literal hashes at a few ticks. Refactors must leave these unchanged; a rule change updates them on purpose
 //! (run with `-- --nocapture` and copy the printed table). Dec 6, 2026: re-pinned for house and headquarters
-//! supply and the Kingdom cap of 200.
+//! supply, the Kingdom cap of 200 and the Cottage trim to 12.
 
 use endfall_sim::Game;
 use endfall_sim::data::*;
@@ -104,13 +104,13 @@ const GAMES: [(&str, usize, bool, bool); 7] = [
 ];
 
 const EXPECTED: [[u32; 3]; 7] = [
-    [3881580690, 1038505278, 1138812427],
-    [2095078656, 332138947, 4038031427],
-    [3881580690, 215402320, 1917482642],
-    [3881580690, 2925607799, 2251216719],
-    [7866312, 2932670149, 1365651680],
-    [1956502378, 1853677021, 309145811],
-    [1956502378, 1575364179, 707635200],
+    [3881580690, 1038505278, 2889328159],
+    [2095078656, 332138947, 2438080871],
+    [3881580690, 344009620, 37809148],
+    [3881580690, 2925607799, 4240253704],
+    [7866312, 169430953, 4112275272],
+    [1956502378, 1853677021, 4052905055],
+    [1956502378, 1575364179, 3253418151],
 ];
 
 #[test]
@@ -140,7 +140,7 @@ fn golden_hashes_pin_behaviour_during_refactors() {
 
 /// An Expedition player (the AI on the Kingdom): pinned like the others; an Expedition rule change updates it on
 /// purpose.
-const EXPECTED_VAEL: [u32; 3] = [1643579267, 3076965778, 4259799809];
+const EXPECTED_VAEL: [u32; 3] = [1643579267, 3076965778, 3185149866];
 
 #[test]
 fn golden_hashes_pin_a_vael_game() {
@@ -165,7 +165,7 @@ fn golden_hashes_pin_a_vael_game() {
 /// play.
 // Re-pinned Nov 29 on Dust Quarter alongside the Expedition player game; Dec 3 (5:00 only), the Expedition's first eight
 // minutes: Medium's motor pool from one Recruiting post, waiting for its Buggies, its natural at its level's time.
-const EXPECTED_VAEL_AI: [u32; 3] = [3382366955, 1978086004, 2290799330];
+const EXPECTED_VAEL_AI: [u32; 3] = [3382366955, 1978086004, 1770576032];
 
 #[test]
 fn golden_hashes_pin_a_vael_ai_against_the_human_ai() {
@@ -207,7 +207,7 @@ fn golden_hashes_pin_the_tide_on_dust_quarter() {
         }
         w.state_hash()
     });
-    assert_eq!(got, [3875738746, 4241193768, 1187171846]);
+    assert_eq!(got, [3875738746, 4241193768, 2393895311]);
 }
 
 /// What the state hash does not cover, pinned too: each seat's end-card stats (built, lost, killed, razed), what it
@@ -249,9 +249,9 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // ticks sooner, Hard training 45; Dec 6, Hard reacts: the Castle watch goes from 6:00 once a look finds its army strong
 // enough, not at 9:00 waiting for a Ballista, so the scripted player's loss comes at 8:02, Hard training 37)
 const EXPECTED_RESULTS: [&str; 3] = [
-    "85/54/54/1 lost_to 54 | 78/54/54/0 lost_to 54 | over false winner -1 conceded -1 at 36000",
-    "113/117/89/0 lost_to 117 | 137/89/117/10 lost_to 89 | over true winner 1 conceded -1 at 32507",
-    "1/5/0/0 lost_to 5 | 37/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 14462",
+    "38/15/39/5 lost_to 15 | 35/39/15/0 lost_to 39 | over true winner 0 conceded -1 at 17725",
+    "143/115/133/0 lost_to 115 | 166/133/115/1 lost_to 133 | over false winner -1 conceded -1 at 36000",
+    "1/5/0/0 lost_to 5 | 35/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 14144",
 ];
 
 #[test]
@@ -287,7 +287,7 @@ fn golden_results_pin_stats_and_victory() {
 // (re-pinned Nov 18: no Archer slow, its reload 2.2 s, the Drone at 4, the Ballista 24/56 every 2.4 s, the Buggy
 // shoots flyers; Dec 3, play beside allies, ai/team.rs: the team's shared foe, its rendezvous and helping an ally; Dec 3
 // again, 5:00 only, the Expedition's first eight minutes, data/opening.rs)
-const EXPECTED_TEAMS_AI: [u32; 3] = [2249821957, 760254457, 3898603511];
+const EXPECTED_TEAMS_AI: [u32; 3] = [2249821957, 760254457, 3403818718];
 
 #[test]
 fn golden_hashes_pin_two_against_two_ais() {
@@ -334,5 +334,5 @@ fn golden_hashes_pin_an_idle_builder_stepping_off() {
         g.state_hash()
     });
     // Dust Quarter: the Villager finishes north of the Cottage and walks around to its south edge.
-    assert_eq!(got, [51135086, 437288049, 1689461214]);
+    assert_eq!(got, [51135086, 3350837637, 1279218474]);
 }

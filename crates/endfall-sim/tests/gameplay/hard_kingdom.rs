@@ -1,6 +1,7 @@
 //! Hard's Kingdom follows its drawn opening (the AI rework, step 3b): each of its four openings (`data::opening`) reaches
 //! the army it is built for and sends it in its window, nothing of its at the foe before then; the Castle watch builds its
-//! Watchtower before its Blacksmith (`Diff::towers_first`) and saves for its natural from 8:00 on 96.
+//! Watchtower before its Blacksmith (`Diff::towers_first`) and saves for its natural from 8:00 on 96, the Vanguard takes
+//! its own from 9:00 there.
 
 use super::common::*;
 
@@ -169,6 +170,35 @@ fn the_castle_watch_saves_for_its_natural_from_8_00_on_96() {
         assert!(
             t >= 480.0,
             "seed {seed}: saving from {t:.0}, not before 8:00"
+        );
+    }
+}
+
+#[test]
+fn the_vanguard_takes_its_natural_from_9_00_on_96() {
+    // (Dec 5: at its level's 7:00 Hard's Kingdom won some 40% of its games on 96 against Hard's Expedition, this opening
+    // about 20%, its Castle going up as the Expedition's first big wave came. On bigger maps its natural stays at the
+    // level's 10:00)
+    for seed in [1, 2] {
+        let mut w = against_idle(seed, "Vanguard", 96);
+        // (its second Castle's site: placed once due, never before)
+        let mut placed = None;
+        while w.time < 840.0 && placed.is_none() {
+            w.step();
+            w.events.clear();
+            let cores = w
+                .bldgs
+                .iter()
+                .filter(|b| b.team == ENEMY && b.kind == BldgKind::Core)
+                .count();
+            if cores >= 2 {
+                placed = Some(w.time);
+            }
+        }
+        let t = placed.unwrap_or_else(|| panic!("seed {seed}: its natural placed by 14:00"));
+        assert!(
+            t >= 540.0,
+            "seed {seed}: its natural placed at {t:.0}, not before 9:00"
         );
     }
 }

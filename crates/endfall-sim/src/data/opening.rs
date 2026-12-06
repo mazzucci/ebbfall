@@ -333,13 +333,18 @@ pub static OPENINGS: &[Opening] = &[
         },
     },
     // Hard, the Kingdom: two Barracks and a company of five Guards and five Archers out between 4:00 and 5:30, fives more
-    // after it while it stands at the foe's buildings; every wave of its rallies home when visibly outmatched.
+    // after it while it stands at the foe's buildings; every wave of its rallies home when visibly outmatched. Its natural
+    // at 9:00 on 96, its level's 10:00 on bigger maps (its level's 7:00 on 96 until Dec 5: Hard's Kingdom won some 40% of
+    // its games on 96 against Hard's Expedition, 64-73% on 128, this opening about 20% on 96, its Castle going up as the
+    // Expedition's first big wave came; 49% with this opening's at 9:00, 55% with the Archer company's too, the lab, seeds
+    // 101 to 160).
     Opening {
         name: "Vanguard",
         hq: KINGDOM,
         levels: &[2],
         style: Style::Timing,
         tune: |d| Diff {
+            expand_at_of: &[(BldgKind::Core, 540.0, 600.0)],
             rax: 2,
             first: 240.0,
             first_by: 330.0,
@@ -349,6 +354,7 @@ pub static OPENINGS: &[Opening] = &[
         },
         until_first: true,
         then: |d| Diff {
+            expand_at_of: &[(BldgKind::Core, 540.0, 600.0)],
             retreat_any: true,
             reinforce_group: 5,
             ..d

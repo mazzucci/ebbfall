@@ -264,7 +264,94 @@ pub struct Diff {
     /// Its play in a free-for-all (ai/ffa.rs: more than two seats, none allied with another): whose army a wave must beat,
     /// when a raid calls its wave home, its foe, and the endgame.
     pub ffa: FfaPlay,
+    /// The share of its tech building's price (`AiScript::tech`: the Blacksmith, the Lab) its factories hold back while
+    /// its build order wants it (`tech_hold`): a half on every level, so its line keeps training while it saves (UPDATE
+    /// 7). An answer it is alarmed into (`Answer::tech_hold`) holds more for the buildings that answer needs. (A later
+    /// ramp of this share over the opening, the "spends early" study, takes this field over.)
+    pub tech_hold: f64,
+    /// What it answers once it has seen enough of it (`Answer`, `World::alarmed`): none on Easy and Medium; Hard's
+    /// and Brutal's by people (`PeopleTune::reacts`).
+    pub reacts: &'static [Answer],
 }
+
+/// A class of enemy units an answer counts (`Answer::of`), as the AI sees them (`World::update_knowledge`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Threat {
+    /// Armed flyers (the Expedition's Drones).
+    Air,
+    /// Siege: armed ground units with a least range (the Kingdom's Cannons, the Expedition's Rovers).
+    Siege,
+    /// Armed ground units of these kinds (a swarm: the Expedition's Buggies).
+    Kinds(&'static [super::UnitKind]),
+}
+
+/// An answer to what it has seen (Hard and up; PRD: Hard reacts, Dec 6): once enemy units of its class (`of`) worth
+/// `alarm` or more (by price) were seen at once, and for `memory` seconds after the most it saw, it is alarmed
+/// (`World::alarmed`): it raises the buildings its answer's unit (`unit`) needs right after supply, holding `tech_hold`
+/// of their price from its units (not starved behind its barracks); fields that unit and `mix_over` (one per that many
+/// line units, at least `floor` of the unit); keeps its line to `line_cap` of its army; wants `towers` of its tower by
+/// each of its headquarters, expansions too; and researches no level or tech until answered (`World::answered`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Answer {
+    pub of: Threat,
+    pub alarm: f64,
+    pub memory: f64,
+    pub unit: Option<super::UnitKind>,
+    pub mix_over: &'static [(super::UnitKind, usize)],
+    pub floor: usize,
+    pub line_cap: f64,
+    pub towers: usize,
+    pub tech_hold: f64,
+}
+
+/// Hard's Kingdom against the air (Stelian's 76 Drones, Dec 5: five Ballistas, no Watchtower after 8:21, none at its
+/// expansions, Weapons and Armor III bought meanwhile): ten Drones' worth seen (five called it on against the motor
+/// pool's escort of Drones, and its Archer company and Vanguard put their openings' gold into a Blacksmith: 41% and 56%
+/// of their games against Hard's Expedition, from 54% and 65%, the lab, 30 seeds); its Ballistas' Blacksmith and Workshop,
+/// and two Watchtowers by every base. Its anti-air count (`enemy_air`) is then the flyers it remembers, not those in
+/// sight only.
+const AIR: Answer = Answer {
+    of: Threat::Air,
+    alarm: 650.0,
+    memory: 300.0,
+    unit: Some(super::UnitKind::Bastion),
+    mix_over: &[],
+    floor: 0,
+    line_cap: 1.0,
+    towers: 2,
+    tech_hold: 1.0,
+};
+/// Hard's Kingdom against a Buggy mass (a bot's swarm beat Hard 11 games in 12; scene tests against 24 Buggies: five
+/// Cannons alone win, three with twelve Guards lose, so do fourteen Ballistas or 26 Archers): ten Buggies' worth seen;
+/// its Workshop, a Cannon per two of its line and four at least, two Watchtowers by every base.
+const SWARM: Answer = Answer {
+    of: Threat::Kinds(&[super::UnitKind::Scythe]),
+    alarm: 800.0,
+    memory: 300.0,
+    unit: Some(super::UnitKind::SiegeTank),
+    mix_over: &[(super::UnitKind::SiegeTank, 2)],
+    floor: 4,
+    line_cap: 1.0,
+    towers: 2,
+    tech_hold: 1.0,
+};
+/// Hard's Expedition against Cannons (Stelian, Dec 5: 71 Sellswords trained into them from 15:00, 70 lost): two
+/// Cannons seen at once; its Portal, a Rover per two Sellswords and an Android per three, its Sellswords half its army
+/// at most. (The Cannon only: counting every siege unit, its mirrors' Rovers alarmed both seats, and its mirrors'
+/// time-outs rose from 7 to 16 of 60, the lab, 30 seeds.)
+const SIEGE: Answer = Answer {
+    of: Threat::Kinds(&[super::UnitKind::SiegeTank]),
+    alarm: 550.0,
+    memory: 300.0,
+    unit: Some(super::UnitKind::Monolith),
+    mix_over: &[(super::UnitKind::Monolith, 2), (super::UnitKind::Umbra, 3)],
+    floor: 1,
+    line_cap: 0.5,
+    towers: 0,
+    tech_hold: 1.0,
+};
+/// Every level's share of its tech building's price held (`Diff::tech_hold`).
+const TECH_HOLD: f64 = 0.5;
 
 /// The AI's play in a free-for-all (ai/ffa.rs), read only in a game of more than two seats where no seat has an ally
 /// (`World::free_for_all`): a duel and a team game never read it. Worth is gold (`army_worth`), times in seconds.
@@ -377,6 +464,8 @@ pub struct PeopleTune {
     pub rescout: Option<f64>,
     pub hunt: Option<usize>,
     pub reinforce: Option<(f64, usize)>,
+    /// What it answers once seen (`Diff::reacts`).
+    pub reacts: Option<&'static [Answer]>,
 }
 
 impl PeopleTune {
@@ -393,6 +482,7 @@ impl PeopleTune {
             rescout: None,
             hunt: None,
             reinforce: None,
+            reacts: None,
         }
     }
 }
@@ -412,6 +502,7 @@ impl Diff {
                 hunt: p.hunt.unwrap_or(self.hunt),
                 reinforce_every: p.reinforce.map_or(self.reinforce_every, |r| r.0),
                 reinforce_group: p.reinforce.map_or(self.reinforce_group, |r| r.1),
+                reacts: p.reacts.unwrap_or(self.reacts),
                 ..self
             },
             None => self,
@@ -554,6 +645,8 @@ pub const DIFF: [Diff; 4] = [
         towers_first: false,
         team: TEAM_EASY,
         ffa: FFA,
+        tech_hold: TECH_HOLD,
+        reacts: &[],
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -656,6 +749,8 @@ pub const DIFF: [Diff; 4] = [
         towers_first: false,
         team: TEAM,
         ffa: FFA,
+        tech_hold: TECH_HOLD,
+        reacts: &[],
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -756,6 +851,8 @@ pub const DIFF: [Diff; 4] = [
                 rescout: Some(60.0),
                 hunt: Some(3),
                 reinforce: Some((30.0, 4)),
+                // (its answers to air and to a Buggy mass, Dec 6: Hard reacts)
+                reacts: Some(&[AIR, SWARM]),
                 ..PeopleTune::of(super::BldgKind::Core)
             },
             // (its finishing from 15:00, 20:00 until Dec 4: its mirrors ran to the cap, a won game's last waves
@@ -764,6 +861,8 @@ pub const DIFF: [Diff; 4] = [
             PeopleTune {
                 tech_at: Some(255.0),
                 finish_from: Some(900.0),
+                // (its answer to Cannons, Dec 6: Hard reacts)
+                reacts: Some(&[SIEGE]),
                 ..PeopleTune::of(super::BldgKind::Conflux)
             },
         ],
@@ -784,6 +883,8 @@ pub const DIFF: [Diff; 4] = [
         towers_first: false,
         team: TEAM,
         ffa: FFA,
+        tech_hold: TECH_HOLD,
+        reacts: &[],
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 18%; until Dec 2 the rounded loads and
     // shorter trips made its 1.3 some 55-75% more, and Hard's 1.1 some 20-25%), and
@@ -862,12 +963,20 @@ pub const DIFF: [Diff; 4] = [
         hunt: 0,
         reinforce_every: NEVER,
         reinforce_group: 0,
-        people: &[PeopleTune {
-            rescout: Some(35.0),
-            hunt: Some(4),
-            reinforce: Some((20.0, 3)),
-            ..PeopleTune::of(super::BldgKind::Core)
-        }],
+        // (Hard's answers too, Dec 6: Hard reacts)
+        people: &[
+            PeopleTune {
+                rescout: Some(35.0),
+                hunt: Some(4),
+                reinforce: Some((20.0, 3)),
+                reacts: Some(&[AIR, SWARM]),
+                ..PeopleTune::of(super::BldgKind::Core)
+            },
+            PeopleTune {
+                reacts: Some(&[SIEGE]),
+                ..PeopleTune::of(super::BldgKind::Conflux)
+            },
+        ],
         profile: super::PROFILES[3],
         home_only: false,
         one_group: false,
@@ -885,5 +994,7 @@ pub const DIFF: [Diff; 4] = [
         towers_first: false,
         team: TEAM,
         ffa: FFA,
+        tech_hold: TECH_HOLD,
+        reacts: &[],
     },
 ];

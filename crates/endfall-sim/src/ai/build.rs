@@ -683,6 +683,10 @@ impl World {
         // Its Uplink first (`uplink_due`: once its Lab stands, and whenever it falls), before supply, its army and its
         // natural: its machines stay at home until it stands (`World::held_machines`).
         let uplink = s.relay.filter(|_| self.uplink_due(e));
+        let answer_building = self.answer_building(e, &my_b);
+        let tower_base = self
+            .answer_tower_base(e, &my_b)
+            .filter(|_| self.ai_count(&my_b, true, s.rax) >= 1 && !self.guided);
         let want = if let Some(r) = uplink {
             Some(r)
         } else if cap - used <= supply_margin
@@ -693,6 +697,11 @@ impl World {
             Some(f.supply)
         } else if behind {
             None
+        // (an alarm's answer, `Answer`: the buildings its unit needs, then its towers by every base; answer.rs)
+        } else if let Some((k, _)) = answer_building {
+            Some(k)
+        } else if tower_base.is_some() {
+            Some(s.tower)
         } else if let Some(m) = market {
             Some(m)
         } else if let Some(k) = self.posts_due(e, &my_b, &building) {
@@ -802,7 +811,8 @@ impl World {
         });
         let spot = match placeable {
             Some(w) => {
-                let (fx, fy) = (cx, cy);
+                // (a tower an alarm wants by a base of its: round that base, `answer_tower_base`)
+                let (fx, fy) = tower_base.filter(|_| w == s.tower).unwrap_or((cx, cy));
                 // A full main (a walled pocket fills up): by the second base instead, if there is one, else farther out.
                 let second = cores.get(1).and_then(|&c| self.bldg(c)).map(|b| {
                     (

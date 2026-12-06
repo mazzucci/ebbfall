@@ -102,6 +102,8 @@ impl World {
         if air_seen {
             ai.seen_air_until = t + 90.0;
         }
+        // (what its answers count, on a level with answers: `Diff::reacts`, answer.rs)
+        self.note_answers();
         // Nothing known: once a unit of its has reached the current sweep point (`SWEEP_THERE`; and still nothing turned
         // up), or after `SWEEP_GIVE_UP` of trying to get there, move on. (Until Dec 2: once the point was in view, or after a
         // minute, so a wave on its way was sent on before it got there, and an idle foe's last workers by a far edge,

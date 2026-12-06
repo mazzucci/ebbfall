@@ -27,12 +27,15 @@ impl World {
         let script = &self.factions[e as usize].ai;
         let (rax, tech_from) = (script.rax, self.tech_time(e));
         let on_schedule = self.ai_count(&my_b, false, rax) >= self.rax_schedule(t);
-        let techs = d.abilities && t > d.research_from.min(tech_from) && on_schedule;
+        // (an alarm not yet answered, `Answer`: its gold goes to the answer, no level or tech meanwhile; answer.rs. Stelian's
+        // Drones, Dec 5: Weapons and Armor III bought, five Ballistas)
+        let answered = self.answered(e, enemy_air, anti_air);
+        let techs = d.abilities && t > d.research_from.min(tech_from) && on_schedule && answered;
         // An economy tech (faster construction) as soon as the opening's factories stand, on levels that research
         // at all: it pays back over the whole game. (Behind its schedule's factories or not: under the economy pass's
         // scarcer gold Hard's later factories ran behind for good, and it researched its weapons, never this.)
         let economy = d.research_from < NEVER && self.ai_count(&my_b, true, rax) >= d.rax;
-        let levels_due = t > d.research_from;
+        let levels_due = t > d.research_from && answered;
         let threatened = intruder.is_some() || (enemy_air > 0 && anti_air < enemy_air * 2);
         let mut saving = false;
         if (techs || levels_due || economy) && !expand {

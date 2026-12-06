@@ -3,6 +3,7 @@
 //! growing waves. It plays under fog of war: it scouts, remembers the player buildings it has seen and sweeps the map
 //! when it knows of none. Draws only from the world RNG.
 
+mod answer;
 mod army;
 mod build;
 mod economy;
@@ -48,6 +49,15 @@ fn turn_offset(k: u32, m: u32) -> u32 {
     k * AI_TURN / m.max(1)
 }
 
+/// The most enemy units of an answer's class (`data::Threat`) the AI saw at once lately: their worth (by price), how
+/// many, and when (`World::update_knowledge`; read by `World::alarmed`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Seen {
+    pub worth: f64,
+    pub count: usize,
+    pub when: f64,
+}
+
 pub(crate) struct Ai {
     /// The seat it plays.
     pub team: u8,
@@ -87,6 +97,9 @@ pub(crate) struct Ai {
     pub heavy_seen: (usize, f64),
     /// The most enemy siege units (the Cannon, the Rover) seen at once lately, and when: its answer (`AiScript::dive`).
     pub siege_seen: (usize, f64),
+    /// Per answer of its tuning (`Diff::reacts`, by index): the most of that class it saw at once lately (`Seen`), what
+    /// alarms it (`World::alarmed`). Only a level with answers fills it.
+    pub seen: Vec<Seen>,
     /// Units kept home at its own expansion (out of the waves).
     pub guards: Vec<Id>,
     /// Its home reserve (`Diff::reserve`): fighters kept out of the waves.
@@ -330,6 +343,7 @@ impl World {
             infantry_seen: (0, 0.0),
             heavy_seen: (0, 0.0),
             siege_seen: (0, 0.0),
+            seen: Vec::new(),
             guards: Vec::new(),
             reserve: Vec::new(),
             prong: Vec::new(),

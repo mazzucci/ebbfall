@@ -428,12 +428,18 @@ pub static OPENINGS: &[Opening] = &[
     },
     // Hard, the Kingdom: a Watchtower by its mine at 2:00, another at 5:00 and 8:00, each before its other buildings but
     // its Barracks (`Diff::towers_first`), two Barracks and its Blacksmith from 2:00, then the Workshop and a Ballista per
-    // four of its line (a Cannon per four from 8:00): fourteen out between 7:00 and 9:00, waiting for a Ballista until
-    // 9:00 (its two Barracks spend as the gold comes: its Blacksmith and Workshop come late, and its first Ballista most
-    // often after its push); every wave of its rallies home when visibly outmatched. Its natural at 8:00 on 96, its
-    // level's 10:00 on bigger maps. (At 7:00 on 96 until Dec 4, its level's: its factories stopped for the Castle as the
-    // Expedition's machines came, its Blacksmith waited, and it won 26% of its games on 96 against Hard's Expedition
-    // against 62% on 128, the forced-opening harness, 12 seeds; 46% on 96 at 8:00.)
+    // four of its line (a Cannon per four from 8:00): fourteen out from 6:00, as the foe's natural goes up, once a look at
+    // the foe's army finds it worth twice what it saw (`Diff::look_first`; a greedy foe's small army), else by 9:00
+    // with what it has (its two Barracks spend as the gold comes: its Blacksmith waits until 8:30, its first Ballista
+    // after 12:00); every wave of its rallies home when visibly outmatched. Its natural at 8:00 on 96, its level's 10:00 on bigger
+    // maps. (At 7:00 on 96 until Dec 4, its level's: its factories stopped for the Castle as the Expedition's machines
+    // came, its Blacksmith waited, and it won 26% of its games on 96 against Hard's Expedition against 62% on 128, the
+    // forced-opening harness, 12 seeds; 46% on 96 at 8:00. Out between 7:00 and 9:00, waiting for its Ballista, until Dec
+    // 6: it always went at 9:00 with some thirty, and a greedy one-base Expedition beat it in 14 games of 16; out by 7:00
+    // whatever it saw, it beat that one in all 16 and lost to Hard's motor pool and Portal 2 games in 20, their masts and
+    // escorts waiting; looking first, it beat that one in all 16 again and won 52% of its games against Hard's
+    // Expedition, the bot league, 40 games, and the lab, seeds 101 to 160; at 1.6 times what it saw, 43%: a look that met
+    // only the part of the foe's army at home sent it out as the foe's own wave came.)
     Opening {
         name: "Castle watch",
         hq: KINGDOM,
@@ -447,9 +453,12 @@ pub static OPENINGS: &[Opening] = &[
             tech_at: 120.0,
             air_at: 600.0,
             mix_over: &[(UnitKind::Bastion, 4, 0.0), (UnitKind::SiegeTank, 4, 480.0)],
-            first: 420.0,
+            first: 360.0,
             first_by: 540.0,
-            first_needs: Some(UnitKind::Bastion),
+            first_needs: None,
+            wave_margin: 2.0,
+            look_first: true,
+            all_in_after: NEVER,
             wave: 14,
             ..d
         },
@@ -457,6 +466,8 @@ pub static OPENINGS: &[Opening] = &[
         then: |d| Diff {
             mix_over: &[(UnitKind::Bastion, 4, 0.0), (UnitKind::SiegeTank, 4, 0.0)],
             retreat_any: true,
+            // (its natural still at 8:00 on 96 after its push: out by 7:00 since Dec 6, its level's 7:00 came back with it)
+            expand_at_of: &[(BldgKind::Core, 480.0, 600.0)],
             ..d
         },
     },

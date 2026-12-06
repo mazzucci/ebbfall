@@ -58,7 +58,19 @@ impl World {
                     if self.escorts_due(e) { [0, 0] } else { c }
                 } else if w == tech {
                     let line = self.unit_cost(e, self.ai_line(e));
-                    tech_hold(c, line, self.factions[e as usize].ai.tech_before_line)
+                    // (its level's share, `Diff::tech_hold`; more for a building an alarm wants, `Answer::tech_hold`)
+                    let share = self
+                        .answer_building(e, &my_b)
+                        .filter(|&(b, _)| b == w)
+                        .map_or(self.level().tech_hold, |(_, h)| {
+                            h.max(self.level().tech_hold)
+                        });
+                    tech_hold(
+                        c,
+                        line,
+                        self.factions[e as usize].ai.tech_before_line,
+                        share,
+                    )
                 } else {
                     c
                 }
@@ -146,6 +158,7 @@ impl World {
             (line, self.ai_banned(e, s.raider))
         };
         let ai_mix = self.ai_mix(e);
+        let line_cap = self.answer_line_cap();
         let gate_first = self.level().gate_first;
         let mix_waits = self.level().mix_waits;
         // (the heavy a recalled wave returns with, `recall_due`: at its own price)
@@ -219,7 +232,9 @@ impl World {
                             || (s.heavy == Some(b.kind)
                                 && k.def().weapon.is_some_and(|w| w.siege)
                                 && mine(self, k) * per <= mine(self, line))
-                            || (mine(self, k) + 1) * per <= mine(self, line))
+                            || (mine(self, k) + 1) * per <= mine(self, line)
+                            // (an alarm's least of its answer's unit, `Answer::floor`: whatever the line)
+                            || mine(self, k) < self.answer_floor(k))
                 })
                 .min_by_key(|&(k, per, _)| (mine(self, k) + 1) * self.answer_ratio(k, per));
             // The air factory's capital unit (a late giant): one after CAPITAL_AT[0] s, a second after [1]; it saves
@@ -325,6 +340,18 @@ impl World {
                 && self.line_used(e) + self.takes(e, u) > self.line_max(e)
             {
                 note.no_room += 1;
+                continue;
+            }
+            // (its line at an alarm's most share of its army, `Answer::line_cap`: its answer's units take the rest)
+            if u == line && b.kind == s.rax && line_cap < 1.0 && {
+                let army = self
+                    .units
+                    .iter()
+                    .filter(|x| x.team == e && !x.kind.def().worker && x.kind.def().armed())
+                    .count();
+                mine(self, line) as f64 >= line_cap * army.max(1) as f64
+            } {
+                note.nothing += 1;
                 continue;
             }
             let (qlen, bkind) = (self.ai_queue_len(bid), b.kind);
@@ -590,7 +617,8 @@ impl World {
 
     /// Seat `e`'s mix as it plays it now (`mix_of` its tuning).
     pub(crate) fn ai_mix(&self, e: u8) -> Vec<(UnitKind, usize, f64)> {
-        self.mix_of(e, &self.tuning(e))
+        // (with its alarms' entries over it, `Answer::mix_over`: none on a level without answers)
+        self.answer_mix(e, self.mix_of(e, &self.tuning(e)))
     }
 
     /// Seat `e`'s line unit: its tuning's (`Diff::line`), else its people's (`AiScript::basic`).
@@ -902,13 +930,14 @@ mod tests {
     }
 }
 
-/// What a seat's factories hold back while its build order wants its tech building of price `tech`: half of it, so its
-/// line keeps training while it saves (UPDATE 7); with `before_line` (`AiScript::tech_before_line`), never less than the
+/// What a seat's factories hold back while its build order wants its tech building of price `tech`: `share` of it
+/// (`Diff::tech_hold`: half on every level, so its line keeps training while it saves, UPDATE 7; all of it for a building
+/// an alarm wants, `Answer::tech_hold`); with `before_line` (`AiScript::tech_before_line`), never less than the
 /// tech's price less its line unit's (`line`), so the line unit is never affordable strictly before the tech building
 /// is. At a tie the build step, which runs first in a turn, takes the gold.
-pub(crate) fn tech_hold(tech: [i32; 2], line: [i32; 2], before_line: bool) -> [i32; 2] {
+pub(crate) fn tech_hold(tech: [i32; 2], line: [i32; 2], before_line: bool, share: f64) -> [i32; 2] {
     [0, 1].map(|i| {
-        let half = tech[i] / 2;
+        let half = (tech[i] as f64 * share).floor() as i32;
         if before_line {
             half.max(tech[i] - line[i])
         } else {
@@ -925,7 +954,7 @@ mod tech_hold_tests {
     fn the_line_unit_is_never_affordable_before_the_tech_building_whatever_its_price() {
         // The Expedition's Lab at 200: a line unit needs its price plus what is held, never less than the Lab's 200.
         for line in [50, 80, 90, 91, 92, 95, 100, 120, 150, 250] {
-            let h = tech_hold([200, 0], [line, 0], true);
+            let h = tech_hold([200, 0], [line, 0], true, 0.5);
             assert!(
                 line + h[0] >= 200,
                 "a line unit at {line} needs {}",
@@ -934,9 +963,11 @@ mod tech_hold_tests {
             assert!(h[0] >= 100, "never less than half held");
         }
         // At today's 100 the hold is unchanged: half.
-        assert_eq!(tech_hold([200, 0], [100, 0], true), [100, 0]);
+        assert_eq!(tech_hold([200, 0], [100, 0], true, 0.5), [100, 0]);
         // Without it (the Kingdom), half as before, whatever its line unit costs.
-        assert_eq!(tech_hold([300, 0], [100, 0], false), [150, 0]);
-        assert_eq!(tech_hold([300, 0], [60, 0], false), [150, 0]);
+        assert_eq!(tech_hold([300, 0], [100, 0], false, 0.5), [150, 0]);
+        assert_eq!(tech_hold([300, 0], [60, 0], false, 0.5), [150, 0]);
+        // All of it for a building an alarm wants (`Answer::tech_hold`): the Blacksmith no longer outbid by its Archers.
+        assert_eq!(tech_hold([300, 0], [75, 0], false, 1.0), [300, 0]);
     }
 }

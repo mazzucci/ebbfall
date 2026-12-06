@@ -1,7 +1,7 @@
 // Enter multiplayer through the menu, check its setup frame, and edit the name the relay will use.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test, start, stop, browserContext, baseUrl, DESKTOP, PHONE } from './harness.mjs';
+import { test, start, stop, browserContext, baseUrl, DESKTOP, PHONE, benign } from './harness.mjs';
 
 before(start);
 after(stop);
@@ -13,7 +13,7 @@ for (const [label, device] of [
     const ctx = await browserContext(device), page = await ctx.newPage();
     const press = sel => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
+    page.on('pageerror', error => benign(error.message) || errors.push(error.message));
     try {
       await page.goto(baseUrl(), { waitUntil: 'networkidle' });
       await press('#btnSolo');

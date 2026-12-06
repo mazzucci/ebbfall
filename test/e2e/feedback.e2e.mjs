@@ -7,7 +7,7 @@
 // Run: npm run build && npm run test:e2e
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test, start, stop, newGame, browserContext, baseUrl, site, DESKTOP } from './harness.mjs';
+import { test, start, stop, newGame, browserContext, baseUrl, site, DESKTOP, benign } from './harness.mjs';
 
 before(start);
 after(stop);
@@ -27,7 +27,7 @@ async function fill(page, { kind = 'Bug', text, email = '' }, touch) {
 for (const [name, device] of [['a portrait phone', PORTRAIT], ['a desktop', DESKTOP]]) {
   test(`the feedback form on ${name}: the details from the game's link, the counter, SEND, the email as it would go, the thank-you`, async () => {
     const ctx = await browserContext(device), page = await ctx.newPage(), errors = [];
-    page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('pageerror', (e) => benign(String(e)) || errors.push(String(e)));
     site.mail.length = 0;
     try {
       await page.goto(baseUrl() + FROM_GAME, { waitUntil: 'load' });

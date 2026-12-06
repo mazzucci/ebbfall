@@ -5,7 +5,7 @@
 // that setup (board, map, its seed and starts), a line saying so, the address cleaned, nothing saved, and START plays the same game; a link that is not a good one opens the plain menu.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openBoard, test, start, stop, newGame, winGame, board, browserContext, baseUrl, DESKTOP } from './harness.mjs';
+import { openBoard, test, start, stop, newGame, winGame, board, browserContext, baseUrl, DESKTOP, benign } from './harness.mjs';
 import { encode } from '../../src/client/challenge.js';
 import { MAPS } from '../../src/client/maps.js';
 
@@ -18,7 +18,7 @@ async function open(query = '', device = DESKTOP, { init = null, permissions = [
   if (permissions.length) await ctx.grantPermissions(permissions, { origin: new URL(baseUrl()).origin });
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage(), errors = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => benign(e.message) || errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(baseUrl() + query, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
@@ -92,7 +92,7 @@ test('SHARE after a victory: the link copied, or shared with its line; it opens 
 
     // The link, on another device (nothing saved there): the single-player page on that setup, its line, the address clean.
     const page2 = await b2.newPage(), errors2 = [];
-    page2.on('pageerror', e => errors2.push(e.message));
+    page2.on('pageerror', e => benign(e.message) || errors2.push(e.message));
     await page2.goto(url, { waitUntil: 'networkidle' });
     await page2.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
     assert.ok(await page2.locator('#menuSolo').isVisible(), 'the single-player page');

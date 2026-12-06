@@ -6,7 +6,7 @@ import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test, start, stop, browserContext, baseUrl, PHONE, ENGINE } from './harness.mjs';
+import { test, start, stop, browserContext, baseUrl, PHONE, ENGINE, benign } from './harness.mjs';
 
 before(start);
 after(stop);
@@ -15,7 +15,7 @@ test('the voice lab loads, has every option for both races and plays on a tap', 
   const ctx = await browserContext(PHONE);
   try {
     const p = await ctx.newPage(), errors = [];
-    p.on('pageerror', e => errors.push(e.message));
+    p.on('pageerror', e => benign(e.message) || errors.push(e.message));
     await p.goto(`${baseUrl()}voice-lab.html`, { timeout: 30000 });
     await p.waitForFunction(() => window.voiceLab, null, { timeout: 10000 }).catch(e => { throw new Error(`${e.message} ${errors}`); });
     const styles = await p.evaluate(() => [...document.querySelectorAll('.style')].map(s => [s.id, s.querySelector('h3').textContent, s.querySelectorAll('button[data-p]').length]));
@@ -44,7 +44,7 @@ test('every phrase in every synth style: no clipping, as loud and as long as the
   const ctx = await browserContext({ viewport: { width: 800, height: 600 } });
   try {
     const p = await ctx.newPage(), errors = [];
-    p.on('pageerror', e => errors.push(e.message));
+    p.on('pageerror', e => benign(e.message) || errors.push(e.message));
     await p.goto(`${baseUrl()}voice-lab.html`, { timeout: 30000 });
     await p.waitForFunction(() => window.voiceLab, null, { timeout: 10000 }).catch(e => { throw new Error(`${e.message} ${errors}`); });
     const renders = await p.evaluate(async ({ styles, save }) => {

@@ -4,7 +4,7 @@
 // while it measures. And a relay that does not answer: TRY AGAIN, then RUN AGAIN once the send has settled.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test, start, stop, browserContext, baseUrl, PHONE, anyHere } from './harness.mjs';
+import { test, start, stop, browserContext, baseUrl, PHONE, anyHere, benign } from './harness.mjs';
 import { startRelay } from '../../relay/server.mjs';
 
 let relay;
@@ -14,7 +14,7 @@ after(async () => { await relay?.close(); await stop(); });
 test('?bench plays its game, measures it, and sends the report for a code', { timeout: 240000 }, async () => {
   const ctx = await browserContext(PHONE);
   const p = await ctx.newPage(), errors = [];
-  p.on('pageerror', e => errors.push(e.message));
+  p.on('pageerror', e => benign(e.message) || errors.push(e.message));
   p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await ctx.addInitScript(() => { window.fsAsked = 0; Element.prototype.requestFullscreen = function () { window.fsAsked++; return Promise.reject(new Error('(headless)')); }; }); // (counts the asks for full screen)
   try {
@@ -68,7 +68,7 @@ test('?bench plays its game, measures it, and sends the report for a code', { ti
 test('?bench with no relay to answer: the measurement stands, TRY AGAIN, and RUN AGAIN after the send', { timeout: 240000 }, async () => {
   const ctx = await browserContext(PHONE);
   const p = await ctx.newPage(), errors = [];
-  p.on('pageerror', e => errors.push(e.message));
+  p.on('pageerror', e => benign(e.message) || errors.push(e.message));
   try {
     await p.goto(`${baseUrl()}?bench&secs=3&at=0&relay=${encodeURIComponent('ws://127.0.0.1:9/')}`, { waitUntil: 'networkidle' });
     await p.waitForFunction(() => document.body.dataset.bench === 'ready', null, { timeout: 60000 });
@@ -86,7 +86,7 @@ test('?bench with no relay to answer: the measurement stands, TRY AGAIN, and RUN
 test('?bench: another game in its place (a RESTART) ends the test as stopped, not done', { timeout: 240000 }, async () => {
   const ctx = await browserContext(PHONE);
   const p = await ctx.newPage(), errors = [];
-  p.on('pageerror', e => errors.push(e.message));
+  p.on('pageerror', e => benign(e.message) || errors.push(e.message));
   try {
     await p.goto(`${baseUrl()}?bench&secs=60&at=0&relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`, { waitUntil: 'networkidle' });
     await p.waitForFunction(() => document.body.dataset.bench === 'ready', null, { timeout: 60000 });

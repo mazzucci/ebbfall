@@ -13,7 +13,7 @@
 // Run: npm run build && npm run test:e2e
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openBoard, test, start, stop, browserContext, baseUrl, anyHere, board, DESKTOP, ENGINE } from './harness.mjs';
+import { openBoard, test, start, stop, browserContext, baseUrl, anyHere, board, DESKTOP, ENGINE, benign } from './harness.mjs';
 import { startRelay } from '../../relay/server.mjs';
 
 let relay;
@@ -40,7 +40,7 @@ async function journey(fn, device = DESKTOP) {
   const csp = /Content.Security.Policy|Refused to/i;
   ctx.on('console', (m) => { if (csp.test(m.text())) seen.push({ console: m.text(), page: m.location()?.url }); });
   ctx.on('page', (p) => {
-    p.on('pageerror', (e) => errors.push(e.message));
+    p.on('pageerror', (e) => benign(e.message) || errors.push(e.message));
     p.on('worker', (w) => w.on('console', (m) => { if (csp.test(m.text())) seen.push({ console: m.text(), worker: w.url() }); }));
   });
   ctx.on('request', (r) => open.set(r, Date.now()));

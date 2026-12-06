@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { SEAT_COLORS, AIR_SCRAPS, DUST, HIT_DUST, hitLift, BLDG_DEATH, GRAY_SMOKE, HIT_LOOK, FIRE_SCALE } from '../../src/client/look.js';
 import { encode } from '../../src/client/challenge.js';
 import { DEFAULT_MAP } from '../../src/client/maps.js';
-import { openBoard, test, start, stop, newGame, until, browserContext, baseUrl, board, DESKTOP, PHONE, CDP_TOUCH, ENGINE, notIn, IPHONE } from './harness.mjs';
+import { openBoard, test, start, stop, newGame, until, browserContext, baseUrl, board, DESKTOP, PHONE, CDP_TOUCH, ENGINE, notIn, IPHONE, benign } from './harness.mjs';
 
 import { landingRow, pauseLayout, checkMapPreviews, setupDevices } from './menu-layout.mjs';
 
@@ -532,7 +532,7 @@ for (const [race, R] of [['humans', { hq: 'core', worker: 'harvester', device: D
 test('a game starts over the base, nothing past the map\'s edges at the sides or the top: with a mouse 1050 px of the map across the window (any monitor, never closer than 2.5), never farther out than the zoom-out limit (a tall window), the Castle, its gold mine and its workers in the first screen and a Knight near a tenth of the canvas\'s height; at 1 on a phone (844x390, 667x375)', async () => {
   for (const device of [DESKTOP, { viewport: { width: 1440, height: 900 } }, { viewport: { width: 1920, height: 1080 } }, { viewport: { width: 2560, height: 1440 } }, { viewport: { width: 3440, height: 1440 } }, { viewport: { width: 1000, height: 2400 } }, PHONE, { ...PHONE, viewport: { width: 667, height: 375 } }]) for (const guided of [false, true]) {
     const ctx = await browserContext(device), page = await ctx.newPage(), what = `${device.viewport.width}x${device.viewport.height}${guided ? ', the guided game' : ''}`;
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const errors = []; page.on('pageerror', e => benign(e.message) || errors.push(e.message));
     const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
     try {
       await page.goto(baseUrl() + '?seed=4242', { waitUntil: 'networkidle' });
@@ -1278,7 +1278,7 @@ test('the menu: every map offered in one list (96x96 first, no 64x64 one), the o
 
 test('no 64x64 map in the list: a new single player game is two players on a 96x96 map, and starts; saved boards and old challenges open the default', async () => {
   const ctx = await browserContext(DESKTOP), page = await ctx.newPage();
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const errors = []; page.on('pageerror', e => benign(e.message) || errors.push(e.message));
   try {
     await page.goto(baseUrl(), { waitUntil: 'networkidle' });
     await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
@@ -1322,7 +1322,7 @@ test('no 64x64 map in the list: a new single player game is two players on a 96x
 test('the menu opens on two modes (TUTORIAL, OPTIONS and PLAY OFFLINE small under them, for a newcomer and after a game alike); each opens its page, BACK returns; the sound icon on every page; YOU can be RANDOM', { engines: true, skip: notIn(['webkit'], 'it checks where the focus goes, and a headless WebKit page moves it only while it has the window\'s focus (now and then)') }, async () => {
   for (const device of [DESKTOP, PHONE]) {
     const ctx = await browserContext(device), page = await ctx.newPage();
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const errors = []; page.on('pageerror', e => benign(e.message) || errors.push(e.message));
     try {
       await page.goto(baseUrl(), { waitUntil: 'networkidle' }); // (on this machine the dev relay's address is known)
       await page.waitForFunction(() => !!window.endfall);
@@ -1411,7 +1411,7 @@ test('the menu opens on two modes (TUTORIAL, OPTIONS and PLAY OFFLINE small unde
 test('one menu for everyone: SINGLE PLAYER and MULTIPLAYER big, TUTORIAL small beside OPTIONS, the same on a first visit, after a game started and after games played; TUTORIAL starts the guided game, and is on the first page only', { engines: true }, async () => {
   for (const device of [DESKTOP, PHONE, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }]) {
     const ctx = await browserContext(device), page = await ctx.newPage(), what = `${device.viewport.width}x${device.viewport.height}`;
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const errors = []; page.on('pageerror', e => benign(e.message) || errors.push(e.message));
     const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
     const box = (sel) => page.locator(sel).boundingBox();
     /** The first page as a player reads it: its big buttons, its small ones, its footer's links (innerText: what shows). */
@@ -1481,7 +1481,7 @@ test('a room link and a challenge link on a first visit land where they always d
   const code = encode({ map: 4, side: 2, secs: 754, spots: [{ race: 'vael', team: 0 }, { race: 'humans', team: 1, diff: 2 }] });
   for (const device of [DESKTOP, PHONE]) for (const [path, lands] of [['?room=BCDFGH', 'room'], ['r/BCDFGH', 'room'], [`?vs=${code}`, 'vs'], [`vs/${code}`, 'vs']]) {
     const ctx = await browserContext(device), page = await ctx.newPage(), what = `${path} (${device.viewport.width} px)`;
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const errors = []; page.on('pageerror', e => benign(e.message) || errors.push(e.message));
     const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
     try {
       await page.goto(baseUrl() + path, { waitUntil: 'load' });
@@ -1513,7 +1513,7 @@ test('a room link and a challenge link on a first visit land where they always d
 test('the setup names each AI\'s level beside its pips (EASY, MEDIUM, HARD), whole on a desktop and a phone; with no board saved a game is Easy, you the Expedition against the Kingdom; a custom board lasts for this visit', async () => {
   for (const device of [DESKTOP, PHONE, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }]) {
     const ctx = await browserContext(device), page = await ctx.newPage(), what = `${device.viewport.width}x${device.viewport.height}`;
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const errors = []; page.on('pageerror', e => benign(e.message) || errors.push(e.message));
     const press = (sel) => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
     const seats = board(page);
     /** Each token: its level in words (null: no level), its lit pips, and whether the words are whole: not cut, inside
@@ -1575,7 +1575,7 @@ test('the menu works before the game has loaded: MULTIPLAYER at first paint, SIN
   let painted;
   try { await still.goto(baseUrl()); painted = await still.locator('#btnOnline').isVisible(); } finally { await bare.close(); }
   const ctx = await browserContext(DESKTOP), page = await ctx.newPage(), errors = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => benign(e.message) || errors.push(e.message));
   let release = () => {};
   try {
     // The sim's WASM and the art held back: the game cannot load until they are let through.
@@ -2167,7 +2167,7 @@ test('the menu offers the Expedition: their base, workers and Build list', async
   // The board it starts from, set here (not the default's): you, the Kingdom, against the Expedition.
   await ctx.addInitScript(() => { try { if (localStorage.getItem('endfall.seats') === null) localStorage.setItem('endfall.seats', JSON.stringify([{ race: 'humans', team: 0 }, { race: 'vael', team: 1, diff: 0 }])); } catch { /* no storage */ } });
   const page = await ctx.newPage();
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const errors = []; page.on('pageerror', e => benign(e.message) || errors.push(e.message));
   try {
     await page.goto(baseUrl() + '?seed=4242', { waitUntil: 'networkidle' });
     await page.waitForFunction(() => !!window.endfall);
@@ -3275,7 +3275,7 @@ test('phone: six types fit whole in the console (the words line gives its room t
 test('phone on its side: the tutorial\'s step card is a narrow column in the corner, clear of the Data center the game starts over; no ground past the map\'s edge on the first screen', async () => {
   for (const device of [PHONE, { ...PHONE, viewport: { width: 667, height: 375 } }]) {
     const ctx = await browserContext(device), page = await ctx.newPage(), errors = [];
-    page.on('pageerror', e => errors.push(e.message));
+    page.on('pageerror', e => benign(e.message) || errors.push(e.message));
     try {
       await page.goto(baseUrl() + '?seed=4242', { waitUntil: 'networkidle' });
       await page.waitForFunction(() => !!window.endfall);

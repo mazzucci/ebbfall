@@ -8,7 +8,7 @@
 // Run: npm run build && npm run test:e2e
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { test, start, stop, browserContext, baseUrl, site, DESKTOP, PHONE, notIn, ENGINE } from './harness.mjs';
+import { test, start, stop, browserContext, baseUrl, site, DESKTOP, PHONE, notIn, ENGINE, benign } from './harness.mjs';
 
 before(start);
 after(stop);
@@ -19,7 +19,7 @@ async function open(device, { route = null, url = '?seed=4242' } = {}) {
   const ctx = await browserContext(device);
   if (route) await ctx.route(route, (r) => r.abort());
   const page = await ctx.newPage(), errors = [], asked = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('pageerror', (e) => benign(e.message) || errors.push(e.message));
   // (every request for the trailer, from any page of the context: the page's own, and its media loader's)
   ctx.on('request', (r) => { if (new URL(r.url()).pathname === TRAILER) asked.push(r.headers().range || 'whole'); });
   await page.goto(baseUrl() + url, { waitUntil: 'load' });

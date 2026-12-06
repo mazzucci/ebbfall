@@ -14,6 +14,10 @@ import { CSP, cspValue, headersFile } from '../../site/cache.js';
 import { resolve, parseHeaders, headersFor, workerFirstRules, workerFirst, assetsBinding } from '../cloudflare-assets.mjs';
 import worker from '../../site/worker.js';
 
+/** Browser noise that is no page error: WebKit reports "ResizeObserver loop completed with undelivered notifications"
+ *  (and Chromium "ResizeObserver loop limit exceeded") as an uncaught error when a layout settles over two frames.
+ *  Harmless; it failed the engines job on and off (Dec 2026). Only these exact messages are ignored. */
+export const benign = (msg) => /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)\.?$/.test(String(msg).replace(/^Error: /, ''));
 export const ENGINE = engineName();
 /** The engine's name as people write it: Chromium, WebKit, Firefox. */
 export const ENGINE_NAME = ENGINES[ENGINE];
@@ -234,7 +238,7 @@ export async function newGame(device = DESKTOP, diff = 1, seed = 4242, { ai = tr
   if (init) await (Array.isArray(init) ? ctx.addInitScript(...init) : ctx.addInitScript(init)); // (a script run before the page's own, e.g. a stand-in for full screen; [fn, arg] passes it an argument)
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => benign(e.message) || errors.push(e.message));
   // (with the Worker blocked, static.e2e.mjs, the menu's clip fails as every docs video does: the Worker's one kind of file)
   page.on('console', m => { if (m.type() === 'error' && !(site.blocked && /\/docs\/media\/.*\.mp4$/.test(m.location()?.url || ''))) errors.push(m.text()); });
   await page.goto(`${base}?seed=${seed}${query}`, { waitUntil: 'networkidle' }); // (`query`: more of the link, `&art=new`)

@@ -408,7 +408,7 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
     }
     // (the Kingdom's numbers at Medium, and at Hard but its scouting rounds, its hunt and its reinforcing of a winning
     // wave (the AI rework, Dec 1); every number of their Expedition but the Lab's time and, at Hard, its finishing: the
-    // levels' own)
+    // levels' own; and at Hard each people's answers to what it has seen, `Diff::reacts`, Dec 6)
     for (level, &d) in DIFF.iter().enumerate().take(3).skip(1) {
         let kingdom = d.for_people(HUMANS.hq);
         assert_eq!(
@@ -417,6 +417,7 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
                 hunt: d.hunt,
                 reinforce_every: d.reinforce_every,
                 reinforce_group: d.reinforce_group,
+                reacts: d.reacts,
                 ..kingdom
             },
             d
@@ -427,9 +428,15 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
             Diff {
                 tech_at: d.tech_at,
                 finish_from: d.finish_from,
+                reacts: d.reacts,
                 ..exp
             },
             d
+        );
+        assert_eq!(
+            !kingdom.reacts.is_empty() && !exp.reacts.is_empty(),
+            level == 2,
+            "level {level}: its answers"
         );
     }
 }

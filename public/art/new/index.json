@@ -772,8 +772,8 @@
    "texels": 4,
    "mine": {
     "lamp": [
-     -10,
-     -4.5
+     -3.25,
+     -9.75
     ],
     "size": [
      92,
@@ -2106,7 +2106,7 @@
   "bldg-2.json": 15007,
   "bldg-2.webp": 331124,
   "land-0.json": 8508,
-  "land-0.webp": 721490,
+  "land-0.webp": 718212,
   "unit-0.json": 41059,
   "unit-0.webp": 1232914,
   "unit-1.json": 75360,

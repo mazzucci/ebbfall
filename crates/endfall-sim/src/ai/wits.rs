@@ -159,7 +159,8 @@ impl World {
             let ai = self.ai();
             let now = ai.opening.map(|i| OPENINGS[i].name);
             if !now.is_some_and(|n| sw.from.contains(&n))
-                || ai.last_wave >= 0.0
+                || (ai.last_wave >= 0.0 && !sw.after_first)
+                || ai.attacking
                 || self.time > sw.by
                 || ai.army_seen.0 > sw.army
                 || self

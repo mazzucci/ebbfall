@@ -319,6 +319,9 @@ pub struct Switch {
     pub to: &'static str,
     pub by: f64,
     pub army: f64,
+    /// It may switch after its first wave too (an opening whose first wave is a quick press, the Four sellswords: its
+    /// follow-up becomes the timing).
+    pub after_first: bool,
 }
 
 /// Easy and Medium: none of it (and every level's while it has an ally still in, `World::wits`).
@@ -348,13 +351,23 @@ const WITS_HARD: Wits = Wits {
             to: "Natural timing",
             by: 420.0,
             army: 700.0,
+            after_first: false,
         },
-        // (Dec 8: the Expedition's motor pool on a turtle's greedy natural, its Buggy timing)
+        // (Dec 8: the Expedition's motor pool and Portal on a turtle's greedy natural, its Buggy timing; and the Four
+        // sellswords' follow-up after its press)
         Switch {
-            from: &["Motor pool"],
+            from: &["Motor pool", "Portal"],
             to: "Buggy timing",
             by: 360.0,
             army: 700.0,
+            after_first: false,
+        },
+        Switch {
+            from: &["Four sellswords"],
+            to: "Buggy timing",
+            by: 390.0,
+            army: 700.0,
+            after_first: true,
         },
     ],
     worker_scout: 120.0,

@@ -168,6 +168,8 @@ impl World {
                     .copied()
                     .flatten()
                     .is_some()
+                // (nor a seat that plays a plan code: the plan is its game)
+                || self.plan_of(self.seat()).is_some()
                 || !self.foe_expanded()
             {
                 continue;
@@ -187,12 +189,13 @@ impl World {
     /// Whether the seat taking its turn plays an opening it may switch from on what it sees (`Wits::switch`), before its
     /// time to.
     pub(crate) fn may_switch(&self) -> bool {
-        self.wits().switch.iter().any(|sw| {
-            self.time <= sw.by
-                && self
-                    .ai()
-                    .opening
-                    .is_some_and(|i| sw.from.contains(&OPENINGS[i].name))
-        })
+        self.plan_of(self.seat()).is_none()
+            && self.wits().switch.iter().any(|sw| {
+                self.time <= sw.by
+                    && self
+                        .ai()
+                        .opening
+                        .is_some_and(|i| sw.from.contains(&OPENINGS[i].name))
+            })
     }
 }

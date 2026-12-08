@@ -277,18 +277,28 @@ impl World {
         // (a people with no scout unit, while it may switch on what it sees, `Wits::switch`: its raider looks, the
         // Expedition's Drone, fast and costing it no gold; never a worker before its first wave, whose absence cost its
         // tight openings their push, Dec 8)
+        // (one not out in a wave nor raiding)
+        let ai = self.ai();
+        let out: Vec<Id> = ai
+            .attackers
+            .clone()
+            .filter(|_| ai.attacking)
+            .unwrap_or_default()
+            .into_iter()
+            .chain(ai.raiders.iter().copied())
+            .collect();
+        let spare = |u: &crate::world::Unit| u.kind != raider || !out.contains(&u.id);
         let flyer = no_scout
             && self.may_switch()
             && raider.def().air
-            && self.units.iter().any(|u| {
-                u.team == seat
-                    && u.kind == raider
-                    && Some(u.id) != looking
-                    && self.ai_task(u.id) == Task::Idle
-            });
+            && self
+                .units
+                .iter()
+                .any(|u| u.team == seat && u.kind == raider && Some(u.id) != looking && spare(u));
         let kind = match unit {
             Some(k) => k,
-            None if due && flyer => raider,
+            // (at its rounds' own pace, `Diff::rescout`: a flight costs it nothing)
+            None if flyer => raider,
             // (a worker: before its first wave only for an opening that may switch, the Kingdom's (a worker away cost a
             // tight opening its push's unit); after it, only for a people with no scout unit at all, the Expedition: the
             // Kingdom's Balloon comes with its Stables)
@@ -314,7 +324,7 @@ impl World {
                     && u.kind == kind
                     && Some(u.id) != looking
                     && free(self, u)
-                    && (kind != raider || self.ai_task(u.id) == Task::Idle)
+                    && spare(u)
             })
             .map(|u| u.id)
         else {
@@ -327,7 +337,7 @@ impl World {
         // (a worker goes to the likeliest, the foe's natural, every time: it sees less than a Balloon, walks slower, and is
         // missed at its mine; to the expansion's own spot by that mine, where a headquarters would stand)
         let rounds = Some(kind) != self.factions[seat as usize].ai.scout;
-        let (x, y) = if rounds {
+        let (x, y) = if kind.def().worker {
             sites[0]
         } else {
             sites[self.ai().rescout_n % sites.len()]

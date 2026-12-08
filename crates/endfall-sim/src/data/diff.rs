@@ -353,19 +353,19 @@ const WITS_HARD: Wits = Wits {
             army: 700.0,
             after_first: false,
         },
-        // (Dec 8: the Expedition's motor pool and Portal on a turtle's greedy natural, its Buggy timing; and the Four
-        // sellswords' follow-up after its press)
+        // (Dec 8: the Expedition's motor pool on a turtle's greedy natural, its Buggy timing; and the Four sellswords'
+        // follow-up after its press; its Portal has no Drone to look with)
         Switch {
-            from: &["Motor pool", "Portal"],
+            from: &["Motor pool"],
             to: "Buggy timing",
-            by: 360.0,
+            by: 390.0,
             army: 700.0,
             after_first: false,
         },
         Switch {
             from: &["Four sellswords"],
             to: "Buggy timing",
-            by: 390.0,
+            by: 450.0,
             army: 700.0,
             after_first: true,
         },

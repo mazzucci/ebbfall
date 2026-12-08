@@ -471,6 +471,33 @@ pub static OPENINGS: &[Opening] = &[
             ..d
         },
     },
+    // Hard, the Kingdom, never drawn: the timing a Cavalry and siege switches to (`Wits::switch`, Dec 8) once its
+    // Balloon has seen the foe's natural while the foe's army it saw stays small: three Barracks, a fourth at 5:00, no
+    // tech and no tower before its first wave, Archers with a Guard per two of them: twelve out between 7:30 and 9:30,
+    // on the natural before the foe's tech comes out (its first Android near 9:30), then its level's play.
+    Opening {
+        name: "Natural timing",
+        hq: KINGDOM,
+        levels: &[],
+        style: Style::Timing,
+        tune: |d| Diff {
+            rax: 3,
+            tech_at: NEVER,
+            air_at: NEVER,
+            towers: &[],
+            line: Some(UnitKind::Lancer),
+            mix_over: &[(UnitKind::Trooper, 2, 0.0)],
+            first: 450.0,
+            first_by: 570.0,
+            wave: 12,
+            ..d
+        },
+        until_first: true,
+        then: |d| Diff {
+            retreat_any: true,
+            ..d
+        },
+    },
 ];
 
 /// Easy's floor: no opening of its sends its first wave before 8:00 (`Diff::first`).

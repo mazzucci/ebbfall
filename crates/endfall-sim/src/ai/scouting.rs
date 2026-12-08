@@ -229,9 +229,6 @@ impl World {
     pub(crate) fn tend_rescout(&mut self, rally: Pt) {
         let d = self.level();
         let seat = self.seat();
-        let Some(kind) = self.factions[seat as usize].ai.scout else {
-            return;
-        };
         if d.rescout >= NEVER {
             return;
         }
@@ -255,10 +252,33 @@ impl World {
             return;
         }
         let looking = self.ai().looking.map(|l| l.0);
+        // (its scout unit, the Balloon; with none standing, a worker on a level that sends one, `Wits::worker_scout`, no
+        // more often than that: Hard's Kingdom has no Balloon before its Stables and its Expedition none at all, and
+        // neither saw a greedy natural, Dec 8)
+        let unit = self.factions[seat as usize].ai.scout.filter(|&k| {
+            self.units
+                .iter()
+                .any(|u| u.team == seat && u.kind == k && Some(u.id) != looking)
+        });
+        let kind = match unit {
+            Some(k) => k,
+            None if d.wits.worker_scout > 0.0
+                && t - self.ai().rescout_at >= d.wits.worker_scout =>
+            {
+                self.factions[seat as usize].worker
+            }
+            None => return,
+        };
+        // (a worker that carries nothing and builds nothing)
+        let free = |w: &World, u: &crate::world::Unit| {
+            !u.kind.def().worker
+                || (u.carry == 0
+                    && !matches!(w.ai_task(u.id), Task::Build { .. } | Task::Repair { .. }))
+        };
         let Some(scout) = self
             .units
             .iter()
-            .find(|u| u.team == seat && u.kind == kind && Some(u.id) != looking)
+            .find(|u| u.team == seat && u.kind == kind && Some(u.id) != looking && free(self, u))
             .map(|u| u.id)
         else {
             return;

@@ -46,12 +46,11 @@ const CFG = {
   /** The gold mine (a live thing of the game, 2x2 tiles: its frames take today's names, `mine_full`, `mine_low`,
    *  `mine_empty`): a picture a state, one outcrop in one framing, so the full one's cut-out (its largest part, keyed
    *  from green) and anchor serve all three. `width` world px across (its 64 px of blocked ground and a little over
-   *  each side); the rock's foot at `foot` of its height from the top (its scree lies below it), the
+   *  each side); the rock's foot at `foot` of its height from the top (the rails and the cart lie below it), the
    *  rock's middle `drop` px above the middle of its tiles; `room` px left free round the cut-out in the frame (a
-   *  state's own stones may lie a little outside the full one's); `lamp`: the middle of the pit in the outcrop's top
-   *  (shares of the cut-out's width and height), where the lamp of a worked mine goes. The outcrop has no door: workers
-   *  go in from whichever side they reach, so the pictures show a pit open to every side. */
-  mine: { states: [['full', 'land/mine6-2.jpg'], ['low', 'land/mine-low-1.jpg'], ['empty', 'land/mine-empty-1.jpg']], width: 92, foot: 0.86, lamp: [0.465, 0.3], drop: 3, room: 2 },
+   *  state's own stones may lie a little outside the full one's); `lamp`: the door's lintel in the cut-out (shares of
+   *  its width and height), where the lamp of a worked mine goes. */
+  mine: { states: [['full', 'land/mine6-2.jpg'], ['low', 'land/mine-low-1.jpg'], ['empty', 'land/mine-empty-1.jpg']], width: 92, foot: 0.86, lamp: [0.39, 0.4], drop: 3, room: 2 },
   /** What counts as solid when a piece is measured (alpha), and the slice of a piece's profile (world px). */
   solid: 128, slice: 4,
   /** The grounds (they tile): the side each is kept at, and their WebP. */
@@ -156,7 +155,7 @@ const M = CFG.mine, mineInfo = {};
   const anchor = { x: ax / fw, y: ay / fh };
   for (const [state, body] of bodies) {
     const plane = new Float32Array(fw * fh);
-    for (let y = 0; y <= Math.min(body.h - 1, footY); y++) for (let x = 0; x < body.w; x++) { // (the rock's shadow; the scree at its foot lies flat)
+    for (let y = 0; y <= Math.min(body.h - 1, footY); y++) for (let x = 0; x < body.w; x++) { // (the rock's shadow; the rails lie flat)
       const a = body.data[(y * body.w + x) * 4 + 3]; if (a <= 24) continue;
       const up = footY - y, X = Math.round(x + ox + up * sh.dx), Y = Math.round(footY + oy + up * sh.dy - h * 0.2);
       for (const X1 of [X, X + 1]) if (X1 >= 0 && Y >= 0 && X1 < fw && Y < fh) plane[Y * fw + X1] = Math.max(plane[Y * fw + X1], a / 255);

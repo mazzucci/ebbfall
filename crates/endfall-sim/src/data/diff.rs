@@ -258,6 +258,11 @@ pub struct Diff {
     /// after them (an opening built on its watch, Hard's Castle watch: with two Barracks spending every coin, its tech
     /// building waited on a bank of 300 and its first Watchtower came at 7:00, not 2:00).
     pub towers_first: bool,
+    /// Its air factories (`AiScript::air`, the Expedition's Factory, the Kingdom's Stables): this many, one at a time (1
+    /// on every level; the Expedition's Buggy timing, three).
+    pub air_factories: usize,
+    /// Its air factories train only this unit when set (the Buggy timing's Buggies: no Drone among them).
+    pub air_only: Option<super::UnitKind>,
     /// Its play beside allies (ai/team.rs), in games where it has an ally still in: helping an ally under attack, the
     /// team's shared foe, its rendezvous and joining an ally's attack.
     pub team: TeamPlay,
@@ -299,7 +304,7 @@ pub struct Wits {
     /// worth this many times it or more: it meets the foe's wave at home rather than pass it on the way.
     pub hold_coming: f64,
     /// A timing chosen from what it scouted (`Switch`).
-    pub switch: Option<Switch>,
+    pub switch: &'static [Switch],
     /// With no scout unit of its standing (the Balloon; the Expedition has none), its rounds of the foe's likely
     /// expansions (`Diff::rescout`) go with a worker, no more often than every this many seconds (0: none).
     pub worker_scout: f64,
@@ -325,7 +330,7 @@ pub const WITS_OFF: Wits = Wits {
     gate_seen: 0.0,
     home_floor: 0.0,
     hold_coming: 0.0,
-    switch: None,
+    switch: &[],
     worker_scout: 0.0,
 };
 /// Hard and Brutal.
@@ -337,12 +342,21 @@ const WITS_HARD: Wits = Wits {
     gate_seen: 1.0,
     home_floor: 0.25,
     hold_coming: 0.5,
-    switch: Some(Switch {
-        from: &["Cavalry and siege"],
-        to: "Natural timing",
-        by: 420.0,
-        army: 700.0,
-    }),
+    switch: &[
+        Switch {
+            from: &["Cavalry and siege"],
+            to: "Natural timing",
+            by: 420.0,
+            army: 700.0,
+        },
+        // (Dec 8: the Expedition's motor pool on a turtle's greedy natural, its Buggy timing)
+        Switch {
+            from: &["Motor pool"],
+            to: "Buggy timing",
+            by: 360.0,
+            army: 700.0,
+        },
+    ],
     worker_scout: 120.0,
 };
 
@@ -715,6 +729,8 @@ pub const DIFF: [Diff; 4] = [
         relay_after_gate: false,
         clear_crowds: false,
         towers_first: false,
+        air_factories: 1,
+        air_only: None,
         team: TEAM_EASY,
         ffa: FFA,
         tech_hold: TECH_HOLD,
@@ -820,6 +836,8 @@ pub const DIFF: [Diff; 4] = [
         relay_after_gate: false,
         clear_crowds: false,
         towers_first: false,
+        air_factories: 1,
+        air_only: None,
         team: TEAM,
         ffa: FFA,
         tech_hold: TECH_HOLD,
@@ -957,6 +975,8 @@ pub const DIFF: [Diff; 4] = [
         relay_after_gate: false,
         clear_crowds: true,
         towers_first: false,
+        air_factories: 1,
+        air_only: None,
         team: TEAM,
         ffa: FFA,
         tech_hold: TECH_HOLD,
@@ -1069,6 +1089,8 @@ pub const DIFF: [Diff; 4] = [
         relay_after_gate: false,
         clear_crowds: false,
         towers_first: false,
+        air_factories: 1,
+        air_only: None,
         team: TEAM,
         ffa: FFA,
         tech_hold: TECH_HOLD,

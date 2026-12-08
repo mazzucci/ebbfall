@@ -757,7 +757,7 @@ impl World {
             Some(s.tower)
         // (the rules let air follow the first factory; this AI chooses ground tech first)
         } else if (self.ai_count(&my_b, true, s.tech) >= 1 || self.line_capped(e))
-            && self.ai_count(&my_b, false, s.air) == 0
+            && self.ai_count(&my_b, false, s.air) < d.air_factories
             && d.air_at < NEVER
             // (or sooner, with its line at its maximum, its tech or not: what it trains is all that can still grow)
             && (t > d.air_at - s.air_lead || self.line_capped(e))

@@ -87,7 +87,7 @@ fn easy_and_medium_judge_nothing_and_hard_does() {
                 "level {level}, {}",
                 f.name
             );
-            assert!(w.switch.is_none());
+            assert!(w.switch.is_empty());
         }
     }
     for level in [2, 3] {
@@ -173,4 +173,89 @@ fn a_wave_turns_back_before_a_fight_it_has_seen_it_would_lose() {
         w.ai_notes(ENEMY).and_then(|n| n.ended),
         Some(endfall_sim::world::WaveEnd::Outmatched)
     );
+}
+
+#[test]
+fn a_motor_pool_whose_drone_sees_a_greedy_natural_switches_to_its_buggy_timing() {
+    // Seat 1, Hard's Expedition playing its motor pool, against an idle Kingdom at seat 0 that took its natural at 3:00:
+    // its own Drone looks at the natural (no worker sent), it switches to its Buggy timing, and goes between 8:00 and
+    // 9:00 with Buggies only, Factories three.
+    let mut w = World::with_size(
+        1,
+        2,
+        MapKind::Standard,
+        MapSize::square(96),
+        0,
+        &[&HUMANS, &VAEL],
+    );
+    assert!(w.set_ai_seats([false, true]));
+    assert!(w.set_ai_openings(&[None, Some("Motor pool")]));
+    for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
+        (b.hp, b.maxhp) = (1e9, 1e9);
+    }
+    run_to(&mut w, 180.0);
+    let (fx, fy) = foe_start(&w);
+    let (ex, ey) = w
+        .map
+        .expansions
+        .iter()
+        .copied()
+        .filter(|p| (p.0 - fx).hypot(p.1 - fy) > 18.0)
+        .min_by(|p, q| {
+            (p.0 - fx)
+                .hypot(p.1 - fy)
+                .total_cmp(&(q.0 - fx).hypot(q.1 - fy))
+        })
+        .unwrap();
+    let id = w.make_building(HUMANS.hq, PLAYER, ex as i32, ey as i32, true);
+    if let Some(b) = w.bldgs.iter_mut().find(|b| b.id == id) {
+        (b.hp, b.maxhp) = (1e9, 1e9);
+    }
+    let far_worker = |w: &World| {
+        let (hx, hy) = w
+            .bldgs
+            .iter()
+            .find(|b| b.team == ENEMY && b.kind.def().hq)
+            .map(|b| (b.x, b.y))
+            .unwrap();
+        w.units.iter().any(|u| {
+            u.team == ENEMY && u.kind.def().worker && (u.x - hx).hypot(u.y - hy) > 40.0 * 32.0
+        })
+    };
+    let mut wandered = false;
+    while w.time < 360.0 {
+        w.step();
+        w.events.clear();
+        // (past its early scout's trip, no worker away looking)
+        wandered |= w.time > 150.0 && far_worker(&w);
+    }
+    assert!(!wandered, "no worker sent to look before its first wave");
+    assert_eq!(w.ai_opening(ENEMY), Some("Buggy timing"));
+    let mut wave = None;
+    while w.time < 600.0 && wave.is_none() {
+        w.step();
+        w.events.clear();
+        if let Some(v) = w.ai_wave_of(ENEMY) {
+            let kinds: Vec<UnitKind> = v
+                .iter()
+                .filter_map(|&id| w.unit(id))
+                .map(|u| u.kind)
+                .collect();
+            wave = Some((w.time, kinds));
+        }
+    }
+    let (t, kinds) = wave.expect("its Buggies out by 10:00");
+    assert!((480.0..=541.0).contains(&t), "out at {t:.0}");
+    let buggies = kinds.iter().filter(|&&k| k == UnitKind::Scythe).count();
+    assert!(buggies >= 10, "{kinds:?}");
+    assert!(
+        !kinds.contains(&UnitKind::Shrike) || buggies * 2 > kinds.len(),
+        "{kinds:?}"
+    );
+    let factories = w
+        .bldgs
+        .iter()
+        .filter(|b| b.team == ENEMY && b.kind == BldgKind::Kiln)
+        .count();
+    assert!(factories >= 2, "Factories: {factories}");
 }

@@ -158,6 +158,7 @@ impl World {
             (line, self.ai_banned(e, s.raider))
         };
         let ai_mix = self.ai_mix(e);
+        let air_only = self.level().air_only;
         let line_cap = self.answer_line_cap();
         let gate_first = self.level().gate_first;
         let mix_waits = self.level().mix_waits;
@@ -267,7 +268,21 @@ impl World {
                 continue;
             }
             let short_of_aa = enemy_air > 0 && answers(self) < enemy_air * 2;
+            // (an air factory that trains one unit only, `Diff::air_only`: the Buggy timing's Buggies, once it may)
+            let only = air_only.filter(|&k| {
+                b.kind == s.air
+                    && b.kind.def().trains.contains(&k)
+                    && k.def()
+                        .req
+                        .is_none_or(|r| self.ai_count(&my_b, true, r) >= 1)
+            });
+            if b.kind == s.air && air_only.is_some() && only.is_none() && scout.is_none() {
+                note.nothing += 1;
+                continue;
+            }
             let u = if let Some(k) = scout {
+                k
+            } else if let Some(k) = only {
                 k
             } else if (b.kind == s.rax || heavy)
                 && b.kind.def().trains.contains(&s.anti_air)

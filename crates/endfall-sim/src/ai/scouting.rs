@@ -270,16 +270,31 @@ impl World {
                 .iter()
                 .any(|u| u.team == seat && u.kind == k && Some(u.id) != looking)
         });
+        let no_scout = self.factions[seat as usize].ai.scout.is_none();
+        let raider = self.factions[seat as usize].ai.raider;
+        let due =
+            self.wits().worker_scout > 0.0 && t - self.ai().rescout_at >= self.wits().worker_scout;
+        // (a people with no scout unit, while it may switch on what it sees, `Wits::switch`: its raider looks, the
+        // Expedition's Drone, fast and costing it no gold; never a worker before its first wave, whose absence cost its
+        // tight openings their push, Dec 8)
+        let flyer = no_scout
+            && self.may_switch()
+            && raider.def().air
+            && self.units.iter().any(|u| {
+                u.team == seat
+                    && u.kind == raider
+                    && Some(u.id) != looking
+                    && self.ai_task(u.id) == Task::Idle
+            });
         let kind = match unit {
             Some(k) => k,
-            // (before its first wave only for an opening that may switch on what it sees, `Wits::switch`: a worker away
-            // cost a tight opening its push's unit; after it, only for a people with no scout unit at all, the Expedition:
-            // the Kingdom's Balloon comes with its Stables)
-            None if self.wits().worker_scout > 0.0
-                && t - self.ai().rescout_at >= self.wits().worker_scout
-                && ((self.ai().last_wave >= 0.0
-                    && self.factions[seat as usize].ai.scout.is_none())
-                    || self.may_switch()) =>
+            None if due && flyer => raider,
+            // (a worker: before its first wave only for an opening that may switch, the Kingdom's (a worker away cost a
+            // tight opening its push's unit); after it, only for a people with no scout unit at all, the Expedition: the
+            // Kingdom's Balloon comes with its Stables)
+            None if due
+                && ((self.ai().last_wave >= 0.0 && no_scout)
+                    || (!no_scout && self.may_switch())) =>
             {
                 self.factions[seat as usize].worker
             }
@@ -294,7 +309,13 @@ impl World {
         let Some(scout) = self
             .units
             .iter()
-            .find(|u| u.team == seat && u.kind == kind && Some(u.id) != looking && free(self, u))
+            .find(|u| {
+                u.team == seat
+                    && u.kind == kind
+                    && Some(u.id) != looking
+                    && free(self, u)
+                    && (kind != raider || self.ai_task(u.id) == Task::Idle)
+            })
             .map(|u| u.id)
         else {
             return;
@@ -305,12 +326,13 @@ impl World {
         }
         // (a worker goes to the likeliest, the foe's natural, every time: it sees less than a Balloon, walks slower, and is
         // missed at its mine; to the expansion's own spot by that mine, where a headquarters would stand)
-        let (x, y) = if kind.def().worker {
+        let rounds = Some(kind) != self.factions[seat as usize].ai.scout;
+        let (x, y) = if rounds {
             sites[0]
         } else {
             sites[self.ai().rescout_n % sites.len()]
         };
-        let (x, y) = if kind.def().worker {
+        let (x, y) = if rounds {
             self.map
                 .expansions
                 .iter()

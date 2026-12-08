@@ -21,13 +21,14 @@ export class BotSeat {
     this.decisions = [];
     this.stderr = new StderrTail();
     this.missed = this.delayed = this.applied = 0;
+    this.missedAt = []; // (each missed reply: its tick, its kind and the deadline it had)
   }
 
   stats(ticks) {
     const dropReasons = this.budget.drops;
     return {seat:this.seat, profile:this.profile.name, delayed:this.delayed, applied:this.applied,
       drops:dropReasons.cap + dropReasons.burst + dropReasons.attention, dropReasons,
-      missed:this.missed, effectiveApm:effectiveApm(this.applied,ticks)};
+      missed:this.missed, missedAt:this.missedAt, effectiveApm:effectiveApm(this.applied,ticks)};
   }
 
   finishOrder(attempt, result) {
@@ -86,9 +87,11 @@ export class BotSeat {
       // shared machine's load can take longer than a turn's deadline to load and answer the first time)
       const first = type === 'init' || this.turnsSinceInit === 0;
       this.turnsSinceInit = type === 'init' ? 0 : (this.turnsSinceInit ?? 0) + 1;
-      const reply = await this.pipe.request(message,first ? Math.max(deadline,limits.firstDeadlineMs) : deadline);
+      const wait = first ? Math.max(deadline,limits.firstDeadlineMs) : deadline;
+      const reply = await this.pipe.request(message,wait);
       if (!reply) {
         this.missed++;
+        this.missedAt.push({tick,type,deadlineMs:wait});
         decision.status = 'missed';
         await this.pipe.close();
         this.pipe = null;

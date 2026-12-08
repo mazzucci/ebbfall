@@ -242,6 +242,7 @@ duties, discards incoming ones and clears any configured before joining.
   (what each file covers: ARCHITECTURE.md, "Tests that guard gameplay"), and `random_play_never_breaks_the_world`:
   random orders (including stale and nonsense ids) through the same `Game` API the browser uses, across many seeds,
   checking world invariants after every tick. Add a scenario here for every rule you add or change.
+- `test/e2e/visibility.e2e.mjs`: command unlocks, completed research and earned levels through the HUD.
 - `test/e2e/gameplay.e2e.mjs`: the same journeys through the real UI (click/tap units and buildings, hotkeys, command
   card buttons) on desktop and a landscape phone. The debug handle may only be used to read state, fast-forward
   (`endfall.skip`), grant resources and set up a scene (`engine.debugSpawn`, `engine.debugSetHp`, `engine.debugResearch`, `engine.debugSetGold`); the actions under
@@ -907,20 +908,23 @@ src/client/           everything that touches the browser
                       spot, why, in red: `placeRefusal`, the sim's check), toasts, setSelection
   hud.js              top bar (the Kingdom's gold as coins and population, the Expedition's energy as a bolt and grid)
                       and selection panel (what a Market or a Wind turbine earns, in its side's money; the unit in
-                      training shows the time it still needs on its slot, `timeLeft`)
+                      training shows the time it still needs on its slot, `timeLeft`). A selected unit shows its earned
+                      upgrade levels below its fight figures.
   cards.js            what the command card holds for a selection: its buttons by slot and their keys (pure: read by
                       test/cards.test.js). Three columns; buttons of a type (units, researches, orders, abilities) pack
                       among themselves, actions never shift: on a building, its units in the top row in the order they
                       unlock (three at most), Rally in the second row's middle (slot 4), the queue's Cancel in the
                       corner (5), its researches from slot 3 (from 0 on one that trains nothing), each in a fixed
-                      slot (a finished one stays there, grayed out with a check), a running one's Cancel in its place; a Build page keeps each building in the slot it was first shown in for
-                      the game (per seat and page, forgotten when a new WASM game starts), so a newly opened one (the
+                      slot, a running one's Cancel in its place. `productionOffer` hides locked commands and finished
+                      research, offers the next research level, and grays an offer short of money or places.
+                      A Build page keeps each building in the slot it was first shown in for the game (per seat and page,
+                      forgotten when a new WASM game starts), so a newly opened one (the
                       Uplink too) takes the first free slot, and Back keeps the corner; `buildPages`: the sim's two
                       lists with every defense (the Watchtower, the Sentry mast) on the basic page, before Advanced
   card.js             the command card's buttons (cards.js holds them), long-press details, what a button does; a unit
                       or a building button (its item's `por`: [what, kind]) shows its symbol (icons.js `glyph`), the
-                      others their icon; yellow (--ally2) when it can be used, gray when locked or short of gold; with a
-                      mouse the hover panel keeps the room of what may be short (the grid, the money), so it never changes size
+                      others their icon. Available buttons use yellow (--ally2). Busy buttons and offers short of money
+                      or places are gray. The mouse hover panel keeps room for its longest shortage message.
   stats.js            the long-press details' stat chips, and only there: two fixed rows from the sim's tables (Health,
                       Shields for a shielded race (none since the re-theme), Armor; damage, ground/air, tags), base
                       stats only (test/stats.test.js)
@@ -1155,7 +1159,7 @@ test/memory.test.js   the last-seen memory of enemy buildings on the WASM sim: a
 test/stats.test.js    the preview card's stat rows for every unit and building kind (src/client/stats.js)
 test/cards.test.js    every card of both races (units, buildings, Build pages, armed orders, placing) on the WASM sim:
                       a WASD key per button by slot, none twice on a card, never W A S D, Q or P; every building's
-                      layout, and no button moved by a unit or a building unlocked mid-game
+                      layout, production offers, and the upgrade levels that apply to a unit
 test/shards.test.js   the e2e shards (test/e2e/shards.mjs): every test in exactly one shard for n = 1 to 6, deterministic,
                       balanced, a test missing from the table placed by the median
 test/seats.test.js    the board's rules: spots to seats, team ids and each seat's spot, a new AI's spot and side, the

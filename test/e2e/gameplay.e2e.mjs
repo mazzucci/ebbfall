@@ -440,7 +440,7 @@ test('the forge researches weapons upgrades, and unit stats show the bonus', asy
     await d.pressCard('Shield Wall');
     await until(d, async () => (await d.eval(() => endfall.G.upgrades[0].entrenching)) === 1, { seconds: 120, what: 'Shield Wall' });
     await d.clickEntity(forge.id);
-    assert.ok((await d.card()).some(c => c.label === 'Shield Wall' && !c.enabled), 'a finished tech keeps its slot, grayed out as done');
+    assert.ok(!(await d.card()).some(c => c.label === 'Shield Wall'), 'Shield Wall disappears once researched');
     await d.clickEntity(id);
     assert.ok((await d.card()).some(c => c.label === 'Brace' && c.enabled), 'Brace once researched');
     assert.deepEqual(d.errors, []);
@@ -485,15 +485,14 @@ test('phone: Shield Wall researched at the Blacksmith: long-press says what it c
     await until(d, async () => (await d.eval(() => endfall.G.upgrades[0].entrenching)) === 1, { seconds: 80, what: 'Shield Wall' });
     await d.clickEntity(forge.id);
     const done = await d.page.$$eval('#cmd > *', els => els.map(e => e.querySelector('.l')?.textContent || ''));
-    assert.deepEqual(done.slice(0, 3), ['Weapons I', 'Armor I', 'Shield Wall'], 'a finished tech keeps its slot');
-    assert.ok((await d.card()).some(c => c.label === 'Shield Wall' && !c.enabled), 'grayed out as done');
+    assert.deepEqual(done, ['Weapons I', 'Armor I'], 'the remaining research buttons keep their slots');
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }
 });
 
 // A research finished moves no button (Stelian, Nov 15: the Guard's upgrade moved left once Weapons was done): every
 // research building of both peoples, each research finished through its button (a multi-level one set up to its last
-// level first), every button and empty slot of the card where it was, the finished one grayed out as done.
+// level first), the remaining buttons in their original slots after the finished one disappears.
 for (const [race, R] of [['humans', { hq: 'core', worker: 'harvester', device: DESKTOP, steps: [['c', 'barracks'], ['k', 'forge'], ['f', 'airfield'], ['x', 'extractor']] }],
   ['vael', { hq: 'conflux', worker: 'lumen', device: PHONE, steps: [['i', 'siphon'], ['g', 'loom']] }]]) {
   test(`a research finished moves no button on the card (${race}, ${R.device === PHONE ? 'phone' : 'desktop'})`, async () => {
@@ -502,8 +501,11 @@ for (const [race, R] of [['humans', { hq: 'core', worker: 'harvester', device: D
       await d.grant(5000, 5000);
       const built = [];
       for (const [i, [hot, type]] of R.steps.entries()) built.push(await buildAndFinish(d, hot, type, i, R));
-      /** Every slot of the card: its button's id (an empty slot's 'gap'), whether done, and its box. */
-      const slots = () => d.page.$$eval('#cmd > *', els => els.map(e => { const b = e.getBoundingClientRect(); return { id: e.dataset.id || 'gap', done: e.classList.contains('done'), disabled: !!e.disabled, box: [b.x, b.y, b.width, b.height].map(Math.round) }; }));
+      const slots = () => d.page.$$eval('#cmd > *', els => els.flatMap((e, slot) => {
+        if (!e.dataset.id) return [];
+        const { x, y, width, height } = e.getBoundingClientRect();
+        return [{ id: e.dataset.id, slot, box: [x, y, width, height].map(Math.round) }];
+      }));
       let checked = 0;
       for (const b of built) {
         const researches = await d.eval((type) => endfall.engine.BUILDINGS[type].researches, b.type);
@@ -516,11 +518,8 @@ for (const [race, R] of [['humans', { hq: 'core', worker: 'harvester', device: D
           const before = await slots();
           await d.page.locator(`#cmd button[data-id="r_${r}"]`)[d.touch ? 'tap' : 'click']();
           assert.ok(await d.skipUntil(([r, lv]) => endfall.G.upgrades[0][r] >= lv, [r, levels], { seconds: 120 }), `${b.type}: ${r} finished`);
-          await d.page.locator(`#cmd button[data-id="r_${r}"].done`).waitFor({ timeout: 5000 });
-          const after = await slots(), what = `${race} ${b.type}, ${r} finished`;
-          assert.deepEqual(after.map(s => [s.id, s.box]), before.map(s => [s.id, s.box]), `${what}: every button where it was`);
-          const own = after.find(s => s.id === 'r_' + r);
-          assert.ok(own.done && own.disabled, `${what}: its button grayed out as done`);
+          await d.page.locator('#cmd [data-id="cancelr"]').waitFor({ state: 'detached' });
+          assert.deepEqual(await slots(), before.filter(s => s.id !== 'r_' + r), `${race} ${b.type}: ${r} disappears, the remaining buttons stay put`);
           checked++;
         }
       }

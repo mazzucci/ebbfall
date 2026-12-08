@@ -64,7 +64,7 @@ function cards(race) {
   // Buildings: a stand-in for each of the race's kinds in each state the card draws (the card reads these fields).
   let id = 90000;
   const bldg = (k, o = {}) => ({ kind: 'bldg', id: id++, team: E.G.me, type: k, d: E.BUILDINGS[k], done: true, queue: [], research: null, prog: 0, ...o });
-  for (const lv of [0, 1, 99]) { // (no techs, the first level of each, all: a finished tech keeps its slot, grayed)
+  for (const lv of [0, 1, 99]) { // (no techs, the first level of each, all techs finished)
     E.resetGame(4242, 1, 0, 0, race, race); E.disableAi();
     if (lv) for (const [k, u] of Object.entries(E.UPGRADES)) E.debugResearch(E.G.me, k, Math.min(lv, u.levels));
     for (const k of kinds) {
@@ -94,6 +94,93 @@ function raise(k) {
   for (let i = 0; i < 180 * 30 && !up(); i++) E.step();
   assert.ok(up(), `the ${k} stands`);
 }
+
+function startOffers(race = 'humans') {
+  E.resetGame(4242, 0, 0, 0, race, race);
+  E.disableAi();
+  E.setResources(0, 5000, 0);
+}
+
+const offers = [['build', 'barracks'], ['train', 'trooper'], ['research', 'weapons']];
+
+test('available production commands show their price normally', { skip }, () => {
+  startOffers();
+  for (const [kind, key] of offers) {
+    const offer = C.productionOffer(kind, key);
+    assert.ok(offer.cost[0] > 0 && !offer.poor && !offer.short, key);
+  }
+});
+
+test('short of gold, each kind of command stays on the card grayed', { skip }, () => {
+  startOffers();
+  E.setResources(0, 0, 0);
+  for (const [kind, key] of offers) {
+    const offer = C.productionOffer(kind, key);
+    assert.ok(offer.poor, key);
+    assert.match(offer.short, /Not enough gold/);
+  }
+});
+
+test('short of population or grid, training stays visible and grayed', { skip }, () => {
+  for (const race of ['humans', 'vael']) {
+    startOffers(race);
+    const f = E.FACTIONS[race], hq = E.G.bldgs.find(b => b.team === 0);
+    while (E.G.sup[0][0] < E.G.sup[0][1]) E.debugSpawn(0, f.worker, hq.x + 128, hq.y);
+    const offer = C.productionOffer('train', f.worker);
+    assert.ok(offer.poor);
+    assert.match(offer.short, f.grid ? /Needs grid/ : /Population full/);
+  }
+});
+
+test('a missing prerequisite hides production even with money to spare', { skip }, () => {
+  startOffers();
+  assert.equal(C.productionOffer('build', 'forge'), null);
+  assert.equal(C.productionOffer('train', 'bastion'), null);
+  raise('barracks');
+  assert.ok(C.productionOffer('build', 'forge'));
+  raise('forge');
+  assert.ok(C.productionOffer('train', 'bastion'));
+});
+
+test('a research prerequisite opens only after the required tech finishes', { skip }, t => {
+  startOffers();
+  // Model a tech-gated command with the same req field as a building-gated one.
+  const armor = E.UPGRADES.armor;
+  E.UPGRADES.armor = { ...armor, req: 'entrenching' };
+  t.after(() => { E.UPGRADES.armor = armor; });
+  assert.equal(C.productionOffer('research', 'armor'), null);
+  E.debugResearch(0, 'entrenching', 1);
+  assert.equal(C.productionOffer('research', 'armor').level, 1);
+});
+
+test('finished one-time research has no offer', { skip }, () => {
+  startOffers();
+  E.debugResearch(0, 'entrenching', 1);
+  assert.equal(C.productionOffer('research', 'entrenching'), null);
+});
+
+test('leveled research offers only the next level at its own price', { skip }, () => {
+  startOffers();
+  for (const owned of [0, 1, 2]) {
+    E.debugResearch(0, 'weapons', owned);
+    const offer = C.productionOffer('research', 'weapons');
+    assert.equal(offer.level, owned + 1);
+    assert.deepEqual(offer.cost, E.UPGRADES.weapons.cost[owned]);
+  }
+});
+
+test('the final research level removes the offer', { skip }, () => {
+  startOffers();
+  E.debugResearch(0, 'weapons', 3);
+  assert.equal(C.productionOffer('research', 'weapons'), null);
+});
+
+test('a unit lists the levels it benefits from', { skip }, () => {
+  assert.deepEqual(C.unitUpgradeLevels('trooper', {}), []);
+  assert.deepEqual(C.unitUpgradeLevels('trooper', { weapons: 2, armor: 1, trade: 2 }), ['Weapons II', 'Armor I']);
+  assert.deepEqual(C.unitUpgradeLevels('lumen', { weapons: 2, energyEfficiency: 1 }), ['Energy I']);
+  assert.deepEqual(C.unitUpgradeLevels('prism', { weapons: 2, energyEfficiency: 1 }), ['Weapons II']);
+});
 
 for (const race of ['humans', 'vael']) {
   test(`every card the ${race} can show has a WASD key for each of its buttons, never W A S D, none twice`, { skip }, () => {
@@ -277,7 +364,7 @@ test('a research started moves no button: its own turns into Cancel in its place
   ui.sel = []; ui.mode = null;
 });
 
-test('a research finished moves no button: it keeps its slot, grayed out as done, on every building of both peoples, level by level', { skip }, () => {
+test('a research finished moves no button: it leaves its slot empty, on every building of both peoples, level by level', { skip }, () => {
   for (const race of ['humans', 'vael']) {
     const f = E.FACTIONS[race];
     let id = 96000;
@@ -292,9 +379,9 @@ test('a research finished moves no button: it keeps its slot, grayed out as done
           E.debugResearch(E.G.me, r, lv);
           if (lv === E.UPGRADES[r].levels) done.push(r);
           const after = card(), what = `${race} ${k}, ${r} at ${lv}`;
-          assert.deepEqual(after.map(i => `${i.id}@${i.slot}`), before.map(i => `${i.id}@${i.slot}`), `${what}: no button moved`);
-          for (const d of done) assert.ok(after.find(i => i.id === 'r_' + d)?.dis && after.find(i => i.id === 'r_' + d).done, `${what}: ${d} grayed out as done`);
-          for (const it of after.filter(i => i.id.startsWith('r_') && !done.includes(i.id.slice(2)))) assert.ok(!it.done, `${what}: ${it.id} still to research`);
+          const remaining = before.filter(it => !done.includes(it.id.slice(2)));
+          assert.deepEqual(after.map(i => [i.id, i.slot]), remaining.map(i => [i.id, i.slot]), what);
+          if (!done.includes(r)) assert.equal(after.find(i => i.id === 'r_' + r).label, C.upName(E.UPGRADES[r], lv + 1, true), what);
         }
       }
     }

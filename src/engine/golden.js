@@ -18,7 +18,7 @@ export const GOLDEN = [
   { name: 'dust-medium', seed: 1291, diff: 1, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 2925607799, 4240253704] },
   { name: 'dust-hard-scripted', seed: 1291, diff: 2, map: 0, side: 1, factions: [0, 0], ai: [0, 1], scripted: true, want: [7866312, 169430953, 4112275272] }, // (re-pinned in step 3b: Hard's Kingdom openings; Dec 2, the honest income bonus)
   { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1956502378, 1853677021, 4052905055] },
-  { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1956502378, 1575364179, 3253418151] }, // (re-pinned Dec 2: the honest income bonus)
+  { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1956502378, 1575364179, 4225408260] }, // (re-pinned Dec 2: the honest income bonus; Dec 8, Brutal's judgment of what it sees at 10:00)
   { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [1643579267, 3076965778, 3185149866] },
   { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [3382366955, 1978086004, 1770576032] }, // (re-pinned Dec 3: the Expedition's first eight minutes, Medium's motor pool)
   { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [2249821957, 760254457, 3403818718] }, // (re-pinned Dec 3: play beside allies, ai/team.rs; the Expedition's first eight minutes)

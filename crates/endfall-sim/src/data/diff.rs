@@ -284,11 +284,12 @@ pub struct Wits {
     /// A soft target: an enemy headquarters with no working tower it knows of within this many tiles. Its waves go for
     /// the soft one nearest its rally first, before a towered one (a greedy natural rather than the main's masts).
     pub soft_within: f64,
-    /// Before contact (no enemy fighter it sees within `CONTACT_NEAR` of the wave), a wave out turns back home when the
-    /// enemy fighters and working towers it sees within `turn_reach` of the wave's middle are worth more than
+    /// Before contact (no enemy fighter it sees within `turn_contact` of one of its units), a wave out turns back home
+    /// when the enemy fighters and working towers it sees within `turn_reach` of the wave's middle are worth more than
     /// `turn_back` times the wave; home, it joins the next (it does not feed a fight it has seen it would lose).
     pub turn_back: f64,
     pub turn_reach: f64,
+    pub turn_contact: f64,
     /// Past its all-in time (`Diff::all_in_after`) a wave still waits while the foe's army it saw lately (within
     /// `sighting_age`) is worth more than `gate_seen` times its own, unless it is at its cap.
     pub gate_seen: f64,
@@ -320,6 +321,7 @@ const WITS_OFF: Wits = Wits {
     soft_within: 0.0,
     turn_back: 0.0,
     turn_reach: 0.0,
+    turn_contact: 0.0,
     gate_seen: 0.0,
     home_floor: 0.0,
     hold_coming: 0.0,
@@ -331,6 +333,7 @@ const WITS_HARD: Wits = Wits {
     soft_within: 9.0,
     turn_back: 1.1,
     turn_reach: 11.0,
+    turn_contact: 6.0,
     gate_seen: 1.0,
     home_floor: 0.25,
     hold_coming: 0.5,
@@ -340,7 +343,7 @@ const WITS_HARD: Wits = Wits {
         by: 420.0,
         army: 700.0,
     }),
-    worker_scout: 60.0,
+    worker_scout: 120.0,
 };
 
 /// A class of enemy units an answer counts (`Answer::of`), as the AI sees them (`World::update_knowledge`).

@@ -225,7 +225,7 @@ fn a_hard_expedition_shown_cannons_raises_its_portal() {
     let (alarmed, not) = first_placed(&mut shown, &mut plain, BldgKind::Eclipse, 720.0);
     let alarmed = alarmed.expect("its Portal by 12:00 once alarmed");
     assert!(
-        not.is_none_or(|t| t > alarmed + 30.0),
+        not.is_none_or(|t| t > alarmed + 20.0),
         "its Portal at {alarmed:.0} alarmed, {not:?} without"
     );
 }

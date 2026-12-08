@@ -3,7 +3,7 @@
 //! its home army while it expands, and a timing chosen from what it scouted. A level whose `Wits` are off (Easy,
 //! Medium) never reads any of it.
 
-use super::army::{CONTACT_NEAR, army_worth};
+use super::army::army_worth;
 use super::*;
 
 /// How far (tiles) from an enemy's start one of its headquarters is an expansion (`World::foe_expanded`).
@@ -52,7 +52,7 @@ impl World {
     }
 
     /// Whether a wave out turns back before contact (`Wits::turn_back`): no enemy fighter it sees within
-    /// `CONTACT_NEAR` of one of its units, and the enemy fighters and working towers it sees within `turn_reach` of its
+    /// `turn_contact` of one of its units, and the enemy fighters and working towers it sees within `turn_reach` of its
     /// middle worth more than `turn_back` times its own armed units.
     pub(crate) fn turns_back(&self, alive: &[Id]) -> bool {
         let w = self.level().wits;
@@ -69,9 +69,10 @@ impl World {
             .filter(|u| self.hostile(u.team) && !u.kind.def().worker && u.kind.def().armed())
             .filter(|u| self.ai_sees_unit(u))
             .collect();
+        let near = w.turn_contact * TILE;
         let contact = fighters
             .iter()
-            .any(|u| at.iter().any(|&(x, y)| dist(x, y, u.x, u.y) < CONTACT_NEAR));
+            .any(|u| at.iter().any(|&(x, y)| dist(x, y, u.x, u.y) < near));
         if contact {
             return false;
         }
@@ -166,5 +167,17 @@ impl World {
         };
         let r = self.ai().draws;
         self.settle_opening(Some(to), to.style, r);
+    }
+
+    /// Whether the seat taking its turn plays an opening it may switch from on what it sees (`Wits::switch`), before its
+    /// time to.
+    pub(crate) fn may_switch(&self) -> bool {
+        self.level().wits.switch.is_some_and(|sw| {
+            self.time <= sw.by
+                && self
+                    .ai()
+                    .opening
+                    .is_some_and(|i| sw.from.contains(&OPENINGS[i].name))
+        })
     }
 }

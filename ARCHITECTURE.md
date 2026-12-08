@@ -322,7 +322,8 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   answers (`answers`: shown Drones, its Blacksmith sooner, its Workshop and a Watchtower by every base, no upgrade
   until answered; shown Buggies, its Workshop and Cannons; the Expedition shown Cannons, its Portal sooner; Easy and
   Medium none), Hard's judgment (`wits`: a Cavalry and siege shown a greedy natural switches to its Natural timing and
-  goes between 7:30 and 9:30; a wave turns back before a fight it has seen it would lose; Easy and Medium none), the AI's
+  goes between 7:30 and 9:30, a motor pool whose Drone sees one switches to its Buggy timing and goes between 8:00 and
+  9:00 with Buggies, no worker sent; a wave turns back before a fight it has seen it would lose; Easy and Medium none), the AI's
   placement
   (`placement`: Hard places no building on three or more of its own ground units, `Diff::clear_crowds`, where seed 17's
   turbine went under nine queueing Bots), Hard's AI (`hard`: the
@@ -716,7 +717,10 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       wave is on its side of the map (`foe_coming`); a quarter of its army stays home while a
                       headquarters of its goes up (`expanding`); with no scout unit a worker looks at the foe's natural
                       spot (the Expedition after its first wave, the Kingdom while it may switch); and a Cavalry and
-                      siege that sees a greedy natural and a small army by 7:00 switches to its Natural timing
+                      siege that sees a greedy natural and a small army by 7:00 switches to its Natural timing, and a motor pool (by
+                      6:30) or a Four sellswords' follow-up (by 7:30) to its Buggy timing (three Factories, Buggies only,
+                      `Diff::air_factories`, `air_only`), the Expedition looking with a spare Drone, never a worker,
+                      before its first wave
                       (`tend_switch`, `World::settle_opening`); none of it while the seat has an ally still in (`World::wits`)
   src/lib.rs          the wasm-bindgen surface: Game (orders, queries, flat snapshot arrays, events)
   src/lockstep.rs     a networked Game: orders out to the relay, everyone's back on their tick (Notion: Multiplayer design)

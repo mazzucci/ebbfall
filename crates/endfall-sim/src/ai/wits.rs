@@ -153,42 +153,56 @@ impl World {
     /// time, that knows of the foe's expansion while the most of the foe's army it saw is worth its `army` or less, plays
     /// its `to` from now (in that opening's style, with its style's draws). Once: the new opening is not a `from`.
     pub(crate) fn tend_switch(&mut self) {
-        let Some(sw) = self.wits().switch else {
-            return;
-        };
-        let ai = self.ai();
-        let now = ai.opening.map(|i| OPENINGS[i].name);
-        if !now.is_some_and(|n| sw.from.contains(&n))
-            || ai.last_wave >= 0.0
-            || self.time > sw.by
-            || ai.army_seen.0 > sw.army
-            || self
-                .ai_plans
-                .get(self.seat() as usize)
-                .copied()
-                .flatten()
-                .is_some()
-            || !self.foe_expanded()
-        {
+        let hq = self.factions[self.seat() as usize].hq;
+        let level = self.diff_of(self.seat());
+        for sw in self.wits().switch {
+            let ai = self.ai();
+            let now = ai.opening.map(|i| OPENINGS[i].name);
+            if !now.is_some_and(|n| sw.from.contains(&n))
+                || (ai.last_wave >= 0.0 && !sw.after_first)
+                || self.time > sw.by
+                || ai.army_seen.0 > sw.army
+                || self
+                    .ai_plans
+                    .get(self.seat() as usize)
+                    .copied()
+                    .flatten()
+                    .is_some()
+                // (nor a seat that plays a plan code that sets anything: the plan is its game; an empty one plays as Hard)
+                || self.planned()
+                || !self.foe_expanded()
+            {
+                continue;
+            }
+            // (its people's, never drawn or drawn at its level: Medium and Hard each have a motor pool)
+            let Some(to) = OPENINGS.iter().find(|o| {
+                o.name == sw.to && o.hq == hq && (o.levels.is_empty() || o.levels.contains(&level))
+            }) else {
+                continue;
+            };
+            let r = self.ai().draws;
+            self.settle_opening(Some(to), to.style, r);
             return;
         }
-        let hq = self.factions[self.seat() as usize].hq;
-        let Some(to) = OPENINGS.iter().find(|o| o.name == sw.to && o.hq == hq) else {
-            return;
-        };
-        let r = self.ai().draws;
-        self.settle_opening(Some(to), to.style, r);
     }
 
     /// Whether the seat taking its turn plays an opening it may switch from on what it sees (`Wits::switch`), before its
     /// time to.
     pub(crate) fn may_switch(&self) -> bool {
-        self.wits().switch.is_some_and(|sw| {
-            self.time <= sw.by
-                && self
-                    .ai()
-                    .opening
-                    .is_some_and(|i| sw.from.contains(&OPENINGS[i].name))
-        })
+        !self.planned()
+            && self.wits().switch.iter().any(|sw| {
+                self.time <= sw.by
+                    && self
+                        .ai()
+                        .opening
+                        .is_some_and(|i| sw.from.contains(&OPENINGS[i].name))
+            })
+    }
+
+    /// Whether the seat taking its turn plays a plan code that sets anything (`World::plan_of`; an empty plan plays as
+    /// Hard).
+    fn planned(&self) -> bool {
+        self.plan_of(self.seat())
+            .is_some_and(|p| *p != crate::data::Plan::default())
     }
 }

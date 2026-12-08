@@ -498,6 +498,42 @@ pub static OPENINGS: &[Opening] = &[
             ..d
         },
     },
+    // Hard, the Expedition, never drawn: the timing its motor pool switches to (`Wits::switch`, Dec 8) once it has seen
+    // the foe's natural while the foe's army it saw stays small (a turtle with a few Archers and two towers): three
+    // Factories training Buggies only, its Sellswords few, its own natural after its push: sixteen Buggies out between
+    // 8:00 and 9:00, reinforced in threes every 20 seconds to the end, before the foe's Cannons come. (A bot's turtle,
+    // stelian-k1: about seven army supply at 8:00 and no Cannon before 11:00, beat Hard's Expedition 22 games in 40.)
+    Opening {
+        name: "Buggy timing",
+        hq: EXPEDITION,
+        levels: &[],
+        style: Style::Timing,
+        tune: |d| Diff {
+            rax: 1,
+            line_max: 2,
+            towers: &[150.0],
+            air_first: true,
+            air_at: 150.0,
+            tech_at: 150.0,
+            air_factories: 3,
+            air_only: Some(UnitKind::Scythe),
+            first: 480.0,
+            first_by: 540.0,
+            wave: 26,
+            expand_shift: d.expand_shift + 120.0,
+            reinforce_every: 20.0,
+            reinforce_group: 3,
+            ..d
+        },
+        until_first: true,
+        then: |d| Diff {
+            air_factories: 3,
+            air_only: Some(UnitKind::Scythe),
+            reinforce_every: 20.0,
+            reinforce_group: 3,
+            ..d
+        },
+    },
 ];
 
 /// Easy's floor: no opening of its sends its first wave before 8:00 (`Diff::first`).

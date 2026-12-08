@@ -247,7 +247,7 @@ export async function newGame(device = DESKTOP, diff = 1, seed = 4242, { ai = tr
   // The menu's first page: TUTORIAL (the guided game) or SINGLE PLAYER.
   if (tutorial) await (touch ? page.locator('#btnTutorial').tap() : page.locator('#btnTutorial').click());
   else {
-    await openBoard(page);
+    if (!await page.locator('#menuSolo').isVisible()) await openBoard(page); // a plan link opens the board directly
     const seats = board(page);
     if (race !== 'vael') await seats.race(0, race);
     if (enemy !== 'humans') await seats.race(1, enemy);

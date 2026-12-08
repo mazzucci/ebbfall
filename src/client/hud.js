@@ -8,7 +8,7 @@ import { icon, glyph } from './icons.js';
 import { portrait } from './gl/render.js';
 import { $, ui, toast, playerSel, touchUi, setBox, setHint, clearMode, setSelection } from './ui.js';
 import { buildCard, invalidateCard, cardItems, doCommand, holdForDetail } from './card.js';
-import { myFaction, moneyDot, buildersOf, ROMAN, upName } from './cards.js';
+import { myFaction, moneyDot, buildersOf, ROMAN, upName, unitUpgradeLevels } from './cards.js';
 import { builderLine, siteLine, pausedToast, PAUSED_GAP, NO_BUILDER, pct } from './construct.js';
 export { myFaction, buildersOf, ROMAN }; // (the card's own helpers: cards.js)
 export { invalidateCard, cardItems, doCommand }; // (the card lives in card.js)
@@ -66,6 +66,8 @@ function fightStats(x) {
   if (wp?.dmgAir) h += stat('air', wp.dmgAir, bonus, 'Damage against flyers');
   if (x.d.heal) h += stat('heal', x.d.heal, 0, x.d.mend ? 'Mends shields, then hull (per second)' : 'Heals infantry (per second)');
   h += stat('armor', x.d.armor || 0, x.kind === 'unit' ? effectLevel(up, 'armor') : 0, 'Armor');
+  const levels = x.kind === 'unit' ? unitUpgradeLevels(x.type, up) : [];
+  if (levels.length) return `<div class="fight-stats">${h}</div><div class="unit-levels">${levels.join(' · ')}</div>`;
   return h;
 }
 

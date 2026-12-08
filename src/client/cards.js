@@ -1,6 +1,6 @@
 // What the command card holds for the selection: its buttons in fixed slots, each with its key (the controls scheme's:
 // controls.js). Pure state, no DOM (card.js draws the buttons; test/cards.test.js reads every card the game can show).
-import { G, UNITS, BUILDINGS, UPGRADES, ABILITIES, FACTIONS, hasReq, canAfford, unlockOf, upgradeDesc, supMax, takes, unitCost, liveGame } from '../engine/index.js';
+import { G, UNITS, BUILDINGS, UPGRADES, ABILITIES, FACTIONS, canAfford, unlockOf, upgradeDesc, supMax, takes, unitCost, liveGame } from '../engine/index.js';
 import { ui, playerSel, armedButton } from './ui.js';
 import { keyed } from './controls.js';
 
@@ -18,6 +18,15 @@ export const upName = (u, lv, short = false) => {
   if (own) return own[short ? 1 : 0];
   return (short && u.short || u.name) + (u.levels > 1 ? ' ' + ROMAN[lv] : '');
 };
+
+/** Earned levels that affect this unit, in the same words as the command card. */
+export function unitUpgradeLevels(type, upgrades) {
+  const d = UNITS[type];
+  const applies = { weapons: d.weapon?.upDmg, armor: true, shields: d.shields, mine: d.worker, energy: !d.bio };
+  return Object.entries(UPGRADES)
+    .filter(([key, u]) => u.levels > 1 && upgrades[key] > 0 && applies[u.effect])
+    .map(([key, u]) => upName(u, upgrades[key], true));
+}
 
 /**
  * The command card: three buttons a row (big enough for a thumb), fixed slots (slot = row * 3 + column) so a command
@@ -71,27 +80,49 @@ function abilityItems(units) {
   }).filter(Boolean).map((it, pos) => ({ ...it, pos }));
 }
 
-/** What a unit's button may say for want of grid: some missing (true for one that takes 2 with 1 left, too), or all of it
- *  built. The sim's own refusal (crates/endfall-sim/src/world/orders.rs `sup_full`, the toast a press brings) says the
- *  first longer, "Not enough grid: build a Substation."; here it shares one line with what the money says. */
-const gridWords = () => (myFaction().grid ? [`Needs grid: build a ${BUILDINGS[myFaction().supply].name}.`, 'Grid at maximum.'] : []);
-/** Which of them unit `t`'s button says now, before the press does; '' when there is room. */
-export function placesTip(t) {
-  const [used, cap] = G.sup[G.me] || [0, 0];
-  if (!myFaction().grid || used + takes(t) <= cap) return '';
-  return gridWords()[cap >= supMax() ? 1 : 0];
-}
-/** The places unit `t` takes, as `[n, word]`: population for the Kingdom, grid for the Expedition (the tooltip and
- *  the button show it beside the price). */
-export const placesOf = (t) => [takes(t), myFaction().grid ? 'grid' : 'population'];
 /** What a side spends, in its words ('gold', 'energy'), and the icon class its prices wear (`dot shard`, `dot bolt`). */
 export const money = () => myFaction().money || 'gold';
 export const moneyDot = () => (money() === 'energy' ? 'dot bolt' : 'dot shard');
 
+/** The offer on a build, train or research button. A missing prerequisite or a finished
+ *  research has no offer (or hotkey). A shortage keeps the offer and its refusal feedback. */
+const production = { build: BUILDINGS, train: UNITS, research: UPGRADES };
+export function productionOffer(kind, key) {
+  const d = production[kind][key], team = G.me, upgrades = G.upgrades[team];
+  if (d.req) {
+    const unlocked = UPGRADES[d.req] ? upgrades[d.req] : G.bldgs.some(b => b.team === team && b.type === d.req && b.done);
+    if (!unlocked) return null;
+  }
+
+  let cost = d.cost;
+  const offer = {};
+  if (kind === 'research') {
+    const level = upgrades[key] + 1;
+    if (level > d.levels) return null;
+    offer.level = level;
+    cost = d.cost[level - 1];
+  }
+  const shortages = [];
+  let short = '';
+  if (kind === 'train') {
+    cost = unitCost(upgrades, key);
+    const f = myFaction(), n = takes(key), [used, cap] = G.sup[team];
+    offer.places = [n, f.grid ? 'grid' : 'population'];
+    const supply = BUILDINGS[f.supply].name;
+    shortages.push(f.grid ? `Needs grid: build a ${supply}.` : `Population full. Build a ${supply}.`,
+      f.grid ? 'Grid at maximum.' : 'Population at its limit.');
+    if (used + n > cap) short = shortages[cap >= supMax() ? 1 : 0];
+  }
+  const gold = `Not enough ${money()} (needs ${cost[0]}).`;
+  shortages.push(gold);
+  if (!short && !canAfford(team, cost)) short = gold;
+  return { ...offer, cost, poor: !!short, short, mayShort: shortages };
+}
+
 /** A building's requirement depth: 0 with none, 1 when it needs a building with none, and so on. */
 const depth = (k) => {
   const d = BUILDINGS[k];
-  return d.req ? 1 + depth(d.req) : 0;
+  return d?.req ? 1 + depth(d.req) : 0;
 };
 /** The Build list's two pages for side `f`: the sim's lists, with every defense (a building that fights and trains
  *  nothing: the Watchtower, the Sentry mast) on the basic page, after its own buildings, so it opens there before
@@ -113,24 +144,24 @@ export function cardItems() {
   const next = (it) => at(0, it);
   const hidden = (it) => items.push({ ...it, hidden: true, slot: -1 });
   const bldgItem = (k) => {
-    const d = BUILDINGS[k];
-    return { id: 'b_' + k, label: d.short || d.name.split(' ').pop(), key: d.hot, cost: d.cost, por: ['bldg', k], tip: d.desc };
+    const d = BUILDINGS[k], offer = productionOffer('build', k);
+    return offer && { ...offer, id: 'b_' + k, label: d.short || d.name.split(' ').pop(), key: d.hot, por: ['bldg', k], tip: d.desc };
   };
   // What its requirement does not allow yet is left out and its key does nothing (owner, 2026-11-03: players find the
   // tech tree out as it opens); the open ones take the first free slots, in the order they unlock when several open at
   // once (Stelian, Nov 11: no empty slots), and keep them for the game (Nov 12: a newly opened building is appended and
   // never moves the others).
-  const open = (k) => hasReq(G.me, k);
   const back = { id: 'esc', label: 'Back', key: 'Esc', cancel: true, icon: 'back' };
   if (units.length && (ui.mode === 'build' || ui.mode === 'build2')) {
     const { basic, advanced } = buildPages(myFaction()), adv = ui.mode === 'build2', page = adv ? advanced : basic, slots = pageSlots(adv ? 'build2' : 'build');
     const kept = (it) => at(pageSlot(slots, it.id), it);
     at(CORNER, adv ? { ...back, id: 'build1' } : back); // (Back first: it keeps the bottom-right slot on both pages)
-    byUnlock(page).filter(open).forEach(k => kept(bldgItem(k)));
-    (adv ? basic : advanced).filter(open).forEach(k => hidden(bldgItem(k))); // B then K still builds a Workshop from the keyboard
+    byUnlock(page).map(bldgItem).filter(Boolean).forEach(kept);
+    const otherPage = (adv ? basic : advanced).map(bldgItem).filter(Boolean);
+    otherPage.forEach(hidden); // B then K still builds a Workshop from the keyboard
     // Advanced only once something on it can be built (the Barracks or the Recruiting post stands), in the first free
     // slot then (after the basic page's four: slot 4, the second row's middle; the defense opens with it and comes first).
-    if (!adv && advanced.some(open)) kept({ id: 'build2', label: 'Advanced', key: 'V', icon: 'advanced', tip: advanced.filter(open).map(k => BUILDINGS[k].name).join(', ') });
+    if (!adv && otherPage.length) kept({ id: 'build2', label: 'Advanced', key: 'V', icon: 'advanced', tip: otherPage.map(it => BUILDINGS[it.por[1]].name).join(', ') });
   } else if (units.length) {
     const workers = units.some(u => u.d.worker), onlyWorkers = units.every(u => u.d.worker);
     const canShoot = units.some(u => u.d.weapon); // (no Attack for an Observer or Medics)
@@ -170,24 +201,26 @@ export function cardItems() {
     // the Build page: by requirement depth, the table's order breaking ties), so a newly unlocked unit comes last and
     // moves none of the others; one whose building is missing is left out (its key does nothing).
     const unitDepth = (t) => (UNITS[t].req ? 1 + depth(UNITS[t].req) : 0);
-    const shown = trains.map((t, i) => [t, i, unitDepth(t)]).sort((a, b) => a[2] - b[2] || a[1] - b[1]).map(([t]) => t)
-      .filter(t => { const d = UNITS[t]; return !d.req || G.bldgs.some(o => o.team === G.me && o.type === d.req && o.done); });
-    shown.forEach(t => { const d = UNITS[t]; at(0, { id: 't_' + t, label: d.name, key: d.hot, cost: unitCost(G.upgrades[G.me], t), places: placesOf(t), por: ['unit', t], grid: placesTip(t), mayShort: gridWords(), tip: d.desc }); });
+    const ordered = trains.slice().sort((a, b) => unitDepth(a) - unitDepth(b));
+    for (const t of ordered) {
+      const d = UNITS[t], offer = productionOffer('train', t);
+      if (offer) at(0, { ...offer, id: 't_' + t, label: d.name, key: d.hot, por: ['unit', t], tip: d.desc });
+    }
     if (b.done && b.d.researches.length) {
       // Each research in its own slot, in the table's order: from the first slot, or the second row's left on a
-      // building that trains (so a unit unlocked moves none of them). A finished one keeps its slot, grayed out as done
-      // (Stelian, Nov 15: the Guard's upgrade moved left once Weapons was done), so no button moves when a research
-      // lands. While one runs, its own button becomes the Cancel, in its place: nothing else moves between idle and
+      // building that trains (so a unit unlocked moves none of them). A finished one leaves its slot empty.
+      // While one runs, its own button becomes the Cancel, in its place: nothing else moves between idle and
       // busy, so a key or a second tap meant for another research never cancels this one.
       const busy = researching(bl);
       const from = researchFrom(trains.length);
       const cancelr = busy && { id: 'cancelr', label: 'Cancel', key: 'C', cancel: true, icon: busy.research.type, badge: true, tip: 'Cancel the research (full refund)' };
       b.d.researches.forEach((k, i) => {
         const u = UPGRADES[k], place = (it) => at(from + i, it);
-        const lv = G.upgrades[G.me][k] + 1, elsewhere = G.bldgs.some(o => o.team === G.me && o.research && o.research.type === k);
         if (busy?.research.type === k) { place(cancelr); return; }
-        if (lv > u.levels) { place({ id: 'r_' + k, label: upName(u, u.levels, true), key: u.hot, dis: true, done: true, icon: k, tip: (u.level_names?.length ? upName(u, u.levels) + ': ' : '') + 'Researched.' }); return; } // (done: its slot kept, grayed)
-        place({ id: 'r_' + k, label: upName(u, lv, true), key: u.hot, cost: u.cost[lv - 1], dis: bl.every(o => o.research) || elsewhere, icon: k, tip: (u.level_names?.length ? upName(u, lv) + ': ' : '') + upgradeDesc(k, myFaction()) + ` ${u.time[lv - 1]} s.` }); // (any idle one of the selection takes it)
+        const offer = productionOffer('research', k);
+        if (!offer) return;
+        const lv = offer.level, elsewhere = G.bldgs.some(o => o.team === G.me && o.research?.type === k);
+        place({ ...offer, id: 'r_' + k, label: upName(u, lv, true), key: u.hot, dis: bl.every(o => o.research) || elsewhere, icon: k, tip: (u.level_names?.length ? upName(u, lv) + ': ' : '') + upgradeDesc(k, myFaction()) + ` ${u.time[lv - 1]} s.` }); // (any idle one of the selection takes it)
       });
     }
   }
@@ -197,12 +230,6 @@ export function cardItems() {
     Object.assign(armedAt, { id: 'esc', label: 'Cancel', key: 'Esc', cancel: true, active: true, icon: 'back', por: null, cost: null, places: null, tip: 'Cancel the order' });
     // One live Cancel at a time (Deselect stays); the queue's keeps its slot, grayed out, so the card keeps its shape.
     for (let i = items.length - 1; i >= 0; i--) if (items[i].id === 'cancelq') items[i].dis = true; else if (items[i].id.startsWith('cancel')) items.splice(i, 1);
-  }
-  for (const it of items) if (it.cost) {
-    const gold = `Not enough ${money()} (needs ${it.cost[0]}).`;
-    if (!canAfford(G.me, it.cost)) it.poor = true; // grayed out, but a tap says what is short
-    it.short = it.grid || (it.poor ? gold : ''); // what is short now, one thing at a time: the grid, then the money
-    it.mayShort = [...(it.mayShort || []), gold]; // (and all it may say: the details panel keeps the longest's room)
   }
   return keyed(items.sort((p, q) => p.slot - q.slot));
 }

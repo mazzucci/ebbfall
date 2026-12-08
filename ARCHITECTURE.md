@@ -716,7 +716,7 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       headquarters of its goes up (`expanding`); with no scout unit a worker looks at the foe's natural
                       spot (the Expedition after its first wave, the Kingdom while it may switch); and a Cavalry and
                       siege that sees a greedy natural and a small army by 7:00 switches to its Natural timing
-                      (`tend_switch`, `World::settle_opening`)
+                      (`tend_switch`, `World::settle_opening`); none of it while the seat has an ally still in (`World::wits`)
   src/lib.rs          the wasm-bindgen surface: Game (orders, queries, flat snapshot arrays, events)
   src/lockstep.rs     a networked Game: orders out to the relay, everyone's back on their tick (Notion: Multiplayer design)
   src/snapshot.rs     the snapshot records, each declared once (writer + field names the client reads by name)

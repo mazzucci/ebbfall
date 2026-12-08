@@ -275,8 +275,8 @@ impl World {
             // (before its first wave only for an opening that may switch on what it sees, `Wits::switch`: a worker away
             // cost a tight opening its push's unit; after it, only for a people with no scout unit at all, the Expedition:
             // the Kingdom's Balloon comes with its Stables)
-            None if d.wits.worker_scout > 0.0
-                && t - self.ai().rescout_at >= d.wits.worker_scout
+            None if self.wits().worker_scout > 0.0
+                && t - self.ai().rescout_at >= self.wits().worker_scout
                 && ((self.ai().last_wave >= 0.0
                     && self.factions[seat as usize].ai.scout.is_none())
                     || self.may_switch()) =>

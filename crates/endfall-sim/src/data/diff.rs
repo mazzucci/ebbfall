@@ -316,8 +316,8 @@ pub struct Switch {
     pub army: f64,
 }
 
-/// Easy and Medium: none of it.
-const WITS_OFF: Wits = Wits {
+/// Easy and Medium: none of it (and every level's while it has an ally still in, `World::wits`).
+pub const WITS_OFF: Wits = Wits {
     soft_within: 0.0,
     turn_back: 0.0,
     turn_reach: 0.0,

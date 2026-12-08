@@ -10,6 +10,17 @@ use super::*;
 const EXPANDED_FROM: f64 = 8.0;
 
 impl World {
+    /// The judgment the seat taking its turn plays by: its tuning's (`Diff::wits`), none while it has an ally still in
+    /// (`World::has_ally`: team play has its own help, rendezvous and arrival rules, ai/team.rs; with these over them the
+    /// Kingdom's share of Hard's team games went from 77% to 83%, Dec 8).
+    pub(crate) fn wits(&self) -> Wits {
+        if self.has_ally(self.seat()) {
+            WITS_OFF
+        } else {
+            self.level().wits
+        }
+    }
+
     /// Whether the seat taking its turn knows of a headquarters of its foe's away from the foe's start (an expansion).
     pub(crate) fn foe_expanded(&self) -> bool {
         let foe = self.foe();
@@ -24,7 +35,7 @@ impl World {
     /// The soft target (`Wits::soft_within`): of the foe's headquarters it knows, those with no working tower it knows
     /// of within that many tiles, the nearest its rally point; None when there is none (or the rule is off).
     pub(crate) fn soft_target(&self) -> Option<(f64, f64)> {
-        let within = self.level().wits.soft_within * TILE;
+        let within = self.wits().soft_within * TILE;
         if within <= 0.0 {
             return None;
         }
@@ -55,7 +66,7 @@ impl World {
     /// `turn_contact` of one of its units, and the enemy fighters and working towers it sees within `turn_reach` of its
     /// middle worth more than `turn_back` times its own armed units.
     pub(crate) fn turns_back(&self, alive: &[Id]) -> bool {
-        let w = self.level().wits;
+        let w = self.wits();
         if w.turn_back <= 0.0 || alive.is_empty() {
             return false;
         }
@@ -105,7 +116,7 @@ impl World {
     /// Whether a foe's wave comes its way (`Wits::hold_coming`): the enemy fighters it sees nearer its own start than
     /// their own seat's are worth that many times `mine` or more.
     pub(crate) fn foe_coming(&self, mine: f64) -> bool {
-        let hold = self.level().wits.hold_coming;
+        let hold = self.wits().hold_coming;
         if hold <= 0.0 {
             return false;
         }
@@ -131,7 +142,7 @@ impl World {
 
     /// Whether seat `e` keeps a home army as it expands (`Wits::home_floor`): a headquarters of its going up.
     pub(crate) fn expanding(&self, e: u8) -> bool {
-        self.level().wits.home_floor > 0.0
+        self.wits().home_floor > 0.0
             && self
                 .bldgs
                 .iter()
@@ -142,7 +153,7 @@ impl World {
     /// time, that knows of the foe's expansion while the most of the foe's army it saw is worth its `army` or less, plays
     /// its `to` from now (in that opening's style, with its style's draws). Once: the new opening is not a `from`.
     pub(crate) fn tend_switch(&mut self) {
-        let Some(sw) = self.level().wits.switch else {
+        let Some(sw) = self.wits().switch else {
             return;
         };
         let ai = self.ai();
@@ -172,7 +183,7 @@ impl World {
     /// Whether the seat taking its turn plays an opening it may switch from on what it sees (`Wits::switch`), before its
     /// time to.
     pub(crate) fn may_switch(&self) -> bool {
-        self.level().wits.switch.is_some_and(|sw| {
+        self.wits().switch.is_some_and(|sw| {
             self.time <= sw.by
                 && self
                     .ai()

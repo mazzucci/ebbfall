@@ -1306,9 +1306,9 @@ impl World {
         // `Wits::gate_seen`, unless at its cap: it does not walk into a bigger army it has seen; wits.rs)
         let (seen_worth, seen_at, _) = self.ai().army_seen;
         // (never a stalled game's push: that one goes, `Diff::stall_from`)
-        let gated = d.wits.gate_seen > 0.0
+        let gated = self.wits().gate_seen > 0.0
             && !self.ai().stall
-            && seen_worth > d.wits.gate_seen * mine
+            && seen_worth > self.wits().gate_seen * mine
             && t - seen_at <= d.sighting_age;
         if self.at_cap(seat) || (t - self.ai().last_wave > d.all_in_after && !gated) {
             let expected = self.ai().army_seen.0;
@@ -1404,7 +1404,7 @@ impl World {
         // bare; wits.rs)
         let expanding = self.expanding(seat);
         let share = if expanding {
-            share.max(self.level().wits.home_floor)
+            share.max(self.wits().home_floor)
         } else {
             share
         };

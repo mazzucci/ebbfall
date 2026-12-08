@@ -14,6 +14,7 @@ mod produce;
 mod research;
 mod scouting;
 mod team;
+mod wits;
 
 use crate::data::*;
 use crate::jsmath::{self, PI, dist};
@@ -100,6 +101,8 @@ pub(crate) struct Ai {
     /// Per answer of its tuning (`Diff::reacts`, by index): the most of that class it saw at once lately (`Seen`), what
     /// alarms it (`World::alarmed`). Only a level with answers fills it.
     pub seen: Vec<Seen>,
+    /// Its style's draws at its first turn (`data::StyleDraws`), kept for a switch of opening (`Wits::switch`).
+    pub draws: [f64; 6],
     /// Units kept home at its own expansion (out of the waves).
     pub guards: Vec<Id>,
     /// Its home reserve (`Diff::reserve`): fighters kept out of the waves.
@@ -344,6 +347,7 @@ impl World {
             heavy_seen: (0, 0.0),
             siege_seen: (0, 0.0),
             seen: Vec::new(),
+            draws: [0.0; 6],
             guards: Vec::new(),
             reserve: Vec::new(),
             prong: Vec::new(),
@@ -426,6 +430,20 @@ impl World {
             .flatten()
             .or(opening.map(|o| o.style))
             .unwrap_or_else(|| style_of(level, self.seat_opening(e)));
+        self.settle_opening(opening, st, r);
+    }
+
+    /// Seat taking its turn: play `opening` (None: its level's own) in style `st` with its style's draws `r`: its tuning,
+    /// its play after its first wave, and its first wave's size (`draw_style` at its first turn, and a switch of
+    /// opening from what it scouted, `Wits::switch`).
+    pub(crate) fn settle_opening(
+        &mut self,
+        opening: Option<&'static Opening>,
+        st: Style,
+        r: [f64; 6],
+    ) {
+        let e = self.seat();
+        let level = self.diff_of(e);
         // (its people's own opening at its level first, `Diff::people`; its drawn opening over that; its style over both)
         let plain = self.level_of_people(e);
         let own = opening.map_or(plain, |o| (o.tune)(plain));
@@ -443,6 +461,7 @@ impl World {
         let planned = self.ai_plans.get(e as usize).copied().flatten().is_some();
         let a = self.ai_mut();
         a.style = Some(st);
+        a.draws = r;
         a.opening = opening.map(|o| o.index());
         a.styled = Some(base);
         a.tuned = Some(tuned);
@@ -577,6 +596,8 @@ impl World {
         let ffa_foe = self.ffa_foe_of(e);
         self.ai_mut().ffa_foe = ffa_foe;
         self.update_knowledge();
+        // (a timing chosen from what it scouted, `Wits::switch`: wits.rs)
+        self.tend_switch();
         let (e, t) = (self.seat(), self.time);
         let my_b: Vec<Id> = self
             .bldgs

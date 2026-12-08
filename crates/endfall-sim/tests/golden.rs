@@ -248,9 +248,11 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // balance pass: Hard's Castle watch takes its natural at 8:00 on 96, not 7:00, so the scripted player's loss comes 6
 // ticks sooner, Hard training 45; Dec 6, Hard reacts: the Castle watch goes from 6:00 once a look finds its army strong
 // enough, not at 9:00 waiting for a Ballista, so the scripted player's loss comes at 8:02, Hard training 37)
+// (Dec 8, Hard reacts, step 3: Hard's judgment of what it sees, `Wits`: the level-3 mirror ends at 17:40, won by the
+// second seat, where it ran to the 20-minute cap)
 const EXPECTED_RESULTS: [&str; 3] = [
     "38/15/39/5 lost_to 15 | 35/39/15/0 lost_to 39 | over true winner 0 conceded -1 at 17725",
-    "143/115/133/0 lost_to 115 | 166/133/115/1 lost_to 133 | over false winner -1 conceded -1 at 36000",
+    "98/102/61/0 lost_to 102 | 117/61/102/19 lost_to 61 | over true winner 1 conceded -1 at 31795",
     "1/5/0/0 lost_to 5 | 35/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 14144",
 ];
 

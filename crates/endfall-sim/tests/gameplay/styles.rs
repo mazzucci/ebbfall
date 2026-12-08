@@ -429,6 +429,7 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
                 tech_at: d.tech_at,
                 finish_from: d.finish_from,
                 reacts: d.reacts,
+                rescout: d.rescout,
                 ..exp
             },
             d

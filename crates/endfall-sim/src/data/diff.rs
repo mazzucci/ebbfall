@@ -272,7 +272,79 @@ pub struct Diff {
     /// What it answers once it has seen enough of it (`Answer`, `World::alarmed`): none on Easy and Medium; Hard's
     /// and Brutal's by people (`PeopleTune::reacts`).
     pub reacts: &'static [Answer],
+    /// Its judgment of what it sees (Hard and up; Hard reacts, step 3, Dec 8: `Wits`): its targets, when a wave goes
+    /// and turns back, its home army while it expands, and a timing chosen from what it scouted.
+    pub wits: Wits,
 }
+
+/// Hard's judgment of what it has seen (ai/wits.rs; Hard reacts, step 3, Dec 8; 0 or None: off, Easy's and Medium's).
+/// Worth is gold by price (`army_worth`), distances in tiles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wits {
+    /// A soft target: an enemy headquarters with no working tower it knows of within this many tiles. Its waves go for
+    /// the soft one nearest its rally first, before a towered one (a greedy natural rather than the main's masts).
+    pub soft_within: f64,
+    /// Before contact (no enemy fighter it sees within `turn_contact` of one of its units), a wave out turns back home
+    /// when the enemy fighters and working towers it sees within `turn_reach` of the wave's middle are worth more than
+    /// `turn_back` times the wave; home, it joins the next (it does not feed a fight it has seen it would lose).
+    pub turn_back: f64,
+    pub turn_reach: f64,
+    pub turn_contact: f64,
+    /// Past its all-in time (`Diff::all_in_after`) a wave still waits while the foe's army it saw lately (within
+    /// `sighting_age`) is worth more than `gate_seen` times its own, unless it is at its cap.
+    pub gate_seen: f64,
+    /// While a headquarters of its goes up, this share of its army's worth stays home (its reserve, whoever the foe).
+    pub home_floor: f64,
+    /// A wave waits while the enemy fighters it sees on its own side of the map (nearer its start than the foe's) are
+    /// worth this many times it or more: it meets the foe's wave at home rather than pass it on the way.
+    pub hold_coming: f64,
+    /// A timing chosen from what it scouted (`Switch`).
+    pub switch: Option<Switch>,
+    /// With no scout unit of its standing (the Balloon; the Expedition has none), its rounds of the foe's likely
+    /// expansions (`Diff::rescout`) go with a worker, no more often than every this many seconds (0: none).
+    pub worker_scout: f64,
+}
+
+/// A switch of opening from what it scouted (`Wits::switch`): an opening of `from`, before its first wave and by `by`,
+/// that knows of a foe's expansion while the most of the foe's army it has seen is worth `army` or less plays `to`
+/// instead (`data::opening`): the foe is greedy, and a timing on its natural beats its tech.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Switch {
+    pub from: &'static [&'static str],
+    pub to: &'static str,
+    pub by: f64,
+    pub army: f64,
+}
+
+/// Easy and Medium: none of it (and every level's while it has an ally still in, `World::wits`).
+pub const WITS_OFF: Wits = Wits {
+    soft_within: 0.0,
+    turn_back: 0.0,
+    turn_reach: 0.0,
+    turn_contact: 0.0,
+    gate_seen: 0.0,
+    home_floor: 0.0,
+    hold_coming: 0.0,
+    switch: None,
+    worker_scout: 0.0,
+};
+/// Hard and Brutal.
+const WITS_HARD: Wits = Wits {
+    soft_within: 9.0,
+    turn_back: 1.1,
+    turn_reach: 11.0,
+    turn_contact: 6.0,
+    gate_seen: 1.0,
+    home_floor: 0.25,
+    hold_coming: 0.5,
+    switch: Some(Switch {
+        from: &["Cavalry and siege"],
+        to: "Natural timing",
+        by: 420.0,
+        army: 700.0,
+    }),
+    worker_scout: 120.0,
+};
 
 /// A class of enemy units an answer counts (`Answer::of`), as the AI sees them (`World::update_knowledge`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -647,6 +719,7 @@ pub const DIFF: [Diff; 4] = [
         ffa: FFA,
         tech_hold: TECH_HOLD,
         reacts: &[],
+        wits: WITS_OFF,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -751,6 +824,7 @@ pub const DIFF: [Diff; 4] = [
         ffa: FFA,
         tech_hold: TECH_HOLD,
         reacts: &[],
+        wits: WITS_OFF,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -861,6 +935,8 @@ pub const DIFF: [Diff; 4] = [
             PeopleTune {
                 tech_at: Some(255.0),
                 finish_from: Some(900.0),
+                // (a worker to the foe's likely expansions every 90 s, Dec 8: it never saw a greedy natural)
+                rescout: Some(90.0),
                 // (its answer to Cannons, Dec 6: Hard reacts)
                 reacts: Some(&[SIEGE]),
                 ..PeopleTune::of(super::BldgKind::Conflux)
@@ -885,6 +961,7 @@ pub const DIFF: [Diff; 4] = [
         ffa: FFA,
         tech_hold: TECH_HOLD,
         reacts: &[],
+        wits: WITS_HARD,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 18%; until Dec 2 the rounded loads and
     // shorter trips made its 1.3 some 55-75% more, and Hard's 1.1 some 20-25%), and
@@ -996,5 +1073,6 @@ pub const DIFF: [Diff; 4] = [
         ffa: FFA,
         tech_hold: TECH_HOLD,
         reacts: &[],
+        wits: WITS_HARD,
     },
 ];

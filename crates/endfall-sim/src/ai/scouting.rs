@@ -229,9 +229,6 @@ impl World {
     pub(crate) fn tend_rescout(&mut self, rally: Pt) {
         let d = self.level();
         let seat = self.seat();
-        let Some(kind) = self.factions[seat as usize].ai.scout else {
-            return;
-        };
         if d.rescout >= NEVER {
             return;
         }
@@ -243,6 +240,16 @@ impl World {
             let there = self.unit(id).is_some_and(|u| {
                 dist(u.x, u.y, x, y) < RESCOUT_THERE || self.ai_task(u.id) == Task::Idle
             });
+            // (a worker on foot stops short where its path ran out: on it goes, within its trip, `Wits::worker_scout`)
+            let short = self.unit(id).is_some_and(|u| {
+                u.kind.def().worker
+                    && self.ai_task(u.id) == Task::Idle
+                    && dist(u.x, u.y, x, y) >= RESCOUT_THERE
+            });
+            if alive && !looking && short && t - since <= RESCOUT_TRIP {
+                self.ai_move(Why::Scout, id, x, y);
+                return;
+            }
             if alive && !looking && !there && t - since <= RESCOUT_TRIP {
                 return;
             }
@@ -255,10 +262,39 @@ impl World {
             return;
         }
         let looking = self.ai().looking.map(|l| l.0);
+        // (its scout unit, the Balloon; with none standing, a worker on a level that sends one, `Wits::worker_scout`, no
+        // more often than that: Hard's Kingdom has no Balloon before its Stables and its Expedition none at all, and
+        // neither saw a greedy natural, Dec 8)
+        let unit = self.factions[seat as usize].ai.scout.filter(|&k| {
+            self.units
+                .iter()
+                .any(|u| u.team == seat && u.kind == k && Some(u.id) != looking)
+        });
+        let kind = match unit {
+            Some(k) => k,
+            // (before its first wave only for an opening that may switch on what it sees, `Wits::switch`: a worker away
+            // cost a tight opening its push's unit; after it, only for a people with no scout unit at all, the Expedition:
+            // the Kingdom's Balloon comes with its Stables)
+            None if self.wits().worker_scout > 0.0
+                && t - self.ai().rescout_at >= self.wits().worker_scout
+                && ((self.ai().last_wave >= 0.0
+                    && self.factions[seat as usize].ai.scout.is_none())
+                    || self.may_switch()) =>
+            {
+                self.factions[seat as usize].worker
+            }
+            None => return,
+        };
+        // (a worker that carries nothing and builds nothing)
+        let free = |w: &World, u: &crate::world::Unit| {
+            !u.kind.def().worker
+                || (u.carry == 0
+                    && !matches!(w.ai_task(u.id), Task::Build { .. } | Task::Repair { .. }))
+        };
         let Some(scout) = self
             .units
             .iter()
-            .find(|u| u.team == seat && u.kind == kind && Some(u.id) != looking)
+            .find(|u| u.team == seat && u.kind == kind && Some(u.id) != looking && free(self, u))
             .map(|u| u.id)
         else {
             return;
@@ -267,7 +303,24 @@ impl World {
         if sites.is_empty() {
             return;
         }
-        let (x, y) = sites[self.ai().rescout_n % sites.len()];
+        // (a worker goes to the likeliest, the foe's natural, every time: it sees less than a Balloon, walks slower, and is
+        // missed at its mine; to the expansion's own spot by that mine, where a headquarters would stand)
+        let (x, y) = if kind.def().worker {
+            sites[0]
+        } else {
+            sites[self.ai().rescout_n % sites.len()]
+        };
+        let (x, y) = if kind.def().worker {
+            self.map
+                .expansions
+                .iter()
+                .map(|&(ex, ey)| ((ex + 2.0) * TILE, (ey + 2.0) * TILE))
+                .filter(|&(ex, ey)| dist(ex, ey, x, y) < 12.0 * TILE)
+                .min_by(|p, q| dist(p.0, p.1, x, y).total_cmp(&dist(q.0, q.1, x, y)))
+                .unwrap_or((x, y))
+        } else {
+            (x, y)
+        };
         if !self.ai_move(Why::Scout, scout, x, y) {
             return;
         }

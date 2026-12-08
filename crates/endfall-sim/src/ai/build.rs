@@ -223,7 +223,14 @@ impl World {
 
     /// The nearest harvester that is free to build: not carrying, not already building, not just failed to reach a site.
     pub(crate) fn free_builder(&self, harv: &[Id], x: f64, y: f64) -> Option<Id> {
-        self.nearest_builder(harv, x, y, self.ai().scout)
+        // (nor a worker out on its rounds of the foe's likely expansions, `Wits::worker_scout`)
+        let rounds = self.ai().rescouting.map(|r| r.0);
+        let harv: Vec<Id> = harv
+            .iter()
+            .copied()
+            .filter(|&h| Some(h) != rounds)
+            .collect();
+        self.nearest_builder(&harv, x, y, self.ai().scout)
     }
 
     pub(crate) fn nearest_builder(

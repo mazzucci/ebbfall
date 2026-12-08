@@ -128,6 +128,11 @@ impl World {
     /// has been looked at (explored, by this seat or an ally: it sees what they see, so it may know a farther enemy's
     /// base before its foe's); until then, the foe's start.
     pub(crate) fn attack_target(&self) -> (f64, f64) {
+        // (a soft target first on a level that judges what it sees, `Wits::soft_within`: the foe's headquarters with no
+        // tower it knows of by it, a greedy natural before the main's towers; wits.rs)
+        if let Some(p) = self.soft_target() {
+            return p;
+        }
         let ai = self.ai();
         let production = |id: Id| {
             self.bldg(id)
@@ -847,6 +852,13 @@ impl World {
         let endgame = self.ffa_endgame(self.seat());
         let massing = self.ai().stall && t - self.stall_began() < STALL_HOLD && !endgame;
         let d = self.level();
+        // (a foe's wave coming its way, `Wits::hold_coming`: it meets it at home rather than pass it on the way; wits.rs)
+        let worth: f64 = army
+            .iter()
+            .filter(|&&a| self.u(a).kind.def().armed())
+            .map(|&a| army_worth(self.u(a).kind))
+            .sum();
+        let coming = !self.ai().attacking && !endgame && self.foe_coming(worth);
         let ai = self.ai();
         let scale = self.factions[self.seat() as usize].ai.wave_scale;
         // (a plan's later waves gather, `Diff::later_min`: after its first, a wave's count is that at least, and neither
@@ -856,6 +868,7 @@ impl World {
         let need = self.wave_need(ai.wave.max(floor));
         let floor = (floor as f64 * scale).ceil() as usize;
         let held = self.waves_held(t) || t < ai.hold_until; // (the guided first game: until the player is ready; a plan's hold)
+        let held = held || (coming && !self.at_cap(self.seat()) && !ai.stall);
         // (a plan's intent: its next wave goes now, with what it has)
         let ordered = ai.force && !ai.attacking && !army.is_empty();
         // (at the cap a wave is as big as it gets: it goes whatever its count, at its places' cap or at its level's most
@@ -1289,7 +1302,15 @@ impl World {
         }
         let since = *self.ai_mut().ready_since.get_or_insert(t);
         let seat = self.seat();
-        if self.at_cap(seat) || t - self.ai().last_wave > d.all_in_after {
+        // (past its all-in time it still waits for a foe's army it saw lately that is worth more than its wave by
+        // `Wits::gate_seen`, unless at its cap: it does not walk into a bigger army it has seen; wits.rs)
+        let (seen_worth, seen_at, _) = self.ai().army_seen;
+        // (never a stalled game's push: that one goes, `Diff::stall_from`)
+        let gated = self.wits().gate_seen > 0.0
+            && !self.ai().stall
+            && seen_worth > self.wits().gate_seen * mine
+            && t - seen_at <= d.sighting_age;
+        if self.at_cap(seat) || (t - self.ai().last_wave > d.all_in_after && !gated) {
             let expected = self.ai().army_seen.0;
             return go(self, LaunchWhy::AllIn, expected);
         }
@@ -1379,9 +1400,17 @@ impl World {
         let pushing = self.ai().stall && self.level().push_all || self.ffa_endgame(seat);
         // (and none against a beaten foe: a foe with no army to come at it is passive too, and a quarter of a winning
         // army kept home against it let the foe's rebuilt Castles stand past the 30-minute cap)
+        // (and while a headquarters of its goes up, whoever the foe, `Wits::home_floor`: its new base is never left
+        // bare; wits.rs)
+        let expanding = self.expanding(seat);
+        let share = if expanding {
+            share.max(self.wits().home_floor)
+        } else {
+            share
+        };
         if share <= 0.0
             || self.at_cap(self.seat())
-            || !self.passive_foe(t)
+            || !(self.passive_foe(t) || expanding)
             || pushing
             || self.foe_beaten(t)
         {
@@ -1793,6 +1822,22 @@ impl World {
                 let ox = (self.rnd() - 0.5) * 120.0;
                 let oy = (self.rnd() - 0.5) * 120.0;
                 self.ai_move(Why::Fight, a, home.x + ox, home.y + oy);
+            }
+            self.no_growth_after_giving_up();
+            let ai = self.ai_mut();
+            ai.attacking = false;
+            ai.attackers = None;
+            ai.staging = None;
+            ai.last_wave = t;
+        } else if !push && !self.ai().stall && !self.at_cap(self.seat()) && self.turns_back(&alive)
+        {
+            // Before contact, it has seen more than it can take near its wave (`Wits::turn_back`): home to its rally,
+            // where the wave joins the next instead of feeding a lost fight (wits.rs).
+            self.ai_mut().notes.ended = Some(crate::world::WaveEnd::Outmatched);
+            for a in alive {
+                let ox = (self.rnd() - 0.5) * 120.0;
+                let oy = (self.rnd() - 0.5) * 120.0;
+                self.ai_move(Why::Fight, a, rally.x + ox, rally.y + oy);
             }
             self.no_growth_after_giving_up();
             let ai = self.ai_mut();

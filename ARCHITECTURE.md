@@ -321,7 +321,8 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   (`hard_kingdom`: four openings, each one's army in its window on both sizes, nothing at the foe before it), Hard's
   answers (`answers`: shown Drones, its Blacksmith sooner, its Workshop and a Watchtower by every base, no upgrade
   until answered; shown Buggies, its Workshop and Cannons; the Expedition shown Cannons, its Portal sooner; Easy and
-  Medium none), the AI's
+  Medium none), Hard's judgment (`wits`: a Cavalry and siege shown a greedy natural switches to its Natural timing and
+  goes between 7:30 and 9:30; a wave turns back before a fight it has seen it would lose; Easy and Medium none), the AI's
   placement
   (`placement`: Hard places no building on three or more of its own ground units, `Diff::clear_crowds`, where seed 17's
   turbine went under nine queueing Bots), Hard's AI (`hard`: the
@@ -708,6 +709,15 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       their price from its units (`Diff::tech_hold`, a half on every level otherwise), fields the
                       answer's mix with a least count, caps its line, wants towers by every base, expansions too, and
                       researches nothing until answered; against air its anti-air counts the flyers it remembers
+                      Its judgment of what it sees (wits.rs, Hard and up, `Diff::wits`, `data::Wits`; Dec 8): its waves
+                      go for an enemy headquarters with no tower it knows of by it first (`soft_target`), turn back
+                      before contact from more than they can take and join the next (`turns_back`), wait past the all-in
+                      clock for a bigger army seen lately (`gate_seen`; never a stalled game's push), wait while a foe's
+                      wave is on its side of the map (`foe_coming`); a quarter of its army stays home while a
+                      headquarters of its goes up (`expanding`); with no scout unit a worker looks at the foe's natural
+                      spot (the Expedition after its first wave, the Kingdom while it may switch); and a Cavalry and
+                      siege that sees a greedy natural and a small army by 7:00 switches to its Natural timing
+                      (`tend_switch`, `World::settle_opening`); none of it while the seat has an ally still in (`World::wits`)
   src/lib.rs          the wasm-bindgen surface: Game (orders, queries, flat snapshot arrays, events)
   src/lockstep.rs     a networked Game: orders out to the relay, everyone's back on their tick (Notion: Multiplayer design)
   src/snapshot.rs     the snapshot records, each declared once (writer + field names the client reads by name)

@@ -92,8 +92,7 @@ fn scripted(w: &mut World, tick: u32) {
 // Kingdom AI playing its drawn opening. Dec 2, the honest income bonus (each load times the multiplier with its fraction
 // carried per seat, trips as long as anyone's; Hard's at 1.18): dust-hard, dust-hard-scripted and dust-brutal-scripted
 // at every check (Hard's and Brutal's workers stay inside a mine as long as a person's from their first trip, so at 10 s
-// these games hash as the Easy and Medium ones on the same start); the Easy and Medium games unchanged. Dec 8, Hard reacts,
-// step 3: dust-brutal-scripted at its third check (Brutal's judgment of what it sees, `Wits`); the others unchanged.
+// these games hash as the Easy and Medium ones on the same start); the Easy and Medium games unchanged.
 const GAMES: [(&str, usize, bool, bool); 7] = [
     ("dust-easy", 0, false, false),
     ("dust-medium-rotated", 1, true, false),
@@ -111,7 +110,7 @@ const EXPECTED: [[u32; 3]; 7] = [
     [3881580690, 2925607799, 4240253704],
     [7866312, 169430953, 4112275272],
     [1956502378, 1853677021, 4052905055],
-    [1956502378, 1575364179, 4225408260],
+    [1956502378, 1575364179, 3253418151],
 ];
 
 #[test]
@@ -249,12 +248,12 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // balance pass: Hard's Castle watch takes its natural at 8:00 on 96, not 7:00, so the scripted player's loss comes 6
 // ticks sooner, Hard training 45; Dec 6, Hard reacts: the Castle watch goes from 6:00 once a look finds its army strong
 // enough, not at 9:00 waiting for a Ballista, so the scripted player's loss comes at 8:02, Hard training 37)
-// (Dec 8, Hard reacts, step 3: Hard's judgment of what it sees, `Wits`: the level-3 mirror's counts move, and the
-// scripted player's loss comes a tick later)
+// (Dec 8, Hard reacts, step 3: Hard's judgment of what it sees, `Wits`: the level-3 mirror ends at 17:40, won by the
+// second seat, where it ran to the 20-minute cap)
 const EXPECTED_RESULTS: [&str; 3] = [
     "38/15/39/5 lost_to 15 | 35/39/15/0 lost_to 39 | over true winner 0 conceded -1 at 17725",
-    "151/128/113/0 lost_to 128 | 143/113/128/0 lost_to 113 | over false winner -1 conceded -1 at 36000",
-    "1/5/0/0 lost_to 5 | 35/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 14147",
+    "98/102/61/0 lost_to 102 | 117/61/102/19 lost_to 61 | over true winner 1 conceded -1 at 31795",
+    "1/5/0/0 lost_to 5 | 35/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 14144",
 ];
 
 #[test]

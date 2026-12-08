@@ -1305,7 +1305,9 @@ impl World {
         // (past its all-in time it still waits for a foe's army it saw lately that is worth more than its wave by
         // `Wits::gate_seen`, unless at its cap: it does not walk into a bigger army it has seen; wits.rs)
         let (seen_worth, seen_at, _) = self.ai().army_seen;
+        // (never a stalled game's push: that one goes, `Diff::stall_from`)
         let gated = d.wits.gate_seen > 0.0
+            && !self.ai().stall
             && seen_worth > d.wits.gate_seen * mine
             && t - seen_at <= d.sighting_age;
         if self.at_cap(seat) || (t - self.ai().last_wave > d.all_in_after && !gated) {
@@ -1827,7 +1829,8 @@ impl World {
             ai.attackers = None;
             ai.staging = None;
             ai.last_wave = t;
-        } else if !push && !self.at_cap(self.seat()) && self.turns_back(&alive) {
+        } else if !push && !self.ai().stall && !self.at_cap(self.seat()) && self.turns_back(&alive)
+        {
             // Before contact, it has seen more than it can take near its wave (`Wits::turn_back`): home to its rally,
             // where the wave joins the next instead of feeding a lost fight (wits.rs).
             self.ai_mut().notes.ended = Some(crate::world::WaveEnd::Outmatched);

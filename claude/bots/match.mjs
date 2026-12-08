@@ -62,7 +62,9 @@ export async function play(options, source, game_seed, selection = DEFAULT_MAP, 
     match.state_hash = game.stateHash();
     match.commands = JSON.parse(game.botCommandLog());
     const path = await trace.finish();
-    return {starts,result:match.result,tick:match.terminal_tick,missed:match.missed_turns,drops:match.drops,seats:match.seats,path};
+    // (a fault says why and whose, on the summary line too: the match log may live where a reader cannot open it)
+    return {starts,result:match.result,...(match.failure ? {failure:match.failure,faultSeat:match.fault_seat} : {}),
+      tick:match.terminal_tick,missed:match.missed_turns,drops:match.drops,seats:match.seats,path};
   } finally {
     await Promise.all(seats.map(s => s.pipe?.close()));
     game.free();

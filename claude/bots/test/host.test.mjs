@@ -233,9 +233,12 @@ test('eight parallel batch games rotate by input index and close their pipes cle
 
 for (const mode of ['invalid','oversize','crash']) {
   test(mode + ' ends the match as a logged fault', async t => {
-    const {header,turns} = await match(t,mode);
+    const {result,header,turns} = await match(t,mode);
     assert.equal(header.result,'fault');
     assert.ok(header.failure);
+    // (the summary line says why and whose too)
+    assert.equal(result.failure,header.failure);
+    assert.equal(result.faultSeat,0);
     assert.equal(turns.at(-1).status,'fault');
     assert.deepEqual(header.commands,[]);
   });
@@ -244,6 +247,7 @@ test('a missed reply spends no actions and the replacement resumes from host sta
   const {header,turns} = await match(t,'timeout');
   assert.equal(header.result,'capped');
   assert.equal(header.missed_turns,1);
+  assert.deepEqual(header.seats[0].missedAt,[{tick:16,type:'turn',deadlineMs:2000}]);
   assert.deepEqual(header.bot_versions.map(v => v.started_tick),[0,32]);
   assert.deepEqual(turns.map(d => d.status),['answered','missed','answered','answered']);
   assert.equal(turns.at(-1).notes,'restored 2');

@@ -34,11 +34,16 @@ const PANEL = `() => {
   return { box: [r.left, r.top, r.width, r.height].map(v => Math.round(v * 100) / 100), hidden: el.hidden, label: el.querySelector('b')?.textContent,
     short: !!s && cs.visibility === 'visible' && cs.display !== 'none', words: [...(s?.children || [])].filter(c => getComputedStyle(c).visibility === 'visible' && getComputedStyle(c).display !== 'none').map(c => c.textContent).join('|') };
 }`;
-/** The states a button is read in: the money, and for the Expedition the grid (free, full, one place left, full at its
+/** The states a button is read in: the money and supply (free, full, one place left, full at its
  *  maximum). The first and the last are the same: nothing short. */
-const STATES = { humans: [[5000], [0], [5000]], vael: [[5000, 'free'], [0, 'free'], [5000, 'full'], [0, 'full'], [5000, 'one'], [0, 'one'], [5000, 'max'], [5000, 'free']] };
-/** What a button says is short in a state (of `takes` places, a unit): the grid first, then the money ('$'), one alone. */
-const says = ([gold, grid], takes) => (takes && grid === 'max' ? 'Grid at maximum.' : takes && (grid === 'full' || (grid === 'one' && takes > 1)) ? 'Needs grid: build a Substation.' : gold ? '' : '$');
+const STATES = [[5000, 'free'], [0, 'free'], [5000, 'full'], [0, 'full'], [5000, 'one'], [0, 'one'], [5000, 'max'], [5000, 'free']];
+function says([gold, supply], takes, race) {
+  if (takes && supply === 'max') return race === 'vael' ? 'Grid at maximum.' : 'Population at its limit.';
+  if (takes && (supply === 'full' || (supply === 'one' && takes > 1))) {
+    return race === 'vael' ? 'Needs grid: build a Substation.' : 'Population full. Build a Cottage.';
+  }
+  return gold ? '' : '$';
+}
 /** In the page: every priced button of every card (each building's, a worker's two Build pages) with its panel in each of
  *  `states`: the mouse's enter and leave sent to each button of a card built once for each, all in one call (the page
  *  draws nothing between). The HUD alone is redrawn (`endfall.hud`), never the map: a hundred frames queued here on
@@ -48,16 +53,19 @@ const everyPanel = (states) => `(() => {
   const panel = ${PANEL}, { G, ui, engine: E } = endfall, out = {}, states = ${JSON.stringify(states)};
   const enter = (b, type) => b.dispatchEvent(new PointerEvent(type, { pointerType: 'mouse' }));
   const cards = [...G.bldgs.filter(b => b.team === 0 && b.done).map(b => [b, null]), ...['build', 'build2'].map(m => [G.units.find(u => u.team === 0 && u.d.worker && !u.inside), m])];
-  for (const [e, mode] of cards) for (const [gold, grid] of states) {
+  for (const [e, mode] of cards) for (const [gold, supply] of states) {
     ui.place = null; ui.mode = mode; ui.sel = [e]; endfall.setResources(0, gold, 0);
-    const max = E.supMax(); // (the page's copy of the grid set, after the copy of the gold: read again at the next step)
-    if (grid) G.sup[0] = { free: [0, 24], full: [24, 24], one: [23, 24], max: [max, max] }[grid];
+    const max = E.supMax(); // (the page's copy of supply set after the gold: read again at the next step)
+    G.sup[0] = { free: [0, 24], full: [24, 24], one: [23, 24], max: [max, max] }[supply];
     endfall.hud();
     for (const it of endfall.cardItems()) {
       if (!it.cost || it.hidden || out[it.id]?.length === states.length) continue;
       const b = document.querySelector('#cmd [data-id="' + it.id + '"]');
       const title = b.title; // (emptied while the panel shows)
-      enter(b, 'pointerenter'); (out[it.id] ||= []).push({ ...panel(), want: it.label, title, takes: it.id.startsWith('t_') ? E.takes(it.id.slice(2)) : 0 }); enter(b, 'pointerleave');
+      enter(b, 'pointerenter');
+      const takes = it.id.startsWith('t_') ? E.takes(it.id.slice(2)) : 0;
+      (out[it.id] ||= []).push({ ...panel(), want: it.label, title, poor: b.classList.contains('poor'), takes });
+      enter(b, 'pointerleave');
     }
   }
   ui.sel = []; ui.mode = null;
@@ -72,21 +80,24 @@ for (const race of ['humans', 'vael']) {
       assert.deepEqual(await d.eval(raiseAll), [], 'every building stands');
       const want = await d.eval(() => { const { G, engine: E } = endfall, f = E.FACTIONS[G.factions[0]], b = [...new Set([...f.buildBasic, ...f.buildAdvanced])]; return [...b.map(k => 'b_' + k), ...new Set(b.flatMap(k => (E.BUILDINGS[k].trains || []).map(t => 't_' + t)))].sort(); });
       const moved = [], money = race === 'vael' ? 'energy' : 'gold', same = (p, q) => p.box.join() === q.box.join();
-      const check = (id, panels, states = STATES[race]) => {
+      const check = (id, panels, states = STATES) => {
         assert.equal(panels.length, states.length, `${id}: read in every state`);
         assert.ok(panels.every(p => !p.hidden && p.label === p.want), `${id}: its panel shows in each state: ${JSON.stringify(panels)}`);
         for (const [i, p] of panels.entries()) {
-          const want = says(states[i], race === 'vael' ? p.takes : 0);
+          const want = says(states[i], p.takes, race);
           assert.match(p.words, want === '$' ? new RegExp(`^Not enough ${money} \\(needs \\d+\\)\\.$`) : new RegExp(`^${want.replaceAll('.', '\\.')}$`), `${id}, ${states[i]}: what is short, one thing`);
           assert.equal(p.short, want !== '', `${id}, ${states[i]}: seen only while it is short`);
-          if (p.title != null) assert.equal(/(Not enough|Needs grid|Grid at).*$/.exec(p.title)?.[0] ?? '', p.words, `${id}, ${states[i]}: the title says the same one: ${p.title}`);
+          if (p.title != null) {
+            assert.equal(p.poor, want !== '', `${id}, ${states[i]}: grayed only while short`);
+            assert.equal(/(Not enough|Needs grid|Grid at|Population full|Population at its limit).*$/.exec(p.title)?.[0] ?? '', p.words, `${id}, ${states[i]}: the title says the same one: ${p.title}`);
+          }
         }
         assert.ok(panels[0].box[0] >= 0 && panels[0].box[1] >= 0, `${id}: on the screen: ${panels[0].box}`);
         return panels.every(p => same(panels[0], p));
       };
       for (const viewport of [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }, { width: 1000, height: 640 }]) {
         await d.page.setViewportSize(viewport);
-        const all = await d.eval(everyPanel(STATES[race]));
+        const all = await d.eval(everyPanel(STATES));
         for (const [id, p] of Object.entries(all)) if (!check(id, p)) moved.push([viewport.width, id, p.map(x => x.box)]);
         assert.deepEqual(Object.keys(all).filter(id => /^[bt]_/.test(id)).sort(), want, `${viewport.width}: every unit and building was read`);
         assert.ok(Object.keys(all).some(id => id.startsWith('r_')), 'and the researches');

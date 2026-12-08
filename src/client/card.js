@@ -19,7 +19,7 @@ onControls(() => { cardKey = ''; buildCard(); });
 export function buildCard() {
   const items = cardItems().filter(i => !i.hidden);
   if (press.held && press.held[0] !== '@' && !items.some(i => i.id === press.held)) hideDetail(); // the held button is gone (selection changed; '@': held off the card)
-  if (hover.id && !items.some(i => i.id === hover.id)) hideHover(); // the hovered one too
+  if (hover.button && !items.some(i => i.id === hover.button.dataset.id)) hideHover(); // the hovered one too
   // An army's card (fighters selected, not their build pages): a couple of orders, its blank slots' wells quiet
   // (style.css, the desktop HUD) so the buttons never sit in a field of boxes.
   const sel = playerSel(), army = sel.length > 0 && !/^build/.test(ui.mode || '') && sel.every(x => x.kind === 'unit') && sel.some(u => !u.d.worker);
@@ -46,16 +46,15 @@ export function buildCard() {
       ev.stopPropagation(); clearTimeout(press.timer); press.held = ''; press.at = ev.timeStamp;
       if (ev.pointerType === 'touch') press.timer = setTimeout(() => { press.held = it.id; showDetail(it); }, HOLD);
     });
-    b.addEventListener('pointerleave', () => { clearTimeout(press.timer); if (hover.id === it.id) hideHover(); }); // slid off before the details showed
-    // A mouse: the same details while over the button, in place of its title (a rebuilt button has it again).
-    b.addEventListener('pointerenter', ev => { if (ev.pointerType === 'mouse') { hover.id = it.id; b.removeAttribute('title'); showDetail(it); } });
+    b.addEventListener('pointerleave', () => { clearTimeout(press.timer); if (hover.button === b) hideHover(); }); // slid off before the details showed
+    b.addEventListener('pointerenter', ev => { if (ev.pointerType === 'mouse') showHover(b, it); });
     b.addEventListener('contextmenu', ev => ev.preventDefault()); // (the long-press menu of the browser)
     b.addEventListener('click', ev => {
       if (press.held === it.id) { press.held = ''; return; } // a long-press shows the details; it does not press the button
       hideDetail(); doCommand(it.id, ev.shiftKey ? 5 : 1); cardKey = ''; updateHud(); // immediate feedback, even on slow frames
     });
     c.appendChild(b);
-    if (hover.id === it.id) { b.removeAttribute('title'); showDetail(it); } // rebuilt under the mouse: its panel stays, up to date
+    if (hover.button?.dataset.id === it.id) showHover(b, it); // rebuilt under the mouse: its panel stays, up to date
   }
 }
 
@@ -68,7 +67,7 @@ const placesText = ([n, word]) => `${n} ${word}`;
  *  long is decided when the finger lifts, by the events' own times (`at`: when it came down): on a busy page (a long
  *  frame) the timer can fire late, after a quick tap, and that tap must still press its button. */
 const HOLD = 450;
-const press = { timer: 0, held: '', hide: 0, at: 0 }, hover = { id: '' };
+const press = { timer: 0, held: '', hide: 0, at: 0 }, hover = { button: null, title: '' };
 const SPRITE = 72; // (css px: the unit or building as it looks on the map, beside its name)
 function showDetail(it, anchor = $('cmd')) {
   // (over the card, right-aligned; or over another anchor, left-aligned: the selection console's portrait)
@@ -105,9 +104,23 @@ export function holdForDetail(el, item, anchor) {
   el.addEventListener('contextmenu', ev => ev.preventDefault());
 }
 function hideDetail() { clearTimeout(press.hide); $('cmdInfo').hidden = true; }
-function hideHover() { hover.id = ''; hideDetail(); }
+// Suppress the native tooltip only while the details panel is open, even if the card reuses the button.
+function showHover(button, it) {
+  if (hover.button !== button) {
+    if (hover.button) hover.button.title = hover.title;
+    hover.button = button;
+    hover.title = button.title;
+    button.removeAttribute('title');
+  }
+  showDetail(it);
+}
+function hideHover() {
+  hover.button.title = hover.title;
+  hover.button = null;
+  hideDetail();
+}
 // The mouse left the card while it was rebuilt (the new button never saw it come in): the panel goes.
-window.addEventListener('pointermove', ev => { if (hover.id && ev.pointerType === 'mouse' && !ev.target.closest?.('#cmd .cb')) hideHover(); }, true);
+window.addEventListener('pointermove', ev => { if (hover.button && ev.pointerType === 'mouse' && !ev.target.closest?.('#cmd .cb')) hideHover(); }, true);
 // Wherever the finger lifts (the button may have been rebuilt under it), the panel goes a moment later.
 for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, (ev) => {
   clearTimeout(press.timer);

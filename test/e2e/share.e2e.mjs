@@ -39,6 +39,18 @@ async function offScreen(page) {
   return out;
 }
 
+test('a Gray Warrens /vs/ link starts the original map', async () => {
+  const { ctx, page } = await open('vs/1.a.5.ky.h00v12');
+  try {
+    assert.equal(await page.locator('#mapSel').inputValue(), '10');
+    assert.equal(await page.locator('#mapSel option[value="10"]:disabled').count(), 1);
+    assert.equal(await page.locator('#mapPreview').getAttribute('title'), 'Gray Warrens');
+    await page.locator('#btnStart').click();
+    await page.waitForFunction(() => endfall.G.units.length > 0);
+    assert.deepEqual(await page.evaluate(() => [endfall.G.seed, endfall.G.mapKind, endfall.engine.MW]), [2, 4, 128]);
+  } finally { await ctx.close(); }
+});
+
 test('SHARE after a victory: the link copied, or shared with its line; it opens the same game, ready to START', { chromium: 'the clipboard, by permission' }, async () => {
   // No share sheet here (a desktop's): SHARE copies.
   const a = await open('', DESKTOP, { init: () => { delete Navigator.prototype.share; }, permissions: ['clipboard-read', 'clipboard-write'] });

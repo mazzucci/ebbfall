@@ -4,7 +4,7 @@ import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { SEAT_COLORS, AIR_SCRAPS, DUST, HIT_DUST, hitLift, BLDG_DEATH, GRAY_SMOKE, HIT_LOOK, FIRE_SCALE } from '../../src/client/look.js';
 import { encode } from '../../src/client/challenge.js';
-import { DEFAULT_MAP } from '../../src/client/maps.js';
+import { DEFAULT_MAP, mapLabel } from '../../src/client/maps.js';
 import { openBoard, test, start, stop, newGame, until, browserContext, baseUrl, board, DESKTOP, PHONE, CDP_TOUCH, ENGINE, notIn, IPHONE, benign } from './harness.mjs';
 
 import { landingRow, pauseLayout, checkMapPreviews, setupDevices } from './menu-layout.mjs';
@@ -1325,6 +1325,10 @@ test('no 64x64 map in the list: a new single player game is two players on a 96x
     const [[ax, ay], [bx, by]] = got[2];
     assert.ok(Math.hypot(ax - bx, ay - by) > 50, `the two far apart: ${JSON.stringify(got[2])}`);
     await page.evaluate(() => endfall.skip(5));
+    await page.evaluate(() => localStorage.setItem('endfall.map', '10'));
+    await page.reload({ waitUntil: 'networkidle' }); await page.waitForFunction(() => !!window.endfall);
+    await openBoard(page);
+    assert.equal(await page.locator('#mapSel').inputValue(), '14', 'the old saved preference opens its replacement');
     // A map saved before they were hidden (Mirror Lake): the default instead.
     await page.evaluate(() => localStorage.setItem('endfall.map', '12'));
     await page.reload({ waitUntil: 'networkidle' }); await page.waitForFunction(() => !!window.endfall);
@@ -3674,7 +3678,7 @@ test('single player, five to eight (M4 2e): the 128x128 maps; free for all, four
     for (let n = 3; n <= 8; n++) {
       await seats.add(); // (each on a team of its own: free for all)
       if (n < 5) continue;
-      assert.deepEqual(await page.$$eval('#mapSel option:not(:disabled)', os => os.map(o => o.textContent)), ['Iron Compass · up to 8', 'Sunken Court · up to 8', 'Gray Warrens · up to 8', 'Random · up to 8'], `${n}: the 128x128 maps`);
+      assert.deepEqual(await page.$$eval('#mapSel option:not(:disabled)', os => os.map(o => o.textContent)), ['Iron Compass · up to 8', 'Sunken Court · up to 8', mapLabel(14), 'Random · up to 8'], `${n}: the 128x128 maps`);
       await fitsPage(page, `${n} players, each alone`);
     }
     assert.equal(await page.locator('#soloBoard .add').count(), 0, 'eight: no room for another');

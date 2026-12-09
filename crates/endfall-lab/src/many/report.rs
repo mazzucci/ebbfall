@@ -534,7 +534,9 @@ mod tests {
             let batch = Batch {
                 formats: vec![format],
                 team_peoples: mode,
-                maps: EIGHT[..2].to_vec(),
+                maps: ["id:10", "id:8"]
+                    .map(|id| MenuMap::lookup(id).unwrap())
+                    .to_vec(),
                 levels: vec![1],
                 ..Batch::default()
             };

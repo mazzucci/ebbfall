@@ -1,7 +1,7 @@
 //! Seeded many-seat matches on generated or fixed lobby layouts.
-use crate::{batch::TPS, plans::play_jobs, trace};
+use crate::{batch::TPS, json::Json, plans::play_jobs, trace};
 use endfall_sim::{map::MapKind, summary::Summary};
-use std::time::Instant;
+use std::{sync::LazyLock, time::Instant};
 
 mod metrics;
 mod report;
@@ -42,8 +42,18 @@ impl Format {
         }
     }
 
-    fn menu_maps(self) -> &'static [MenuMap] {
-        if self.seats() == 4 { &FOUR } else { &EIGHT }
+    fn size(self) -> i32 {
+        if self.seats() == 4 { 96 } else { 128 }
+    }
+
+    // The generated-terrain comparison keeps its original kinds and order.
+    fn generated_kinds(self) -> [MapKind; 3] {
+        use MapKind::*;
+        if self.seats() == 4 {
+            [Standard, DeepFields, OpenPlains]
+        } else {
+            [Labyrinth, Standard, OpenPlains]
+        }
     }
 }
 
@@ -87,40 +97,49 @@ impl TeamPeoples {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuMap {
-    name: &'static str,
+    id: u32,
+    name: String,
     seed: u32,
     kind: MapKind,
+    size: i32,
+    offered: bool,
 }
 
-impl MenuMap {
-    const fn new(name: &'static str, seed: u32, kind: MapKind) -> Self {
-        Self { name, seed, kind }
-    }
+// Read the same permanent IDs and terrain as the client. Random slots have no fixed seed.
+static FIXED_MAPS: LazyLock<Vec<MenuMap>> = LazyLock::new(|| {
+    let catalog = Json::parse(include_str!("../../endfall-sim/menu-maps.json")).unwrap();
+    catalog
+        .arr()
+        .iter()
+        .filter(|m| m.get("random").is_none())
+        .map(|m| MenuMap {
+            id: m.f("id") as u32,
+            name: m.get("name").unwrap().str().unwrap().to_owned(),
+            seed: m.f("seed") as u32,
+            kind: MapKind::from_index(m.f("kind") as u32),
+            size: m.f("size") as i32,
+            offered: m.get("replacement").is_none(),
+        })
+        .collect()
+});
 
+impl MenuMap {
     pub fn lookup(value: &str) -> Result<Self, String> {
         let value = value.trim();
+        let id = value.strip_prefix("id:").and_then(|v| v.parse().ok());
         let seed = value.parse::<u32>().ok();
-        FOUR.iter()
-            .chain(&EIGHT)
-            .copied()
-            .find(|m| m.name.eq_ignore_ascii_case(value) || Some(m.seed) == seed)
+        FIXED_MAPS
+            .iter()
+            .find(|m| {
+                Some(m.id) == id
+                    || (m.offered && (m.name.eq_ignore_ascii_case(value) || Some(m.seed) == seed))
+            })
+            .cloned()
             .ok_or_else(|| format!("unknown many map '{value}'"))
     }
 }
-
-// The fixed map catalogue in src/client/maps.js. Batch seeds vary the game on each layout.
-const FOUR: [MenuMap; 3] = [
-    MenuMap::new("Dust Quarter", 1291, MapKind::Standard),
-    MenuMap::new("Gold Crown", 2940, MapKind::DeepFields),
-    MenuMap::new("Long Steppe", 1582, MapKind::OpenPlains),
-];
-const EIGHT: [MenuMap; 3] = [
-    MenuMap::new("Gray Warrens", 2, MapKind::Labyrinth),
-    MenuMap::new("Iron Compass", 5, MapKind::Standard),
-    MenuMap::new("Sunken Court", 9, MapKind::OpenPlains),
-];
 
 pub struct Batch {
     pub formats: Vec<Format>,
@@ -173,7 +192,7 @@ impl Cell {
             mask[index as usize % n] = false;
         }
         trace::Setup {
-            size: if n == 4 { 96 } else { 128 },
+            size: self.format.size(),
             map: self.kind,
             seed: self.map_seed.unwrap_or(seed),
             // Rotate the focal seat within the teams every seed, and the teams on the map every circuit.
@@ -191,7 +210,7 @@ impl Batch {
     /// Infer compatible formats when omitted and diagnose incompatible explicit selections.
     pub fn select_formats(&mut self, requested: Option<Vec<Format>>) -> Result<(), String> {
         let has_map =
-            |f: Format| self.maps.is_empty() || self.maps.iter().any(|m| f.menu_maps().contains(m));
+            |f: Format| self.maps.is_empty() || self.maps.iter().any(|m| m.size == f.size());
         let formats = requested.unwrap_or_else(|| {
             Format::ALL
                 .into_iter()
@@ -211,7 +230,7 @@ impl Batch {
             }
         }
         for m in &self.maps {
-            if !formats.iter().any(|f| f.menu_maps().contains(m)) {
+            if !formats.iter().any(|f| m.size == f.size()) {
                 return Err(format!("no selected format fits {}", m.name));
             }
         }
@@ -236,21 +255,27 @@ impl Batch {
         let fixed = !self.maps.is_empty();
         for format in formats {
             let assignments = self.team_peoples.assignments(format, &self.peoples);
-            for map in format.menu_maps() {
-                if fixed && !self.maps.contains(map) {
-                    continue;
-                }
+            let layouts: Vec<_> = if fixed {
+                FIXED_MAPS
+                    .iter()
+                    .filter(|m| m.size == format.size() && self.maps.contains(m))
+                    .map(|m| (m.name.clone(), Some(m.seed), m.kind))
+                    .collect()
+            } else {
+                format
+                    .generated_kinds()
+                    .into_iter()
+                    .map(|kind| (format!("{kind:?}"), None, kind))
+                    .collect()
+            };
+            for (name, seed, kind) in layouts {
                 for levels in &modes {
                     for peoples in &assignments {
                         cells.push(Cell {
                             format,
-                            map_name: if fixed {
-                                map.name.to_owned()
-                            } else {
-                                format!("{:?}", map.kind)
-                            },
-                            map_seed: fixed.then_some(map.seed),
-                            kind: map.kind,
+                            map_name: name.clone(),
+                            map_seed: seed,
+                            kind,
                             levels: levels.clone(),
                             peoples: peoples.clone(),
                         });

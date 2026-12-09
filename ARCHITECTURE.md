@@ -889,8 +889,13 @@ src/client/           everything that touches the browser
                       modal <dialog>)
   maps.js             the maps the menus offer, every one whatever the players (a map seats as many as its starts: 4 on 96x96, 8 on 128x128; the chosen map decides the size; `fits`, `fitMap`: the
                       smallest offered that seats them when they outgrow it), named fixed maps and a random one per
-                      size; permanent IDs for rooms and links; `DEFAULT_MAP` (Dust Quarter: single
-                      player's first visit and a new room); a map's label ("Iron Compass · up to 8"), the map an online setup plays, the team splits a saved
+                      size. The native lab and client share crates/endfall-sim/menu-maps.json for map names, layouts and
+                      permanent wire IDs. A row with a replacement stays loadable by ID for challenges, rooms and recordings.
+                      The old endfall.map preference selects the replacement in Customize. Explicit ?map= IDs and /vs/
+                      challenge codes still select the original. The relay keeps the ID in lobby.map and game setup.map.
+                      Training records carry setup.map even in the local retry queue. Sparring traces keep settings.map
+                      and replay from the recorded kind, size, side and terrain seed, as bot match logs do.
+                      `DEFAULT_MAP` (Dust Quarter on single player's first visit and in a new room); a map's label ("Iron Compass · up to 8"), the map an online setup plays, the team splits a saved
                       setup of the menu before the board names; pure (test/maps.test.js; the relay imports it too)
   challenge.js        SHARE's challenge link (on the site its card address, `/vs/CODE`, answered by the site's Worker
                       with the challenge's card, on to `/?vs=CODE`; elsewhere `?vs=CODE` itself): a single-player setup (the map, its seed and starts, each

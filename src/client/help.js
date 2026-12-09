@@ -3,6 +3,7 @@
 // one set by the pointer), the goal in one (in the player's people's words), and a link to the docs' full guide, in a
 // new tab (an installed app does not leave the game). The game keeps running under it: it is not one of the screens
 // that stop the clock (main.js `overlay`), and the map takes clicks around it.
+import { menuMapLines } from './maps.js';
 import { $ } from './ui.js';
 import { leftOrders } from './controls.js';
 
@@ -39,6 +40,7 @@ export function closeHelp() {
 /** Wire the ? (a toggle), the close button and the pause card's HOW TO PLAY. `grid()`: whether the player plays the
  *  Expedition. */
 export function initHelp(grid, gamePaused) {
+  $('helpMaps').textContent = menuMapLines.join(' ');
   $('btnHelp').addEventListener('click', () => (helpOpen() ? closeHelp() : openHelp(grid(), true, gamePaused())));
   $('btnHelpClose').addEventListener('click', closeHelp);
   $('btnPauseHelp').addEventListener('click', () => openHelp(grid(), true, gamePaused()));

@@ -10,6 +10,7 @@ import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { test, start, stop, browserContext, baseUrl, board, DESKTOP, PHONE, notIn, IPHONE, anyHere, benign } from './harness.mjs';
 import { startRelay } from '../../relay/server.mjs';
+import { mapLabel } from '../../src/client/maps.js';
 import { PROTO } from '../../relay/room.js';
 
 import { pauseLayout, checkMapPreviews, setupDevices } from './menu-layout.mjs';
@@ -599,7 +600,7 @@ test('eight seats fit a small phone (667x375), a landscape phone (844x390) and a
       await sheet(a, 7, ['remove'], false);
       await a.p.waitForFunction(() => document.querySelectorAll('#onlineBoard .tok').length === 6);
       await sidesAre(a, [['YOU', 'COMPUTER 2', 'COMPUTER 4'], ['Bo', 'COMPUTER 3', 'COMPUTER 5']]);
-      assert.deepEqual(await a.p.$$eval('#onlineMapSel option:not(:disabled)', os => os.map(o => o.textContent)), ['Iron Compass · up to 8', 'Sunken Court · up to 8', 'Gray Warrens · up to 8', 'Random · up to 8'], 'six: the 128x128 maps');
+      assert.deepEqual(await a.p.$$eval('#onlineMapSel option:not(:disabled)', os => os.map(o => o.textContent)), ['Iron Compass · up to 8', 'Sunken Court · up to 8', mapLabel(14), 'Random · up to 8'], 'six: the 128x128 maps');
       assert.deepEqual(await fits(a), [], 'six seats fit');
       await a.p.waitForFunction(() => /Ready when you are/.test(document.getElementById('onlineStatus').textContent));
       await a.tap('#btnOnlineReady'); await b.tap('#btnOnlineReady');

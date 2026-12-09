@@ -62,6 +62,8 @@ for (const mirror of ['kingdom','expedition','both']) {
 
 test('resolver uses menu maps or a fixed MapKind, size and terrain seed through onlineMap', () => {
   const catalog = structuredClone(MAPS);
+  const replacement = MAPS.find(m => m.id === 14);
+  assert.equal(resolveBotMap(replacement.name), replacement);
   assert.equal(mapIndex('Dust Quarter'),4);
   assert.equal(resolveBotMap('Dust Quarter'),MAPS[0]);
   assert.equal(botMapLabel(resolveBotMap('random')),'Random 96');

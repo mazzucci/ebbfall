@@ -3,6 +3,7 @@
 // the menus offer. Every map offered is there whatever the players: the chosen map decides the size, and it seats them if
 // it has a start for each (a duel on an eight-start map leaves six free); with more players than its starts, the
 // smallest map with enough starts is used.
+import catalog from '../../crates/endfall-sim/menu-maps.json' with { type: 'json' };
 import { mulberry } from '../engine/util.js';
 
 /** Map characters, in the sim's MapKind order, with the story the end screen tells. */
@@ -21,28 +22,17 @@ export const MAX_PLAYERS = SIZES.at(-1).seats;
 
 /** The maps: always the same layout (like the maps of 1998), plus a random one per size, generated each time. IDs
  *  are permanent wire values. Retired IDs 0–3 and 12–13 stay reserved. */
-export const MAPS = [
-  // (96x96, four starts. Picked from 60 seeds per character by four Medium AIs, free for all and two against two, on two
-  // turns of the seats: every game ends, in 7 to 21 minutes, won from different starts, the worst tick under 40 ms
-  // natively; two maps with the starts in the corners, one in the middles of the sides)
-  { id: 4, name: 'Dust Quarter', seed: 1291, kind: 0, size: 96 },
-  { id: 5, name: 'Gold Crown', seed: 2940, kind: 1, size: 96 },
-  { id: 6, name: 'Long Steppe', seed: 1582, kind: 3, size: 96 },
-  { id: 7, name: 'Random', random: true, size: 96 },
-  // (128x128, eight starts, two by each side. Picked from ten seeds per character by eight Medium AIs free for all, then
-  // six free for all and three against three, eight four against four and in four pairs, on two turns of the seats:
-  // every game ends, in 9 to 32 minutes, won from different starts; distinct layouts: a rock diamond in the middle, an
-  // open plain round a walled center, a maze of rock)
-  { id: 8, name: 'Iron Compass', seed: 5, kind: 0, size: 128 },
-  { id: 9, name: 'Sunken Court', seed: 9, kind: 3, size: 128 },
-  { id: 10, name: 'Gray Warrens', seed: 2, kind: 4, size: 128 },
-  { id: 11, name: 'Random', random: true, size: 128 },
-];
+export const MAPS = catalog.filter(m => m.replacement === undefined);
+/** One line per size for the field manual and in-game help. */
+export const menuMapLines = SIZES.map(({ size, seats }) => {
+  const names = MAPS.filter(m => m.size === size).map(m => m.name);
+  return `${size}×${size} (up to ${seats} players): ${names.join(', ')}.`;
+});
 
 /** The map a new game opens on (single player's first visit, a new room): Dust Quarter, the standard character at
  *  96x96, two players on its four starts. */
 export const DEFAULT_MAP = 4;
-export const mapById = id => MAPS.find(m => m.id === id);
+export const mapById = id => catalog.find(m => m.id === id);
 export const retiredMap = id => [0, 1, 2, 3, 12, 13].includes(id);
 /** Tiles across of the smallest offered size that seats `players`. */
 export const sizeFor = (players) => (SIZES.find(s => s.seats >= players) || SIZES.at(-1)).size;

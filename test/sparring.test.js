@@ -13,6 +13,7 @@ test('sparring parameters are isolated from Simple and challenge links', () => {
   assert.deepEqual(p, { watch:true, code:'1', seed:0, spar: { faction:'kingdom', opponent:'easy', decision:30, cap:1800, deadline:120 } });
   assert.equal(fromSearch('?spar=1&sparEvery=3.5'), null);
   assert.equal(options(['--map','Gold Crown']).map,5);
+  for (const id of [10, 14]) assert.equal(options(['--map',String(id)]).map, id);
   assert.throws(() => options(['--parallel','0']));
   const message = { type:'ebbfall:order', v:1, request_id:'a', round:2, code:'1.xpull.xmass' };
   assert.equal(readMessage(message).code, message.code);

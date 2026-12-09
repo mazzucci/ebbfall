@@ -119,18 +119,19 @@ changes, and the league report names the sheet at the top. See the
 npm run lab -- many --formats ffa8,teams4v4,teams2v2,idle --levels Easy,Medium --seeds 10 --threads 1
 ```
 
-By default each game seed generates terrain for each map kind at the format's size. Use `--maps` to hold the
-menu layout fixed across game seeds. Each selected map gets the full range of game seeds.
+By default each game seed generates Standard, DeepFields and OpenPlains terrain at 96×96, or Labyrinth,
+Standard and OpenPlains at 128×128. Use `--maps` to hold the menu layout fixed across game seeds.
+Each selected map gets the full range of game seeds.
 
 | Format size | Fixed menu maps (terrain seed, map kind) |
 | --- | --- |
 | 96×96, four seats | Dust Quarter (1291, Standard), Gold Crown (2940, DeepFields), Long Steppe (1582, OpenPlains) |
-| 128×128, eight seats | Iron Compass (5, Standard), Sunken Court (9, OpenPlains), Gray Warrens (2, Labyrinth) |
+| 128×128, eight seats | Iron Compass (5, Standard), Sunken Court (9, OpenPlains), [ID 14](../endfall-sim/menu-maps.json) (784, DeepFields) |
 
 | Flag | Behavior |
 | --- | --- |
 | `--formats` | Comma-separated selection. Defaults to all formats compatible with the chosen maps and mode. `ffa8` gives each seat its own team. `teams4v4` and `teams2v2` group consecutive seats. `idle` plays two matched 4v4 games per seed and assignment. |
-| `--maps 'Dust Quarter,Iron Compass'` | Comma-separated menu names or terrain seeds. Each format plays the selected maps of its size. Without this flag it plays generated layouts of the three kinds listed for its size. |
+| `--maps 'Dust Quarter,Iron Compass'` | Comma-separated menu names, terrain seeds or permanent IDs such as `id:14`. Historical layouts can be requested by ID. Each format plays the selected maps of its size. |
 | `--levels Easy,Medium,Hard` | Default levels. Each selected level gets a cell with every computer at that level. Add `--mixed` to play one cell per map cycling through the supplied levels in seat order. |
 | `--team-peoples mixed` | Default. Deal `--peoples` round-robin. The list defaults to Kingdom,Expedition and accepts names or faction keys. |
 | `--team-peoples split` | On team formats, give team 0 Kingdom and team 1 Expedition. Replay every seed with the two peoples swapped, keeping the starts, teams and levels fixed. |
@@ -149,10 +150,10 @@ paths keep both reports and their timings. Each format plays 36 games (three map
 
 ```sh
 nice -n 15 npm run lab -- many --formats teams2v2,teams4v4 --team-peoples split \
-  --maps 'Dust Quarter,Gold Crown,Long Steppe,Iron Compass,Sunken Court,Gray Warrens' \
+  --maps 'Dust Quarter,Gold Crown,Long Steppe,Iron Compass,Sunken Court,784' \
   --levels Medium --seeds 6 --threads 1 --out target/lab/many-teams-split.json
 nice -n 15 npm run lab -- many --formats ffa8 --team-peoples ffa-split \
-  --maps 'Iron Compass,Sunken Court,Gray Warrens' \
+  --maps 'Iron Compass,Sunken Court,784' \
   --levels Medium --seeds 6 --threads 1 --out target/lab/many-ffa-split.json
 ```
 

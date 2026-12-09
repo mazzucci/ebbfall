@@ -1,0 +1,11 @@
+[
+  { "id": 4, "name": "Dust Quarter", "seed": 1291, "kind": 0, "size": 96 },
+  { "id": 5, "name": "Gold Crown", "seed": 2940, "kind": 1, "size": 96 },
+  { "id": 6, "name": "Long Steppe", "seed": 1582, "kind": 3, "size": 96 },
+  { "id": 7, "name": "Random", "random": true, "size": 96 },
+  { "id": 10, "name": "Gray Warrens", "seed": 2, "kind": 4, "size": 128, "replacement": 14 },
+  { "id": 8, "name": "Iron Compass", "seed": 5, "kind": 0, "size": 128 },
+  { "id": 9, "name": "Sunken Court", "seed": 9, "kind": 3, "size": 128 },
+  { "id": 14, "name": "Stone Rings", "seed": 784, "kind": 1, "size": 128 },
+  { "id": 11, "name": "Random", "random": true, "size": 128 }
+]

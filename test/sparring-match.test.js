@@ -82,6 +82,20 @@ test('scripted seat completes a capped match, writes coach evidence and replays 
   assert.equal(E.stateHash(), match.state_hash);
 });
 
+test('the replay viewer loads a Gray Warrens trace with its recorded terrain and hash', () => {
+  wasm.initSync({ module: readFileSync(new URL('../src/engine/pkg/endfall_sim_bg.wasm', import.meta.url)) });
+  // The saved match header includes the setup ID and the resolved terrain. The hash is from ID 10 on main.
+  const log = parseTrace(JSON.stringify({
+    name: 'ebbfall.match', settings: { map: 10 }, map: { name: 'Gray Warrens', size: 128, kind: 4, side: 0 },
+    map_seed: 2, game_seed: 42, factions: ['Expedition', 'Kingdom'], levels: [2, 2], opening_plan: '1',
+    terminal_tick: 30, state_hash: 2999251952, result: 'timeout',
+  }));
+  const advance = startTrace(log, assert.fail);
+  advance(log.match.terminal_tick);
+  assert.deepEqual([E.G.seed, E.G.mapKind, E.MW], [2, 4, 128]);
+  assert.equal(E.stateHash(), log.match.state_hash);
+});
+
 // (the fixture's end re-pinned on Dec 1 for the AI's hands: its seat's plan and deltas replayed under them, the Kingdom's
 // Hard AI wins at 18:41, not 9:53; its header's digests are the recorded game's. Dec 2, Hard's buildings clear of its
 // own crowds: the Kingdom's Hard AI wins at 8:37, its end 12 ticks after, as recorded, the two decisions after it dropped;

@@ -80,6 +80,10 @@ test("a challenge's code in its card address (/vs/CODE): exactly a code the game
   assert.equal(VS_PATH, '/vs/');
   assert.equal(challengeCode(`/vs/${code}`), code);
   assert.equal(challengeCode(`/vs/${code}/`), code, 'a trailing slash');
+  const gray = '1.a.5.ky.h00v12';
+  assert.equal(challengeCode(`/vs/${gray}`), gray);
+  assert.equal(challengeCard(gray).go, `/?vs=${gray}`);
+  assert.match(challengeCard(gray).title, /Gray Warrens$/);
   assert.equal(challengeCode('/vs/1.0.1.4z.v00h12'), '1.0.1.4z.v00h12');
   for (const bad of ['', '/', '/vs/', `/vs/${code}.`, `/vs/${code.toUpperCase()}`, `/vs/${code.replace(/\./g, '%2E')}`, `/vs/ ${code}`, `/vs/${code}/x`, `/vs/x/${code}`,
     '/vs/2.8.5.ky.h00v12v22v32', '/vs/1.8.5.ky.h00v12v22v3', '/vs/1.99.5.ky.h00v12', '/vs/<script>', '/vs/%3Cscript%3E', `/vs/${code}%22`, '/vs/' + '1.'.repeat(3000), `/VS/${code}`, `/?vs=${code}`, `/r/${code}`, null, 7]) {

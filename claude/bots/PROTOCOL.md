@@ -15,12 +15,12 @@ Run `node --test claude/bots/test/` to check the host, protocol and replay.
 
 The host resolves the entry file from the calling directory. Its containing folder becomes the bot's read-only working directory. Package regular files totaling at most 32 MiB. The snapshot excludes Git metadata and rejects symlinks. Supply `node script.js`, `python3 script.py`, or a self-contained executable. A JSON argv array supports spaces in arguments. The host starts the program directly. `--games N --seed S` runs consecutive uint32 seeds starting at S. An explicit seed list sets the batch length. Defaults are Kingdom vs Easy, seed 42, one game, four workers, the master bot profile, 200 ms per reply (`--deadline`), and 54,000 ticks (`--ticks`).
 
-Use `--map <name>` to play one map (default `Dust Quarter`). Use `--maps "a,b,c"` to cycle through maps in seed-list order. With the batch above, seeds 42 and 44 play Dust Quarter, and seeds 43 and 45 play Iron Compass, at any parallelism.
+Use `--map <name>` or a permanent ID such as `--map id:10` (Gray Warrens) to play one map (default `Dust Quarter`). Use `--maps "a,b,c"` to cycle through maps in seed-list order. With the batch above, seeds 42 and 44 play Dust Quarter, and seeds 43 and 45 play Iron Compass, at any parallelism.
 
 | Size | Fixed maps | Random map |
 | --- | --- | --- |
 | 96×96 | Dust Quarter, Gold Crown, Long Steppe | `Random` or `Random 96` |
-| 128×128 | Iron Compass, Sunken Court, Gray Warrens | `Random 128` |
+| 128×128 | Iron Compass, Sunken Court, [the DeepFields layout](../../crates/endfall-sim/menu-maps.json) (`id:14`, terrain seed 784) | `Random 128` |
 
 The host rejects 64×64 maps. Fixed maps use their catalog terrain seed. Random maps use the game seed to generate their layout, kind and name. `--as kingdom|expedition` sets seat 0. Use `--vs easy|medium|hard` for the built-in computer, or `--opponent "<command>"` for a second pipe bot. Seat 1 takes the other faction. Add `--mirror` to give both seats the first bot’s faction. Each process runs in its own sandbox with its own read-only source, private temp, state, view, seed, receipts and reply deadline. The game seed determines the starting side, and the simulation places the two seats on opposite starts, leaving the other starts free. The match header records the resolved map name, kind, size, side and map seed for replay.
 

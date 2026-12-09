@@ -30,7 +30,7 @@ export function videoGame() {
 /** The date the docs last changed: the newest commit under their inputs (the copy, the data, the art), else today. */
 export function lastmod() {
   try {
-    const d = execSync('git log -1 --format=%cs -- tools/docs public/docs src/engine/constants.js crates/endfall-sim/src/data', { cwd: fileURLToPath(root), stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    const d = execSync('git log -1 --format=%cs -- tools/docs public/docs src/client/maps.js crates/endfall-sim/menu-maps.json src/engine/constants.js crates/endfall-sim/src/data', { cwd: fileURLToPath(root), stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
   } catch { /* no git: today */ }
   return new Date().toISOString().slice(0, 10);

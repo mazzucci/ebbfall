@@ -35,6 +35,7 @@
 //   {{feedback}}         the feedback form (its limits and kinds site/feedback.js's, which checks what it sends; docs.js
 //                        sends it, the page reads whole without scripts and says to write instead)
 import { readFileSync, readdirSync } from 'node:fs';
+import { menuMapLines } from '../../src/client/maps.js';
 import { esc, styled, TABS } from './html.mjs';
 import { PEOPLES, FIGURES, nameOf, aName, inWords } from './data.mjs';
 import { loop, economy, cap, expedition, network, tree, peoples, artStrip, research } from './diagrams.mjs';
@@ -301,6 +302,7 @@ export function fill(body, ctx) {
       case 'artstrip': return artStrip();
       case 'clip': return clip(args, media === 0);
       case 'loop': return gestureLoop(args);
+      case 'maps': return `<ul>${menuMapLines.map(line => `<li>${esc(line)}</li>`).join('')}</ul>`;
       case 'version': return esc(ctx.version || 'Version dev');
       case 'name': { const n = nameOf(args); if (!n) throw new Error(`docs: no kind "${args}"`); return esc(n); }
       case 'facts': return `<ul class="facts">${ctx.people.facts.map(([k, v]) => `<li>${k} <b>${esc(v)}</b></li>`).join('')}</ul>`;

@@ -166,7 +166,7 @@ test('pass runs to cap and logs a versioned source snapshot', async t => {
 });
 
 test('--map selects a large map and terminal-tick commands replay in a fresh process', t => {
-  const run = batch(t,'--map','Gray Warrens');
+  const run = batch(t,'--map','id:10');
   assert.equal(run.status,0,run.stderr + run.stdout);
   const result = JSON.parse(run.stdout.split('\n')[0]);
   const header = JSON.parse(readFileSync(result.path,'utf8').split('\n')[0]);

@@ -50,10 +50,17 @@ function choose(i) {
 }
 
 export function mapSelect(sel, players, on, pick) {
-  const key = String(players);
+  // A linked game or restored room can be on a map the picker no longer offers.
+  const legacy = mapById(on)?.replacement !== undefined;
+  const key = legacy ? `${players}/${on}` : String(players);
   if (sel.dataset.key !== key) {
     const shown = MAPS.map(m => m.id);
     sel.replaceChildren(...shown.map((i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = mapLabel(i); o.disabled = !fits(i, players); return o; }));
+    if (legacy) {
+      const current = new Option(mapLabel(on), String(on));
+      current.hidden = current.disabled = true;
+      sel.add(current);
+    }
     sel.dataset.key = key;
   }
   if (sel.value !== String(on)) sel.value = String(on);
@@ -161,8 +168,9 @@ export function initMenu({ onStart }) {
   if (url.href !== location.href) history.replaceState(history.state, '', url);
   const duel = initBasic(linked);
   // Explicit map and seed URLs select Advanced maps.
-  const urlBoardMap = urlMap ?? (urlSeed !== null ? MAPS.find(m => m.random).id : DEFAULT_MAP);
-  let boardMap = linked ? DEFAULT_MAP : urlBoardMap;
+  const urlBoardMap = urlMap ?? (urlSeed !== null ? MAPS.find(m => m.random).id : null);
+  const defaultBoardMap = mapById(Number(store.get('map')))?.replacement ?? DEFAULT_MAP;
+  let boardMap = linked ? DEFAULT_MAP : urlBoardMap ?? defaultBoardMap;
   function resetDuel(map) {
     menu.board = duel(); menu.players = 2;
     choose(map);
@@ -196,7 +204,7 @@ export function initMenu({ onStart }) {
     navigate('menuSolo', 'h2');
   });
   $('btnSoloBack').addEventListener('click', () => {
-    boardMap = DEFAULT_MAP;
+    boardMap = defaultBoardMap;
     clearPlan(); resetDuel(DEFAULT_MAP);
     navigate('menuBasic', '#btnCustomize');
   });
@@ -207,7 +215,7 @@ export function initMenu({ onStart }) {
   showStamp(build);
   initFeedbackLinks(build);
   const plan = takePlan();
-  if (plan && !menu.challenge) choose(urlBoardMap);
+  if (plan && !menu.challenge) choose(urlBoardMap ?? DEFAULT_MAP);
   if (plan?.spar) {
     const { races, diffs } = sparSetup(plan, menu.map);
     menu.board = legacyRows({ race: races[0], enemy: races[1], diff: diffs[1], players: 2 });

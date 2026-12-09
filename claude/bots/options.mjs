@@ -5,6 +5,11 @@ import { profiles } from './profile.mjs';
 
 export function mapIndex(value) {
   const name = value.trim().toLowerCase();
+  if (name.startsWith('id:')) {
+    const map = /^id:(\d+)$/.exec(name);
+    if (map && mapById(Number(map[1]))) return Number(map[1]);
+    throw Error('Unknown bot map ID: ' + value);
+  }
   const random = /^random(?: (96|128)(?:x\1)?)?$/.exec(name);
   if (/^random 64(x64)?$/.test(name) || name === 'open plains') throw Error('64x64 maps are gone; bots play 96x96 or 128x128: ' + value);
   const map = random

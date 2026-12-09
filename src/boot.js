@@ -9,6 +9,7 @@ import { retryTraining } from './training/recorder.js';
 import './client/basic.css';
 import './client/online-join.css';
 import { $, toast, LOAD_FAILED } from './client/ui.js';
+import { initOptions } from './client/options.js';
 import { initCorner } from './client/corner.js';
 import { initMenu, pendingChallenge } from './client/menu.js';
 import { initOnline, reloadUrl } from './client/online.js';
@@ -77,6 +78,7 @@ loading.then((g) => { const go = pending; pending = null; startButtons(null, fal
 initLoadLine(BENCH); if (BENCH) loadLine(true);
 initCorner();
 initMenu({ onStart: BENCH ? () => {} : () => play(g => g.newGame()) });
+initOptions(() => game?.syncLieutenant());
 initOnline({ game: loading });
 initTrailer(); // (the first page's trailer: its poster, the video only on a tap)
 

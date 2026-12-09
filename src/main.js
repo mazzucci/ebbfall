@@ -17,7 +17,7 @@ import { resetMemory } from './client/memory.js';
 import { initPause, gamePaused, paused, closePause, roomPaused, roomResumed } from './client/pause.js';
 import { updateClock } from './client/clock.js';
 import { launchPage, showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
-import { initLieutenant, resetLieutenant, updateLieutenant } from './client/lieutenant.js';
+import { initLieutenant, resetLieutenant, syncLieutenant, updateLieutenant } from './client/lieutenant.js';
 import { initHelp, closeHelp } from './client/help.js';
 import { initShare, showShare } from './client/share.js';
 import { MAP_KINDS, onlineMap } from './client/maps.js';
@@ -26,7 +26,7 @@ import { setSpots, MUZZLE_SMOKE, MUZZLE_FLASH, MELEE_PUFF, inReach, impactOf, hi
 import { startTutorial, tutorialCombat, updateTutorial } from './client/tutorial.js';
 import { groupHintGame } from './client/grouphint.js';
 import { initLeaveDialog, armLeaveGuard, disarmLeaveGuard, enterFullscreen, isFull, pageFullscreenWorks } from './client/screen.js';
-import { online, stopOnline, wantRematch, theyWant, wantLine, ifYouLeave } from './client/online.js';
+import { online, stopOnline, wantRematch, theyWant, wantLine } from './client/online.js';
 import { sparSetup } from './client/sparring.js';
 import { sparFrame, currentPlan, startPlan, pumpClaude, endClaude, watching, watchCapped } from './client/claude.js';
 
@@ -96,13 +96,11 @@ function begin(reset) {
   // (the Expedition has no population: a grid for everything it runs, from its Substations)
   if (!menu.tutorial && !watching()) toast(myFaction().grid ? `Mine thorium for energy. Build ${aName(BUILDINGS[myFaction().supply].name)} to expand the grid: energy builds things; the grid keeps them running.`
     : `Mine gold. Build ${aName(BUILDINGS[myFaction().supply].name)} before your population is full.`);
-  armLeaveGuard({ onAsk: leaveLine, onResume: () => { last = performance.now(); }, onLeave: quitToTitle });
-}
-/** The leave dialog's line: alone the game waits and leaving loses it; online it goes on (unless a room pause holds
- *  it), and leaving hands it to the others. */
-function leaveLine() {
-  $('leaveSub').textContent = !online.playing ? 'The game is paused. If you leave, this game is lost.'
-    : `${online.hold ? 'The game is paused' : 'The game goes on'}. If you leave, ${ifYouLeave()}.`;
+  armLeaveGuard({
+    onRestart: () => { closePause(true); giveUp(); newGame(); },
+    onLeave: quitToTitle,
+    onResume: () => { last = performance.now(); },
+  });
 }
 
 /** Leave the current game for the title screen (the next back gesture then really leaves the page). */
@@ -119,6 +117,7 @@ function giveUp() {
   }
 }
 function quitToTitle() {
+  disarmLeaveGuard();
   const solo = !online.playing && !menu.tutorial;
   giveUp(); stopOnline(); // (a leaving Net closes itself once its leave is out)
   resetLieutenant(false);
@@ -233,7 +232,8 @@ function endGame() {
   showShare(win && !online.playing && !BENCH && !watched ? wonChallenge(G.time) : null); // (a victory against the AI: its challenge link)
   if (online.playing) online.net?.over(); // (the relay stops the clock once both games are over)
   rematchButton(theyWant(), online.rematch);
-  $('end').hidden = false; $('btnRematch').focus(); sfx(win ? 'done' : 'boom'); gameSound(false); disarmLeaveGuard(); // (the wind fades out under the result)
+  disarmLeaveGuard();
+  $('end').hidden = false; queueMicrotask(() => $('btnRematch').focus()); sfx(win ? 'done' : 'boom'); gameSound(false); // (the wind fades out under the result)
   const result = G.outWhy[G.me] === 'conceded' || G.conceded === G.me ? 'conceded' : win ? 'won' : 'lost';
   counters.end(result);
   if (!online.playing && !menu.tutorial && !BENCH && !watched) {
@@ -257,10 +257,10 @@ function rematchButton(theyWant, iWant) {
 $('btnAgain').addEventListener('click', () => { const solo = !online.playing && !menu.tutorial; $('end').hidden = true; started = false; if (online.playing) online.net?.leave(); stopOnline(); showMenu(solo ? launchPage : 'menuHome'); }); // back to the menu: a new map, or the same opponent again (online: the room is left, and the friend told)
 $('btnRematch').addEventListener('click', () => { sfx('select'); if (online.playing) rematchButton(theyWantRematch, wantRematch()); else { enterFullscreen(); newGame(); } }); // (alone: full screen again on a touch screen, as START; online, READY does) the same map, seed, races and difficulty; online, another game in the room
 initLeaveDialog(); initTools(); initShare(); initLieutenant();
-initPause({ onRestart: () => { giveUp(); newGame(); }, onQuit: () => { disarmLeaveGuard(); quitToTitle(); } });
+initPause();
 /** What the menu (menu.js) and the lobby (online.js) call, through src/boot.js, once this module has loaded. */
 export const game = {
-  newGame, newOnlineGame, quitToTitle, started: () => started, // (in a game: a new version waits, src/boot.js)
+  newGame, newOnlineGame, quitToTitle, syncLieutenant, started: () => started, // (in a game: a new version waits, src/boot.js)
   room: () => { counters.stop(); $('end').hidden = true; started = false; }, // (a rematch: from the end card back to the room)
   pause: roomPaused, resume: roomResumed, // (a room pause: the pause card on every side)
   rematch: (they, iWant) => {

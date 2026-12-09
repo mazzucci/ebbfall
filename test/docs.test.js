@@ -307,7 +307,7 @@ test('each page\'s head: its own title and description, canonical, cards; struct
     // from the game's menu and help sheet: index.html).
     for (const [path] of TABS) assert.ok(html.includes(`href="${path}"`), `${p.path} links to ${path}`);
     if (['/docs/', '/docs/how-to-play/'].includes(p.path)) {
-      assert.ok(html.includes('href="/docs/lieutenant/"'), `${p.path} links to the solo orders guide`);
+      assert.ok(!html.includes('href="/docs/lieutenant/"'), `${p.path} hides the experimental guide`);
     }
     const play = [...html.matchAll(/<a class="play" href="([^"]+)"/g)].map(m => m[1]);
     assert.ok(play.length >= 2, `${p.path}: header and footer Play links`);

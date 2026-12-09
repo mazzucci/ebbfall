@@ -520,7 +520,7 @@ function bindSelectButton() {
  *  cards.js gives each button its key); held keys for the camera (in WASD, W A S D only move it). */
 function bindKeys() {
   window.addEventListener('keydown', ev => {
-    if (ev.target.tagName === 'INPUT' || $('dutyPanel').open) return;
+    if (!$('leave').hidden || ev.target.tagName === 'INPUT' || $('dutyPanel').open) return;
     const k = ev.key;
     if (!ev.metaKey) held.add(ev.code); // (with Cmd down a Mac sends no keyup for the letter)
     if (k === 'Escape' && helpOpen()) { closeHelp(); ev.preventDefault(); return; } // the help sheet: Esc closes it first (the game's keys work under it)

@@ -272,7 +272,9 @@ test('phone: tap selects, the command card works, the HUD shows status, back ask
     const diag = mini.includes('Training') ? '' : JSON.stringify({ core: (await d.state()).bldgs.find(b => b.type === 'core' && b.team === 0), card: await d.card(), sel: await d.selection(), toasts: await d.toasts(), res: (await d.state()).res });
     assert.match(mini, /Training/, diag);
     await d.page.goBack(); await d.page.waitForTimeout(300);
-    assert.ok(await d.page.locator('#leave').isVisible(), 'the leave dialog opens instead of leaving');
+    assert.deepEqual(await d.page.locator('#leave h2, #leave button').allTextContents(), ['Leave game?', 'Stay', 'Leave']);
+    await d.page.locator('#btnLeave').tap();
+    await d.page.locator('#menuSolo').waitFor();
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }
 });
@@ -367,7 +369,17 @@ test('pause stops the game, BACK TO GAME (or P) goes on, and restart begins a ne
     assert.ok(await d.page.locator('#pause').isHidden(), 'BACK TO GAME closes the card');
     await d.page.waitForFunction((t1) => endfall.G.time > t1, t1, { timeout: 15000 });
     await d.page.locator('#btnPause').click();
-    await d.page.locator('#btnRestart').click();
+    for (const [id, action] of [['btnQuit', 'Leave'], ['btnRestart', 'Restart']]) {
+      const tick = await d.eval(() => endfall.G.tick);
+      await d.page.locator('#' + id).click();
+      assert.deepEqual(await d.page.locator('#leave h2, #leave button').allTextContents(), [action + ' game?', 'Stay', action]);
+      assert.equal(await d.eval(() => document.activeElement.id), 'btnStay');
+      await d.page.locator('#btnStay').click();
+      assert.ok(await d.page.locator('#pause').isVisible());
+      assert.equal(await d.eval(() => endfall.G.tick), tick);
+      assert.deepEqual(await storedRecord(d.page), {});
+    }
+    await d.page.locator('#btnRestart').click(); await d.page.locator('#btnLeave').click();
     await d.page.waitForFunction(() => endfall.G.time < 1, null, { timeout: 5000 }); // a new game started
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }
@@ -1121,7 +1133,7 @@ test('basic single player fits the screen, swaps both factions, and plays the ch
         for (let i = 0; i < 50 && !await page.evaluate(() => endfall.G.over); i++) await page.evaluate(() => endfall.skip(30));
         await press('#btnAgain');
       } else {
-        await press('#btnPause'); await press('#btnQuit');
+        await press('#btnPause'); await press('#btnQuit'); await press('#btnLeave');
       }
       assert.ok(await page.locator('#menuBasic').isVisible(), 'back at the view that launched the game');
     } finally { await ctx.close(); }
@@ -1158,7 +1170,7 @@ test('setup links remember the Simple duel and yield to a challenge until Back',
   } finally { await ctx.close(); }
 });
 
-test('Single player always opens Simple and Customize discards its map and seats on Back', async () => {
+test('Customize keeps its draft across Back and a plain duel until reload', async () => {
   const ctx = await browserContext(DESKTOP), page = await ctx.newPage();
   const press = (sel) => page.locator(sel).click();
   const seats = board(page);
@@ -1180,6 +1192,8 @@ test('Single player always opens Simple and Customize discards its map and seats
     await seats.add();
     await seats.race(0, 'random');
     await seats.diff(1, 0);
+    await seats.side(2, 0);
+    const draftLabels = await page.locator('#soloBoard .tok').evaluateAll(ts => ts.map(t => t.getAttribute('aria-label')));
     await press('#btnSoloBack');
     assert.ok(await page.locator('#menuBasic').isVisible());
     assert.equal(await page.locator('[name="basicRace"]:checked').inputValue(), 'humans');
@@ -1188,9 +1202,17 @@ test('Single player always opens Simple and Customize discards its map and seats
     await press('#btnSolo');
     assert.ok(await page.locator('#menuBasic').isVisible());
     await press('#btnCustomize');
-    await checkBoard();
-
-    await seats.add(); await page.selectOption('#mapSel', '5');
+    const checkDraft = async () => {
+      assert.equal(await page.locator('#mapSel').inputValue(), '5');
+      assert.deepEqual(await page.locator('#soloBoard .tok').evaluateAll(ts => ts.map(t => t.getAttribute('aria-label'))), draftLabels);
+    };
+    await checkDraft();
+    await press('#btnSoloBack'); await press('#btnBasicPlay');
+    await page.waitForFunction(() => endfall.G.units.length && document.getElementById('start').hidden);
+    assert.deepEqual(await page.evaluate(() => [endfall.G.factions, endfall.G.diff, endfall.G.seed]), [['humans', 'vael'], 2, 1291]);
+    await press('#btnPause'); await press('#btnQuit'); await press('#btnLeave');
+    await press('#btnCustomize');
+    await checkDraft();
     await page.reload();
     await press('#btnSolo');
     assert.ok(await page.locator('#menuBasic').isVisible());
@@ -1247,7 +1269,7 @@ test('the menu: every map offered in one list (96x96 first, no 64x64 one), the o
       assert.equal(await page.locator('#soloSheet [data-k^="diff:"].on').textContent(), 'EASY', 'new players start on Easy');
       const level = touch ? 2 : 1; // (Medium on the desktop, Hard on the phone: the sim's level 2)
       await press(`#soloSheet [data-k="diff:${level}"]`);
-      assert.deepEqual(await page.$$eval('#soloSheet .opt .lbl', ls => ls.map(l => l.textContent)), ['RACE', 'LEVEL', 'SIDE']);
+      assert.deepEqual(await page.$$eval('#soloSheet .opt .lbl', ls => ls.map(l => l.textContent)), ['RACE', 'LEVEL', 'TEAM']);
       assert.equal(await page.locator('#soloSheet .hint, #soloSheet [aria-describedby]').count(), 0, 'no line on what a level means');
       await press('#soloSheet [data-k="done"]');
       assert.ok(await page.locator('#soloSheet').isHidden(), 'DONE closes the sheet');
@@ -1348,13 +1370,13 @@ test('the menu opens on two modes (TUTORIAL, OPTIONS and PLAY OFFLINE small unde
       assert.deepEqual(await board(page).sides(), [['YOU'], ['COMPUTER 1']]);
       assert.deepEqual(await board(page).spots(), ['YOU', 'COMPUTER 1', '+', '', '', '', '', ''], 'eight spots: you, an AI, + SEAT in the next');
       assert.deepEqual(await page.$$eval('#soloBoard .tok', ts => ts.map(t => [t.getAttribute('aria-label'), t.querySelector('.race').textContent])),
-        device.hasTouch ? [['YOU EXP, Expedition, Side 1: edit', 'EXP'], ['COMPUTER 1 KING, Kingdom, Easy, Side 2: edit', 'KING']] : [['YOU EXPEDITION, Side 1: edit', 'EXPEDITION'], ['COMPUTER 1 KINGDOM, Easy, Side 2: edit', 'KINGDOM']],
+        device.hasTouch ? [['YOU EXP, Expedition, Team 1: edit', 'EXP'], ['COMPUTER 1 KING, Kingdom, Easy, Team 2: edit', 'KING']] : [['YOU EXPEDITION, Team 1: edit', 'EXPEDITION'], ['COMPUTER 1 KINGDOM, Easy, Team 2: edit', 'KINGDOM']],
         'each token says what it shows first, then the rest; a phone\'s short race; a first visit: the Expedition against the Kingdom, on Easy');
       assert.equal(await page.locator('#soloBoard .tok b').first().evaluate(b => getComputedStyle(b).fontSize), device.hasTouch ? '16px' : '12px', 'a phone reads 16 px');
       // YOUR sheet: the race (RANDOM too) and the side, a dialog; Escape closes it and gives the focus back to the token.
       await page.locator('#soloBoard [data-k="tok0"]').focus(); await page.keyboard.press('Enter');
       assert.ok(await page.locator('#soloSheet').evaluate(d => d.open && d.matches(':modal') && d.getAttribute('aria-labelledby') === 'sheetTitle'), 'a modal dialog, named by its title');
-      assert.deepEqual(await page.$$eval('#soloSheet [role="radiogroup"]', gs => gs.map(g => g.getAttribute('aria-label'))), ['Race', 'Side'], 'your seat: its race and side, no level');
+      assert.deepEqual(await page.$$eval('#soloSheet [role="radiogroup"]', gs => gs.map(g => g.getAttribute('aria-label'))), ['Race', 'Team'], 'your seat: its race and side, no level');
       assert.deepEqual(await page.$$eval('#soloSheet [data-k^="race:"]', bs => bs.map(b => b.textContent)), ['EXPEDITION', 'KINGDOM', 'RANDOM'], 'the Expedition first');
       assert.equal(await page.evaluate(() => document.activeElement.dataset.k), 'race:vael', 'the focus on the lit chip (yours on a first visit: the Expedition)');
       for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
@@ -1375,7 +1397,7 @@ test('the menu opens on two modes (TUTORIAL, OPTIONS and PLAY OFFLINE small unde
       await press('#btnOnline');
       assert.ok(await shown('#onlineJoin') && await page.locator('#start').isHidden(), 'multiplayer: the join form');
       assert.equal(await page.locator('#onlineJoin h2').textContent(), 'Play with friends', 'the join page title');
-      assert.equal(await page.locator('#onlineHow').textContent(), 'Online with friends on any phone or computer, with computer players on either side if you like. Nothing to install.', 'how it works, in a line or two');
+      assert.equal(await page.locator('#onlineHow').textContent(), 'Online with friends on any phone or computer, with computer players on any team if you like. Nothing to install.', 'how it works, in a line or two');
       assert.ok(await shown('#onlineHow'));
       const v = page.viewportSize(), b = await page.locator('#cornerSound').boundingBox();
       assert.ok(b.x + b.width > v.width - 70 && b.y < 70 && b.width >= 44 && b.height >= 44, `the sound icon top right, a finger wide: ${JSON.stringify(b)}`);
@@ -1394,7 +1416,7 @@ test('the menu opens on two modes (TUTORIAL, OPTIONS and PLAY OFFLINE small unde
       assert.equal(await startAs(0.9), 'vael', 'RANDOM drew the Expedition');
       assert.equal(await page.locator('#btnSound').getAttribute('aria-pressed'), 'false', 'the game\'s sound follows the menu\'s');
       await press('#btnSound'); // (on again, from the game's top bar)
-      await press('#btnPause'); await press('#btnQuit');
+      await press('#btnPause'); await press('#btnQuit'); await press('#btnLeave');
       assert.ok(await shown('#menuSolo'), 'leaving a game against the AI: the single player page, one tap from the next');
       await press('#btnSoloBack'); await press('#btnBasicBack'); assert.ok(await shown('#menuHome'));
       assert.equal(await page.locator('#cornerSound').getAttribute('aria-pressed'), 'true', 'the top bar\'s setting on the menu');
@@ -1405,7 +1427,7 @@ test('the menu opens on two modes (TUTORIAL, OPTIONS and PLAY OFFLINE small unde
       await board(page).race(0, 'random');
       assert.match(await page.locator('#soloBoard [data-k="tok0"]').getAttribute('aria-label'), /^YOU (RND, Random|RANDOM),/, 'RANDOM chosen again');
       assert.equal(await startAs(0.1), 'humans', 'and the next game the Kingdom');
-      await press('#btnPause'); await press('#btnQuit'); await press('#btnSoloBack'); await press('#btnBasicBack');
+      await press('#btnPause'); await press('#btnQuit'); await press('#btnLeave'); await press('#btnSoloBack'); await press('#btnBasicBack');
       assert.deepEqual(await storedRecord(page), { 'vael:0': [0, 1], 'humans:0': [0, 1] }, 'RANDOM\'s games on the record of the race each drew');
       assert.ok(await page.locator('#btnTutorial').isVisible(), 'games on the record: TUTORIAL stays on the first page');
       assert.equal(await page.locator('#record').count(), 0, 'no record on the first page');
@@ -1541,7 +1563,7 @@ test('the setup names each AI\'s level beside its pips (EASY, MEDIUM, HARD), who
       await press('#btnStart');
       await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
       assert.deepEqual(await page.evaluate(() => [endfall.G.factions, endfall.G.diff]), [['vael', 'humans'], 0], `${what}: the game the board showed`);
-      await press('#btnPause'); await press('#btnQuit');
+      await press('#btnPause'); await press('#btnQuit'); await press('#btnLeave');
       await page.locator('#menuSolo').waitFor({ state: 'visible' });
       assert.match(await page.locator('#soloBoard [data-k="tok1"]').getAttribute('aria-label'), /^COMPUTER 1 (KING, Kingdom|KINGDOM), Easy,/, `${what}: the same default after a game`);
       // Every level in words, and the widest board: a mirror on Medium, a third seat (as the last AI), Hard.
@@ -2974,7 +2996,7 @@ test('the end screen says what ended the game, counts the result on the menu, an
     assert.ok(await d.eval(() => endfall.G.time < 5), 'from the start');
     // Back on the menu: on the record for this race and difficulty.
     await d.page.locator('#btnPause').click();
-    await d.page.locator('#btnQuit').click();
+    await d.page.locator('#btnQuit').click(); await d.page.locator('#btnLeave').click();
     assert.deepEqual(Object.values(await storedRecord(d.page)), [[1, 1]]); // (the win, and the rematch left: leaving gives a game up)
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }
@@ -3215,7 +3237,7 @@ test('phone: the pause card has four buttons (Back to game across the bottom) an
     await d.page.locator('#btnPause').tap(); await d.page.locator('#btnResume').tap();
     assert.deepEqual(await fs(), [false, 2, 1], 'not full screen before: not after either');
     await d.page.locator('#btnPause').tap();
-    await d.page.locator('#btnQuit').tap();
+    await d.page.locator('#btnQuit').tap(); await d.page.locator('#btnLeave').tap();
     await d.page.locator('#start').waitFor({ state: 'visible' });
     assert.ok(Object.values(await storedRecord(d.page)).some(([, l]) => l === 1), 'counted as a defeat');
     assert.deepEqual(d.errors, []);
@@ -3430,7 +3452,7 @@ const boardLink = spots => baseUrl() + '?vs=' + encode({ spots, map: spots.filte
 const cores = (page) => page.evaluate(() => endfall.G.teams.map((_, s) => { const b = endfall.G.bldgs.find(x => x.team === s && x.d.hq); return [b.tx + 2, b.ty + 2]; }));
 const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-test('single player: eight fixed spots; + SEAT fills the lowest empty one on a side of its own; sides, levels and REMOVE in the sheet; the map list (any map that seats them, the smallest that does when they outgrow it); a duel on an eight-start map', async () => {
+test('single player: eight fixed spots; + SEAT fills the lowest empty one on a team of its own; sides, levels and REMOVE in the sheet; the map list (any map that seats them, the smallest that does when they outgrow it); a duel on an eight-start map', async () => {
   const ctx = await browserContext({ ...PHONE, viewport: { width: 667, height: 375 } }), page = await ctx.newPage();
   try {
     await page.goto(baseUrl(), { waitUntil: 'networkidle' });
@@ -3442,14 +3464,14 @@ test('single player: eight fixed spots; + SEAT fills the lowest empty one on a s
     assert.equal((await usable()).length, 8, 'two players: every map offered (96x96 and 128x128)');
     await seats.open(1);
     assert.equal(await page.locator('#soloSheet [data-k="remove"]').count(), 0, 'the last enemy stays');
-    assert.deepEqual(await page.$$eval('#soloSheet [data-k^="side:"]', bs => bs.map(b => b.textContent)), ['SIDE 1', 'SIDE 2'], 'as many sides as players');
+    assert.deepEqual(await page.$$eval('#soloSheet [data-k^="side:"]', bs => bs.map(b => b.textContent)), ['TEAM 1', 'TEAM 2'], 'as many sides as players');
     assert.ok(await sheetFits(page), 'the sheet fits the screen');
     await page.locator('#soloSheet [data-k="close"]').tap();
     await seats.diff(1, 1); await seats.race(0, 'humans'); await seats.race(1, 'vael'); // (you the Kingdom, the AI the Expedition)
-    // + AI: AI 2 in spot 2, on a side of its own, like the last AI. Three players: the default map seats them.
+    // + AI: AI 2 in spot 2, on a team of its own, like the last AI. Three players: the default map seats them.
     await seats.add();
     assert.deepEqual(await seats.spots(), ['YOU', 'COMPUTER 1', 'COMPUTER 2', '+', '', '', '', '']);
-    assert.equal(await label(2), 'COMPUTER 2 EXP, Expedition, Medium, Side 3: edit', 'a new AI: a side of its own, like the last AI');
+    assert.equal(await label(2), 'COMPUTER 2 EXP, Expedition, Medium, Team 3: edit', 'a new AI: a side of its own, like the last AI');
     assert.equal(await page.locator('#mapSel option:checked').textContent(), 'Dust Quarter · up to 4', 'the default map seats three');
     assert.deepEqual(await page.$$eval('#mapSel option:disabled', os => os.map(o => o.textContent)), [], 'every map offered seats three');
     assert.equal(await page.locator('#mapPreview').evaluate(c => c.width), 96, 'the preview at the map\'s size');
@@ -3458,13 +3480,13 @@ test('single player: eight fixed spots; + SEAT fills the lowest empty one on a s
     const bands = await seats.bands();
     await seats.side(2, 0); await seats.side(3, 1);
     assert.deepEqual(await seats.sides(), [['YOU', 'COMPUTER 2'], ['COMPUTER 1', 'COMPUTER 3']]);
-    assert.deepEqual(await page.$$eval('#soloBoard .tok .stag', ts => ts.map(t => t.innerText)), ['S1', 'S2', 'S1', 'S2'], 'a side tag on each (short on a narrow token)');
+    assert.deepEqual(await page.$$eval('#soloBoard .tok .stag', ts => ts.map(t => t.innerText)), ['T1', 'T2', 'T1', 'T2'], 'a side tag on each (short on a narrow token)');
     assert.deepEqual(await seats.bands(), bands, 'every player keeps its color');
     assert.deepEqual(await seats.spots(), ['YOU', 'COMPUTER 1', 'COMPUTER 2', 'COMPUTER 3', '+', '', '', '']);
     // Everyone on one side: START GAME waits, and says why.
     await seats.side(1, 0); await seats.side(3, 0);
     assert.ok(await page.locator('#btnStart').isDisabled());
-    assert.equal(await page.locator('#soloNote').textContent(), 'Everyone is on one side');
+    assert.equal(await page.locator('#soloNote').textContent(), 'Everyone is on one team');
     await seats.side(1, 1); await seats.side(3, 1);
     assert.ok(await page.locator('#btnStart').isEnabled()); assert.equal(await page.locator('#soloNote').textContent(), '');
     await fitsPage(page, 'four players, two against two');
@@ -3473,7 +3495,7 @@ test('single player: eight fixed spots; + SEAT fills the lowest empty one on a s
     assert.deepEqual(await page.evaluate(() => [endfall.G.teams, endfall.engine.MW, endfall.G.me, endfall.engine.foes(), endfall.G.factions]), [[0, 0, 1, 1], 96, 0, [2, 3], ['humans', 'vael', 'vael', 'vael']]);
     // Back to the menu (leaving counts as a defeat): the board remembered. REMOVE: the AIs after it move up a spot.
     await page.evaluate(() => { document.getElementById('btnPause').click(); });
-    await page.locator('#btnQuit').tap();
+    await page.locator('#btnQuit').tap(); await page.locator('#btnLeave').tap();
     await page.locator('#menuSolo').waitFor({ state: 'visible' });
     assert.deepEqual(await seats.sides(), [['YOU', 'COMPUTER 2'], ['COMPUTER 1', 'COMPUTER 3']], 'the sides remembered');
     await seats.remove(2);
@@ -3565,20 +3587,20 @@ test('single player: REMOVE moves the AIs after it up a spot (no gap) and number
     await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
     const seats = board(page), tags = () => page.$$eval('#soloBoard .tok .stag', ts => ts.map(t => t.textContent));
     await openBoard(page);
-    // You and three AIs, each on a side of its own; then COMPUTER 1 with you, and COMPUTER 3 on Hard as the Expedition.
+    // You and three AIs, each on a team of its own; then COMPUTER 1 with you, and COMPUTER 3 on Hard as the Expedition.
     await seats.add(); await seats.add();
     await seats.side(1, 0); await seats.race(3, 'vael'); await seats.diff(3, 2);
-    assert.deepEqual(await tags(), ['SIDE 1', 'SIDE 1', 'SIDE 3', 'SIDE 4']);
+    assert.deepEqual(await tags(), ['TEAM 1', 'TEAM 1', 'TEAM 3', 'TEAM 4']);
     const bands = await seats.bands();
-    // COMPUTER 2 goes: COMPUTER 3 moves up into spot 2 (its name and color the spot's), and its SIDE 4 is SIDE 2.
+    // COMPUTER 2 goes: COMPUTER 3 moves up into spot 2 (its name and color the spot's), and its TEAM 4 is TEAM 2.
     await seats.remove(2);
     assert.deepEqual(await seats.spots(), ['YOU', 'COMPUTER 1', 'COMPUTER 2', '+', '', '', '', ''], 'no gap');
-    assert.deepEqual(await tags(), ['SIDE 1', 'SIDE 1', 'SIDE 2'], 'no side number past the sides there are');
-    assert.equal(await page.locator('#soloBoard [data-k="tok2"]').getAttribute('aria-label'), 'COMPUTER 2 EXPEDITION, Hard, Side 2: edit', 'the Hard Expedition AI, a spot up');
+    assert.deepEqual(await tags(), ['TEAM 1', 'TEAM 1', 'TEAM 2'], 'no side number past the sides there are');
+    assert.equal(await page.locator('#soloBoard [data-k="tok2"]').getAttribute('aria-label'), 'COMPUTER 2 EXPEDITION, Hard, Team 2: edit', 'the Hard Expedition AI, a spot up');
     assert.deepEqual(await seats.bands(), bands.slice(0, 3), 'each spot its own color');
     assert.deepEqual(await seats.sides(), [['YOU', 'COMPUTER 1'], ['COMPUTER 2']]);
     await seats.open(2);
-    assert.deepEqual(await page.$$eval('#soloSheet [data-k^="side:"]', bs => bs.map(b => [b.textContent, b.classList.contains('on')])), [['SIDE 1', false], ['SIDE 2', true], ['SIDE 3', false]], 'its sheet: as many sides as players, its own lit');
+    assert.deepEqual(await page.$$eval('#soloSheet [data-k^="side:"]', bs => bs.map(b => [b.textContent, b.classList.contains('on')])), [['TEAM 1', false], ['TEAM 2', true], ['TEAM 3', false]], 'its sheet: as many sides as players, its own lit');
     await page.locator('#soloSheet [data-k="done"]').click();
     // The game: you and COMPUTER 1 against COMPUTER 2, the Hard Expedition AI; each in its spot's color.
     await page.locator('#btnStart').click();
@@ -3607,7 +3629,7 @@ test('single player: each player plays in its spot\'s color whatever its side; t
     const diag = Math.max(...[1, 2, 3].map(s => apart(c[0], c[s])));
     assert.ok(apart(c[0], c[1]) < diag - 10 && apart(c[2], c[3]) < diag - 10, `allies on neighboring starts: ${JSON.stringify(c)}`);
     // One against three on an eight-start map: the three side by side.
-    await page.evaluate(() => { document.getElementById('btnPause').click(); document.getElementById('btnQuit').click(); });
+    await page.evaluate(() => { document.getElementById('btnPause').click(); document.getElementById('btnQuit').click(); document.getElementById('btnLeave').click(); });
     await page.locator('#menuSolo').waitFor({ state: 'visible' });
     await board(page).side(2, 1);
     await page.locator('#mapSel').selectOption({ label: 'Sunken Court · up to 8' });
@@ -3650,7 +3672,7 @@ test('single player, five to eight (M4 2e): the 128x128 maps; free for all, four
     const seats = board(page);
     await openBoard(page);
     for (let n = 3; n <= 8; n++) {
-      await seats.add(); // (each on a side of its own: free for all)
+      await seats.add(); // (each on a team of its own: free for all)
       if (n < 5) continue;
       assert.deepEqual(await page.$$eval('#mapSel option:not(:disabled)', os => os.map(o => o.textContent)), ['Iron Compass · up to 8', 'Sunken Court · up to 8', 'Gray Warrens · up to 8', 'Random · up to 8'], `${n}: the 128x128 maps`);
       await fitsPage(page, `${n} players, each alone`);
@@ -3713,7 +3735,7 @@ test('single player, the sheet: a modal one; a double click changes nothing, a s
     assert.match(await page.locator('#soloBoard [data-k="tok1"]').getAttribute('aria-label'), /^COMPUTER 1 (EXPEDITION|EXP, Expedition),/);
     await page.keyboard.press('ArrowRight');
     assert.deepEqual(await tokens(), before, 'and back');
-    assert.deepEqual(await page.$$eval('#soloSheet [role="radiogroup"][aria-label="Side"] [role="radio"]', bs => bs.map(b => b.textContent)), ['SIDE 1', 'SIDE 2', 'SIDE 3'], 'three players: up to three sides');
+    assert.deepEqual(await page.$$eval('#soloSheet [role="radiogroup"][aria-label="Team"] [role="radio"]', bs => bs.map(b => b.textContent)), ['TEAM 1', 'TEAM 2', 'TEAM 3'], 'three players: up to three sides');
     // A press on the sheet let go on the scrim: still open. A click on the scrim: closed, the focus back on the token.
     const sh = await page.locator('#soloSheet .sheet').boundingBox();
     await page.mouse.move(sh.x + 30, sh.y + 15); await page.mouse.down(); await page.mouse.move(5, 5); await page.mouse.up();
@@ -3753,7 +3775,7 @@ test('single player: the record counts a game at its enemies\' level (a Hard all
     await page.waitForFunction(() => endfall.G.units.length > 0);
     assert.deepEqual(await page.evaluate(() => [endfall.G.diff, endfall.engine.diffOf(1), endfall.engine.diffOf(2)]), [0, 2, 0], 'the game\'s level Easy, the ally Hard');
     await page.evaluate(() => { document.getElementById('btnPause').click(); });
-    await page.locator('#btnQuit').click(); await page.locator('#btnSoloBack').click();
+    await page.locator('#btnQuit').click(); await page.locator('#btnLeave').click(); await page.locator('#btnSoloBack').click();
     const r = await storedRecord(page);
     assert.deepEqual(Object.values(r), [[0, 1]], 'one game lost');
     assert.ok(Object.keys(r).every(k => k.endsWith(':0')), `counted at Easy: ${JSON.stringify(r)}`);
@@ -4070,7 +4092,7 @@ test('the installed app turns to landscape for a game by itself: START and a cha
     await clear(d.page);
     await d.page.locator('#btnPause').tap(); await d.page.locator('#btnResume').tap();
     assert.deepEqual(await orient(d.page), [], 'a pause leaves the lock alone');
-    await d.page.locator('#btnPause').tap(); await d.page.locator('#btnQuit').tap();
+    await d.page.locator('#btnPause').tap(); await d.page.locator('#btnQuit').tap(); await d.page.locator('#btnLeave').tap();
     await d.page.locator('#start').waitFor({ state: 'visible' });
     assert.deepEqual(await orient(d.page), ['unlock'], 'the menu again: the phone\'s orientation');
     // A challenge link (?vs=: the app opens on it), then START: the same lock.
@@ -4095,7 +4117,7 @@ test('the installed app turns to landscape for a game by itself: START and a cha
     await d.page.waitForFunction(() => window.orient.length > 0);
     assert.deepEqual(await orient(d.page), ['requestFullscreen'], 'a tab: the page\'s full screen first (refused here: no lock)');
     await clear(d.page);
-    await d.page.locator('#btnPause').tap(); await d.page.locator('#btnQuit').tap();
+    await d.page.locator('#btnPause').tap(); await d.page.locator('#btnQuit').tap(); await d.page.locator('#btnLeave').tap();
     await d.page.locator('#start').waitFor({ state: 'visible' });
     assert.deepEqual(await orient(d.page), [], 'a tab: the menu leaves the orientation alone');
   } finally { await d.close(); }
@@ -4820,13 +4842,16 @@ test('desktop: OPTIONS on the menu\'s first page; the choice is remembered acros
     await page.goto(baseUrl(), { waitUntil: 'networkidle' });
     await page.locator('#btnOptions').click();
     assert.ok(await page.locator('#options').isVisible() && await page.locator('#cornerSound').isVisible(), 'OPTIONS over the menu, the corner whole');
-    assert.deepEqual(await page.locator('#options .setting .lbl').allTextContents(), ['CONTROLS', 'MOUSE', 'GAME COUNTS']);
+    assert.deepEqual(await page.locator('#options .setting .lbl').allTextContents(), ['CONTROLS', 'MOUSE', 'GAME COUNTS', 'LIEUTENANT (EXPERIMENTAL)']);
+    assert.equal(await page.locator('[data-k="lieutenant:off"]').getAttribute('aria-checked'), 'true');
+    await page.locator('[data-k="lieutenant:on"]').click();
     await page.locator('#options [data-k="controls:wasd"]').click();
     await page.locator('#btnOptionsClose').click();
     assert.ok(await page.locator('#options').isHidden() && await page.locator('#menuHome').isVisible(), 'BACK: the menu again');
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('#btnOptions').click();
     assert.equal(await page.locator('#options [data-k^="controls:"][aria-checked="true"]').textContent(), 'WASD', 'remembered');
+    assert.equal(await page.locator('[data-k="lieutenant:on"]').getAttribute('aria-checked'), 'true');
     await page.keyboard.press('Escape');
     assert.ok(await page.locator('#options').isHidden(), 'Esc closes it');
     // (How to play tells of both schemes: the help sheet's line, and the docs' table: test/docs.test.js, docs.e2e.mjs)

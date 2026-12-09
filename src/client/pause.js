@@ -15,28 +15,26 @@ import { G } from '../engine/index.js';
 import { $, toast } from './ui.js';
 import { sfx, holdSound } from './audio.js';
 import { online, Who, ifYouLeave } from './online.js';
-import { isFull, enterFullscreen, exitFullscreen } from './screen.js';
+import { askLeave, isFull, enterFullscreen, exitFullscreen } from './screen.js';
 import { setHelpPaused } from './help.js';
 import { clock } from './clock.js';
 
 /** mine: the player opened the card (not a room pause); wasFull: full screen was on when they did. */
 const card = { mine: false, wasFull: false, timer: 0 };
-let onRestart = () => {}, onQuit = () => {};
 
 /** Whether the card is up (input waits; alone, the game too). */
 export const paused = () => !$('pause').hidden;
 export const gamePaused = () => online.playing ? !!online.hold : paused();
 const mine = () => online.hold?.seat === online.seat;
 
-export function initPause(h) {
-  ({ onRestart, onQuit } = h);
+export function initPause() {
   $('btnResume').addEventListener('click', () => {
     if (!online.hold) { closePause(true); return; }
     if (mine()) { online.net?.resume(); backToFull(); } // (the card closes when the relay says the pause is over)
   });
   $('btnPauseAll').addEventListener('click', () => { sfx('select'); online.net?.pause(); });
-  $('btnRestart').addEventListener('click', () => { closePause(true); onRestart(); });
-  $('btnQuit').addEventListener('click', () => { closePause(false); onQuit(); });
+  $('btnRestart').addEventListener('click', () => askLeave(true));
+  $('btnQuit').addEventListener('click', () => askLeave());
   $('btnPause').addEventListener('click', () => togglePause());
 }
 

@@ -109,6 +109,9 @@ test('every docs page with JavaScript off: whole, every unit and building of the
       assert.equal(res.status(), 200, path);
       assert.equal(await page.locator('h1').count(), 1, `${path}: its heading`);
       assert.ok((await page.locator('main').textContent()).length > 400, `${path}: its text, without scripts`);
+      if (path === 'docs/' || path === 'docs/how-to-play/') {
+        assert.equal(await page.locator('a[href="/docs/lieutenant/"]').count(), 0);
+      }
       if (path === 'docs/how-to-play/') {
         // The touch table reads whole.
         assert.equal(await page.locator('table.touch').first().locator('tbody tr').count(), 8, `${path}: every touch row`);
@@ -132,6 +135,9 @@ test('every docs page with JavaScript off: whole, every unit and building of the
       await lp.goto(baseUrl() + path, { waitUntil: 'load' });
       assert.ok((await lp.locator('.top').boundingBox()).height <= 49, `${path}: the bar at most 48 px in landscape`);
     }
+    const guide = await page.goto(baseUrl() + 'docs/lieutenant/');
+    assert.equal(guide.status(), 200);
+    assert.equal(await page.locator('h1').textContent(), 'Lieutenant');
     // What each page must list, from the game's own tables (the built game, as the browser tests have no sim of their own).
     const game = await browserContext(DESKTOP), gp = await game.newPage();
     await gp.goto(baseUrl(), { waitUntil: 'networkidle' }); await gp.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });

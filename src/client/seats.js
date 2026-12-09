@@ -3,8 +3,8 @@
 // seat too) in any other, the rest empty. A player keeps its spot (its place on the board and its color, in the game
 // too) whatever its side: the side is a tag on its token, chosen in its sheet; adding fills the lowest empty spot, and
 // on single player's board removing one moves the players after it up a spot each (no gaps; their names and colors
-// are their new spots') and numbers the sides again from SIDE 1 without the gaps (`removeAt`; online, the lobby's
-// removing empties the spot). Side numbers stay as chosen while editing; START GAME seats
+// are their new spots') and numbers the sides again from TEAM 1 without the gaps (`removeAt`; online, the lobby's
+// removing empties the spot). Team numbers stay as chosen while editing; START GAME seats
 // the players by side (the sim seats allies side by side only when their seat numbers follow each other: map.rs
 // team_starts): your side first, you first in it, each side's players in spot order (`arrange`), and tells the game
 // which spot each seat came from (its color). The rules are pure (test/seats.test.js); the DOM builders at the end (a
@@ -79,14 +79,14 @@ export const freeTeam = (spots) => { let t = 0; while (spots.some(r => r && r.te
 export const firstEmpty = (spots) => spots.findIndex(r => !r);
 /** A seat's name: YOU, or COMPUTER and its spot's number. */
 export const seatName = (i) => (i ? `COMPUTER ${i}` : 'YOU');
-/** A new AI: on a side of its own, as the last AI (race, level), else the Kingdom on Easy. */
+/** A new AI: on a team of its own, as the last AI (race, level), else the Kingdom on Easy. */
 export function newAi(spots) {
   const like = filled(spots).slice(1).map(i => spots[i]).at(-1) || { race: 'humans', diff: 0 };
   return { race: like.race, team: freeTeam(spots), diff: like.diff };
 }
 /** The board once spot `i`'s player is removed (single player's REMOVE): the players after it each a spot up, so the
  *  spots are filled from the first with no gap (you stay in spot 0), and the side numbers left closed up in their order
- *  (SIDE 1, SIDE 3 and SIDE 4 become SIDE 1, 2 and 3), so no side number names a side nobody is on. */
+ *  (TEAM 1, TEAM 3 and TEAM 4 become TEAM 1, 2 and 3), so no side number names a side nobody is on. */
 export function removeAt(spots, i) {
   const left = spots.filter((r, j) => r && j !== i), keys = [...new Set(left.map(r => r.team))].sort((a, b) => a - b);
   return Array.from({ length: spots.length }, (_, j) => (left[j] ? { ...left[j], team: keys.indexOf(left[j].team) } : null));
@@ -97,11 +97,11 @@ export function canRemove(spots, i) {
   const at = filled(spots), enemy = (j) => j > 0 && spots[j].team !== spots[0].team;
   return i > 0 && !!spots[i] && at.length > 2 && (!enemy(i) || at.some(j => j !== i && enemy(j)));
 }
-/** The sides a seat's sheet offers: SIDE 1 up to SIDE n, n the players (as many sides as players: free for all), and
+/** The sides a seat's sheet offers: TEAM 1 up to TEAM n, n the players (as many sides as players: free for all), and
  *  any higher number still in use; each with its color, its first player's (none yet: a neutral gray). */
 export function sideChoices(spots) {
   const at = filled(spots), top = Math.max(at.length - 1, ...at.map(i => spots[i].team));
-  return Array.from({ length: top + 1 }, (_, team) => ({ team, chip: `SIDE ${team + 1}`, color: sideColor(spots, team) }));
+  return Array.from({ length: top + 1 }, (_, team) => ({ team, chip: `TEAM ${team + 1}`, color: sideColor(spots, team) }));
 }
 /** A side's color: its first player's (by spot); a side nobody is on, gray. */
 export function sideColor(spots, team) { const i = spots.findIndex(r => r && r.team === team); return i < 0 ? '#5b6b80' : seatColor(i); }
@@ -140,7 +140,7 @@ function levelMark(d) {
  *  none shown), sideColor, me, host, ready, away, open (an open seat), act (what tapping an open seat does), ro (shown,
  *  not changed), tip }`: a button the size of every spot, the seat's color as a band down its left edge; its name (a
  *  crown on the host's) and a faint pen (an open seat's `act`, SIT HERE, instead) on top; its race (`short`: HARB, VAEL,
- *  RND; AWAY, OPEN SEAT), the level as pips and its name (or a READY check) and its side's tag (SIDE 2, or S2 where the
+ *  RND; AWAY, OPEN SEAT), the level as pips and its name (or a READY check) and its team's tag (TEAM 2, or T2 where the
  *  token is narrow) below; `onOpen` when tapped; `k` its `data-k`. Its name for a screen reader starts with what it shows. */
 export function tokenEl(view, color, { short = false, on = false, onOpen = null, k = '' } = {}) {
   const ro = view.ro || !onOpen, b = el('button', 'ib tok' + (view.me ? ' me' : '') + (on ? ' on' : '') + (ro ? ' ro' : '') + (view.open ? ' open' : ''));
@@ -149,12 +149,12 @@ export function tokenEl(view, color, { short = false, on = false, onOpen = null,
   const shown = view.open ? 'OPEN SEAT' : view.away ? 'AWAY' : (short ? RACE_SHORT : RACE_NAMES)[view.race];
   const mark = view.diff != null ? levelMark(view.diff) : view.ready ? el('span', 'st ok', '✓') : el('span', 'st');
   const tag = el('span', 'stag');
-  if (view.side != null) { tag.append('S', el('span', 'w', 'IDE '), String(view.side + 1)); tag.style.setProperty('--c', view.sideColor || '#5b6b80'); }
+  if (view.side != null) { tag.append('T', el('span', 'w', 'EAM '), String(view.side + 1)); tag.style.setProperty('--c', view.sideColor || '#5b6b80'); }
   b.append(band, name, view.open && view.act ? el('span', 'act', view.act) : el('span', 'pen', '✎'), el('span', 'race' + (view.away ? ' away' : ''), shown), mark, tag);
   const what = [[view.name, shown].filter(Boolean).join(' '), ...(view.host ? ['host'] : []), ...(view.open || view.away || shown === RACE_NAMES[view.race] ? [] : [raceTitle(view.race)]),
-    ...(view.diff != null ? [DIFF_NAMES[view.diff]] : []), ...(view.ready ? ['ready'] : []), ...(view.side != null ? [`Side ${view.side + 1}`] : [])].filter(Boolean).join(', ');
+    ...(view.diff != null ? [DIFF_NAMES[view.diff]] : []), ...(view.ready ? ['ready'] : []), ...(view.side != null ? [`Team ${view.side + 1}`] : [])].filter(Boolean).join(', ');
   b.setAttribute('aria-label', ro ? what : `${what}: ${view.open && view.act ? view.act.toLowerCase() : 'edit'}`);
-  b.title = ro ? what : view.tip || (view.diff != null ? 'Race, level, side' : 'Race, side');
+  b.title = ro ? what : view.tip || (view.diff != null ? 'Race, level, team' : 'Race, team');
   if (k) b.dataset.k = k;
   if (ro) b.disabled = true; else b.addEventListener('click', onOpen);
   return b;
@@ -190,7 +190,7 @@ export function chipRow(items, on, label, pick, { name = label, cls = '' } = {})
   return g;
 }
 /** A seat's sheet (its view, as a token's, and `sub`, a line beside its name; `info`, a line under it): RACE chips
- *  when `onRace`, LEVEL chips when `onDiff`, SIDE chips (`sides` [{ team, chip, color }]: seats.js `sideChoices`, the
+ *  when `onRace`, LEVEL chips when `onDiff`, TEAM chips (`sides` [{ team, chip, color }]: seats.js `sideChoices`, the
  *  seat's `team` lit) when `onSide`; the footer's `buttons` ({ label, title (its name for a screen reader and its hover
  *  title), k, on, ghost, big }) and DONE (big unless one of them is); `onDone` for DONE and ×. It goes into a
  *  `sheetDialog`. */
@@ -206,7 +206,7 @@ export function seatSheet(view, color, { sub = '', info = '', team = null, sides
   if (onDiff) opt('LEVEL', chipRow(LEVELS.map(d => [d, DIFF_NAMES[d].toUpperCase(), DIFF_TIPS[d]]), levelOf(view.diff), 'Level', onDiff, { name: 'diff' }));
   if (onSide) {
     const items = sides.map(({ team: t, chip, color: c }) => { const sw = el('i', 'sw'); sw.style.background = c; return [t, [sw, document.createTextNode(chip)]]; });
-    opt('SIDE', chipRow(items, team, 'Side', onSide, { name: 'side', cls: 'team' }));
+    opt('TEAM', chipRow(items, team, 'Team', onSide, { name: 'side', cls: 'team' }));
   }
   const ft = el('div', 'ft');
   for (const k of buttons) { const b = el('button', 'ib' + (k.big ? ' big' : k.ghost ? ' ghost' : ''), k.label); if (k.title) { b.setAttribute('aria-label', k.title); b.title = k.title; } b.dataset.k = k.k; b.addEventListener('click', k.on); ft.appendChild(b); }

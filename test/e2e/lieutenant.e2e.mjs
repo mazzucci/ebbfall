@@ -14,7 +14,7 @@ for (const [size, device, race, supply] of [
   ['desktop', DESKTOP, 'humans', 'depot'],
 ]) {
   test(`Lieutenant assigns, updates, pauses and clears standing orders on ${size}`, async () => {
-    const d = await newGame(device, 0, 17, { ai: false, race, nativeView: true, init: () => { document.documentElement.requestFullscreen = async () => {}; } });
+    const d = await newGame(device, 0, 17, { ai: false, race, nativeView: true, init: () => { Element.prototype.requestFullscreen = async function () {}; } });
     const page = d.page;
     const press = loc => d.touch ? loc.tap() : loc.click();
     const button = (name, root = page) => root.getByRole('button', { name, exact: true });
@@ -25,7 +25,23 @@ for (const [size, device, race, supply] of [
       await mkdir(shots, { recursive: true });
       await page.screenshot({ path: fileURLToPath(new URL(`${size}-${name}.png`, shots)) });
     };
+    const toggle = async value => {
+      await press(page.locator('#btnPause'));
+      await press(page.locator('#btnPauseOptions'));
+      await press(page.locator(`[data-k="lieutenant:${value}"]`));
+      await press(page.locator('#btnOptionsClose'));
+      await press(page.locator('#btnResume'));
+    };
     try {
+      assert.equal(await page.locator('#btnLieutenant').isVisible(), false);
+      assert.equal(await page.locator('#dutyChips').isVisible(), false);
+      await press(page.locator('#btnHelp'));
+      assert.equal(await page.locator('#helpLieutenant').isVisible(), false);
+      await press(page.locator('#btnHelpClose'));
+      await toggle('on');
+      await press(page.locator('#btnHelp'));
+      assert.ok(await page.locator('#helpLieutenant').isVisible());
+      await press(page.locator('#btnHelpClose'));
       assert.equal(await chip('economy').isVisible(), false);
       await d.grant(3000, 0);
       const workers = await d.eval(() => endfall.G.units.filter(u => u.team === endfall.G.me && u.d.worker).length);
@@ -75,6 +91,10 @@ for (const [size, device, race, supply] of [
         }
       }
       await capture('status');
+      await toggle('off');
+      assert.equal(await page.locator('#btnLieutenant').isVisible(), false);
+      assert.equal(await page.locator('#dutyChips').isVisible(), false);
+      await toggle('on');
 
       await press(chip('economy'));
       await press(button('Increase Workers', card('economy')));

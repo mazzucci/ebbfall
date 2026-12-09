@@ -292,7 +292,7 @@ const aiName = (i) => `COMPUTER ${i}`;
 const boardOf = (m) => m.seats.map((s, i) => (s ? { team: m.teams[i], race: s.race, diff: levelOf(s.diff), ai: s.ai } : null));
 /** The seats in the room. */
 const seated = (m) => m.seats.filter(Boolean);
-/** A new AI: on a side of its own, as the room's last AI (race, level), else RANDOM on Medium. */
+/** A new AI: on a team of its own, as the room's last AI (race, level), else RANDOM on Medium. */
 function aiFor(m) {
   const b = boardOf(m), like = filled(b).map(i => b[i]).filter(r => r.ai).at(-1) || { race: 'random', diff: 1 };
   return { race: like.race, diff: like.diff ?? 1, team: freeTeam(b) };
@@ -301,10 +301,10 @@ function aiFor(m) {
  *  host's crown; ready, AWAY; who may open it (`ro`: nobody here); what a tap says. */
 function viewOf(m, i) {
   const s = m.seats[i], me = online.seat, host = me === 0, open = isOpen(s), side = m.teams[i], sideCol = sideColor(boardOf(m), side);
-  if (s.ai) return { name: aiName(i), race: s.race, diff: levelOf(s.diff ?? 1), side, sideColor: sideCol, ro: !host, tip: 'Race, level, side' };
+  if (s.ai) return { name: aiName(i), race: s.race, diff: levelOf(s.diff ?? 1), side, sideColor: sideCol, ro: !host, tip: 'Race, level, team' };
   if (open) return { name: '', open: true, host: i === 0, side, sideColor: sideCol, act: host ? '' : 'SIT HERE', tip: host ? 'Share the link, give it to the computer, or move it' : 'Take this seat' };
   const mine = i === me;
-  return { name: mine ? 'YOU' : s.name || '…', race: s.race, diff: null, side, sideColor: sideCol, me: mine, host: i === 0, ready: s.ready && s.here, away: !s.here, ro: !mine && !host, tip: mine ? 'Race, side' : 'Side' };
+  return { name: mine ? 'YOU' : s.name || '…', race: s.race, diff: null, side, sideColor: sideCol, me: mine, host: i === 0, ready: s.ready && s.here, away: !s.here, ro: !mine && !host, tip: mine ? 'Race, team' : 'Team' };
 }
 
 function renderLobby(m) {
@@ -332,7 +332,7 @@ function renderLobby(m) {
   // One add: + SEAT, an open seat (a friend takes it, or the host gives it to the computer from its sheet; owner,
   // 2026-11-03: shorter than a second + COMPUTER beside it).
   box.replaceChildren(...m.seats.map((s, i) => (s ? token(i) : emptySpot(i === free ? [
-    { label: '+ Open seat', title: 'An open seat on a side of its own: for a friend, or give it to the computer', k: 'addseat', on: () => { sfx('select'); add(false); } },
+    { label: '+ Open seat', title: 'An open seat on a team of its own: for a friend, or give it to the computer', k: 'addseat', on: () => { sfx('select'); add(false); } },
   ] : []))));
   if (focus) box.querySelector(`[data-k="${focus}"]`)?.focus();
   // The title row: SHARE LINK the big button while the host has a seat open.
@@ -389,7 +389,7 @@ const OPEN_INFO = 'The first friend to open the link takes this seat.';
  *  every side offered, or an open seat's with its line and three buttons), each laid out in the dialog out of sight a
  *  moment and measured. */
 function sheetHeight(dlg) {
-  const no = () => {}, sides = Array.from({ length: MAX_PLAYERS }, (_, team) => ({ team, chip: `SIDE ${team + 1}`, color: seatColor(team) }));
+  const no = () => {}, sides = Array.from({ length: MAX_PLAYERS }, (_, team) => ({ team, chip: `TEAM ${team + 1}`, color: seatColor(team) }));
   const tallest = [
     seatSheet({ name: aiName(MAX_PLAYERS - 1), race: 'random', diff: 1 }, '', { sub: 'computer player', team: 0, sides, onRace: no, onDiff: no, onSide: no, buttons: [SHEET_BUTTONS.open, SHEET_BUTTONS.remove], onDone: no }),
     seatSheet({ name: 'OPEN SEAT', race: 'random', diff: 1 }, '', { sub: 'for a friend', info: OPEN_INFO, team: 0, sides, onSide: no, buttons: [SHEET_BUTTONS.share, SHEET_BUTTONS.giveai, SHEET_BUTTONS.remove], onDone: no }),

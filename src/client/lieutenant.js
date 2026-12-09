@@ -1,12 +1,13 @@
 // Single-player standing orders. Fields are drafts until Assign or Update.
 import { G, BUILDINGS, UNITS, RADIO, dutyStatus, dutyPreset, setDuty, pauseDuty, clearDuty } from '../engine/index.js';
 import { $ } from './ui.js';
+import { lieutenantOn } from './options.js';
 import { myFaction, aName } from './hud.js';
 import './lieutenant.css';
 
 const titles = { economy: 'Economy', production: 'Production' };
 const kinds = Object.keys(titles);
-let enabled = false, nextRead = 0;
+let available = false, enabled = false, nextRead = 0;
 const card = kind => $('dutyPanel').querySelector(`[data-card="${kind}"]`);
 
 function statusText(status) {
@@ -134,12 +135,17 @@ function act(button) {
   refresh(true);
 }
 
-export function resetLieutenant(available) {
-  enabled = available;
+export function resetLieutenant(eligible) {
+  available = eligible;
+  syncLieutenant();
+}
+
+export function syncLieutenant() {
+  enabled = available && lieutenantOn();
   nextRead = 0;
   if ($('dutyPanel').open) $('dutyPanel').close();
-  $('btnLieutenant').hidden = !available;
-  $('helpLieutenant').hidden = !available;
+  $('btnLieutenant').hidden = !enabled;
+  $('helpLieutenant').hidden = !enabled;
   $('dutyChips').hidden = true;
   refresh(true);
 }

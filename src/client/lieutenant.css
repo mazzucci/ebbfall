@@ -6,6 +6,10 @@
 #btnArmy[hidden] + #btnLieutenant { left: var(--bx); }
 #dutyChips { display: grid; justify-items: end; gap: 3px; }
 #dutyChips button { min-height: 28px; letter-spacing: 0; }
+@media (any-pointer: coarse) {
+  #dutyChips { gap: 5px; }
+  #dutyChips button { min-width: 44px; min-height: 44px; }
+}
 #helpLieutenant h3 { margin: 8px 0 2px; font-size: 14px; color: var(--fg); }
 #helpLieutenant p { margin: 0; }
 #helpLieutenant a { color: var(--ally2); }

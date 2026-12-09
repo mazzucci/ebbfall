@@ -212,6 +212,36 @@ fn two_clients_through_a_relay_run_exactly_what_was_sent_on_every_tick() {
 }
 
 #[test]
+fn purchase_feedback_waits_for_the_turn_and_only_acknowledges_accepted_orders() {
+    let mut g = Game::with_seats(5, 1, 0, 0, &[0, 0], &[], &[], 0, None).unwrap();
+    g.set_resources(0, 50, 0);
+    let hq = g.world().bldgs.iter().find(|b| b.team == 0).unwrap();
+    let (id, tx, ty) = (hq.id, hq.tx, hq.ty);
+    g.start_lockstep();
+    g.drain_events();
+    assert_eq!(g.queue_unit(id, "harvester"), "");
+    assert_eq!(g.queue_unit(id, "harvester"), "");
+    assert_eq!(g.place_building(0, "depot", tx, ty, 0), "");
+    assert_eq!(g.drain_events(), "[]");
+    let words = g.take_orders();
+    assert!(feed(&mut g, 0, &vec![(0, words)]));
+    g.run_to(TURN);
+    let events = g.drain_events();
+    assert_eq!(events.matches(r#""name":"build""#).count(), 1);
+    assert!(events.contains("Not enough gold"));
+    assert!(events.contains(r#""accepted":false"#));
+    assert_eq!(g.world().bldg(id).unwrap().queue.len(), 1);
+
+    g.cancel_queue(id, 0);
+    g.cancel_queue(id, 0);
+    assert_eq!(g.drain_events(), "[]");
+    let words = g.take_orders();
+    assert!(feed(&mut g, 1, &vec![(0, words)]));
+    g.run_to(2 * TURN);
+    assert_eq!(g.drain_events().matches(r#""name":"select""#).count(), 1);
+}
+
+#[test]
 fn turns_come_in_order_no_tick_runs_before_its_turn_and_the_knobs_are_refused() {
     let mut g = Game::with_seats(5, 1, 0, 0, &[0, 0], &[], &[], 1, None).unwrap();
     g.start_lockstep();

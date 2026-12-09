@@ -221,7 +221,7 @@ fn the_ai_answers_flyers_with_lancers() {
         count(&w, ENEMY, UnitKind::Lancer) > 0
             || w.bldgs
                 .iter()
-                .any(|b| b.team == ENEMY && b.queue.contains(&UnitKind::Lancer)),
+                .any(|b| b.team == ENEMY && b.queued_kinds().any(|q| *q == UnitKind::Lancer)),
         "AI trains lancers against flyers"
     );
 }
@@ -236,7 +236,7 @@ fn the_ai_answers_flyers_with_ballistas_once_its_workshop_can() {
             + w.bldgs
                 .iter()
                 .filter(|b| b.team == ENEMY)
-                .flat_map(|b| b.queue.iter())
+                .flat_map(|b| b.queued_kinds())
                 .filter(|&&q| q == k)
                 .count()
     };
@@ -326,7 +326,7 @@ fn archers(w: &World, e: u8) -> usize {
         + w.bldgs
             .iter()
             .filter(|b| b.team == e)
-            .flat_map(|b| b.queue.iter())
+            .flat_map(|b| b.queued_kinds())
             .filter(|&&q| q == UnitKind::Lancer)
             .count()
 }
@@ -1360,7 +1360,7 @@ fn each_level_trains_only_its_own_mix() {
                     .bldgs
                     .iter()
                     .filter(|b| b.team == ENEMY)
-                    .flat_map(|b| b.queue.iter().copied());
+                    .flat_map(|b| b.queued_kinds().copied());
                 let units = w.units.iter().filter(|u| u.team == ENEMY).map(|u| u.kind);
                 for k in units.chain(queued) {
                     if !kinds.contains(&k) {
@@ -1851,8 +1851,7 @@ fn the_ai_replaces_a_worker_that_is_away_building() {
         let queued = w
             .bldg(cid)
             .unwrap()
-            .queue
-            .iter()
+            .queued_kinds()
             .filter(|k| k.def().worker)
             .count();
         assert!(
@@ -2063,7 +2062,7 @@ fn brutal_trains_its_workers_before_its_buildings() {
             .bldgs
             .iter()
             .filter(|b| b.team == PLAYER && b.kind.def().hq)
-            .map(|b| b.queue.iter().filter(|q| q.def().worker).count())
+            .map(|b| b.queued_kinds().filter(|q| q.def().worker).count())
             .sum();
         assert!(
             crew(PLAYER) + training >= d.harv,
@@ -2826,7 +2825,7 @@ fn first_at_the_portal(buggies: usize) -> Option<UnitKind> {
         w.step();
         w.events.clear();
         let b = w.bldg(portal).expect("the Portal stands");
-        if let Some(&k) = b.queue.first() {
+        if let Some(&k) = b.queued_kinds().next() {
             return Some(k);
         }
     }

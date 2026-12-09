@@ -108,9 +108,16 @@ test('How to play: its figures are the data\'s (the Market\'s rate, the caps, th
   assert.ok(html.includes(`the Castle gives ${C.BUILDINGS[K.hq].supply}, each Cottage ${C.BUILDINGS[K.supply].supply}, up to ${C.POP_MAX}`));
   assert.ok(html.includes(`the Data center gives ${C.BUILDINGS[X.hq].supply}, each Substation ${C.BUILDINGS[X.supply].supply}, up to ${C.GRID_MAX}`));
   assert.ok(html.includes(`Up to ${words[C.UNITS[K.worker].mineCap]} Villagers, or ${words[C.UNITS[X.worker].mineCap]} Bots, work a mine at once`));
-  assert.ok(html.includes(`within ${C.RADIO.areas.conflux} tiles of a Data center`));
-  assert.ok(html.includes('An Uplink gives your machines the signal across the whole map.'));
+  assert.ok(html.includes(`within ${C.RADIO.areas.conflux} tiles of a finished Data center`));
+  assert.ok(html.includes('A finished Uplink on your team gives them signal across the map.'));
   assert.ok(html.includes(`up to ${words[C.BUILDINGS[X.market].perHq]} per Data center`));
+  assert.ok(html.includes(`At ${C.POP_MAX} population or ${C.GRID_MAX} grid, you need to free a place`));
+  assert.match(html, /human player with a worker left can rebuild/);
+  assert.match(html, /Defenses stay on the first page/);
+  assert.match(html, /first wave around 5:30 to 10:00/);
+  assert.match(html, /Spend your gold or energy/);
+  assert.match(page('/docs/'), /host can give an open seat to a computer/);
+  assert.match(page('/docs/kingdom/'), /<b>Trade<\/b>.*Expand trade routes, then Raise commercial taxes/);
   // The diagrams' figures too.
   assert.ok(html.includes(`${C.UNITS[K.worker].mineCap} Villagers at once`) && html.includes(`${C.UNITS[X.worker].mineCap} Bots at once`), 'the economy diagram');
   assert.ok(html.includes(`Data center: ${C.RADIO.areas.conflux} tiles`) && html.includes('Uplink: the whole map'), 'the signal diagram');

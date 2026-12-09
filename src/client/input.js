@@ -3,7 +3,7 @@
 // on the map (HOLD_MS) then dragged draws a box, as does SELECT + drag; the minimap grows under the finger and moves
 // the view by the finger's travel. A mouse: the middle button held and dragged pans. The keyboard's camera and command keys follow the controls scheme (controls.js).
 import { shownBldgs } from './memory.js';
-import { G, map, idx, TILE, WW, WH, BUILDINGS, dist, visibleEnt, enemies, moveTo, attackMove, attackMoveGroup, attackEnt, startGather, startBuild, repair, placeBuilding, formation, setRally, canHit } from '../engine/index.js';
+import { G, map, idx, TILE, WW, WH, BUILDINGS, inLockstep, liveGame, dist, visibleEnt, enemies, moveTo, attackMove, attackMoveGroup, attackEnt, startGather, startBuild, repair, placeBuilding, formation, setRally, canHit } from '../engine/index.js';
 import { doCommand, cardItems, invalidateCard, updateHud, myFaction } from './hud.js';
 import { helpOpen, closeHelp } from './help.js';
 import { $, ui, ARMED, playerSel, toast, setHint, setBox, clearMode, setSelection } from './ui.js';
@@ -208,7 +208,12 @@ function commandAt(wx, wy, hit = pick(wx, wy), left = false) {
   const sel = playerSel(); if (!sel.length) return;
   const units = sel.filter(x => x.kind === 'unit'), bl = sel.filter(x => x.kind === 'bldg');
   let job = false; // harvesters were given work
-  if (bl.length && !units.length) { for (const b of bl) if (b.d.trains?.length) setRally(b, wx, wy, field(hit)); marker(wx, wy, ALLY); sfx('move', voice(units)); ui.mode = null; setHint(); return; }
+  if (bl.length && !units.length) {
+    const producers = bl.filter(b => b.done && b.d.trains?.length);
+    if (!producers.length) return;
+    for (const b of producers) setRally(b, wx, wy, field(hit));
+    marker(wx, wy, ALLY); sfx('move'); clearMode(); return;
+  }
   if (hit && hit.kind !== 'node' && enemies(G.me, hit.team)) { for (const u of units) if (canHit(u, hit)) attackEnt(u, hit); else moveTo(u, hit.x, hit.y); marker(hit.x, hit.y, FOE); sfx('attack', voice(units)); }
   else if (field(hit)) {
     // (an empty mine takes nobody in: the sim sends its workers on to the nearest mine with gold, or they stand)
@@ -242,12 +247,17 @@ function secondOf(hit, wx, wy, at) {
   return prev && (!hit || hit.kind === 'node' || behind) && fromBody(prev, { x: wx, y: wy }) <= touchReach() * (behind ? 1 : 2) ? prev : hit;
 }
 
+function attackGround(units, wx, wy) {
+  attackMoveGroup(units, wx, wy);
+  marker(wx, wy, FOE); sfx('attack', voice(units)); clearMode();
+}
+
 /** What a tap on the map does while an order from the card is armed (the orders themselves: ARMED in ui.js). */
 const armedTap = {
   attack(units, wx, wy) {
     const hit = pick(wx, wy);
-    if (hit && hit.kind !== 'node' && enemies(G.me, hit.team)) { for (const u of units) if (canHit(u, hit)) attackEnt(u, hit); else attackMove(u, hit.x, hit.y); marker(hit.x, hit.y, FOE); } else { attackMoveGroup(units, wx, wy); marker(wx, wy, FOE); }
-    sfx('attack', voice(units)); clearMode();
+    if (hit && hit.kind !== 'node' && enemies(G.me, hit.team)) { for (const u of units) if (canHit(u, hit)) attackEnt(u, hit); else attackMove(u, hit.x, hit.y); marker(hit.x, hit.y, FOE); sfx('attack', voice(units)); clearMode(); }
+    else attackGround(units, wx, wy);
   },
   repair(units, wx, wy) {
     const hit = pick(wx, wy);
@@ -256,29 +266,53 @@ const armedTap = {
     clearMode();
   },
   move: (units, wx, wy) => commandAt(wx, wy, undefined, leftJob()),
-  gather: (units, wx, wy) => commandAt(wx, wy, undefined, leftJob()),
+  gather(units, wx, wy) {
+    const mine = nodeAt(wx, wy);
+    if (!mine || mine.amount <= 0) { toast(mine ? 'This mine is empty' : `Choose a ${myFaction().ore} mine`, true); return; }
+    commandAt(wx, wy, mine, leftJob());
+  },
   rally: (units, wx, wy) => commandAt(wx, wy),
 };
+
+// Local placements come back in submission order. A late receipt may flash the site, but
+// can only release the selection that submitted it. Rejoining starts a fresh Game.
+const placements = new WeakMap();
+function finishPlacement(order, accepted) {
+  const { place, tx, ty, touch, keep, release } = order;
+  place.pending = false;
+  if (accepted) {
+    sfx('build');
+    flashTarget(G.bldgs.find(b => b.team === G.me && b.tx === tx && b.ty === ty));
+    if (ui.place === place && !keep) {
+      if (touch || release) setSelection([]); else clearMode();
+    }
+  }
+  updateHud();
+}
+
+export function placementReceipt(e) {
+  const orders = placements.get(liveGame());
+  if (!orders?.length || orders[0].tx !== e.tx || orders[0].ty !== e.ty) return;
+  finishPlacement(orders.shift(), e.accepted);
+}
 
 function leftAction(wx, wy, add, at) {
   if (G.over) return;
   const sel = playerSel(), units = sel.filter(x => x.kind === 'unit');
   if (ui.place) {
     const p = ui.place;
+    if (p.pending) return;
     const builder = units.filter(u => u.d.worker).sort((a, b) => dist(a, { x: p.tx * TILE, y: p.ty * TILE }) - dist(b, { x: p.tx * TILE, y: p.ty * TILE }))[0];
     const err = placeBuilding(G.me, p.type, p.tx, p.ty, builder);
-    if (err) {
-      // Lifted on a red spot: it says why and keeps placing (pick another spot, or Cancel on the card), as an
-      // armed Attack waits for its target.
-      toast(err, true);
-    } else {
-      sfx('build');
-      flashTarget(G.bldgs.find(b => b.team === G.me && b.tx === p.tx && b.ty === p.ty)); // the new site blinks: order taken
-      // On touch the worker is let go, so it is clear the order took (and the next tap is just a tap); with a mouse too
-      // where its left click orders (Shift keeps placing, the worker with it).
-      if (drag.ptype === 'touch') { setSelection([]); updateHud(); }
-      else if (!add) { clearMode(); releaseWorkers(units, leftJob()); updateHud(); }
-    }
+    if (err) { toast(err, true); return; }
+    const touch = drag.ptype === 'touch';
+    const order = { place: p, tx: p.tx, ty: p.ty, touch, keep: !touch && add, release: leftJob() && units.every(u => u.d.worker) };
+    if (inLockstep()) {
+      const game = liveGame();
+      if (!placements.has(game)) placements.set(game, []);
+      placements.get(game).push(order);
+      p.pending = true; setHint();
+    } else finishPlacement(order, true);
     return;
   }
   const tap = ARMED[ui.mode] && armedTap[ui.mode];
@@ -422,8 +456,12 @@ function bindMinimap() {
   let mmDown = false;
   const mmAt = (ev, cmd) => {
     const r = mm.getBoundingClientRect(); const wx = (ev.clientX - r.left) / r.width * WW, wy = (ev.clientY - r.top) / r.height * WH;
-    if (cmd) { const units = playerSel().filter(x => x.kind === 'unit'); if (units.length) { if (ui.mode === 'attack') attackMoveGroup(units, wx, wy); else formation(units, wx, wy); marker(wx, wy, '#5ad67d'); sfx('move', voice(units)); ui.mode = null; setHint(); } return; }
-    centerOn(wx, wy);
+    if (!cmd) { centerOn(wx, wy); return; }
+    const units = playerSel().filter(x => x.kind === 'unit');
+    if (!units.length) return;
+    if (ui.mode === 'attack') { attackGround(units, wx, wy); return; }
+    formation(units, wx, wy);
+    marker(wx, wy, '#5ad67d'); sfx('move', voice(units)); ui.mode = null; setHint();
   };
   mm.addEventListener('contextmenu', e => e.preventDefault());
   // A finger is too blunt to aim at the view box on a small minimap: on touch the minimap grows while held, a drag

@@ -208,12 +208,12 @@ test('training shows progress, the queue and the time left in the panel', async 
     assert.equal(await d.page.locator('#queue img').count(), 0, 'no sprite in the queue');
     assert.equal(await d.page.locator('#queue .qi:first-of-type svg.ico.gl').innerHTML(), await d.page.locator('#cmd button', { hasText: 'Villager' }).first().locator('svg.ico.gl').innerHTML(), 'the same symbol as the train button');
     const w0 = await d.page.locator('#queue .prod i').evaluate(e => parseFloat(e.style.width));
-    // The unit in training shows the seconds it still needs on its slot (a Villager: 18 s), and only that one.
+    // The unit in training shows the seconds it still needs on its slot (a Villager: 13.5 s, rounded up), and only that one.
     assert.equal(await d.page.locator('#queue .qi .left').count(), 1);
     const left = async () => +(await d.page.locator('#queue .qi:first-of-type .left').textContent()).replace(/s$/, '');
     await d.page.waitForFunction(() => /^\d+s$/.test(document.querySelector('#queue .qi .left')?.textContent), null, { timeout: 5000 });
     const t0 = await left();
-    assert.ok(t0 >= 1 && t0 <= 18, `at most a Villager's 18 s left: ${t0}`);
+    assert.ok(t0 >= 1 && t0 <= 14, `at most a Villager's 14 s left: ${t0}`);
     await d.skip(3); // (the panel redraws on the next frame: wait for it)
     await d.page.waitForFunction((w) => parseFloat(document.querySelector('#queue .prod i').style.width) > w, w0, { timeout: 10000 });
     await d.page.waitForFunction((t) => parseInt(document.querySelector('#queue .qi .left').textContent) < t, t0, { timeout: 10000 });
@@ -230,6 +230,10 @@ test('a Market built in the base earns gold by itself; one per Castle', async ()
     const ext = await buildAndFinish(d, 'x', 'extractor', 0);
     await d.clickEntity(ext.id);
     assert.match(await d.hudText('#selSub', /Earning/), /Earning gold/, 'the panel says it earns');
+    await d.eval(() => { window.heard = []; endfall.sound.record = effect => window.heard.push(effect.name); });
+    await d.rightClickWorld(ext.x + 80, ext.y + 80);
+    assert.equal(await d.eval(() => window.heard.includes('move')), false, 'no rally acknowledgment from a Market');
+    assert.equal(await d.eval(id => endfall.G.bldgs.find(b => b.id === id).rally, ext.id), null);
     // A second one: refused while one Castle stands.
     const s = await d.state(), core = coreOf(s), h = mine(s, 'harvester')[1];
     const spot = await d.findSpot('extractor', { tx: core.tx + 1, ty: core.ty + 1 });
@@ -241,21 +245,18 @@ test('a Market built in the base earns gold by itself; one per Castle', async ()
 });
 
 test('phone: tap selects, the command card works, the HUD shows status, back asks before leaving', { engines: true }, async () => {
-  const d = await newGame(PHONE);
+  const d = await newGame(PHONE, 1, 4242, { init: () => { document.documentElement.requestFullscreen = async () => {}; } });
   try {
     await d.grant(1000, 0);
-    // A Villager standing still (stopped through the UI): a walking one can leave the tap's point on a slow engine
-    // (Firefox), and one inside the gold mine cannot be tapped at all.
-    const hId = (await d.state()).units.find(u => u.team === 0 && u.type === 'harvester').id;
-    await d.stopByUI([hId]);
-    await d.key('Escape');
-    const s = await d.state();
+    // An idle Villager stands outside the mine so the tap can reach it on every engine.
+    const s = await d.state(), core = coreOf(s);
+    const hId = await d.eval(([x, y]) => endfall.engine.debugSpawn(0, 'harvester', x, y), [core.x + 144, core.y + 128]);
     await d.clickEntity(hId);
     assert.equal((await d.selection())[0]?.type, 'harvester', 'tapping a harvester selects it');
     assert.equal(await d.hudText('#selName', /^Villager$/), 'Villager');
     const [mm, info, cmd] = await Promise.all(['#minimap', '#info', '#cmd'].map(q => d.page.locator(q).boundingBox()));
     assert.ok(info.x >= mm.x + mm.width && info.x + info.width <= cmd.x, 'the console sits between the minimap and the command card');
-    const vh = await d.eval(() => innerHeight); // (390, or more where full screen takes the whole display: Firefox)
+    const vh = await d.eval(() => innerHeight);
     assert.ok(info.height <= 70 && info.y + info.height <= vh && info.y >= vh - 80, `low, at the bottom of the screen: ${JSON.stringify(info)} in ${vh}`);
     assert.deepEqual((await d.card()).map(c => c.label), ['Build', 'Mine', 'Repair', 'Attack', 'Hold', 'Deselect'], 'a Villager card: three a row, leading with Build, Deselect last');
     await d.pressCard('Build');
@@ -418,6 +419,10 @@ test('the forge researches weapons upgrades, and unit stats show the bonus', asy
     const r0 = await d.page.locator('#mod .res i').evaluate(e => parseFloat(e.style.width));
     await d.skip(4);
     await d.page.waitForFunction((w) => parseFloat(document.querySelector('#mod .res i').style.width) > w, r0, { timeout: 10000 }); // the bar moves
+    const armor = d.page.locator('[data-id=r_armor]');
+    assert.match(await armor.getAttribute('aria-label'), /^Blacksmith is researching Weapons I/);
+    await armor.hover();
+    assert.match(await d.page.locator('#cmdInfo .d').textContent(), /^Blacksmith is researching Weapons I/);
     assert.ok((await d.card()).some(c => c.label === 'Armor I' && !c.enabled), 'one research at a time per forge');
     slots = await d.page.$$eval('#cmd > *', els => els.map(e => e.querySelector('.l')?.textContent || ''));
     assert.deepEqual(slots.filter(Boolean), ['Cancel', 'Armor I', 'Shield Wall'], 'the Blacksmith card: the research\'s button turned into its Cancel, in its place; the others where they were');
@@ -982,6 +987,7 @@ test('harvesters repair a damaged building (right-click on desktop, the Repair b
         await d.clickWorld(gx, gy); // open ground
         assert.equal((await d.state()).units.find(u => u.id === h.id).task, 'repair', 'phone: a later tap does not redirect it');
       } else assert.equal((await d.selection())[0]?.id, h.id, 'desktop: the selection stays');
+      if (!d.touch) await d.hudText('#selSub', /^Repairing$/);
       const gold = (await d.state()).res[0];
       await d.skip(4);
       await d.clickEntity(depot.id);
@@ -2100,6 +2106,37 @@ test('phone: three buttons a row; the Build list has a basic and an advanced pag
   } finally { await d.close(); }
 });
 
+test('portrait worker hints clear the controls and Mine keeps its target on a miss', { engines: true }, async () => {
+  const d = await newGame({ ...PHONE, viewport: { width: 390, height: 844 } }, 0, 4242, { ai: false, init: () => { document.documentElement.requestFullscreen = async () => {}; } });
+  try {
+    await d.grant(1000, 0);
+    const home = coreOf(await d.state());
+    const worker = await d.eval(([x, y]) => endfall.engine.debugSpawn(0, 'harvester', x, y), [home.x + 144, home.y + 128]);
+    await d.clickEntity(worker);
+    for (const label of ['Attack', 'Repair', 'Cottage']) {
+      if (label === 'Cottage') await d.pressCard('Build');
+      await d.pressCard(label);
+      const overlaps = await d.eval(() => {
+        const hint = document.querySelector('#hint').getBoundingClientRect();
+        if (!hint.width) return ['missing hint'];
+        return ['btnBox', 'btnHome', 'btnArmy', 'btnLieutenant'].filter(id => {
+          const button = document.getElementById(id).getBoundingClientRect();
+          return button.width && hint.bottom > button.top && hint.top < button.bottom && hint.right > button.left && hint.left < button.right;
+        });
+      });
+      assert.deepEqual(overlaps, [], label + ' clears the map controls');
+      await d.pressCard('Cancel');
+    }
+    await d.pressCard('Mine');
+    await d.clickWorld(home.x, home.y);
+    assert.equal(await d.eval(() => endfall.ui.mode), 'gather');
+    assert.equal((await d.selection())[0].id, worker);
+    assert.match(await d.page.locator('#msg').innerText(), /Choose a gold mine/);
+    assert.equal((await d.state()).units.find(u => u.id === worker).task, 'idle');
+    assert.ok(await d.page.locator('#supplyIcon svg').isVisible());
+  } finally { await d.close(); }
+});
+
 test('phone: a site that loses its builder says so once; no keyboard letters; group tiles by type', { chromium: CDP_TOUCH }, async () => {
   const d = await newGame(PHONE, 1, 4242, { ai: false });
   try {
@@ -2864,6 +2901,10 @@ test('phone: one tap on the card uses an ability for the selection (Brace); Cann
     await d.skip(2.5);
     const after = await units();
     assert.ok(after.slice(0, 3).every(u => u.mode === 'entrench'), `all three braced: ${JSON.stringify(after)}`);
+    assert.equal(await d.page.locator('[data-id=a_entrench]').getAttribute('aria-pressed'), 'true');
+    await d.clickEntity(ids[0]);
+    await d.hudText('#selSub', /Braced/);
+    assert.equal(await d.page.locator('#mod [title="Armor"] b').textContent(), '5');
     // Two Cannons standing: they set up by themselves, and their card has no Deploy or Undeploy.
     await d.skip(3.5);
     await d.boxSelect(core.x + 150, core.y + 180, core.x + 260, core.y + 240);
@@ -2925,7 +2966,7 @@ test('the end screen says what ended the game, counts the result on the menu, an
     // What ended it, in the sim's words: its last building fell, or (its workers gone too) nothing was left to it.
     const why = await d.eval(() => endfall.G.outWhy[1]);
     assert.ok(['buildings', 'helpless'].includes(why), `the enemy is out for a reason: ${why}`);
-    assert.match(await d.page.locator('#endSub').textContent(), why === 'buildings' ? /^Their last building fell after \d\d:\d\d\.$/ : /^The enemy had nothing left to fight with, and no gold to train more, after \d\d:\d\d\.$/);
+    assert.match(await d.page.locator('#endSub').textContent(), why === 'buildings' ? /^Their last building fell after \d\d:\d\d\.$/ : /^The enemy could no longer field a fighter after \d\d:\d\d\.$/);
     await d.page.locator('#btnRematch').click();
     await until(d, async () => !(await d.state()).over, { seconds: 10, step: 0.5, what: 'the rematch' });
     assert.ok(await d.page.locator('#end').isHidden(), 'Rematch starts at once');
@@ -3221,7 +3262,7 @@ test('a click on a unit tile selects that unit alone, Shift+click drops it', asy
   } finally { await d.close(); }
 });
 
-test('the group grid: tiles in kind order, the hotkey pill off the sprite, the bar colored by health', async () => {
+test('the group grid: tiles in kind order, no training keys, the bar colored by health', async () => {
   const d = await newGame(DESKTOP, 1, 4242, { ai: false });
   try {
     const core = coreOf(await d.state()), at = [core.x + 180, core.y + 120];
@@ -3232,12 +3273,12 @@ test('the group grid: tiles in kind order, the hotkey pill off the sprite, the b
     await d.skip(0.2);
     await d.key('q');
     assert.deepEqual((await d.selection()).map(e => e.id).sort((a, b) => a - b), ids.slice().sort((a, b) => a - b), 'the eight selected');
-    const tiles = await d.page.$$eval('#group .gi', els => els.map(e => ({ id: +e.dataset.id, b: e.querySelector('b').getBoundingClientRect().toJSON(), img: e.querySelector('img').getBoundingClientRect().toJSON() })));
-    const order = tiles.map(t => kinds[ids.indexOf(t.id)]);
+    const tiles = await d.page.locator('#group .gi').evaluateAll(els => els.map(e => +e.dataset.id));
+    assert.equal(await d.page.locator('#group .gi b').count(), 0, 'portraits have no training keys');
+    const order = tiles.map(id => kinds[ids.indexOf(id)]);
     assert.deepEqual(order.slice(0, 4), ['trooper', 'trooper', 'trooper', 'trooper'], `Guards first: ${order}`);
     assert.deepEqual(order.filter((k, i) => k !== order[i - 1]).length, 3, `each kind in one run: ${order}`);
-    for (const k of new Set(kinds)) { const run = tiles.filter(t => kinds[ids.indexOf(t.id)] === k).map(t => t.id); assert.deepEqual(run, run.slice().sort((a, b) => a - b), `${k} by id`); }
-    for (const t of tiles) assert.ok(t.b.top >= t.img.top + t.img.height * 0.55 && t.b.left >= t.img.left + t.img.width * 0.5, `the hotkey pill in the tile's bottom-right, off the sprite's head: ${JSON.stringify([t.b, t.img])}`);
+    for (const k of new Set(kinds)) { const run = tiles.filter(id => kinds[ids.indexOf(id)] === k); assert.deepEqual(run, run.slice().sort((a, b) => a - b), `${k} by id`); }
     // Wounds from a real fight (no debug hook sets a unit's health): an enemy Knight charges the group and dies to its
     // Knights; what it hit stays hit (no Healer here). Then every tile's color is its unit's health: green, amber under
     // 60%, red under 30%.
@@ -3478,7 +3519,7 @@ test('single player: the board\'s eight spots stay put (upright and on its side)
   }
 });
 
-test('single player: a seat that outgrows the map moves to a bigger one with no line in the footer, and START GAME stays put (desktop and a 667x375 phone)', async () => {
+test('single player: a seat that outgrows the map moves to a bigger one with a note in the footer, and START GAME stays put (desktop and a 667x375 phone)', async () => {
   for (const device of [DESKTOP, { ...PHONE, viewport: { width: 667, height: 375 } }]) {
     const ctx = await browserContext(device), page = await ctx.newPage();
     try {
@@ -3487,9 +3528,19 @@ test('single player: a seat that outgrows the map moves to a bigger one with no 
       const seats = board(page), at = `${device.viewport.width}x${device.viewport.height}`;
       await openBoard(page);
       const start = () => page.locator('#btnStart').boundingBox(), map = () => page.locator('#mapSel option:checked').textContent();
+      if (device.hasTouch) {
+        await page.setViewportSize({ width: 844, height: 390 });
+        await seats.open(1);
+        const targets = await page.locator('#soloSheet .opt button, #soloSheet .x').evaluateAll(bs => bs.map(b => {
+          const r = b.getBoundingClientRect(); return [b.textContent, r.width, r.height];
+        }));
+        assert.ok(targets.length > 4 && targets.every(([, w, h]) => w >= 44 && h >= 44), JSON.stringify(targets));
+        await page.locator('#soloSheet [data-k="done"]').tap();
+        await page.setViewportSize(device.viewport);
+      }
       const before = await start();
-      // Every line the footer's note shows from here on, however briefly.
-      await page.evaluate(() => { window.notes = []; new MutationObserver(() => window.notes.push(document.getElementById('soloNote').textContent)).observe(document.getElementById('soloNote'), { childList: true, characterData: true, subtree: true }); });
+      assert.match(await page.locator('#soloBoard .add').innerText(), /computer/i);
+      assert.match(await page.locator('#mapPreview').getAttribute('aria-label'), /possible starts/i);
       assert.equal(await map(), 'Dust Quarter · up to 4', `${at}: the default map`);
       await seats.add();
       assert.equal(await map(), 'Dust Quarter · up to 4', `${at}: three players: the same map`);
@@ -3497,8 +3548,8 @@ test('single player: a seat that outgrows the map moves to a bigger one with no 
       await seats.add(); await seats.add();
       assert.equal(await map(), 'Iron Compass · up to 8', `${at}: five players: an eight-start map`);
       assert.deepEqual(await start(), before, `${at}: START GAME still where it was`);
-      await page.waitForTimeout(500); // (a line said a moment would be up by now)
-      assert.deepEqual(await page.evaluate(() => [window.notes.filter(Boolean), document.getElementById('soloNote').textContent]), [[], ''], `${at}: no line about the map, ever`);
+      assert.equal(await page.locator('#soloNote').textContent(), 'Iron Compass fits 5 players.');
+      await page.waitForFunction(() => !document.getElementById('soloNote').textContent);
       assert.deepEqual(await start(), before, `${at}: nothing came and went`);
     } finally { await ctx.close(); }
   }
@@ -4464,7 +4515,16 @@ test('desktop, CLASSIC controls (the default): with a unit selected A arms attac
     assert.deepEqual((await cardKeys(d)).map(([, k, l]) => `${l} ${k}`), ['Attack A', 'Hold H', 'Brace D', 'Deselect Esc'], 'each button its own letter');
     await d.key('a');
     assert.equal(await d.eval(() => endfall.ui.mode), 'attack', 'A arms attack-move');
-    await d.key('Escape');
+    await d.eval(() => { window.heard = []; endfall.sound.record = effect => window.heard.push(effect.name); });
+    await d.page.locator('#minimap').click({ position: { x: 90, y: 90 } });
+    assert.deepEqual(await d.eval(() => window.heard.filter(s => s === 'attack' || s === 'move')), ['attack']);
+    await d.hudText('#selSub', /^Attack-moving$/);
+    const foe = await d.eval(() => {
+      const guard = endfall.ui.sel[0];
+      return endfall.engine.debugSpawn(1, 'siegeTank', guard.x + 140, guard.y + 20);
+    });
+    await d.pressCard('Attack'); await d.clickEntity(foe);
+    await d.hudText('#selSub', /^Attacking$/);
     await toMiddle(d);
     const right = await holdKey(d, 'ArrowRight'), up = await holdKey(d, 'ArrowUp');
     assert.ok(right.dx > 5 && Math.abs(right.dy) < 1 && up.dy < -5, `the arrows move the map: ${JSON.stringify([right, up])}`);

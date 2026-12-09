@@ -338,6 +338,7 @@ test('the board: the host adds AIs, sets their levels, races and sides and puts 
       await eventually(() => sides(b), [['YOU'], ['Ann']], 'the friend\'s side first');
       assert.deepEqual(await b.p.$$eval('#onlineBoard .tok', ts => ts.map(t => [t.querySelector('b').firstChild.textContent, t.disabled, t.classList.contains('ro')])), [['Ann', true, true], ['YOU', false, false]], 'the host\'s token read-only (flat), its own not');
       assert.equal(await b.p.locator('#onlineBoard .tok:not(.me) .crown').count(), 1, 'a crown on the host');
+      assert.match(await a.p.locator('#onlineBoard .add').innerText(), /open seat/i);
       assert.equal(await b.p.locator('#onlineBoard .add').count(), 0, 'no + SEAT for the friend');
       assert.deepEqual(await board(a.p, 'online').spots(), ['YOU', 'Bo', '+', '', '', '', '', ''], 'the host: + SEAT in the next spot');
       assert.ok(await b.p.locator('#onlineMaps').isHidden() && await b.p.locator('#onlineMapLine').isVisible(), 'no map list: one line');
@@ -684,6 +685,72 @@ test('a rematch: both ask from the end card, both are back in the room, ready, a
   } finally { await a.ctx.close(); }
 });
 
+test('an online builder keeps a refused site armed and its portrait hints clear the controls', { engines: true }, async () => {
+  const query = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
+  const a = await page({ ...PHONE, viewport: { width: 390, height: 844 } }, query);
+  try {
+    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
+    const b = await joinByLink(DESKTOP, `${query}&room=${await roomOf(a)}`, 'Bo');
+    try {
+      await a.p.waitForFunction(() => [...document.querySelectorAll('#onlineBoard .tok')].some(e => e.textContent.includes('Bo')));
+      await a.tap('#btnOnlineReady'); await b.tap('#btnOnlineReady');
+      await a.p.waitForFunction(() => endfall.online.playing && endfall.G.tick > 30, null, { timeout: START_MS });
+      assert.equal(await a.p.locator('#btnLieutenant').isVisible(), false);
+      const point = async kind => a.p.evaluate(kind => {
+        const { G, cam } = endfall;
+        const e = kind === 'worker' ? G.units.find(u => u.team === G.me && u.d.worker && !u.inside) : G.bldgs.find(b => b.team === G.me && b.d.hq);
+        if (!e) return null;
+        const rect = document.querySelector('#game').getBoundingClientRect();
+        return [rect.x + (e.x - cam.x) * cam.zoom, rect.y + (e.y - cam.y - (kind === 'worker' ? endfall.unitTop(e.type) / 2 : 0)) * cam.zoom];
+      }, kind);
+      const cmd = id => `#cmd [data-id="${id}"]`;
+      for (let i = 0; i < 30 && !await a.p.locator(cmd('build')).isVisible(); i++) {
+        const xy = await point('worker');
+        if (xy) await a.p.touchscreen.tap(...xy);
+        await a.p.waitForTimeout(125);
+      }
+      const supply = await a.p.evaluate(() => endfall.engine.FACTIONS[endfall.G.factions[endfall.G.me]].supply);
+      for (const order of ['attack', 'repair', 'place']) {
+        if (order === 'place') {
+          await a.p.waitForFunction(k => endfall.G.res[endfall.G.me][0] >= endfall.engine.BUILDINGS[k].cost[0], supply, { timeout: 90000 });
+          await a.tap(cmd('build')); await a.tap(cmd('b_' + supply));
+        } else await a.tap(cmd(order));
+        assert.ok(await a.p.evaluate(() => {
+          const h = document.querySelector('#hint').getBoundingClientRect();
+          return h.width && ['btnBox', 'btnHome', 'btnArmy'].every(id => {
+            const r = document.getElementById(id).getBoundingClientRect();
+            return !r.width || h.bottom <= r.top || h.left >= r.right || h.right <= r.left;
+          });
+        }), order + ' hint clears the controls');
+        if (order !== 'place') await a.tap(cmd('esc'));
+      }
+      const workerId = await a.p.evaluate(() => endfall.ui.sel[0].id);
+      await a.p.touchscreen.tap(...await point('home'));
+      await a.p.locator('#msg .toast').filter({ hasText: /Blocked by a building/ }).waitFor();
+      assert.deepEqual(await a.p.evaluate(() => [endfall.ui.sel[0]?.id, endfall.ui.place?.type, endfall.ui.place?.pending]), [workerId, supply, false]);
+      const site = await a.p.evaluate(k => {
+        const { G, engine, cam } = endfall, canvas = document.querySelector('#game'), r = canvas.getBoundingClientRect();
+        const b = engine.BUILDINGS[k], home = G.bldgs.find(b => b.team === G.me && b.d.hq);
+        for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
+          const tx = home.tx + dx, ty = home.ty + dy;
+          const x = r.x + ((tx + b.w / 2) * engine.TILE - cam.x) * cam.zoom;
+          const y = r.y + ((ty + b.h / 2) * engine.TILE - cam.y) * cam.zoom;
+          if (document.elementFromPoint(x, y) === canvas && engine.canPlace(k, tx, ty, G.me)) return [x, y];
+        }
+      }, supply);
+      assert.ok(site, 'a free site on the visible map');
+      await a.p.touchscreen.tap(...site);
+      await a.p.waitForFunction(k => !endfall.ui.place && !endfall.ui.sel.length && endfall.G.bldgs.some(b => b.team === endfall.G.me && b.type === k), supply);
+      await a.p.touchscreen.tap(...await point('home'));
+      const worker = await a.p.evaluate(() => endfall.engine.FACTIONS[endfall.G.factions[endfall.G.me]].worker);
+      await a.p.waitForFunction(k => endfall.G.res[endfall.G.me][0] >= endfall.engine.UNITS[k].cost[0], worker, { timeout: 90000 });
+      await Promise.all([a.p.locator('#msg .toast', { hasText: 'Order sent' }).waitFor(), a.tap(cmd('t_' + worker))]);
+      await a.p.waitForFunction(k => endfall.G.bldgs.some(b => b.team === endfall.G.me && b.queue.includes(k)), worker);
+    } finally { await b.ctx.close(); }
+  } finally { await a.ctx.close(); }
+});
+
 test('the pause card online: a menu over a game that goes on; a pause for everyone, which only its caller ends; leaving and the end card name the friend', async () => {
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page(DESKTOP, relayQ);
@@ -732,7 +799,10 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       assert.deepEqual(c.buttons, ['How to play', 'Options', 'Pause for everyone3 left', 'Leave game', 'Back to game'], 'no RESTART online; a pause for everyone, with the pauses left; OPTIONS');
       assert.equal(await a.p.locator('#btnQuit').getAttribute('title'), 'Back to the menu: Bo wins');
       assert.equal((await card(b)).open, false, 'the friend\'s screen is untouched');
-      await runs('the game goes on under the menu');
+      await a.tap('#btnPauseHelp');
+      assert.equal(await a.p.locator('#helpRun').textContent(), 'The game keeps running.');
+      await runs('the game goes on under Help');
+      await a.tap('#btnHelpClose');
       // OPTIONS from the menu: over it the game goes on too; Esc: the menu again.
       await a.tap('#btnPauseOptions');
       assert.ok(await a.p.locator('#options').isVisible(), 'OPTIONS over the menu');
@@ -763,10 +833,14 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       await b.p.evaluate(() => endfall.online.net.resume());
       assert.equal((await card(b)).open, true, 'the card stays');
       await stands('still paused');
+      await b.tap('#btnPauseHelp');
+      assert.equal(await b.p.locator('#helpRun').textContent(), 'The game is paused.');
       // Ann resumes: the game runs again in both, the same world; the friend's card goes (it opened by itself).
       await a.tap('#btnResume');
       for (const x of [a, b]) await x.p.locator('#pause').waitFor({ state: 'hidden', timeout: 5000 });
       await b.p.waitForFunction(() => [...document.querySelectorAll('#msg .toast')].some(t => t.textContent === 'Back to the game'), null, { timeout: 3000 });
+      assert.equal(await b.p.locator('#helpRun').textContent(), 'The game keeps running.');
+      await b.tap('#btnHelpClose');
       await runs('both run again');
       assert.deepEqual(await b.p.evaluate(() => [window.fs, window.fsOut || 0, window.fsAsked]), [true, 0, 0], 'Ann\'s pause left the friend\'s full screen alone');
       await sameWorld(a, b, 20, 'both ran on');

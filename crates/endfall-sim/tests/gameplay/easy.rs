@@ -46,7 +46,7 @@ fn fighters(w: &World, s: u8) -> usize {
         + w.bldgs
             .iter()
             .filter(|b| b.team == s)
-            .flat_map(|b| b.queue.iter())
+            .flat_map(|b| b.queued_kinds())
             .filter(|&&k| fighter(k))
             .count()
 }

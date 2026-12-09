@@ -17,7 +17,7 @@ function statusText(status) {
   }
   return {
     needsGold: `waiting for ${myFaction().money}`,
-    atSupplyCap: myFaction().grid ? 'at grid cap' : 'at supply cap',
+    atSupplyCap: myFaction().grid ? 'at grid cap' : 'at population cap',
     needsPrerequisite: 'needs a prerequisite',
     noBuilderFree: 'builders busy',
     noSpaceToBuild: 'no space to build',
@@ -36,7 +36,7 @@ function fields(kind, p) {
   const f = myFaction();
   if (kind === 'economy') return [
     stepper('Workers', 'workers', p.workers, 4, 80),
-    stepper(f.grid ? 'Spare grid' : 'Spare supply', 'buffer', p.buffer, 0, 16),
+    stepper(f.grid ? 'Spare grid' : 'Spare population', 'buffer', p.buffer, 0, 16),
     stepper(f.grid ? 'Energy reserve' : 'Gold reserve', 'reserve', p.reserve, 0, 2000, 25),
     `<label class="duty-row"><span>Expand to a second base</span><input type="checkbox" role="switch" data-key="expand" ${p.expand ? 'checked' : ''}></label>`,
   ].join('');
@@ -113,12 +113,7 @@ function act(button) {
   let error;
   if (button.dataset.preset) {
     const p = dutyPreset(button.dataset.preset);
-    for (const k of kinds) {
-      error = setDuty(k, p[k], null, p.version);
-      if (error) break;
-      if (dutyStatus(k).paused) pauseDuty(k, false);
-      drawCard(k, dutyStatus(k).params);
-    }
+    for (const k of kinds) drawCard(k, p[k]);
   } else if (button.dataset.step) {
     const input = button.parentElement.querySelector('input');
     input.value = Math.max(+input.min, Math.min(+input.max,

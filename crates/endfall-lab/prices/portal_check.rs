@@ -35,7 +35,7 @@ pub fn run() {
             for b in &w.bldgs {
                 if b.team == 1 && b.kind == BldgKind::Eclipse && b.done {
                     finished.get_or_insert(w.time as u32);
-                    if b.queue.contains(&UnitKind::Umbra) {
+                    if b.queued_kinds().any(|q| *q == UnitKind::Umbra) {
                         queued = Some(w.time as u32);
                     }
                 }

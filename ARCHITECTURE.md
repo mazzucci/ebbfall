@@ -205,7 +205,7 @@ string on refusal. The getters return plain objects.
 
 | JS method | Contract |
 | --- | --- |
-| `dutyPreset(name)` | Returns `{version, economy, production}` for the local people. Names are `Steady` and `Greedy`. Applying both takes two ordinary commands. |
+| `dutyPreset(name)` | Returns `{version, economy, production}` for the local people. Names are `Steady` and `Greedy`. In the Lieutenant panel a preset fills both drafts. Each Assign or Update applies its own card. |
 | `setDuty(kind, params, expires = null, version = 1)` | Sets or replaces one order, preserving its pause. Expiry must be a future absolute unsigned tick. |
 | `pauseDuty(kind, paused = true)` | Pauses at once. Pass false to resume at the next evaluation. |
 | `clearDuty(kind)` | Removes the order immediately. Existing construction and queues continue. |
@@ -395,7 +395,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   mercenaries alike refused on a full grid and trained once a Substation stands; a mercenary's grid freed by its death,
   a lost Substation leaving the use over the cap; "Not enough energy" and the grid's refusals; Wind turbines paying
   `TURBINE_RATE`, five a Data center, as one Market at full Trade; Energy efficiency at the Lab, in place of Armor and
-  Better drills, cutting what machines cost (paid and refunded at the price of the moment); no armor on its units,
+  Better drills, cutting what machines cost (each queue entry keeps the price paid for its refund); no armor on its units,
   their hp carrying it; the Rover's heavy slow salvo; one Portal a seat, a second refused while one stands or goes up,
   drawing no grid; the Android's numbers, its grid and its training time; the Lab unlocking the Uplink (275 gold; no satellite since Nov
   13) and the Portal (an Uplink's until Nov 27), the Portal going up and training (Androids and Rovers) with no Uplink; Bots

@@ -38,9 +38,12 @@ const urlSeed = ((q) => (q.has('plan') || q.get('spar') === '1' ? null : q.get('
 const mapParam = new URLSearchParams(location.search).get('map');
 const urlMap = /^\d{1,3}$/.test(mapParam) ? (mapById(+mapParam)?.id ?? (retiredMap(+mapParam) ? DEFAULT_MAP : null)) : null;
 
+let mapNotice = '', mapNoticeTimer;
+
 /** Pick map `i`; the random one draws a new seed and a hidden character each time it is chosen or played.
  *  (A challenge's map, seed and starts are its own: picking one makes the setup the player's.) */
 function choose(i) {
+  mapNotice = ''; clearTimeout(mapNoticeTimer);
   const m = mapById(i);
   menu.challenge = null; menu.map = i; menu.size = m.size;
   menu.side = urlSeed !== null ? 0 : (Math.random() * 2 ** 32) >>> 0;
@@ -78,13 +81,18 @@ let editing = -1, sheet = null;
 function setBoard(board) {
   menu.challenge = null;
   menu.board = board; menu.players = filled(board).length;
-  if (!fits(menu.map, menu.players)) choose(fitMap(menu.map, menu.players));
+  mapNotice = ''; clearTimeout(mapNoticeTimer);
+  if (!fits(menu.map, menu.players)) {
+    choose(fitMap(menu.map, menu.players));
+    mapNotice = `${mapById(menu.map).name} fits ${menu.players} players.`;
+    mapNoticeTimer = setTimeout(() => { mapNotice = ''; renderNote(); }, 4000);
+  }
   renderMaps(); // (the list: which maps seat them)
   renderSeats(); sfx('select');
 }
 /** The footer's note: why START GAME waits, or the challenge it plays. */
 function renderNote() {
-  const plan = currentPlan(), lines = [menu.challenge && line(menu.challenge), plan && (plan.spar ? `SPARRING · ${plan.spar.faction} vs ${plan.spar.opponent}` : planLine(plan.watch))].filter(Boolean);
+  const plan = currentPlan(), lines = [mapNotice, menu.challenge && line(menu.challenge), plan && (plan.spar ? `SPARRING · ${plan.spar.faction} vs ${plan.spar.opponent}` : planLine(plan.watch))].filter(Boolean);
   $('soloNote').textContent = oneTeam(menu.board) ? 'Everyone is on one side' : lines.join(' · ');
 }
 /** A spot's player as the board shows it (seats.js `tokenEl`'s view). */
@@ -97,7 +105,7 @@ function renderSeats() {
     if (had) box.querySelector(`[data-k="tok${free}"]`)?.focus();
   };
   box.replaceChildren(...board.map((r, i) => (r ? tokenEl(viewOf(board, i), seatColor(i), { short, on: i === editing, onOpen: () => openSheet(i), k: `tok${i}` })
-    : emptySpot(i === free ? [{ label: '+ SEAT', title: 'A computer player on a side of its own', k: 'add', on: add }] : []))));
+    : emptySpot(i === free ? [{ label: '+ Computer', title: 'A computer player on a side of its own', k: 'add', on: add }] : []))));
   if (focus) box.querySelector(`[data-k="${focus}"]`)?.focus();
   $('btnStart').disabled = oneTeam(board);
   renderNote(); renderSheet();
@@ -135,7 +143,7 @@ export function drawPreview(cv, i, seed, kind) {
   cv.width = n; cv.height = n;
   cv.toggleAttribute('data-random', !!m.random);
   cv.title = m.random ? 'A new map every time' : m.name;
-  cv.setAttribute('aria-label', m.random ? 'Random map, generated at game start' : m.name + ' terrain, gold mines and starting positions');
+  cv.setAttribute('aria-label', m.random ? 'Random map, generated at game start' : m.name + ' terrain, mines and possible starts');
   if (m.random || !simReady) {
     g.fillStyle = '#2a3442'; g.fillRect(0, 0, n, n);
     if (m.random) {

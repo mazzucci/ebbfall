@@ -87,7 +87,7 @@ impl World {
                 .bldgs
                 .iter()
                 .filter(|b| b.team == e)
-                .flat_map(|b| b.queue.iter())
+                .flat_map(|b| b.queued_kinds())
                 .filter(|&&q| q == k)
                 .count()
             + self.ai_queuing(e, &|q| q == k)

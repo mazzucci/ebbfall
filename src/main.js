@@ -8,13 +8,13 @@ import { G, DT, TILE, BUILDINGS, idx, resetGame, resetGameForSeat, resetGameSeat
 import { resize, render, renderTerrain, centerOn, ping, boom, deathY, hitY, healFx, castFx, muzzleFx, muzzleFlash, meleeHit, tierHit, tierMuzzle, cam, view, toWorld, nearView, ALLY, FOE, zoomLimit, startZoom, startOn, showFog, teamLayers, drawOrder, effectsShown, dyingShown, sitesShown, groundShown, shakeNow, rangeShown, targetsMarked, ghostHeadShown, rallyShown, unitTop, bldgArtTop, seatTint, spotTint, showBars, portrait } from './client/gl/render.js';
 import { updateHud, invalidateCard, cardItems, myFaction, aName } from './client/hud.js';
 import { $, ui, toast, setHint, setSelection } from './client/ui.js';
-import { bindInput, camKeys, drag, input, stopGlide } from './client/input.js';
+import { bindInput, camKeys, drag, input, stopGlide, placementReceipt } from './client/input.js';
 import { sfx, audio, audioState, renderSfx, gameSound } from './client/audio.js';
 import { simPingKind } from './client/pings.js';
 import { fx, burst, updateFx } from './client/fx.js';
 import { initTools, updateTools, onAttacked, resetTools } from './client/tools.js';
 import { resetMemory } from './client/memory.js';
-import { initPause, paused, closePause, roomPaused, roomResumed } from './client/pause.js';
+import { initPause, gamePaused, paused, closePause, roomPaused, roomResumed } from './client/pause.js';
 import { updateClock } from './client/clock.js';
 import { launchPage, showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
 import { initLieutenant, resetLieutenant, updateLieutenant } from './client/lieutenant.js';
@@ -181,6 +181,7 @@ function drainEvents() {
   tutorialCombat(G.events);
   for (const [i, e] of G.events.entries()) {
     if (e.t === 'sfx') sfx(e.name);
+    else if (e.t === 'placement') placementReceipt(e);
     else if (e.t === 'toast') toast(e.msg, e.bad);
     else if (e.t === 'ping') ping(e.x, e.y, simPingKind(G.events, i));
     else if (e.t === 'burst') { if (nearView(e.x, e.y)) burst(e.x, deathY(e.y, e.unit), e.team === G.me ? ALLY : FOE, e.n); boom(e.x, e.y, e.r, G.factions[e.team], e.unit); if (seen(e)) sfx('boom', e); } // (debris on screen only, where the death plays: a Balloon's up where it flew)
@@ -206,17 +207,16 @@ function endLine(win) {
     const names = online.playing ? mine.map(s => online.names[s]).filter(n => n && n !== 'the AI') : [];
     return `Your team ${win ? 'wins' : 'lost'}${names.length ? ` with ${names.join(' and ')}` : ''}` + after;
   }
-  // (then ' after mm:ss.'; in the viewer's own money word, whoever ran out: the Kingdom only ever sees gold)
-  const myWhy = G.outWhy[G.me], helpless = () => `nothing left to fight with, and no ${FACTIONS[G.factions[G.me]]?.money || 'gold'} to train more,`;
+  const myWhy = G.outWhy[G.me], helpless = 'could no longer field a fighter';
   if (G.teams.length > 2) { // (free for all, or alone against a team or several: nobody in particular beat this side, nor lost to it)
-    return (win ? 'The last one standing' : myWhy === 'conceded' ? 'You conceded' : myWhy === 'helpless' ? `You had ${helpless()}` : 'Your last building fell') + after;
+    return (win ? 'The last one standing' : myWhy === 'conceded' ? 'You conceded' : myWhy === 'helpless' ? `You ${helpless}` : 'Your last building fell') + after;
   }
   // A duel: online, the other side has a name (a friend's, as typed in the lobby). "Conceded" is said only of an enemy.
   const them = online.playing ? online.names[foes()[0]] || '' : '';
   if (G.conceded === G.me) return (them ? `You conceded to ${them}` : 'You conceded') + after;
   if (G.conceded >= 0) return `${them || 'The enemy'} conceded` + after;
-  if (win) return (G.outWhy[foes()[0]] === 'helpless' ? `${them || 'The enemy'} had ${helpless()}` : `${them ? them + "'s" : 'Their'} last building fell`) + after;
-  return (myWhy === 'helpless' ? `You had ${helpless()}` : `Your last building fell${them ? ' to ' + them : ''}`) + after;
+  if (win) return (G.outWhy[foes()[0]] === 'helpless' ? `${them || 'The enemy'} ${helpless}` : `${them ? them + "'s" : 'Their'} last building fell`) + after;
+  return (myWhy === 'helpless' ? `You ${helpless}` : `Your last building fell${them ? ' to ' + them : ''}`) + after;
 }
 
 function endGame() {
@@ -286,7 +286,7 @@ setInterval(() => {
   for (let i = 0; i < waiting && advance(); i++) online.net.ticked(); // (mirrored once, below)
   drainEvents();
 }, 250);
-initHelp(() => !!myFaction().grid); // the ? and the pause card's HOW TO PLAY (help.js)
+initHelp(() => !!myFaction().grid, gamePaused); // the ? and the pause card's HOW TO PLAY (help.js)
 
 // ---- loop ----
 let last = performance.now(), acc = 0, hudTimer = 0, ended = false, outSaid = false, drawn = -Infinity;

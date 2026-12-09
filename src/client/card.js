@@ -1,9 +1,9 @@
 // The command card's buttons (what they hold: cards.js), their details (a long press on touch, hover with a mouse),
 // and what a button does (doCommand).
-import { G, UNITS, BUILDINGS, castAbility, hasReq, canAfford, queueUnit, cancelQueue, stopUnit, holdUnit, startBuild, cancelConstruction, research, cancelResearch, dist } from '../engine/index.js';
+import { G, inLockstep, UNITS, BUILDINGS, castAbility, hasReq, canAfford, queueUnit, cancelQueue, stopUnit, holdUnit, startBuild, cancelConstruction, research, cancelResearch, dist } from '../engine/index.js';
 import { $, ui, toast, playerSel, ARMED, setBox, setHint, clearMode, setSelection } from './ui.js';
 import { updateHud } from './hud.js';
-import { cardItems, myFaction, money, moneyDot, leastBusy, researching, mostBusy } from './cards.js';
+import { cardItems, myFaction, money, moneyDot, buildingLimit, leastBusy, researching, mostBusy } from './cards.js';
 import { onControls } from './controls.js';
 import { sfx, say } from './audio.js';
 import { icon, glyph } from './icons.js';
@@ -24,7 +24,7 @@ export function buildCard() {
   // (style.css, the desktop HUD) so the buttons never sit in a field of boxes.
   const sel = playerSel(), army = sel.length > 0 && !/^build/.test(ui.mode || '') && sel.every(x => x.kind === 'unit') && sel.some(u => !u.d.worker);
   const c = $('cmd'); c.classList.toggle('army', army);
-  const key = JSON.stringify(items.map(i => [i.id, i.dis, i.active, i.label, i.slot, i.poor, i.tip, i.short, i.por, i.key, i.cost, i.places]));
+  const key = JSON.stringify(items.map(i => [i.id, i.dis, i.active, i.pressed, i.fullName, i.reason, i.label, i.slot, i.poor, i.tip, i.short, i.por, i.key, i.cost, i.places]));
   if (key === cardKey) return; cardKey = key;
   c.innerHTML = '';
   const slots = items.length ? items[items.length - 1].slot + 1 : 0;
@@ -35,9 +35,16 @@ export function buildCard() {
     b.className = 'cb' + (it.active ? ' active' : '') + (it.cancel ? ' cancel' : '') + (it.poor ? ' poor' : '') + (it.badge ? ' badge' : '');
     b.dataset.id = it.id; // (the guided first game points at buttons by it)
     if (it.id === shaking.id && performance.now() < shaking.until) { b.classList.add('refused'); b.addEventListener('animationend', () => b.classList.remove('refused')); }
-    b.disabled = !!it.dis;
+    b.disabled = !!it.dis && !it.reason;
+    if (it.reason) b.setAttribute('aria-disabled', 'true'); // keep busy research inspectable by touch
+    if (it.pressed !== undefined) b.setAttribute('aria-pressed', it.pressed);
     const words = [it.tip, it.short].filter(Boolean).join(' ');
-    b.title = it.label + (it.key ? ` (${it.key})` : '') + (words ? ': ' + words : '');
+    const name = it.fullName || it.label;
+    if (it.cost) {
+      const price = `${it.cost[0]} ${money()}`, places = it.places && placesText(it.places);
+      b.setAttribute('aria-label', [it.reason, name, it.key, price, places, it.short].filter(Boolean).join(', '));
+    }
+    b.title = (it.reason ? it.reason + ' ' : '') + name + (it.key ? ` (${it.key})` : '') + (words ? ': ' + words : '');
     const pic = it.por ? glyph(it.por[1]) : it.icon ? icon(it.icon) : ''; // (a unit or a building: its symbol, `por` [what, kind])
     // (the price in the left column; a unit's population or grid, small, in the right: `places`)
     const places = it.places ? `<span class="p" title="${placesText(it.places)}">${icon(it.places[1] === 'grid' ? 'grid' : 'pop')}${it.places[0]}</span>` : '';
@@ -51,6 +58,7 @@ export function buildCard() {
     b.addEventListener('contextmenu', ev => ev.preventDefault()); // (the long-press menu of the browser)
     b.addEventListener('click', ev => {
       if (press.held === it.id) { press.held = ''; return; } // a long-press shows the details; it does not press the button
+      if (it.dis) return;
       hideDetail(); doCommand(it.id, ev.shiftKey ? 5 : 1); cardKey = ''; updateHud(); // immediate feedback, even on slow frames
     });
     c.appendChild(b);
@@ -79,19 +87,26 @@ function showDetail(it, anchor = $('cmd')) {
   if (left) { box.style.left = r.left + 'px'; box.style.right = ''; } else { box.style.right = (innerWidth - r.right) + 'px'; box.style.left = ''; }
   box.style.bottom = (innerHeight - r.top + 6) + 'px';
   const kind = /^[tb]_/.test(it.id) ? it.id.slice(2) : ''; // (a unit to train or a building to place: its stats)
-  const head = `<b>${it.label}</b>${cost}${kind ? statsHtml(kind) : ''}`, pic = it.por ? portrait(it.por[0], it.por[1], SPRITE) : '';
+  const head = `<b>${it.fullName || it.label}</b>${cost}${kind ? statsHtml(kind) : ''}`, pic = it.por ? portrait(it.por[0], it.por[1], SPRITE) : '';
   // What is short (the grid, else the money), on a desktop with all it may be in one place, unseen but the one that is
   // (style.css `.short`), so the panel keeps its size when a click spends the money or the last of the grid; on a touch
   // screen only the one, while it is short, as its words need the room.
   const may = it.mayShort || [];
   const short = may.length ? `<span class="short${may.length > 1 ? ' many' : ''}${it.short ? '' : ' off'}">${may.map(w => `<span${w === it.short ? '' : ' class="off"'}>${w}</span>`).join('')}</span>` : '';
-  box.innerHTML = (pic ? `<span class="pic">${pic}</span><span class="hd">${head}</span>` : head) + `<span class="d">${[it.tip, short].filter(Boolean).join(' ')}</span>`;
+  box.innerHTML = (pic ? `<span class="pic">${pic}</span><span class="hd">${head}</span>` : head) + `<span class="d">${[it.reason, it.tip, short].filter(Boolean).join(' ')}</span>`;
   // Wide enough for the stat rows on one line each; wider still, up to the screen's width, while it is too tall for
   // the room above the card (a short landscape phone and a long description).
   const room = Math.max(220, left ? innerWidth - r.left - 8 : r.right - 8);
-  for (const w of [300, 380, 480, room].map(w => w + (pic ? SPRITE + 10 : 0))) { box.style.maxWidth = Math.min(Math.max(w, r.width), room) + 'px'; if (box.getBoundingClientRect().top >= 4) break; }
-  const top = box.getBoundingClientRect().top; // still too tall (the smallest phones): lowered over the card's top edge
-  if (top < 4) box.style.bottom = (innerHeight - r.top + 6 - (4 - top)) + 'px';
+  const chips = $('dutyChips').getBoundingClientRect();
+  const minTop = rect => chips.height && rect.right > chips.left && rect.left < chips.right ? chips.bottom + 6 : 4;
+  for (const width of [300, 380, 480, room]) {
+    const w = width + (pic ? SPRITE + 10 : 0);
+    box.style.maxWidth = Math.min(Math.max(w, r.width), room) + 'px';
+    const rect = box.getBoundingClientRect();
+    if (rect.top >= minTop(rect)) break;
+  }
+  const rect = box.getBoundingClientRect(), top = minTop(rect);
+  if (rect.top < top) box.style.bottom = (innerHeight - r.top + 6 - (top - rect.top)) + 'px';
 }
 /** A long press (touch) on `el` shows `item()`'s details over `anchor`, as on a command button; a mouse has its title.
  *  (`item().id` starts with '@': it is not a button, so the card's rebuilds leave its panel be.) */
@@ -144,6 +159,12 @@ function refuse(id, err) {
   cardKey = ''; buildCard(); // (now, whichever path pressed it: a fresh button starts the shake from the top)
 }
 
+// The room will play the purchase sound when it applies the order.
+function purchaseFeedback() {
+  if (inLockstep()) toast('Order sent', false, true, '', 1000);
+  else sfx('build');
+}
+
 export function doCommand(id, times = 1) {
   const sel = playerSel(); const units = sel.filter(x => x.kind === 'unit'), bl = sel.filter(x => x.kind === 'bldg');
   if (id === 'deselect') { setSelection([]); ui.box = false; setBox(); updateHud(); return; }
@@ -157,13 +178,8 @@ export function doCommand(id, times = 1) {
   if (id.startsWith('b_')) {
     const k = id.slice(2);
     if (!hasReq(G.me, k)) { toast('Requires ' + BUILDINGS[BUILDINGS[k].req].name, true); return; }
-    const per = BUILDINGS[k].perHq;
-    if (per) { // (one Market a finished Castle, five turbines a Data center, sites counted: as the sim's `hq_room`, so no ghost for a placement it refuses)
-      const mine = G.bldgs.filter(b => b.team === G.me), hqs = mine.filter(b => b.d.hq && b.done).length, hq = mine.find(b => b.d.hq)?.d.name ?? 'headquarters';
-      if (mine.filter(b => b.type === k).length >= per * hqs) { refuse(id, per === 1 ? `One ${BUILDINGS[k].name} per ${hq}` : `Maximum of ${per} ${(BUILDINGS[k].short || BUILDINGS[k].name).toLowerCase()}s per ${hq} reached.`); return; }
-    }
-    // (one a side, standing or going up: as the sim's `single_room`)
-    if (BUILDINGS[k].single && G.bldgs.some(b => b.team === G.me && b.type === k)) { refuse(id, `Only one ${BUILDINGS[k].name}.`); return; }
+    const limit = buildingLimit(k);
+    if (limit) { refuse(id, limit); return; }
     if (!canAfford(G.me, BUILDINGS[k].cost)) { refuse(id, `Not enough ${money()}`); return; }
     ui.place = { type: k, tx: -99, ty: -99 }; ui.mode = 'place'; ui.box = false; setBox(); setHint(); return; // (no ghost until the pointer is over the map)
   }
@@ -175,7 +191,7 @@ export function doCommand(id, times = 1) {
       const err = queueUnit(b, id.slice(2)); if (err) { if (!queued || !/full$/.test(err)) refuse(id, err); break; } // (silent only at the queue's cap)
       queued++;
     }
-    if (queued) sfx('build');
+    if (queued) purchaseFeedback();
     return;
   }
   if (id === 'resume') {
@@ -184,9 +200,9 @@ export function doCommand(id, times = 1) {
     if (!hs.length) { toast(`No ${UNITS[myFaction().worker].name} to build it`, true); return; }
     startBuild(hs[0], b); sfx('move'); return;
   }
-  if (id.startsWith('r_')) { const b = bl.find(o => !o.research) || bl[0]; if (!b) return; const e = research(b, id.slice(2)); if (e) refuse(id, e); else sfx('build'); return; }
+  if (id.startsWith('r_')) { const b = bl.find(o => !o.research) || bl[0]; if (!b) return; const e = research(b, id.slice(2)); if (e) refuse(id, e); else purchaseFeedback(); return; }
   if (id === 'cancelr') { const b = researching(bl); if (b) cancelResearch(b); return; }
-  if (id === 'cancelb') { const b = bl[0]; if (b && !b.done) { cancelConstruction(b); ui.sel = []; sfx('select'); } return; }
+  if (id === 'cancelb') { const b = bl[0]; if (b && !b.done) { cancelConstruction(b); if (!inLockstep()) ui.sel = []; } return; }
   if (id === 'cancelq') { const b = bl.length && mostBusy(bl); if (b && b.queue.length) cancelQueue(b, b.queue.length - 1); }
 }
 

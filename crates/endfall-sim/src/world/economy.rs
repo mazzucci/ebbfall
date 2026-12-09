@@ -77,7 +77,7 @@ impl World {
             if b.done {
                 p[1] += d.supply;
             }
-            for &q in &b.queue {
+            for &q in b.queued_kinds() {
                 p[0] += self.takes(team, q);
             }
         }
@@ -348,7 +348,7 @@ impl World {
             timer,
         };
         self.come_out(uid);
-        if left <= 0 {
+        if left == 0 && take > 0 {
             // Told to the miner's seat and to the enemies who see it, not to its allies (who see it through its eyes:
             // not their mine).
             let i = self.map.idx(n.tx, n.ty);
@@ -357,6 +357,9 @@ impl World {
                 if self.vis[t as usize][i] != 0 && (t == miner || self.enemies(t, miner)) {
                     let ore = self.factions[t as usize].ore;
                     self.toast(t, format!("A {ore} mine is mined out"), false);
+                    if t == miner {
+                        self.ping(t, n.x, n.y);
+                    }
                 }
             }
         }

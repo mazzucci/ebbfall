@@ -370,6 +370,36 @@ fn energy_efficiency_replaces_armor_at_the_lab_and_cuts_what_machines_cost() {
 }
 
 #[test]
+fn cancel_refunds_each_bots_purchase_price_across_research() {
+    use endfall_sim::world::Command;
+    let mut w = expedition();
+    let home = hq(&w, PLAYER);
+    let lab = set_down(&mut w, BldgKind::Loom);
+    let up = Upgrade::EnergyEfficiency;
+    w.apply(PLAYER, &Command::Research { bldg: lab, up })
+        .unwrap();
+    run(&mut w, up.time(1) as u32 - 1);
+    let buy = Command::Queue {
+        bldg: home,
+        kind: UnitKind::Lumen,
+    };
+    w.apply(PLAYER, &buy).unwrap();
+    run(&mut w, 2);
+    assert_eq!(w.unit_cost(PLAYER, UnitKind::Lumen), [45, 0]);
+    let bank = w.res[0][0];
+    let spent = w.ledger[0].spent[0];
+    w.apply(PLAYER, &buy).unwrap();
+    for (index, refund) in [(1, 45), (0, 50)] {
+        let before = w.res[0][0];
+        w.apply(PLAYER, &Command::CancelQueue { bldg: home, index })
+            .unwrap();
+        assert_eq!(w.res[0][0] - before, refund);
+    }
+    assert_eq!(w.res[0][0], bank + 50);
+    assert_eq!(w.ledger[0].spent[0], spent - 50);
+}
+
+#[test]
 fn no_expedition_unit_has_armor_and_its_hp_carries_what_armor_did() {
     // Deadly but fragile (Nov 14): no base armor; a unit that had armor a has hp x d / (d - a), averaged over the
     // Kingdom's main damage values (the Guard, the Archer, the Rider, the Knight, the Cannon).

@@ -75,7 +75,7 @@ const BLDG_TEXT = {
   turret: { hot: 'O', what: 'Shoots ground and air', desc: 'Shoots ground and air.' },
   airfield: { hot: 'F', what: 'Trains Riders and Knights', desc: 'Trains Riders and Knights. Researches Horseshoes.' },
   // the Expedition
-  conflux: { hot: 'T', what: 'Trains Bots, makes energy', desc: `Trains Bots. Its small reactor turns thorium into energy, stored without limit. +${D.buildings.conflux.supply} grid. Buildings go up only within its ${D.radio.areas.conflux} tiles, and with no Uplink its small receiver gives machines the signal there. A new base: build it by a gold mine.` },
+  conflux: { hot: 'T', what: 'Trains Bots, makes energy', desc: `Trains Bots. Its small reactor turns thorium into energy, stored without limit. +${D.buildings.conflux.supply} grid. Buildings go up only within its ${D.radio.areas.conflux} tiles, and with no Uplink its small receiver gives machines the signal there. Build a new base by a thorium mine.` },
   // (the Wind turbine, the Expedition's Market: its verb and `doing`, as the Market's)
   spire: { hot: 'S', what: 'Generates energy, no workers', verb: 'generates', doing: 'Generating', desc: `Generates energy over time, with no workers. Each Data center's computers run up to ${D.buildings.spire.perHq}.` },
   substation: { hot: 'W', what: `Expands the grid: +${D.buildings.substation.supply}`, desc: `Expands the grid: more can run at once. +${D.buildings.substation.supply} grid.` },

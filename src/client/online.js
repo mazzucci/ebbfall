@@ -332,7 +332,7 @@ function renderLobby(m) {
   // One add: + SEAT, an open seat (a friend takes it, or the host gives it to the computer from its sheet; owner,
   // 2026-11-03: shorter than a second + COMPUTER beside it).
   box.replaceChildren(...m.seats.map((s, i) => (s ? token(i) : emptySpot(i === free ? [
-    { label: '+ SEAT', title: 'An open seat on a side of its own: for a friend, or give it to the computer', k: 'addseat', on: () => { sfx('select'); add(false); } },
+    { label: '+ Open seat', title: 'An open seat on a side of its own: for a friend, or give it to the computer', k: 'addseat', on: () => { sfx('select'); add(false); } },
   ] : []))));
   if (focus) box.querySelector(`[data-k="${focus}"]`)?.focus();
   // The title row: SHARE LINK the big button while the host has a seat open.

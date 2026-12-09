@@ -70,7 +70,20 @@ impl Game {
         let n = l.due.iter().take_while(|d| d.0 <= tick).count();
         let now: Vec<(u32, u8, u32, Command)> = l.due.drain(..n).collect();
         for (_, seat, _, cmd) in now {
-            if let Err(msg) = self.w.apply(seat, &cmd)
+            let result = self.w.apply(seat, &cmd);
+            match cmd {
+                Command::Place { tx, ty, .. } => self.w.emit(crate::world::Event::Placement {
+                    team: seat,
+                    tx,
+                    ty,
+                    accepted: result.is_ok(),
+                }),
+                Command::Queue { .. } | Command::Research { .. } if result.is_ok() => {
+                    self.w.sfx(seat, "build")
+                }
+                _ => {}
+            }
+            if let Err(msg) = result
                 && !msg.is_empty()
             {
                 self.w.toast(seat, msg, true);

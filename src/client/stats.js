@@ -1,7 +1,7 @@
 // The long-press preview's stat chips (card.js `showDetail`), and only there: two fixed rows, the same for every unit.
 // Row 1, toughness: Health, Shields (every kind of a race that has shields: none since the re-theme), Armor (shown
 // at 0 too, dimmed). Row 2, attack: damage per hit, what it can hit (ground, air or both), then tags (Splash,
-// Heals, Flying); an unarmed unit (workers too, as in the selection console) shows a dimmed "—" in the damage slot.
+// Heals, Flying); an unarmed unit shows a dimmed "—" in the damage slot.
 // Base stats only, read from the sim's tables (src/engine/constants.js): no upgrades, range, rate or speed.
 // A building's card has row 1 only, smaller (`small`: its gold the larger figure).
 import { UNITS, BUILDINGS, FACTIONS, kindsOf } from '../engine/constants.js';
@@ -24,7 +24,7 @@ function hitParts(w, tail = '') {
 /** The guns a unit fires: a siege gun (only deployed) after the light gun it has on its tracks. */
 function guns(d) {
   const w = d.weapon;
-  if (!w || d.worker) return []; // (a worker's tool is no weapon: the console shows it unarmed too)
+  if (!w) return [];
   return w.siege ? [[d.light, ''], [w, ' deployed']].filter(([g]) => g) : [[w, '']];
 }
 

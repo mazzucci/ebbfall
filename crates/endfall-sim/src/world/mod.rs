@@ -33,6 +33,7 @@ use crate::jsmath::{self, PI, clamp, dist};
 use crate::map::{Foot, Ground, Id, Map, MapKind, MapSize, Node};
 use crate::path::{PathScratch, Pt, astar};
 use crate::rng::Mulberry32;
+pub(crate) use combat::settled_armor;
 pub use combat::{absorb, hull_loss};
 pub use command::{Command, Logged};
 pub use economy::MINE_LOW;
@@ -841,6 +842,14 @@ impl World {
             }
             mix(jsmath::to_i32(b.progress * 1024.0));
             mix(b.queue.len() as i32);
+            // Only a price that has changed since purchase adds refund state to the fingerprint.
+            for (i, entry) in b.queue.iter().enumerate() {
+                if entry.paid != self.unit_cost(b.team, entry.kind) {
+                    mix(i as i32);
+                    mix(entry.paid[0]);
+                    mix(entry.paid[1]);
+                }
+            }
             if b.earned > 0.0 {
                 mix(jsmath::to_i32(b.earned * 1024.0) + 1);
             }

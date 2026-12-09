@@ -11,7 +11,7 @@ const vael = kindsOf(FACTIONS.vael), humans = kindsOf(FACTIONS.humans);
 const TAGS = ['Splash', 'Heals', 'Flying'];
 /** Kinds whose people has shields on any of its kinds (none since the re-theme). */
 const shielded = (k) => [vael, humans].some(ks => ks.has(k) && [...ks].some(j => (UNITS[j] || BUILDINGS[j]).shields > 0));
-const armed = (d) => !d.worker && !!(d.weapon?.dmg || d.weapon?.dmgAir || d.light?.dmg || d.light?.dmgAir);
+const armed = (d) => !!(d.weapon?.dmg || d.weapon?.dmgAir || d.light?.dmg || d.light?.dmgAir);
 
 test('every unit gets the same two rows: toughness, then attack', () => {
   for (const [k, d] of Object.entries(UNITS)) {
@@ -38,9 +38,12 @@ test('every unit gets the same two rows: toughness, then attack', () => {
   assert.ok(humans.size && vael.size);
 });
 
-test('an unarmed unit shows a dimmed "—" and its tags (workers too)', () => {
+test('an unarmed unit shows a dimmed "—" and its tags', () => {
   const unarmed = Object.keys(UNITS).filter(k => !armed(UNITS[k]));
-  for (const k of ['medic', 'observer', 'halo', FACTIONS.humans.worker, FACTIONS.vael.worker]) assert.ok(unarmed.includes(k), `${k} is unarmed`);
+  for (const k of ['medic', 'observer', 'halo']) assert.ok(unarmed.includes(k), `${k} is unarmed`);
+  for (const f of Object.values(FACTIONS)) {
+    assert.deepEqual(statRows(f.worker)[1].map(chip => chip.label), ['Damage 4', 'Hits ground']);
+  }
   for (const k of unarmed) {
     const [dmg, ...rest] = statRows(k)[1];
     assert.deepEqual([dmg.text, dmg.dim], ['—', true], `${k}: a dimmed dash`);

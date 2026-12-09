@@ -16,6 +16,7 @@ import { $, toast } from './ui.js';
 import { sfx, holdSound } from './audio.js';
 import { online, Who, ifYouLeave } from './online.js';
 import { isFull, enterFullscreen, exitFullscreen } from './screen.js';
+import { setHelpPaused } from './help.js';
 import { clock } from './clock.js';
 
 /** mine: the player opened the card (not a room pause); wasFull: full screen was on when they did. */
@@ -24,6 +25,7 @@ let onRestart = () => {}, onQuit = () => {};
 
 /** Whether the card is up (input waits; alone, the game too). */
 export const paused = () => !$('pause').hidden;
+export const gamePaused = () => online.playing ? !!online.hold : paused();
 const mine = () => online.hold?.seat === online.seat;
 
 export function initPause(h) {
@@ -57,6 +59,7 @@ function openCard() {
 export function closePause(back = false) {
   if (back) backToFull();
   $('pause').hidden = true; $('options').hidden = true; clearInterval(card.timer); card.timer = 0; card.mine = false; card.wasFull = false; // (OPTIONS over it goes too: a room pause that ends)
+  setHelpPaused(gamePaused());
   holdSound(false); // (inside BACK TO GAME's click or P's key, the sound comes back at once, iOS too)
 }
 function backToFull() { if (card.wasFull) enterFullscreen({ restore: true }); card.wasFull = false; }
@@ -78,6 +81,7 @@ const remains = (ms) => clock(Math.ceil(Math.max(0, ms) / 1000));
 /** Fill the card for the state the game is in. */
 function render() {
   const net = online.playing, hold = net ? online.hold : null;
+  setHelpPaused(gamePaused());
   const heading = net && !hold ? 'Menu' : 'Paused';
   $('pause').querySelector('h2').textContent = heading; $('pause').querySelector('.card').setAttribute('aria-label', heading);
   $('pauseTime').textContent = hold ? `${mine() ? 'You paused' : `Paused by ${Who(hold.seat)}`} · ${remains(hold.until - performance.now())} left`

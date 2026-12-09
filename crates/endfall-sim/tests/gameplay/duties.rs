@@ -182,14 +182,28 @@ fn unit_mix_counts_live_and_queued_units_and_leaves_busy_producers_alone() {
         prod(&[(BldgKind::Barracks, 2)], &[(guard, 2), (archer, 1)]),
     );
     tick(&mut w, 15);
-    assert_eq!(w.bldg(a).unwrap().queue, vec![archer; 3]);
-    assert_eq!(w.bldg(b).unwrap().queue, vec![guard]);
+    assert_eq!(
+        w.bldg(a)
+            .unwrap()
+            .queued_kinds()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![archer; 3]
+    );
+    assert_eq!(
+        w.bldg(b)
+            .unwrap()
+            .queued_kinds()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![guard]
+    );
     run(&mut w, 140);
     let total = |k| {
         count(&w, 0, k) as i32
             + w.bldgs
                 .iter()
-                .flat_map(|b| &b.queue)
+                .flat_map(|b| b.queued_kinds())
                 .filter(|&&q| q == k)
                 .count() as i32
     };
@@ -723,7 +737,15 @@ fn ordinary_terminal_orders_keep_the_original_playback_boundary() {
         g.run_to(ticks);
         assert_eq!(g.state_hash(), before);
         g.step();
-        assert_eq!(g.world().bldg(hq).unwrap().queue, vec![UnitKind::Harvester]);
+        assert_eq!(
+            g.world()
+                .bldg(hq)
+                .unwrap()
+                .queued_kinds()
+                .copied()
+                .collect::<Vec<_>>(),
+            vec![UnitKind::Harvester]
+        );
     }
 }
 

@@ -8,7 +8,7 @@ import { icon, glyph } from './icons.js';
 import { portrait } from './gl/render.js';
 import { $, ui, toast, playerSel, touchUi, setBox, setHint, clearMode, setSelection } from './ui.js';
 import { buildCard, invalidateCard, cardItems, doCommand, holdForDetail } from './card.js';
-import { myFaction, moneyDot, buildersOf, ROMAN, upName, unitUpgradeLevels } from './cards.js';
+import { myFaction, moneyDot, buildersOf, ROMAN, upName, unitUpgradeLevels, duration } from './cards.js';
 import { builderLine, siteLine, pausedToast, PAUSED_GAP, NO_BUILDER, pct } from './construct.js';
 export { myFaction, buildersOf, ROMAN }; // (the card's own helpers: cards.js)
 export { invalidateCard, cardItems, doCommand }; // (the card lives in card.js)
@@ -50,7 +50,11 @@ function topBar() {
   const [s] = G.res[G.me], [su, sc] = G.sup[G.me], ex = !!myFaction().grid;
   const put = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
   put('rShard', String(s)); put('rSupply', su + '/' + sc); put('lSupply', ex ? 'GRID' : 'POP');
-  const title = ex ? 'Grid' : 'Population'; if ($('resSup').title !== title) $('resSup').title = title;
+  const glyph = ex ? 'grid' : 'pop', supIcon = $('supplyIcon');
+  if (supIcon.dataset.icon !== glyph) {
+    supIcon.innerHTML = icon(glyph); supIcon.dataset.icon = glyph;
+    $('resSup').title = ex ? 'Grid' : 'Population';
+  }
   const money = ex ? 'Energy' : 'Gold'; if ($('resShard').title !== money) { $('resShard').title = money; $('resShard').querySelector('.dot').className = moneyDot(); }
   $('resSup').classList.toggle('low', su + (UNITS[myFaction().worker]?.supply || 1) > sc); // (full: not even a worker fits, the smallest a side trains)
 }
@@ -62,10 +66,10 @@ function fightStats(x) {
   const up = G.upgrades[x.team], bonus = (UP_DMG[x.type] || 0) * effectLevel(up, 'weapons');
   let h = '';
   const wp = x.d.weapon;
-  if (wp?.dmg && !x.d.worker) h += stat('dmg', wp.dmg, bonus, 'Damage against ground');
+  if (wp?.dmg) h += stat(x.d.worker ? 'ground' : 'dmg', wp.dmg, bonus, 'Damage against ground');
   if (wp?.dmgAir) h += stat('air', wp.dmgAir, bonus, 'Damage against flyers');
   if (x.d.heal) h += stat('heal', x.d.heal, 0, x.d.mend ? 'Mends shields, then hull (per second)' : 'Heals infantry (per second)');
-  h += stat('armor', x.d.armor || 0, x.kind === 'unit' ? effectLevel(up, 'armor') : 0, 'Armor');
+  h += stat('armor', (x.d.armor || 0) + (x.settledArmor || 0), x.kind === 'unit' ? effectLevel(up, 'armor') : 0, 'Armor');
   const levels = x.kind === 'unit' ? unitUpgradeLevels(x.type, up) : [];
   if (levels.length) return `<div class="fight-stats">${h}</div><div class="unit-levels">${levels.join(' · ')}</div>`;
   return h;
@@ -169,7 +173,7 @@ function renderSelection() {
     const ts = porSize(28, 42), shown = sorted.slice(0, 24), gk = shown.map(x => x.id).join() + ':' + ts;
     if (grp.dataset.k !== gk) { // rebuild the tiles only when the selection changes; hp bars update in place
       grp.dataset.k = gk;
-      grp.innerHTML = shown.map(x => `<div class="gi" data-id="${x.id}" title="${x.d.name}: click for it alone, Shift+click to drop it">${portrait(x.kind, x.type, ts, x.team)}<b>${x.d.hot}</b><i></i></div>`).join('');
+      grp.innerHTML = shown.map(x => `<div class="gi" data-id="${x.id}" title="${x.d.name}: click for it alone, Shift+click to drop it">${portrait(x.kind, x.type, ts, x.team)}<i></i></div>`).join('');
     }
     shown.forEach((x, i) => bar(grp.children[i], x.hp / x.maxhp));
   }
@@ -235,17 +239,20 @@ function bindPortrait() {
 function taskName(u) {
   const T = u.task;
   if (u.mode === 'deploy') return u.swap > 0 ? 'Deploying' : 'Deployed'; // (firing or not: a deployed tank shells what it can)
-  if (T.t === 'gather') return T.phase === 'return' ? 'Returning cargo' : T.phase === 'mine' ? 'Mining' : T.phase === 'wait' ? 'Waiting to mine' : 'Moving to mine';
-  if (T.t === 'build') return builderLine(T.b); // ("Constructing Barracks, 61%") if (T.t === 'repair') return 'Repairing'; if (T.t === 'attack') return 'Attacking'; if (T.t === 'amove') return 'Attack-moving';
+  if (u.mode === 'entrench') return u.swap > 0 ? 'Bracing' : 'Braced';
   if (u.swap > 0) return 'Packing up';
+  if (T.t === 'gather') return T.phase === 'return' ? 'Returning cargo' : T.phase === 'mine' ? 'Mining' : T.phase === 'wait' ? 'Waiting to mine' : 'Moving to mine';
+  if (T.t === 'build') return builderLine(T.b);
+  if (T.t === 'repair') return 'Repairing';
+  if (T.t === 'attack') return 'Attacking';
+  if (T.t === 'amove') return 'Attack-moving';
   if (T.t === 'move') return 'Moving'; if (T.t === 'hold') return 'Holding position'; if (T.t === 'flee') return 'Running for cover'; return 'Idle';
 }
 
 export const aName = (name) => (/^[AEIOU]/.test(name) ? 'an ' : 'a ') + name;
 /** The time a unit in training still needs, as the queue's first slot shows it: "42s", or "1:42" from a minute up. */
 export function timeLeft(b) {
-  const s = b.queue.length ? Math.max(0, Math.ceil((1 - b.prog) * UNITS[b.queue[0]].build)) : 0;
-  return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s}s`;
+  return duration(b.queue.length ? (1 - b.prog) * UNITS[b.queue[0]].build : 0);
 }
 /**
  * A building's production queue in the selection console: one slot per unit it can hold, filled from the left with
@@ -287,7 +294,7 @@ function queueClick(ev) {
   const b = playerSel().find(x => x.kind === 'bldg'); if (!b) return;
   // The queue may have moved on since it was drawn (the unit in training finished): cancel the unit that was tapped.
   const i = +q.dataset.i, t = q.dataset.t, at = b.queue[i] === t ? i : b.queue[i - 1] === t ? i - 1 : -1;
-  if (at >= 0) { cancelQueue(b, at); sfx('select'); }
+  if (at >= 0) cancelQueue(b, at);
   updateHud();
 }
 { const el = $('mod'); if (el) { el.addEventListener('click', queueClick); el.addEventListener('pointerdown', ev => ev.stopPropagation()); } }

@@ -209,7 +209,7 @@ fn a_hard_kingdom_shown_a_buggy_mass_raises_its_workshop_and_trains_cannons() {
             .bldgs
             .iter()
             .filter(|b| b.team == ENEMY)
-            .flat_map(|b| b.queue.iter())
+            .flat_map(|b| b.queued_kinds())
             .filter(|&&k| k == UnitKind::SiegeTank)
             .count();
     assert!(cannons >= 2, "Cannons by 11:00: {cannons}");

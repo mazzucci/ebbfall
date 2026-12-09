@@ -85,7 +85,7 @@ const BLDG_TEXT = {
   ward: { hot: 'A', what: 'Early defense, ground and air', desc: 'Early defense against ground and air.' },
   uplink: { hot: 'U', what: 'Signal for machines, whole map', desc: 'A large dish: while it stands, your machines have the signal across the whole map and move faster everywhere. It is their control signal, not the buildings\' power: buildings still go up only near a Data center. Can go up anywhere explored.' },
   // (the Portal teleports what it makes: `training`, its word for Training in the panel)
-  eclipse: { hot: 'D', what: 'Teleports Rovers, Androids', training: 'Teleporting', desc: 'Teleports Rovers and Androids from the future. Only one.' },
+  eclipse: { hot: 'D', what: 'Teleports Rovers, Androids', training: 'Teleporting', desc: 'Teleports Rovers and Androids from the future.' },
 };
 const UPGRADE_TEXT = { weapons: { hot: 'W' }, armor: { hot: 'L', desc: '+1 armor per level for all units.' }, shields: { hot: 'H', desc: 'Shields soak 1 more damage of every hit per level.' },
   afterburners: { hot: 'T' }, entrenching: { hot: 'S' },

@@ -39,6 +39,7 @@ mod radio;
 mod random_play;
 mod seats;
 mod siege;
+mod spend;
 mod styles;
 mod summary;
 mod team;

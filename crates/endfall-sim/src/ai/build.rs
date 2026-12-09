@@ -392,14 +392,19 @@ impl World {
         None
     }
 
-    /// How many main factories the build order wants by time `t`: the difficulty's, one more after 5 and 9 minutes.
+    /// How many main factories the build order wants by time `t`: the difficulty's, one more after 5 and 9 minutes (on a
+    /// level that adds its producers when they are kept busy, `Spend::busy_share`, the difficulty's alone: no clock).
     pub(crate) fn rax_schedule(&self, t: f64) -> usize {
-        self.level().rax + (t > 300.0) as usize + (t > 540.0) as usize
+        let d = self.level();
+        if d.spend.busy_share > 0.0 {
+            return d.rax;
+        }
+        d.rax + (t > 300.0) as usize + (t > 540.0) as usize
     }
 
     /// How many factories of `e`'s count against that schedule: its main factories, and its vehicle bay (a side with
     /// one makes its specialists there, not at a Garrison: the same production as one more Garrison).
-    fn factories(&self, e: u8, my_b: &[Id]) -> usize {
+    pub(crate) fn factories(&self, e: u8, my_b: &[Id]) -> usize {
         let s = &self.factions[e as usize].ai;
         self.ai_count(my_b, false, s.rax) + s.heavy.map_or(0, |h| self.ai_count(my_b, false, h))
     }
@@ -622,6 +627,8 @@ impl World {
         let [used, cap] = self.sup(e);
         let f = self.factions[e as usize];
         let s = &f.ai;
+        // (its producers' busy shares, on a level that adds one when they are kept busy: spend.rs)
+        self.tend_busy(&my_b);
         // Its Market (the Kingdom's, one a finished Castle; the Expedition's Wind turbines, five a Data center:
         // `World::hq_room`), one site at a time: its main's once it has seven workers, the next (at an expansion) from
         // the level's `markets_from`; a lost one is
@@ -690,6 +697,19 @@ impl World {
         // Its Uplink first (`uplink_due`: once its Lab stands, and whenever it falls), before supply, its army and its
         // natural: its machines stay at home until it stands (`World::held_machines`).
         let uplink = s.relay.filter(|_| self.uplink_due(e));
+        // Its air factory due by its tech (or its line at its maximum) and its clock (the build order's step below).
+        let air_due = (self.ai_count(&my_b, true, s.tech) >= 1 || self.line_capped(e))
+            && self.ai_count(&my_b, false, s.air) < d.air_factories
+            && d.air_at < NEVER
+            // (or sooner, with its line at its maximum, its tech or not: what it trains is all that can still grow)
+            && (t > d.air_at - s.air_lead || self.line_capped(e))
+            // (its raiders must be in its level's mix: it would otherwise stand there training nothing)
+            && (self.level_allows(s.raider)
+                // (a plan's dare that bars its raider still raises the factory for its other units)
+                || (self.ai_banned(e, s.raider)
+                    && s.air.def().trains.iter().any(|&u| self.level_allows(u))))
+            // (and its requirement standing: the Kingdom's Stables need its Market)
+            && self.has_req(e, s.air);
         let answer_building = self.answer_building(e, &my_b);
         let tower_base = self
             .answer_tower_base(e, &my_b)
@@ -715,7 +735,13 @@ impl World {
             Some(k) // (its line's share: another Recruiting post)
         } else if self.factories(e, &my_b) < rax_schedule {
             Some(s.rax)
-        } else if let Some(k) = self.extra_rax(e, &my_b, rax_schedule) {
+        } else if let Some(k) = if d.spend.busy_share > 0.0 {
+            // (another of a kind kept busy, its gold piling up: `Spend::busy_share`, spend.rs; no barracks more while its
+            // air factory is due)
+            self.busy_producer(e, &my_b, rax_schedule, air_due, true)
+        } else {
+            self.extra_rax(e, &my_b, rax_schedule)
+        } {
             Some(k)
         } else if d.towers_first
             && self.ai_count(&my_b, true, s.rax) >= 1
@@ -756,28 +782,29 @@ impl World {
         {
             Some(s.tower)
         // (the rules let air follow the first factory; this AI chooses ground tech first)
-        } else if (self.ai_count(&my_b, true, s.tech) >= 1 || self.line_capped(e))
-            && self.ai_count(&my_b, false, s.air) < d.air_factories
-            && d.air_at < NEVER
-            // (or sooner, with its line at its maximum, its tech or not: what it trains is all that can still grow)
-            && (t > d.air_at - s.air_lead || self.line_capped(e))
-            // (its raiders must be in its level's mix: it would otherwise stand there training nothing)
-            && (self.level_allows(s.raider)
-                // (a plan's dare that bars its raider still raises the factory for its other units)
-                || (self.ai_banned(e, s.raider)
-                    && s.air.def().trains.iter().any(|&u| self.level_allows(u))))
-            // (and its requirement standing: the Kingdom's Stables need its Market)
-            && self.has_req(e, s.air)
-        {
+        } else if air_due {
             Some(s.air)
+        } else if let Some(k) = (d.spend.busy_share > 0.0)
+            .then(|| self.busy_producer(e, &my_b, rax_schedule, air_due, false))
+            .flatten()
+        {
+            Some(k) // (another of its tech producers kept busy: `Spend::busy_share`, spend.rs)
         } else if let Some(m) = more_turbines {
             Some(m)
         } else {
             self.tech2_due(e, &my_b, t) // (its second tech: the Portal)
         };
+        // (since when its build order has wanted its tech building, none placed yet, on a level that ramps its hold up:
+        // `Diff::tech_ramp`, spend.rs)
+        let tech_wanted = self.ai_count(&my_b, false, s.tech) == 0
+            && (want == Some(s.tech) || self.ai().tech_since.is_some());
+        self.tend_tech_since(tech_wanted);
         // The natural is due (its Core is being saved for): building far out must not spend that bank.
         let hq_cost = f.hq.def().cost;
-        let expansion_due = (t > self.expand_time(e) || self.home_dry(cx, cy))
+        // (or its home field saturated, `Spend::natural_crew`)
+        let expansion_due = (t > self.expand_time(e)
+            || self.home_dry(cx, cy)
+            || self.natural_by_crew(e, &my_b, harv.len()))
             && self.ai_count(&my_b, false, f.hq) < 2;
         // Workers first (`Diff::workers_first`): while its crew is short, a worker's price stays in the bank, so a
         // building waits a moment rather than leave the Castle idle for want of gold.
@@ -789,9 +816,10 @@ impl World {
         } else {
             [0, 0]
         };
-        // (its natural first, `Diff::natural_first`: the Core's price held from every building but supply and its Uplink)
-        let hold = if d.natural_first && expansion_due && want != Some(f.supply) && uplink.is_none()
-        {
+        // (its natural first, `Diff::natural_first`: the Core's price held from every building but supply and its Uplink;
+        // so too once its home field is saturated, `Spend::natural_crew`: its units already wait for it, saving up)
+        let natural_first = d.natural_first || self.natural_by_crew(e, &my_b, harv.len());
+        let hold = if natural_first && expansion_due && want != Some(f.supply) && uplink.is_none() {
             [0, 1].map(|i| hold[i] + hq_cost[i])
         } else {
             hold
@@ -1006,14 +1034,25 @@ impl World {
             && hqs < d.max_bases
             && t - ai.last_base_at > PASSIVE_BASE_GAP
             && self.bases_dry(&my_b);
-        let exp_spot = if ((t > self.expand_time(e) || dry) && hqs < 2 || passive || all_dry)
-            && harv.len() + 2 >= self.crew_of(e, d.harv)
-        {
-            self.expansion_spot(cx, cy)
-        } else {
-            None
-        };
+        // (its natural also once its home field is saturated, `Spend::natural_crew`: spend.rs)
+        let by_crew = self.natural_by_crew(e, &my_b, harv.len());
+        let exp_spot =
+            if ((t > self.expand_time(e) || dry || by_crew) && hqs < 2 || passive || all_dry)
+                && harv.len() + 2 >= self.crew_of(e, d.harv)
+            {
+                self.expansion_spot(cx, cy)
+            } else {
+                None
+            };
         let expand = exp_spot.is_some(); // nowhere to go: no saving, research carries on
+        // (due by its crew alone, on a level that holds a share of its price from its units meanwhile,
+        // `Spend::natural_hold`: no saving up, its army keeps training; spend.rs)
+        let by_clock = (t > self.expand_time(e) || dry) && hqs < 2 || passive || all_dry;
+        brain.natural_hold = if expand && by_crew && !by_clock && d.spend.natural_hold > 0.0 {
+            (self.factions[e as usize].hq.def().cost[0] as f64 * d.spend.natural_hold) as i32
+        } else {
+            0
+        };
         // (its Uplink before its natural, `uplink_due`: the Core only with the bank for both while it is due)
         let hq_cost = self.factions[e as usize].hq.def().cost;
         let natural_cost = match self.factions[e as usize].ai.relay {
@@ -1021,7 +1060,7 @@ impl World {
             _ => hq_cost,
         };
         // (the summary's note: what holds its natural, once due)
-        let natural_due = (t > self.expand_time(e) || dry) && hqs < 2;
+        let natural_due = (t > self.expand_time(e) || dry || by_crew) && hqs < 2;
         self.ai_mut().notes.expand = natural_due
             .then(|| {
                 use crate::world::Slip;

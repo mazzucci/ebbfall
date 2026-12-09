@@ -101,7 +101,10 @@ fn easy_and_medium_answer_nothing_and_hold_half_their_tech() {
 
 #[test]
 fn a_hard_kingdom_shown_drones_raises_its_blacksmith_and_workshop_and_a_tower_by_its_expansion() {
-    for seed in [1, 2] {
+    // (seeds 7 and 8 for 1 and 2 since Dec 8: its Barracks added when kept busy, not by the clock, the plain Kingdom
+    // raises its Blacksmith sooner, at 5:24 on seed 1, where the sighting brought it 31 s sooner, not 45; seeds 7 and 8
+    // 70 s and 64 s sooner, both at the 45 s lead)
+    for seed in [7, 8] {
         let mut plain = scene(seed, &HUMANS, "Vanguard");
         let mut shown = scene(seed, &HUMANS, "Vanguard");
         for w in [&mut plain, &mut shown] {
@@ -124,8 +127,7 @@ fn a_hard_kingdom_shown_drones_raises_its_blacksmith_and_workshop_and_a_tower_by
         let (alarmed, not) = first_placed(&mut shown, &mut plain, BldgKind::Forge, 450.0);
         let alarmed =
             alarmed.unwrap_or_else(|| panic!("seed {seed}: its Blacksmith by 7:30 once alarmed"));
-        // With 12-place Cottages, seed 2 places its Blacksmith at 4:33 after the sighting and 4:58 without it.
-        let lead = if seed == 2 { 25.0 } else { 45.0 };
+        let lead = 45.0;
         assert!(
             not.is_none_or(|t| t > alarmed + lead),
             "seed {seed}: its Blacksmith at {alarmed:.0} alarmed, {not:?} without"

@@ -7,8 +7,8 @@
 //! the Data center's small reactor turns into energy; its Wind turbines pay energy by themselves, five a Data center, as
 //! the Market pays gold), and its machines and its mercenaries draw on the grid while they exist, as the Kingdom's units
 //! take population (its buildings drew grid too until Nov 14): the Data center and its Substations give grid, up to
-//! `GRID_MAX`. "Energy builds things; the grid keeps them running." The Lab unlocks the Uplink and the Portal (one a
-//! side, where the Android, a slow and expensive elite machine, is made; it needed an Uplink until Nov 27). Its
+//! `GRID_MAX`. "Energy builds things; the grid keeps them running." The Lab unlocks the Uplink and the Portal (where the
+//! Android, a slow and expensive elite machine, is made; one a side until Dec 8, and it needed an Uplink until Nov 27). Its
 //! buildings go up inside a Data center's area; its machines move faster with the signal, which a Data center gives in
 //! its area and an Uplink across the whole map (data/radio.rs).
 //!
@@ -180,7 +180,7 @@ pub(super) const HALO: UnitDef = UnitDef {
     bio: true, // (a person, no machine: Energy efficiency leaves its price)
     ..UNIT
 };
-/// The Android: the Expedition's elite, from its one Portal (the balance pass): a machine, slow and expensive to make
+/// The Android: the Expedition's elite, from its Portal (the balance pass): a machine, slow and expensive to make
 /// (the formula sheet's least efficient unit for its price, by design), tough and long-ranged, hitting the ground and the air at its old
 /// fire rate (a shot a second instead made no difference the lab could see); never hidden.
 pub(super) const UMBRA: UnitDef = UnitDef {
@@ -397,15 +397,15 @@ pub(super) const WARD: BldgDef = BldgDef {
     }),
     ..BLDG
 };
-/// The Portal (once a Lab stands): Androids and Rovers. One a side (`single`). (It drew grid while it stood until Nov 14:
-/// only units draw grid since. It needed an Uplink, and trained only while one stood, until Nov 27: Stelian.)
+/// The Portal (once a Lab stands): Androids and Rovers. As many as a side builds since Dec 8 (Stelian; one a side,
+/// `BldgDef::single`, before). (It drew grid while it stood until Nov 14: only units draw grid since. It needed an Uplink,
+/// and trained only while one stood, until Nov 27: Stelian.)
 pub(super) const ECLIPSE: BldgDef = BldgDef {
     key: "eclipse",
     name: "Portal",
     cost: [350, 0], // (150 before the economy pass, Nov 13: one a player, the big bet)
     hp: 1000.0,
     armor: 2.0,
-    single: true,
     build: 60.0, // (45.0 s before the economy pass: a bet in time as well as gold)
     sight: 7.0,
     req: Some(BldgKind::Loom),

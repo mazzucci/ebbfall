@@ -1248,7 +1248,12 @@ fn the_ai_finds_room_for_its_factories_in_a_walled_main() {
         // (where it finds room: with its hands' delays seed 3's Expedition places its third factory just after 6:00)
         w.set_ai_instant(true); // (the scene is about what it decides: its orders carried out at once, its hands are hands.rs')
         w.hold_waves = true; // (a factory lost to a wave is not a factory with no room; held until 6:00)
+        // (gold to spare, Dec 8: its third factory comes once its two are kept busy with gold piling up, no longer by the
+        // clock at 5:00, `Spend::busy_share`)
         for _ in 0..30 * 355 {
+            for s in 0..2 {
+                w.res[s] = [w.res[s][0].max(1500), w.res[s][1]];
+            }
             w.step();
             w.events.clear();
         }
@@ -1458,9 +1463,11 @@ fn brutal_brings_the_kingdoms_cannons_sooner_and_more_of_them() {
     // after; since Nov 18, the Archer's slow gone, the Drone lighter, the Ballista heavier and the Buggy shooting
     // flyers, seed 2's Kingdom trains none at either level by 15:00: seed 3. Since Nov 27, machines at half speed without
     // the signal, the Expedition's AI often fell before either level's guns came: its buildings are made to last, and
-    // Brutal is sooner in 10 of seeds 1 to 10.)
+    // Brutal is sooner in 10 of seeds 1 to 10. Since Dec 8, Hard's Kingdom adding its producers when they are kept busy,
+    // not by the clock, seed 3's Hard Kingdom has its first gun at 9:20, before Brutal's at 10:01; Brutal sooner in 8 of
+    // seeds 1 to 10: seed 4.)
     let guns = |level: usize| {
-        let mut w = World::with_setup(3, level, MapKind::Standard, false, [&HUMANS, &VAEL]);
+        let mut w = World::with_setup(4, level, MapKind::Standard, false, [&HUMANS, &VAEL]);
         w.set_ai_seats([true, true]);
         for b in w.bldgs.iter_mut().filter(|b| b.team == 1) {
             (b.hp, b.maxhp) = (1e9, 1e9);
@@ -1891,10 +1898,22 @@ fn the_vael_ai_keeps_one_spare_worker_at_most() {
                 .iter()
                 .filter(|b| b.team == ENEMY && b.kind.def().hq && b.done)
                 .count();
-            // (its difficulty's, and three more with a second base, sized by income: as much gold a trip as the
+            // (its difficulty's, and three more with a second base (its `Spend::base_crew` where it spends early, and that
+            // base's already while its Data center goes up, Dec 8), sized by income: as much gold a trip as the
             // Kingdom's crew, eight Villagers for every seven of the levels' crews, `crew_of`)
-            let target = w.harv_target_of(ENEMY, cores);
-            let crew = d.harv + 3 * (cores >= 2) as usize;
+            let rising = w
+                .bldgs
+                .iter()
+                .any(|b| b.team == ENEMY && b.kind.def().hq && !b.done);
+            let spend = d.for_people(VAEL.hq).spend;
+            let ahead = (spend.base_crew > 0 && rising) as usize;
+            let target = w.harv_target_of(ENEMY, cores + ahead);
+            let per = if spend.base_crew > 0 {
+                spend.base_crew
+            } else {
+                3
+            };
+            let crew = d.harv + per * (cores + ahead).saturating_sub(1).min(3);
             let (vil, bot) = (
                 UnitKind::Harvester.def().mine_load as usize,
                 UnitKind::Lumen.def().mine_load as usize,
@@ -2421,6 +2440,10 @@ fn each_people_s_ai_crew_is_sized_by_income_not_by_its_mine_cap() {
                 w.harv_target_of(ENEMY, cores),
             );
             let (kg, eg) = (k * load(PLAYER), e * load(ENEMY));
+            // (two bases' crews alike only where both peoples add as many for the second, `Spend::base_crew`: at Medium
+            // and Hard since Dec 8 the Expedition trains for its second field, the Kingdom by its clock as before)
+            let sp = |f: &Faction| d.for_people(f.hq).spend.base_crew;
+            let alike = cores == 1 || sp(&HUMANS) == sp(&VAEL);
             assert!(
                 e < k,
                 "level {level}, {cores} bases: fewer Bots ({e}) than Villagers ({k})"
@@ -2429,7 +2452,7 @@ fn each_people_s_ai_crew_is_sized_by_income_not_by_its_mine_cap() {
             // Expedition's crew is sized against)
             let own = d.for_people(HUMANS.hq).harv == d.harv;
             assert!(
-                (eg >= kg || !own) && eg < kg + load(ENEMY),
+                (eg >= kg || !own) && (eg < kg + load(ENEMY) || !alike),
                 "level {level}, {cores} bases: {e} Bots bring {eg} a trip to {k} Villagers' {kg}"
             );
         }

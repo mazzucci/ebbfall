@@ -95,7 +95,14 @@ impl World {
     /// for each base past the first, up to `CREW_BASES`; in its worker's crew size for a mine (`crew_of`).
     pub fn harv_target_of(&self, e: u8, cores: usize) -> usize {
         let more = cores.saturating_sub(1).min(CREW_BASES);
-        self.crew_of(e, self.tuning(e).harv + EXP_CREW * more)
+        // (more a base on a level that spends early, `Spend::base_crew`)
+        let d = self.tuning(e);
+        let per = if d.spend.base_crew > 0 {
+            d.spend.base_crew
+        } else {
+            EXP_CREW
+        };
+        self.crew_of(e, d.harv + per * more)
     }
 
     /// A crew of `n` in seat `e`'s workers, sized by income: the levels' crews are written for a mine of `CREW_CAP`
@@ -104,7 +111,7 @@ impl World {
     /// carries more: fewer of them, as much income). Sized by the mine's cap instead, the Expedition's crew mined
     /// some 15% less than the Kingdom's on every level, and Easy's, with no machines, lost every game (the PM, Nov
     /// 13; Stelian, Nov 12: the Kingdom many and cheap, the Expedition few and efficient).
-    pub(crate) fn crew_of(&self, e: u8, n: usize) -> usize {
+    pub fn crew_of(&self, e: u8, n: usize) -> usize {
         let most = FACTIONS
             .iter()
             .map(|f| f.worker.def())
@@ -137,7 +144,13 @@ impl World {
             .copied()
             .filter(|&id| self.bldg(id).is_some_and(|b| b.kind.def().hq && b.done))
             .collect();
-        let harv_target = self.harv_target(cores.len());
+        // (on a level that spends early, `Spend::base_crew`: one base more while its natural goes up, or while its home
+        // field is saturated with a near field to mine meanwhile: the workers it will need there; spend.rs)
+        let e = self.seat();
+        let ahead = self.tuning(e).spend.base_crew > 0
+            && (self.ai_count(&my_b, false, self.factions[e as usize].hq) > cores.len()
+                || (self.saturated(e, &my_b, harv.len()) && self.ai().far.is_some()));
+        let harv_target = self.harv_target(cores.len() + ahead as usize);
         // A builder stays at its site until the building stands (either people), so the AI keeps one spare for it: it
         // replaces one worker away building or repairing, so its income does not dip with every building it raises.
         // (One at most: workers are never disbanded, so more would stay for good.)

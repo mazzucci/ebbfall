@@ -4549,7 +4549,7 @@ test('desktop, WASD controls: chosen in OPTIONS from the pause card (still pause
   } finally { await d.close(); }
 });
 
-test('desktop, as the Expedition: the Recruiting post trains a Bruiser once a Lab stands (B, or its slot\'s key in WASD), the cards pack their units and no button moves when one unlocks (Rally fixed), the Lab opens the Factory\'s Buggy and the Portal, which trains Androids and Rovers with no Uplink', async () => {
+test('desktop, as the Expedition: the Recruiting post trains a Bruiser once a Lab stands (B, or its slot\'s key in WASD), the cards pack their units and no button moves when one unlocks (Rally fixed), the Lab opens the Factory\'s Buggy and the Portal, which trains Androids and Rovers with no Uplink, and a second Portal goes up', async () => {
   const d = await newGame(DESKTOP, 1, 4242, { ai: false, race: 'vael' });
   const { GRID } = await import('../../src/client/controls.js');
   const V = { hq: 'conflux', worker: 'lumen' };
@@ -4598,13 +4598,10 @@ test('desktop, as the Expedition: the Recruiting post trains a Bruiser once a La
     assert.deepEqual((await cardKeys(d)).map(([at, , l]) => `${l} ${at}`), ['Android 0', 'Rover 1', 'Rally 4', 'Cancel 5'], 'the Portal: Androids and Rovers');
     await d.key('u');
     assert.deepEqual(await queue(portal), ['umbra'], `U trains an Android (toasts: ${(await d.toasts()).join(' | ')})`);
-    // One Portal a side: a second is refused from the Build card (B, D), in plain words, before any ghost.
-    const bot = mine(await d.state(), 'lumen')[0];
-    await d.clickEntity(bot.id);
-    await d.key('b'); await d.key('d');
-    await d.page.waitForFunction(() => [...document.querySelectorAll('#msg .toast')].some(t => t.textContent === 'Only one Portal.'), null, { timeout: 5000 });
-    assert.equal(await d.eval(() => endfall.ui.place), null, 'no ghost for a second Portal');
-    await d.key('Escape');
+    // A second Portal from the Build card (B, D) as the first: one a side until Dec 8 (Stelian lifted the limit).
+    await d.grant(1000, 0);
+    const second = await placeNearHQ(d, 'd', 'eclipse', 0, V);
+    assert.notEqual(second.id, portal.id, 'a second Portal going up');
     await until(d, async () => mine(await d.state(), 'bruiser').length > 0, { seconds: 60, step: 0.5, what: 'the Bruiser' });
     assert.deepEqual(d.errors, []);
   } finally { await d.close(); }

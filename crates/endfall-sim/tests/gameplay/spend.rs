@@ -135,7 +135,8 @@ fn easy_spends_as_before_and_medium_and_hard_spend_early() {
 }
 
 #[test]
-fn the_expedition_takes_its_natural_at_saturation_after_its_first_wave_on_hard_before_it_on_medium() {
+fn the_expedition_takes_its_natural_at_saturation_after_its_first_wave_on_hard_before_it_on_medium()
+{
     // Hard's Four sellswords, its first wave between 3:30 and 5:00: its natural right after it, minutes before its clock
     // (7:00), its workers past one field's crew trained for the second while its Data center goes up.
     for seed in [5, 6] {

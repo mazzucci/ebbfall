@@ -516,4 +516,3 @@ fn shooters_whose_reach_meets_their_sight_still_fire_there() {
     run(&mut w, 20);
     assert!(left(&w, van) < full, "the Rover fires");
 }
-

@@ -2877,4 +2877,3 @@ fn the_expedition_ai_counts_its_buggies_as_its_answer_to_flyers() {
         "four Buggies: the answer is met, its mix's Rover"
     );
 }
-

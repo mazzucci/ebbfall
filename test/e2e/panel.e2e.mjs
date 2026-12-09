@@ -84,13 +84,14 @@ for (const race of ['humans', 'vael']) {
         assert.equal(panels.length, states.length, `${id}: read in every state`);
         assert.ok(panels.every(p => !p.hidden && p.label === p.want), `${id}: its panel shows in each state: ${JSON.stringify(panels)}`);
         for (const [i, p] of panels.entries()) {
-          const limit = { b_extractor: 'One Market per Castle', b_eclipse: 'Only one Portal.' }[id];
+          // (one Market a Castle; the Portal had its one a side until Dec 8)
+          const limit = { b_extractor: 'One Market per Castle' }[id];
           const want = limit || says(states[i], p.takes, race);
           assert.match(p.words, want === '$' ? new RegExp(`^Not enough ${money} \\(needs \\d+\\)\\.$`) : new RegExp(`^${want.replaceAll('.', '\\.')}$`), `${id}, ${states[i]}: what is short, one thing`);
           assert.equal(p.short, want !== '', `${id}, ${states[i]}: seen only while it is short`);
           if (p.title != null) {
             assert.equal(p.poor, want !== '', `${id}, ${states[i]}: grayed only while short`);
-            assert.equal(/(One Market|Only one Portal|Not enough|Needs grid|Grid at|Population full|Population at its limit).*$/.exec(p.title)?.[0] ?? '', p.words, `${id}, ${states[i]}: the title says the same one: ${p.title}`);
+            assert.equal(/(One Market|Not enough|Needs grid|Grid at|Population full|Population at its limit).*$/.exec(p.title)?.[0] ?? '', p.words, `${id}, ${states[i]}: the title says the same one: ${p.title}`);
           }
         }
         assert.ok(panels[0].box[0] >= 0 && panels[0].box[1] >= 0, `${id}: on the screen: ${panels[0].box}`);

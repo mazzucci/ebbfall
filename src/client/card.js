@@ -146,7 +146,7 @@ for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, (ev) 
 /** A refused button press. Short of gold (or energy), or an ability that is already on or not ready: the button
  *  itself shakes (its cost flashes) with the error sound, no toast over the game (the long-press detail says what is
  *  short; a lit ability button says it is on). Anything else (no grid or population, either at its maximum,
- *  one Portal only, "Requires …": a decision to make, a building to raise) is
+ *  one Market a Castle, "Requires …": a decision to make, a building to raise) is
  *  a toast; so is a refusal for a button not on the card (a hotkey). The shake rides through card rebuilds
  *  (`shaking`): the rebuilt button carries it. */
 let shaking = { id: '', until: 0 };

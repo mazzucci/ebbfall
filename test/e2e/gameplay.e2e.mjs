@@ -245,7 +245,7 @@ test('a Market built in the base earns gold by itself; one per Castle', async ()
 });
 
 test('phone: tap selects, the command card works, the HUD shows status, back asks before leaving', { engines: true }, async () => {
-  const d = await newGame(PHONE, 1, 4242, { init: () => { document.documentElement.requestFullscreen = async () => {}; } });
+  const d = await newGame(PHONE, 1, 4242, { init: () => { Element.prototype.requestFullscreen = async function () {}; } });
   try {
     await d.grant(1000, 0);
     // An idle Villager stands outside the mine so the tap can reach it on every engine.
@@ -2129,7 +2129,7 @@ test('phone: three buttons a row; the Build list has a basic and an advanced pag
 });
 
 test('portrait worker hints clear the controls and Mine keeps its target on a miss', { engines: true }, async () => {
-  const d = await newGame({ ...PHONE, viewport: { width: 390, height: 844 } }, 0, 4242, { ai: false, init: () => { document.documentElement.requestFullscreen = async () => {}; } });
+  const d = await newGame({ ...PHONE, viewport: { width: 390, height: 844 } }, 0, 4242, { ai: false, init: () => { Element.prototype.requestFullscreen = async function () {}; } });
   try {
     await d.grant(1000, 0);
     const home = coreOf(await d.state());

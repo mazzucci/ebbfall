@@ -31,7 +31,7 @@ function render(settings, focus = '') {
     const ctl = chipRow(o.choices(), o.value(), title, (k) => { o.pick(k); render(settings, o.name); }, { name: o.name });
     opt.append(lbl, ctl);
     row.append(opt);
-    if (o.line) {
+    if (o.line && o.line()) {
       const line = document.createElement('div'); line.className = 'line'; line.textContent = o.line(); row.append(line);
     }
     list.appendChild(row);
@@ -56,7 +56,6 @@ function closeOptions() {
 export function initOptions(onLieutenantChange) {
   const settings = [...(offered() ? POINTER_OPTIONS : []), COUNTS, {
     name: 'lieutenant', label: 'LIEUTENANT (EXPERIMENTAL)', choices: onOff, value: () => lieutenant,
-    line: () => 'Experimental features are off by default and may change or go away at any time.',
     pick(value) { lieutenant = value; store.set('lieutenant', value); onLieutenantChange(); },
   }];
   settle = modalCards(['leave', 'options']); // (Tab stays in the card)

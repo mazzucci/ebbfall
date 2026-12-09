@@ -709,7 +709,8 @@ test('an online builder keeps a refused site armed and its portrait hints clear 
         return [rect.x + (e.x - cam.x) * cam.zoom, rect.y + (e.y - cam.y - (kind === 'worker' ? endfall.unitTop(e.type) / 2 : 0)) * cam.zoom];
       }, kind);
       const cmd = id => `#cmd [data-id="${id}"]`;
-      for (let i = 0; i < 30 && !await a.p.locator(cmd('build')).isVisible(); i++) {
+      // (workers spend most of the start inside the mine: keep trying until one is outside and tapped)
+      for (let i = 0; i < 240 && !await a.p.locator(cmd('build')).isVisible(); i++) {
         const xy = await point('worker');
         if (xy) await a.p.touchscreen.tap(...xy);
         await a.p.waitForTimeout(125);

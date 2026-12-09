@@ -466,9 +466,9 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
 #leave{z-index:23}
 /* OPTIONS (options.js): a row a setting, its chips and the chosen choice's line under them. Over the pause card, as How
    to play is. */
-#options{z-index:21} #optionsList{margin:10px 0 14px} .setting{margin:0 0 12px} .setting .opt{margin:0;flex-wrap:nowrap}
+#options{z-index:21} #optionsList{margin:8px 0 10px} .setting{margin:0 0 4px} .setting .opt{margin:0;flex-wrap:nowrap}
 .setting .opt .lbl{width:auto;min-width:76px;flex-shrink:1}
-.setting .line{font:11px var(--mono);color:var(--muted);margin-top:6px}
+.setting .line{font:11px var(--mono);color:var(--muted);margin-top:3px}
 .card h2{margin:0 0 4px;font-size:20px;letter-spacing:.08em}
 .tip{font-size:12.5px;color:var(--ally2);border:1px solid var(--line2);border-radius:4px;padding:6px 10px;background:var(--panel2)}
 @media (prefers-reduced-motion:reduce){.toast,.tb.alert,.cb.refused{animation:none} #minimap{transition:none!important}}

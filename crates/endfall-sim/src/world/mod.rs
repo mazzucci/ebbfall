@@ -903,6 +903,10 @@ impl World {
         for a in self.ai.iter().flatten() {
             a.hash_ffa(&mut mix);
         }
+        // How it spends early (ai/spend.rs), once any of it is set: only on a level that does (Easy's games hash as before).
+        for a in self.ai.iter().flatten() {
+            a.hash_spend(&mut mix);
+        }
         // The tide, when it is on (a game without it hashes as before): the level, the cycle, the seats' switches.
         if let Some(t) = &self.tide {
             mix(self.water as i32);

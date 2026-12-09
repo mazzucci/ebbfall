@@ -13,6 +13,7 @@ mod press;
 mod produce;
 mod research;
 mod scouting;
+mod spend;
 mod team;
 mod wits;
 
@@ -189,6 +190,15 @@ pub(crate) struct Ai {
     pub ffa_foe: Option<u8>,
     pub hit_by: Option<(u8, f64)>,
     pub sightings: Vec<(f64, f64)>,
+    /// How it spends early (spend.rs; only on a level that does, `Diff::spend`, `tech_ramp`; hashed once set): its
+    /// producers' busy share by kind over about the last minute (`World::busy_share`), the field its surplus workers
+    /// mine far from home (`Spend::far_tiles`; None: none), when it last looked for one, until when it sends none after a
+    /// raid there, and since when its tech building has been due (`Diff::tech_ramp`).
+    pub busy: Vec<(BldgKind, f64)>,
+    pub far: Option<Id>,
+    pub far_looked: f64,
+    pub far_rest: f64,
+    pub tech_since: Option<f64>,
 }
 
 impl Ai {
@@ -391,6 +401,11 @@ impl World {
             ffa_foe: None,
             hit_by: None,
             sightings: Vec::new(),
+            busy: Vec::new(),
+            far: None,
+            far_looked: -1.0e9,
+            far_rest: 0.0,
+            tech_since: None,
         }
     }
 
@@ -677,6 +692,7 @@ impl World {
         };
         self.ai_workers(&mut b);
         self.ai_harvesters(&mut b);
+        self.ai_far_mining(&mut b);
         self.ai_build(&mut b);
         self.ai_expand(&mut b);
         self.ai_watch(&mut b);
@@ -729,6 +745,8 @@ pub(crate) struct Brain {
     call: Option<team::Call>,
     threatened: bool,
     saving: bool,
+    /// The gold its units hold back for a natural due by its crew alone (`Spend::natural_hold`; 0: none).
+    natural_hold: i32,
 }
 
 #[cfg(test)]

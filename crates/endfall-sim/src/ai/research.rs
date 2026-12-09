@@ -100,7 +100,11 @@ impl World {
             }
         }
         // Saving up for an expansion works the same way.
-        if expand && !self.ai_afford(e, self.factions[e as usize].hq.def().cost) {
+        // (not for a natural due by its crew alone whose price its units hold a share of: `Spend::natural_hold`)
+        if expand
+            && brain.natural_hold == 0
+            && !self.ai_afford(e, self.factions[e as usize].hq.def().cost)
+        {
             saving = true;
         }
         let ai = self.ai_mut();

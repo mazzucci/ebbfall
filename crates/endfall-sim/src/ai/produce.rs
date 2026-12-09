@@ -58,13 +58,13 @@ impl World {
                     if self.escorts_due(e) { [0, 0] } else { c }
                 } else if w == tech {
                     let line = self.unit_cost(e, self.ai_line(e));
-                    // (its level's share, `Diff::tech_hold`; more for a building an alarm wants, `Answer::tech_hold`)
+                    // (its level's share, `Diff::tech_hold`, ramped up since it came due, `Diff::tech_ramp`; more for a
+                    // building an alarm wants, `Answer::tech_hold`)
+                    let base = self.tech_share(e);
                     let share = self
                         .answer_building(e, &my_b)
                         .filter(|&(b, _)| b == w)
-                        .map_or(self.level().tech_hold, |(_, h)| {
-                            h.max(self.level().tech_hold)
-                        });
+                        .map_or(base, |(_, h)| h.max(base));
                     tech_hold(
                         c,
                         line,
@@ -76,7 +76,8 @@ impl World {
                 }
             });
             let k = capital_due.map_or([0, 0], |k| self.unit_cost(e, k));
-            [r[0] + k[0], r[1] + k[1]]
+            // (and a share of its natural's price, due by its crew: `Spend::natural_hold`, spend.rs)
+            [r[0] + k[0] + brain.natural_hold, r[1] + k[1]]
         };
         let need = |c: [i32; 2]| [0, 1].map(|i| c[i] + if c[i] > 0 { held[i] } else { 0 });
         // The gate's elite (the arc: the Expedition's Portal, its Android or Rover): while its Portal stands idle with an

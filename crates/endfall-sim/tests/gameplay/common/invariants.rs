@@ -282,7 +282,8 @@ pub fn check_invariants(w: &World, ctx: &str) {
 /// the last check.
 pub fn check_pools(prev: &mut Vec<[i32; 2]>, w: &World, ctx: &str) {
     // The maximum (`World::sup_max`: the Kingdom's population, the Expedition's grid): never passed, since the cap never
-    // is and only what fits adds use. And one Portal a seat at most (`BldgDef::single`), standing or going up.
+    // is and only what fits adds use. And one a seat at most of a kind that is `BldgDef::single`, standing or going up
+    // (none since Dec 8: the Portal was, until Stelian lifted its limit).
     for t in 0..w.supply.len() as u8 {
         let [used, cap] = w.sup(t);
         let max = w.sup_max(t);

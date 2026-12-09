@@ -3,8 +3,8 @@
 //! Wind turbines, and its units draw on the grid while they exist, its machines and its mercenaries alike (only units,
 //! as only units take the Kingdom's population; its buildings drew grid too until Nov 14), from the Data center's 12
 //! and its Substations' 15 each, up to `GRID_MAX` (every grid number halved on Nov 14). Energy efficiency, at the Lab
-//! in place of Armor, cuts what its machines cost. The Lab unlocks the Uplink, which unlocks the Portal: one a side,
-//! where the Android, a slow and expensive elite, is made. The hired guns fight in melee. The range's speed bonus and the Drone's leash: radio.rs.
+//! in place of Armor, cuts what its machines cost. The Lab unlocks the Uplink, which unlocks the Portal (as many as a
+//! side builds since Dec 8, one a side before), where the Android, a slow and expensive elite, is made. The hired guns fight in melee. The range's speed bonus and the Drone's leash: radio.rs.
 
 use crate::common::*;
 
@@ -453,7 +453,7 @@ fn the_rover_fires_a_heavy_salvo_slowly_and_costs_more_than_the_android() {
 }
 
 #[test]
-fn one_portal_a_side_standing_or_going_up_and_it_takes_no_grid() {
+fn as_many_portals_as_a_side_builds_and_they_take_no_grid() {
     let d = BldgKind::Eclipse.def();
     assert_eq!(d.supply, 0, "the Portal gives no places");
     let mut w = expedition();
@@ -465,36 +465,27 @@ fn one_portal_a_side_standing_or_going_up_and_it_takes_no_grid() {
         .place_building(PLAYER, BldgKind::Eclipse, px, py, None)
         .unwrap();
     assert_eq!(w.sup(PLAYER), grid, "no grid drawn");
-    // A second, while the first goes up: refused.
+    // A second, while the first goes up: placed too (one a side until Dec 8: Stelian).
+    assert!(!BldgKind::Eclipse.def().single, "no one-a-side rule");
     let (qx, qy) = spot(&w, BldgKind::Eclipse);
-    let only_one = Err("Only one Portal.".to_string());
-    assert_eq!(
-        w.place_building(PLAYER, BldgKind::Eclipse, qx, qy, None),
-        only_one,
-        "one going up"
-    );
-    // Cancelled: another may be placed.
-    assert!(w.cancel_construction(site));
-    let portal = w
+    let second = w
         .place_building(PLAYER, BldgKind::Eclipse, qx, qy, None)
-        .unwrap();
-    // Finished: still one only, still no grid.
-    let bot = harvesters(&w, PLAYER)[0];
-    w.start_build(bot, portal);
+        .expect("a second Portal while the first goes up");
+    // Both finished: a third may go up, and none draws grid.
+    for (b, site) in harvesters(&w, PLAYER).into_iter().zip([site, second]) {
+        w.start_build(b, site);
+    }
     run(&mut w, 70);
-    assert!(w.bldg(portal).unwrap().done, "finished");
-    assert_eq!(w.sup(PLAYER), grid, "none drawn while it stands");
-    let (rx, ry) = spot(&w, BldgKind::Eclipse);
-    assert_eq!(
-        w.place_building(PLAYER, BldgKind::Eclipse, rx, ry, None),
-        only_one,
-        "one standing"
+    assert!(
+        w.bldg(site).unwrap().done && w.bldg(second).unwrap().done,
+        "both finished"
     );
-    // Destroyed: another may be placed.
-    w.damage(portal, 1e9, None);
+    assert_eq!(w.sup(PLAYER), grid, "none drawn while they stand");
+    let (rx, ry) = spot(&w, BldgKind::Eclipse);
     assert!(
         w.place_building(PLAYER, BldgKind::Eclipse, rx, ry, None)
-            .is_ok()
+            .is_ok(),
+        "a third with two standing"
     );
     // A full grid does not stop it: only units ask for grid.
     let mut w = expedition();
@@ -681,12 +672,13 @@ fn the_hired_guns_fight_in_melee_on_the_ground_only() {
 }
 
 #[test]
-fn the_expedition_ai_builds_its_grid_and_turbines_and_trains_androids_from_one_portal_at_every_level()
+fn the_expedition_ai_builds_its_grid_and_turbines_and_trains_androids_from_its_portal_at_every_level()
  {
     // The Expedition's AI against a Kingdom that only stands, at every level (every starting building made to last, so
     // the game runs its course): it raises Recruiting posts, Substations as its grid fills (Easy fields few machines: a
     // Substation only if its army fills its Data center's 12), Wind turbines as its Market (five a Data center at
-    // most), an Uplink and a Portal, never more than one Portal standing or going up, trains Androids there, and never
+    // most), an Uplink and a Portal, a second only where its level adds a kept-busy producer (Hard), trains Androids there,
+    // and never
     // stands above its places but as a lost building leaves it.
     // (seed 2: since the economy pass's scarcer gold the Kingdom's Medium beats the Expedition's line down in seed 11's
     // game before its Portal ever has the four Sellswords and the price an Android waits for; since new workers wait
@@ -793,7 +785,18 @@ fn the_expedition_ai_builds_its_grid_and_turbines_and_trains_androids_from_one_p
             w.over,
             w.winner
         );
-        assert_eq!(portals, 1, "diff {diff}: one Portal at most");
+        // (one Portal from its build order; a second only where its level adds a kept-busy producer, `Spend::busy_most`:
+        // Hard's)
+        let most = level
+            .spend
+            .busy_most
+            .iter()
+            .find(|m| m.0 == BldgKind::Eclipse)
+            .map_or(1, |m| m.1);
+        assert!(
+            (1..=most).contains(&portals),
+            "diff {diff}: {portals} Portals, {most} at most"
+        );
         let t = uplink_at.unwrap_or_else(|| panic!("diff {diff}: no Uplink"));
         assert!(t > 150.0, "diff {diff}: an Uplink at {t:.0} s, not at once");
     }

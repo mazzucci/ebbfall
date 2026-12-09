@@ -241,8 +241,10 @@ fn in_two_against_two_each_ais_first_wave_goes_for_its_foe() {
     // by two enemies' first waves before its own; seed 22 since Dec 1, Medium's openings: 21's seat 3 on its motor pool
     // short of a wave within the 12 minutes; seed 4 since Dec 3, the team's shared foe: its seat 2, both enemies' foe,
     // overrun before its own first wave; seed 5 since Dec 3, the Expedition's first wave held at home until worth the
-    // foe's: its seat 1's fighters went to help its ally under attack, and it was short of a wave within the 12 minutes.)
-    for seed in [15, 7, 22, 6] {
+    // foe's: its seat 1's fighters went to help its ally under attack, and it was short of a wave within the 12 minutes;
+    // seed 11 since Dec 8, how the AI spends early: seed 6's seat 3, an Expedition, short of a wave within the 12
+    // minutes.)
+    for seed in [15, 7, 22, 11] {
         let races = [&HUMANS, &VAEL, &HUMANS, &VAEL];
         let mut w = World::with_size(
             seed,

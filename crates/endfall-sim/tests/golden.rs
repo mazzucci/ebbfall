@@ -92,7 +92,10 @@ fn scripted(w: &mut World, tick: u32) {
 // Kingdom AI playing its drawn opening. Dec 2, the honest income bonus (each load times the multiplier with its fraction
 // carried per seat, trips as long as anyone's; Hard's at 1.18): dust-hard, dust-hard-scripted and dust-brutal-scripted
 // at every check (Hard's and Brutal's workers stay inside a mine as long as a person's from their first trip, so at 10 s
-// these games hash as the Easy and Medium ones on the same start); the Easy and Medium games unchanged.
+// these games hash as the Easy and Medium ones on the same start); the Easy and Medium games unchanged. Dec 8, how the AI
+// spends early (Hard's and Brutal's producers added when kept busy, not by the clock at 5:00): dust-hard,
+// dust-hard-scripted and dust-brutal-scripted at their third check (5:00: the clock's extra Barracks no longer placed
+// there); the Easy and Medium games unchanged.
 const GAMES: [(&str, usize, bool, bool); 7] = [
     ("dust-easy", 0, false, false),
     ("dust-medium-rotated", 1, true, false),
@@ -106,11 +109,11 @@ const GAMES: [(&str, usize, bool, bool); 7] = [
 const EXPECTED: [[u32; 3]; 7] = [
     [3881580690, 1038505278, 2889328159],
     [2095078656, 332138947, 2438080871],
-    [3881580690, 344009620, 37809148],
+    [3881580690, 344009620, 3142717088],
     [3881580690, 2925607799, 4240253704],
-    [7866312, 169430953, 4112275272],
+    [7866312, 169430953, 3907126683],
     [1956502378, 1853677021, 4052905055],
-    [1956502378, 1575364179, 3253418151],
+    [1956502378, 1575364179, 3450035471],
 ];
 
 #[test]
@@ -250,10 +253,12 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // enough, not at 9:00 waiting for a Ballista, so the scripted player's loss comes at 8:02, Hard training 37)
 // (Dec 8, Hard reacts, step 3: Hard's judgment of what it sees, `Wits`: the level-3 mirror ends at 17:40, won by the
 // second seat, where it ran to the 20-minute cap)
+// (Dec 8, how the AI spends early, Hard's and Brutal's producers added when kept busy, not by the clock: the level-3
+// mirror ends at 14:56, won by the second seat as before (17:40); the scripted player's loss at 7:59, Hard training 38)
 const EXPECTED_RESULTS: [&str; 3] = [
     "38/15/39/5 lost_to 15 | 35/39/15/0 lost_to 39 | over true winner 0 conceded -1 at 17725",
-    "98/102/61/0 lost_to 102 | 117/61/102/19 lost_to 61 | over true winner 1 conceded -1 at 31795",
-    "1/5/0/0 lost_to 5 | 35/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 14144",
+    "66/70/36/0 lost_to 70 | 91/36/70/17 lost_to 36 | over true winner 1 conceded -1 at 26873",
+    "1/5/0/0 lost_to 5 | 38/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 14385",
 ];
 
 #[test]

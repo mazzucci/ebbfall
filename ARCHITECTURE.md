@@ -214,7 +214,7 @@ string on refusal. The getters return plain objects.
 Kinds are `economy` and `production`. Economy takes `{workers, buffer, reserve, expand}` with a seat-wide worker target
 of 4–80, 0–16 spare places, a 0–2000 reserve shared by both duties and a boolean two-base expansion switch.
 Production takes `{buildings, units}`, objects keyed by the people's stable data keys, such as
-`{buildings: {barracks: 2}, units: {trooper: 2, lancer: 1}}`. Counts clamp to 0–8, one Portal, one Market or five Wind turbines per finished headquarters as applicable. Weights clamp to 0–10.
+`{buildings: {barracks: 2}, units: {trooper: 2, lancer: 1}}`. Counts clamp to 0–8, one Market or five Wind turbines per finished headquarters as applicable. Weights clamp to 0–10.
 Omitted and zero entries give a target of zero. Setters in this version record `setBy: "player"`.
 
 Status carries `{state: "active"}`, `{state: "paused"}`, or `{state: "waiting", reason}`. Reasons are
@@ -323,7 +323,13 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   until answered; shown Buggies, its Workshop and Cannons; the Expedition shown Cannons, its Portal sooner; Easy and
   Medium none), Hard's judgment (`wits`: a Cavalry and siege shown a greedy natural switches to its Natural timing and
   goes between 7:30 and 9:30, a motor pool whose Drone sees one switches to its Buggy timing and goes between 8:00 and
-  9:00 with Buggies, no worker sent; a wave turns back before a fight it has seen it would lose; Easy and Medium none), the AI's
+  9:00 with Buggies, no worker sent; a wave turns back before a fight it has seen it would lose; Easy and Medium none), how
+  Medium and Hard spend early (`spend`: Hard's Four sellswords taking its natural right after its first wave, minutes
+  before its clock, with workers past one field's crew, never before its first wave by its crew; on a plan, surplus
+  workers on a near free field until the natural stands, then home, a raid there bringing them home for a minute, and the
+  tech building's hold from half to all of its price over a minute once the first wave has gone; a second Portal on Hard
+  once its first is kept busy, one on Medium; Barracks only when kept busy on Hard and Brutal, never by the clock, Medium's
+  clock kept; Easy none of it), the AI's
   placement
   (`placement`: Hard places no building on three or more of its own ground units, `Diff::clear_crowds`, where seed 17's
   turbine went under nine queueing Bots), Hard's AI (`hard`: the
@@ -396,15 +402,15 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   a lost Substation leaving the use over the cap; "Not enough energy" and the grid's refusals; Wind turbines paying
   `TURBINE_RATE`, five a Data center, as one Market at full Trade; Energy efficiency at the Lab, in place of Armor and
   Better drills, cutting what machines cost (each queue entry keeps the price paid for its refund); no armor on its units,
-  their hp carrying it; the Rover's heavy slow salvo; one Portal a seat, a second refused while one stands or goes up,
-  drawing no grid; the Android's numbers, its grid and its training time; the Lab unlocking the Uplink (275 gold; no satellite since Nov
+  their hp carrying it; the Rover's heavy slow salvo; as many Portals as a side builds (one a seat until Dec 8), none
+  drawing grid; the Android's numbers, its grid and its training time; the Lab unlocking the Uplink (275 gold; no satellite since Nov
   13) and the Portal (an Uplink's until Nov 27), the Portal going up and training (Androids and Rovers) with no Uplink; Bots
   repairing buildings and no machine; melee Sellswords and Bruisers hitting only the ground up close,
-  the Expedition AI at every level raising Substations, turbines (five a Data center at most) and posts, an Uplink, one Portal at most and training
-  Androids there), and `random_play_never_breaks_the_world`: random orders (including stale and nonsense ids) through the same
+  the Expedition AI at every level raising Substations, turbines (five a Data center at most) and posts, an Uplink, a
+  Portal (a second only on Hard, kept busy) and training Androids there), and `random_play_never_breaks_the_world`: random orders (including stale and nonsense ids) through the same
   `Game` API the browser uses, across many seeds, checking world invariants (positions, no walker in deep water, hp, occupancy grid, each seat's
   places (`check_pools`: the use over the cap only as a lost building left it, never by growing; nothing over the
-  maximum, `World::sup_max`; one Portal a seat at most),
+  maximum, `World::sup_max`; one a seat at most of a `single` building, none since Dec 8),
   resources, miner counters, a worker inside a mine out of reach and out of its enemies' sight) after every tick. Add a
   scenario here for every rule you add or change.
 
@@ -556,7 +562,7 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       the buildings and the maximum (`World::sup_max`: `POP_MAX`, `GRID_MAX`, the same on every
                       map; `room`). A building that `pays` earns its rate a second (the Market, the Wind turbine),
                       `per_hq` of them a finished headquarters. Each side's words: `Faction::money` (gold, energy)
-                      and `ore` (gold, thorium). A `single` building (the Portal) is one a seat (`World::single_room`)
+                      and `ore` (gold, thorium). A `single` building is one a seat (`World::single_room`; none since Dec 8, the Portal was)
   src/jsmath.rs       JS-exact helpers: Math.round, Math.sign, ToInt32, V8's Math.hypot; libm for trig
   src/map.rs          the map's size (`MapSize`), terrain generation (2, 4 or 8 starts, one start's share and its
                       symmetric images: `max_starts`, `seat_starts`, `team_starts`), nodes (each base's crystals in an
@@ -617,7 +623,7 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       allies) and Game.radioWide. The AI raises one Uplink at home as its next building once its Lab
                       stands, and again when it falls, `uplink_due` in ai/build.rs; its forward Uplinks went on Nov 27); economy.rs keeps each seat's places (`World::supply`, `recalc_supply`)
   src/ai/             scripted opponent: mod.rs (its turn every 16 ticks, each brain on a tick of its own, phase by phase),
-                      economy, build, research, produce, army, press, scouting, team.rs (Dec 3, the PM: play beside
+                      economy, build, research, produce, army, press, scouting, spend (how it spends early), team.rs (Dec 3, the PM: play beside
                       allies, only while the seat has an ally still in, `World::has_ally`, its numbers `Diff::team`:
                       an attack on an ally's base it sees, worth two line units or more and within reach of its rally,
                       draws its idle fighters at home, nearest first, until with the ally's own there they are worth a
@@ -666,7 +672,7 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       mercenary line is held to its own share of the grid (`line_grid`, `line_max`); at that share
                       (`line_capped`) it raises its Factory sooner and adds Factories, not posts, as money piles up;
                       it keeps grid free for its Portal and an Android (`elite_reserve`), raises one Portal
-                      (`tech2_due`, never a second), and trains the Android
+                      (`tech2_due`; a second only kept busy on Hard, spend.rs), and trains the Android
                       there first when the grid is tight; its Wind turbines are its Market (five a Data center). Its crew is sized by income (`crew_of`: as much gold a trip as the
                       Kingdom's Villagers, so fewer Bots). Easy is clumsy (`Diff::wave_only`): its waves are just
                       their size (its first three or four units at 8:00, the rest at home), growing by one, and since
@@ -722,6 +728,20 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       `Diff::air_factories`, `air_only`), the Expedition looking with a spare Drone, never a worker,
                       before its first wave
                       (`tend_switch`, `World::settle_opening`); none of it while the seat has an ally still in (`World::wits`)
+                      How it spends early (spend.rs, `Diff::spend`, `data::Spend`; Dec 8): on Hard and Brutal, another
+                      producer of a kind kept busy 70% of the last minute with gold piling up (`busy_producer`,
+                      `Ai::busy`, up to `Spend::busy_most`: a second Portal; never a barracks ahead of a due air
+                      factory) in place of the schedule's clock (`rax_schedule`; Medium keeps its clock), both peoples;
+                      at Medium and Hard the Expedition's natural
+                      once its crew saturates its home field and its first wave has gone (`natural_by_crew`, a share of
+                      its price held from its units, `Spend::natural_hold`, and all of it from its buildings) and its
+                      crew one base ahead while it goes up (`Spend::base_crew`; the Kingdom keeps its clock,
+                      `SPEND_KINGDOM_HARD`, and at Medium spends as before). Long-distance mining (`ai_far_mining`, `far_field`: workers past
+                      the home crew to the nearest free field on its side within `far_tiles` path tiles until the
+                      natural stands, home on a raid near the field or them for `far_rest`) and the tech building's hold
+                      ramped to all of its price after the first wave (`Diff::tech_ramp`, `tech_share`) are on no level,
+                      a plan's (both cost the Kingdom its games, data/diff.rs); its state hashed once set
+                      (`Ai::hash_spend`)
   src/lib.rs          the wasm-bindgen surface: Game (orders, queries, flat snapshot arrays, events)
   src/lockstep.rs     a networked Game: orders out to the relay, everyone's back on their tick (Notion: Multiplayer design)
   src/snapshot.rs     the snapshot records, each declared once (writer + field names the client reads by name)

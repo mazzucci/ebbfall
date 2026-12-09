@@ -272,15 +272,123 @@ pub struct Diff {
     /// The share of its tech building's price (`AiScript::tech`: the Blacksmith, the Lab) its factories hold back while
     /// its build order wants it (`tech_hold`): a half on every level, so its line keeps training while it saves (UPDATE
     /// 7). An answer it is alarmed into (`Answer::tech_hold`) holds more for the buildings that answer needs. (A later
-    /// ramp of this share over the opening, the "spends early" study, takes this field over.)
+    /// ramp of this share over the opening, `tech_ramp`, takes this field over.)
     pub tech_hold: f64,
+    /// Its tech building's hold ramped up (Dec 8, how it spends early: the Hard Kingdom's Blacksmith, half its price
+    /// held, waited minutes behind its full Barracks): from `tech_hold` once its build order wants it and its first wave
+    /// has gone, to all of its price over this many seconds (0: no ramp, every level; an alarm's share,
+    /// `Answer::tech_hold`, stays a floor over it). The lab, 12 seeds, the Kingdom's wins against the Expedition on 96
+    /// and 128: at 60 s from the build order's want, 13-30% at Medium and Hard where main won 48-61%; from its first
+    /// wave, 30-50%, its Blacksmith's 300 out of its second wave; at 180 s, no better. A plan may set it.
+    pub tech_ramp: f64,
     /// What it answers once it has seen enough of it (`Answer`, `World::alarmed`): none on Easy and Medium; Hard's
     /// and Brutal's by people (`PeopleTune::reacts`).
     pub reacts: &'static [Answer],
     /// Its judgment of what it sees (Hard and up; Hard reacts, step 3, Dec 8: `Wits`): its targets, when a wave goes
     /// and turns back, its home army while it expands, and a timing chosen from what it scouted.
     pub wits: Wits,
+    /// How it spends early (Dec 8: `Spend`): another producer whenever its own of a kind are kept busy (Hard and Brutal),
+    /// its natural at its home field's saturation (the Expedition's, Medium and Hard), and, on a plan, its surplus workers
+    /// on a near field meanwhile.
+    pub spend: Spend,
 }
+
+/// How a level spends early ("how the computer spends early", Dec 8; ai/spend.rs; 0 or empty: off, Easy's and Brutal's).
+/// Measured on main before it: Medium's and Hard's 3 to 6 producers stood idle 45-88% of the time after 6:00 on one
+/// saturated home mine (about 450 gold a minute), Hard's natural came at about 10:30 (its median) with 12 to 14 workers,
+/// and the Hard Kingdom's Blacksmith waited minutes behind its full Barracks. Crews are in the levels' units
+/// (`World::crew_of`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spend {
+    /// Its natural is due once it has this crew (its home field saturated: 11 Villagers or 9 Bots at 10), whatever the
+    /// clock (`World::expand_time`); 0: by the clock alone. With `natural_after_first`, not before its first wave has
+    /// left (an opening's own later natural, its first wave's army, holds until then).
+    pub natural_crew: usize,
+    pub natural_after_first: bool,
+    /// While its natural is due by its crew alone, its units hold back this share of the headquarters' price, and it
+    /// does not save up for it (its army keeps training; 0: it saves up, its units waiting, as for its clock's natural).
+    pub natural_hold: f64,
+    /// The workers it adds for each base past its first, up to the crew's bases (`EXP_CREW`, 3, at 0); while its natural
+    /// is due or going up, its crew is already that of one more base (the field it will work).
+    pub base_crew: usize,
+    /// Long-distance mining: until its natural stands, its workers past `natural_crew` work the nearest free field on its
+    /// side within this many path tiles of its main, through ordinary gather orders (0: none). Armed enemies it sees
+    /// within `far_raid` tiles of that field bring them home, and none goes again for `far_rest` seconds.
+    pub far_tiles: i32,
+    pub far_raid: f64,
+    pub far_rest: f64,
+    /// Producers when busy: once its finished producers of a kind have been busy `busy_share` of the time or more over
+    /// the last `busy_window` seconds (`World::busy_share`, a running mean) with `busy_bank` gold or more in hand,
+    /// another of that kind, up to `busy_most` of it (its main factories: its schedule and `Diff::extra_rax`), and no
+    /// schedule's clock (`World::rax_schedule`: one more after 5 and 9 minutes). 0: the clock and `World::extra_rax` as
+    /// before.
+    pub busy_share: f64,
+    pub busy_window: f64,
+    pub busy_bank: i32,
+    pub busy_most: &'static [(super::BldgKind, usize)],
+}
+
+/// Easy (and Medium's Kingdom): none of it.
+pub const SPEND_OFF: Spend = Spend {
+    natural_crew: 0,
+    natural_after_first: false,
+    natural_hold: 0.0,
+    base_crew: 0,
+    far_tiles: 0,
+    far_raid: 0.0,
+    far_rest: 0.0,
+    busy_share: 0.0,
+    busy_window: 0.0,
+    busy_bank: 0,
+    busy_most: &[],
+};
+/// Hard: a producer more of a kind kept busy, up to three Factories and a second Portal (Stelian doubles his main army's
+/// producer: three Factories, two Stables and two Workshops; Hard's Portal built four Recruiting posts but one Portal and
+/// one Factory all game); its natural at saturation once its first wave has gone (its Kingdom's by its clock,
+/// `SPEND_KINGDOM_HARD`). No long-distance mining (`far_tiles` 0; its raid numbers for a plan that turns it on): the lab,
+/// 12 seeds, Kingdom against Expedition, the Kingdom's wins on 96 and 128 at Medium and Hard: main 50, 61, 48, 61%;
+/// with it, for both peoples, 21-26% (the Expedition's Bots carry 9 to a Villager's 7 on the long road, and Hard's
+/// Expedition raiders took the Kingdom's far miners by the dozen, 24 workers lost a game to 11); with it for the Kingdom
+/// alone, 23-33%.
+const SPEND_HARD: Spend = Spend {
+    natural_crew: 10,
+    natural_after_first: true,
+    natural_hold: 0.5,
+    base_crew: 6,
+    far_tiles: 0,
+    far_raid: 10.0,
+    far_rest: 60.0,
+    busy_share: 0.7,
+    busy_window: 60.0,
+    busy_bank: 400,
+    busy_most: &[
+        (super::BldgKind::Kiln, 3),
+        (super::BldgKind::Airfield, 2),
+        (super::BldgKind::Factory, 2),
+        (super::BldgKind::Eclipse, 2),
+    ],
+};
+/// Medium: its Expedition's natural at saturation once its first wave has gone, and nothing else (its producers by its
+/// schedule's clock, as before, its Portal one; its Kingdom all as before, `SPEND_OFF`). With the busy rule too, the
+/// 30-seed confirm had Medium's Kingdom at 66% and 63% against its Expedition on 96 and 128 (main 59% and 53%), its
+/// Expedition's motor pool and Portal at 35% and 36% (43% and 46%): the PM, Dec 9, kept the busy rule to Hard and up.
+const SPEND_MEDIUM: Spend = Spend {
+    busy_share: 0.0,
+    busy_window: 0.0,
+    busy_bank: 0,
+    busy_most: &[],
+    ..SPEND_HARD
+};
+/// Hard's Kingdom: only its producers kept busy. Its natural by its clock as before: at saturation (once its first wave
+/// had gone) it took its Castle as the Expedition's first big wave came, and it won 30-55% where it had won 48-61% (with
+/// the busy rule its Barracks alone: 50-62%; the lab, 12 seeds).
+const SPEND_KINGDOM_HARD: Spend = Spend {
+    natural_crew: 0,
+    base_crew: 0,
+    ..SPEND_HARD
+};
+/// Brutal, both peoples: its producers kept busy, at Hard's caps (the PM, Dec 9), nothing else.
+const SPEND_BRUTAL: Spend = SPEND_KINGDOM_HARD;
 
 /// Hard's judgment of what it has seen (ai/wits.rs; Hard reacts, step 3, Dec 8; 0 or None: off, Easy's and Medium's).
 /// Worth is gold by price (`army_worth`), distances in tiles.
@@ -565,6 +673,8 @@ pub struct PeopleTune {
     pub reinforce: Option<(f64, usize)>,
     /// What it answers once seen (`Diff::reacts`).
     pub reacts: Option<&'static [Answer]>,
+    /// How it spends early (`Diff::spend`).
+    pub spend: Option<Spend>,
 }
 
 impl PeopleTune {
@@ -582,6 +692,7 @@ impl PeopleTune {
             hunt: None,
             reinforce: None,
             reacts: None,
+            spend: None,
         }
     }
 }
@@ -602,6 +713,7 @@ impl Diff {
                 reinforce_every: p.reinforce.map_or(self.reinforce_every, |r| r.0),
                 reinforce_group: p.reinforce.map_or(self.reinforce_group, |r| r.1),
                 reacts: p.reacts.unwrap_or(self.reacts),
+                spend: p.spend.unwrap_or(self.spend),
                 ..self
             },
             None => self,
@@ -747,8 +859,10 @@ pub const DIFF: [Diff; 4] = [
         team: TEAM_EASY,
         ffa: FFA,
         tech_hold: TECH_HOLD,
+        tech_ramp: 0.0,
         reacts: &[],
         wits: WITS_OFF,
+        spend: SPEND_OFF,
     },
     // Medium: the whole script at an even pace, but one attack at a time, the first at 4:00 (the step after Easy's 8:00;
     // it went at 2:50, and Medium beat Easy in every game of the lab's ladder). Workers by level (7, 10, 11, 12, and 3 more
@@ -830,10 +944,17 @@ pub const DIFF: [Diff; 4] = [
         reinforce_group: 5,
         // (its Expedition's Lab at 3:30, not 2:30: since Nov 27 its Uplink follows its Lab at once, top priority, and the
         // two at once left its army thin when the Kingdom's first wave came; the lab, 12 seeds)
-        people: &[PeopleTune {
-            tech_at: Some(210.0),
-            ..PeopleTune::of(super::BldgKind::Conflux)
-        }],
+        people: &[
+            PeopleTune {
+                tech_at: Some(210.0),
+                ..PeopleTune::of(super::BldgKind::Conflux)
+            },
+            // (its Kingdom spends as before, Dec 9: `SPEND_MEDIUM`)
+            PeopleTune {
+                spend: Some(SPEND_OFF),
+                ..PeopleTune::of(super::BldgKind::Core)
+            },
+        ],
         profile: super::PROFILES[1],
         home_only: false,
         one_group: false,
@@ -854,8 +975,10 @@ pub const DIFF: [Diff; 4] = [
         team: TEAM,
         ffa: FFA,
         tech_hold: TECH_HOLD,
+        tech_ramp: 0.0,
         reacts: &[],
         wits: WITS_OFF,
+        spend: SPEND_MEDIUM,
     },
     // Hard (the menus' Hard since Nov 13): a bigger first wave (8), more factories behind it, and it splits its waves.
     Diff {
@@ -869,7 +992,10 @@ pub const DIFF: [Diff; 4] = [
         // anyone's, so x1.10 now gathers 10% more where it gathered some 20-25% more before. 1.18, the smallest that keeps
         // Hard over Medium in its band, by the lab: 12-seed screens of Hard over Medium on 96 and 128, 74% and 77% at
         // 1.10, 82% and 73% at 1.15, 86% and 71% at 1.16, 88% and 73% at 1.17, 91% and 74% at 1.18, 92% and 77% at 1.19,
-        // 91% and 78% at 1.20; at 1.18 the 30-seed confirm, seeds 101 to 130, 89% and 79%)
+        // 91% and 78% at 1.20; at 1.18 the 30-seed confirm, seeds 101 to 130, 89% and 79%. Dec 8, how it spends early
+        // (its producers added when kept busy, its Expedition's natural at saturation): 94% and 91% at 1.18 on 12 seeds,
+        // 87% and 82% at 1.15, 82% and 82% at 1.12; kept at 1.18: at 1.15 to 1.17 Hard's motor pool's first wave left
+        // without its Buggy and its Portal's without its elite, `each_hard_expedition_opening_reaches_its_army...`)
         income: 1.18,
         wave: 8,
         wave_grow: 3,
@@ -958,6 +1084,8 @@ pub const DIFF: [Diff; 4] = [
                 reinforce: Some((30.0, 4)),
                 // (its answers to air and to a Buggy mass, Dec 6: Hard reacts)
                 reacts: Some(&[AIR, SWARM]),
+                // (only its producers kept busy, Dec 8: `SPEND_KINGDOM`)
+                spend: Some(SPEND_KINGDOM_HARD),
                 ..PeopleTune::of(super::BldgKind::Core)
             },
             // (its finishing from 15:00, 20:00 until Dec 4: its mirrors ran to the cap, a won game's last waves
@@ -993,8 +1121,10 @@ pub const DIFF: [Diff; 4] = [
         team: TEAM,
         ffa: FFA,
         tech_hold: TECH_HOLD,
+        tech_ramp: 0.0,
         reacts: &[],
         wits: WITS_HARD,
+        spend: SPEND_HARD,
     },
     // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 18%; until Dec 2 the rounded loads and
     // shorter trips made its 1.3 some 55-75% more, and Hard's 1.1 some 20-25%), and
@@ -1107,7 +1237,9 @@ pub const DIFF: [Diff; 4] = [
         team: TEAM,
         ffa: FFA,
         tech_hold: TECH_HOLD,
+        tech_ramp: 0.0,
         reacts: &[],
         wits: WITS_HARD,
+        spend: SPEND_BRUTAL,
     },
 ];

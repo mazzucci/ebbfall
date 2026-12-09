@@ -1,9 +1,9 @@
-//! How the AI spends early (Dec 8, `data::Spend`, ai/spend.rs), Medium and Hard: another producer of a kind once its own
-//! have been kept busy with gold piling up, in place of its schedule's clock (a second Portal on Hard); the Expedition's
-//! natural at its home field's saturation once its first wave has gone, its workers trained for it. Long-distance mining
-//! (surplus workers on a near field until the natural stands, home after it or a raid) and the tech building's hold
-//! ramped to all of its price are a plan's (`World::set_ai_plans`): on no level, they cost the Kingdom its games. Easy
-//! spends as before.
+//! How the AI spends early (Dec 8, `data::Spend`, ai/spend.rs): on Hard and Brutal, another producer of a kind once its
+//! own have been kept busy with gold piling up, in place of its schedule's clock (a second Portal); at Medium and Hard,
+//! the Expedition's natural at its home field's saturation once its first wave has gone, its workers trained for it.
+//! Long-distance mining (surplus workers on a near field until the natural stands, home after it or a raid) and the tech
+//! building's hold ramped to all of its price are a plan's (`World::set_ai_plans`): on no level, they cost the Kingdom
+//! its games. Easy spends as before.
 
 use super::common::*;
 
@@ -83,9 +83,15 @@ fn easy_spends_as_before_and_medium_and_hard_spend_early() {
         assert_eq!(easy.spend, SPEND_OFF, "Easy: none of it");
         for level in [1, 2] {
             let d = DIFF[level].for_people(f.hq);
-            // (producers when kept busy, both peoples; the natural at saturation the Expedition's; no long-distance
-            // mining and no tech ramp on any level, each a plan's: both cost the Kingdom its games, data/diff.rs)
-            assert!(d.spend.busy_share > 0.0, "level {level} {}", f.name);
+            // (producers when kept busy, both peoples, on Hard alone (and Brutal; Medium's by its clock, the PM, Dec 9);
+            // the natural at saturation the Expedition's; no long-distance mining and no tech ramp on any level, each a
+            // plan's: both cost the Kingdom its games, data/diff.rs)
+            assert_eq!(
+                d.spend.busy_share > 0.0,
+                level == 2,
+                "level {level} {}",
+                f.name
+            );
             assert_eq!(
                 d.spend.natural_crew > 0,
                 std::ptr::eq(f, &VAEL),
@@ -100,7 +106,20 @@ fn easy_spends_as_before_and_medium_and_hard_spend_early() {
             );
         }
     }
-    // A second Portal on Hard only.
+    // Brutal: its producers kept busy, at Hard's caps, nothing else.
+    for f in [&HUMANS, &VAEL] {
+        let (brutal, hard) = (DIFF[3].for_people(f.hq).spend, DIFF[2].spend);
+        assert!(
+            brutal.busy_share > 0.0 && brutal.busy_most == hard.busy_most,
+            "{}",
+            f.name
+        );
+        assert_eq!(
+            (brutal.natural_crew, brutal.base_crew, brutal.far_tiles),
+            (0, 0, 0)
+        );
+    }
+    // A second Portal on Hard (and Brutal) only.
     let portals = |level: usize| {
         DIFF[level]
             .spend
@@ -109,7 +128,10 @@ fn easy_spends_as_before_and_medium_and_hard_spend_early() {
             .find(|m| m.0 == BldgKind::Eclipse)
             .map_or(1, |m| m.1)
     };
-    assert_eq!([portals(0), portals(1), portals(2)], [1, 1, 2]);
+    assert_eq!(
+        [portals(0), portals(1), portals(2), portals(3)],
+        [1, 1, 2, 2]
+    );
 }
 
 #[test]
@@ -456,7 +478,8 @@ fn barracks_by_ten(level: usize, army: usize) -> usize {
 
 #[test]
 fn barracks_come_when_they_are_kept_busy_not_by_the_clock() {
-    for level in [1, 2] {
+    // (Hard and Brutal; Medium keeps its clock, below)
+    for level in [2, 3] {
         let rax = DIFF[level].rax;
         // Idle (its army at a cap of one): no Barracks past its schedule's own, whatever the clock (two more by 9:00
         // before).
@@ -472,6 +495,6 @@ fn barracks_come_when_they_are_kept_busy_not_by_the_clock() {
             "level {level}: {busy} Barracks kept busy"
         );
     }
-    // Brutal keeps its clock: its third and fourth whatever their use.
-    assert!(barracks_by_ten(3, 1) > DIFF[3].rax, "Brutal: the clock");
+    // Medium keeps its clock: its third and fourth whatever their use.
+    assert!(barracks_by_ten(1, 1) > DIFF[1].rax, "Medium: the clock");
 }

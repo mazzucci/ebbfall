@@ -328,8 +328,8 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   before its clock, with workers past one field's crew, never before its first wave by its crew; on a plan, surplus
   workers on a near free field until the natural stands, then home, a raid there bringing them home for a minute, and the
   tech building's hold from half to all of its price over a minute once the first wave has gone; a second Portal on Hard
-  once its first is kept busy, one on Medium; Barracks only when kept busy, never by the clock, Brutal's clock kept; Easy
-  none of it), the AI's
+  once its first is kept busy, one on Medium; Barracks only when kept busy on Hard and Brutal, never by the clock, Medium's
+  clock kept; Easy none of it), the AI's
   placement
   (`placement`: Hard places no building on three or more of its own ground units, `Diff::clear_crowds`, where seed 17's
   turbine went under nine queueing Bots), Hard's AI (`hard`: the
@@ -728,14 +728,15 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       `Diff::air_factories`, `air_only`), the Expedition looking with a spare Drone, never a worker,
                       before its first wave
                       (`tend_switch`, `World::settle_opening`); none of it while the seat has an ally still in (`World::wits`)
-                      How it spends early (spend.rs, Medium and Hard, `Diff::spend`, `data::Spend`; Dec 8): another
+                      How it spends early (spend.rs, `Diff::spend`, `data::Spend`; Dec 8): on Hard and Brutal, another
                       producer of a kind kept busy 70% of the last minute with gold piling up (`busy_producer`,
-                      `Ai::busy`, up to `Spend::busy_most`: a second Portal on Hard; never a barracks ahead of a due air
-                      factory) in place of the schedule's clock (`rax_schedule`), both peoples; the Expedition's natural
+                      `Ai::busy`, up to `Spend::busy_most`: a second Portal; never a barracks ahead of a due air
+                      factory) in place of the schedule's clock (`rax_schedule`; Medium keeps its clock), both peoples;
+                      at Medium and Hard the Expedition's natural
                       once its crew saturates its home field and its first wave has gone (`natural_by_crew`, a share of
                       its price held from its units, `Spend::natural_hold`, and all of it from its buildings) and its
-                      crew one base ahead while it goes up (`Spend::base_crew`; the Kingdom's people tune,
-                      `SPEND_KINGDOM`, keeps its clock). Long-distance mining (`ai_far_mining`, `far_field`: workers past
+                      crew one base ahead while it goes up (`Spend::base_crew`; the Kingdom keeps its clock,
+                      `SPEND_KINGDOM_HARD`, and at Medium spends as before). Long-distance mining (`ai_far_mining`, `far_field`: workers past
                       the home crew to the nearest free field on its side within `far_tiles` path tiles until the
                       natural stands, home on a raid near the field or them for `far_rest`) and the tech building's hold
                       ramped to all of its price after the first wave (`Diff::tech_ramp`, `tech_share`) are on no level,

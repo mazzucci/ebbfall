@@ -1,9 +1,9 @@
-//! How the AI spends early (Dec 8; Medium and Hard, `Diff::spend`, `Diff::tech_ramp`; Easy plays as before): another
-//! producer of a kind whenever its own of that kind are kept busy with gold piling up (in place of its schedule's clock),
-//! its natural once its home field is saturated (the Expedition's, after its first wave), and, on a plan only (no level:
-//! both cost the Kingdom its games, data/diff.rs), its surplus workers on a near field until the natural stands
-//! (long-distance mining: ordinary gather orders, a trick open to both sides) and its tech building's hold ramped up to
-//! all of its price.
+//! How the AI spends early (Dec 8; `Diff::spend`, `Diff::tech_ramp`; Easy plays as before): on Hard and Brutal, another
+//! producer of a kind whenever its own of that kind are kept busy with gold piling up (in place of its schedule's
+//! clock); at Medium and Hard, the Expedition's natural once its home field is saturated and its first wave has gone;
+//! and, on a plan only (no level: both cost the Kingdom its games, data/diff.rs), its surplus workers on a near field
+//! until the natural stands (long-distance mining: ordinary gather orders, a trick open to both sides) and its tech
+//! building's hold ramped up to all of its price.
 
 use super::*;
 use std::cmp::Reverse;

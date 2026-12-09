@@ -287,9 +287,9 @@ pub struct Diff {
     /// Its judgment of what it sees (Hard and up; Hard reacts, step 3, Dec 8: `Wits`): its targets, when a wave goes
     /// and turns back, its home army while it expands, and a timing chosen from what it scouted.
     pub wits: Wits,
-    /// How it spends early (Medium and Hard; Dec 8: `Spend`): its natural at its home field's saturation, its surplus
-    /// workers on a near field meanwhile, its tech building's hold ramped up, and another producer whenever its own of a
-    /// kind are kept busy.
+    /// How it spends early (Dec 8: `Spend`): another producer whenever its own of a kind are kept busy (Hard and Brutal),
+    /// its natural at its home field's saturation (the Expedition's, Medium and Hard), and, on a plan, its surplus workers
+    /// on a near field meanwhile.
     pub spend: Spend,
 }
 
@@ -328,7 +328,7 @@ pub struct Spend {
     pub busy_most: &'static [(super::BldgKind, usize)],
 }
 
-/// Easy and Brutal: none of it.
+/// Easy (and Medium's Kingdom): none of it.
 pub const SPEND_OFF: Spend = Spend {
     natural_crew: 0,
     natural_after_first: false,
@@ -342,13 +342,15 @@ pub const SPEND_OFF: Spend = Spend {
     busy_bank: 0,
     busy_most: &[],
 };
-/// Medium: a second of each tech producer once its first is kept busy, its Portal one; its natural at saturation once its
-/// first wave has gone. No long-distance mining (`far_tiles` 0; its raid numbers for a plan that turns it on): the lab,
+/// Hard: a producer more of a kind kept busy, up to three Factories and a second Portal (Stelian doubles his main army's
+/// producer: three Factories, two Stables and two Workshops; Hard's Portal built four Recruiting posts but one Portal and
+/// one Factory all game); its natural at saturation once its first wave has gone (its Kingdom's by its clock,
+/// `SPEND_KINGDOM_HARD`). No long-distance mining (`far_tiles` 0; its raid numbers for a plan that turns it on): the lab,
 /// 12 seeds, Kingdom against Expedition, the Kingdom's wins on 96 and 128 at Medium and Hard: main 50, 61, 48, 61%;
 /// with it, for both peoples, 21-26% (the Expedition's Bots carry 9 to a Villager's 7 on the long road, and Hard's
 /// Expedition raiders took the Kingdom's far miners by the dozen, 24 workers lost a game to 11); with it for the Kingdom
 /// alone, 23-33%.
-const SPEND_MEDIUM: Spend = Spend {
+const SPEND_HARD: Spend = Spend {
     natural_crew: 10,
     natural_after_first: true,
     natural_hold: 0.5,
@@ -360,36 +362,33 @@ const SPEND_MEDIUM: Spend = Spend {
     busy_window: 60.0,
     busy_bank: 400,
     busy_most: &[
-        (super::BldgKind::Kiln, 2),
-        (super::BldgKind::Airfield, 2),
-        (super::BldgKind::Factory, 2),
-        (super::BldgKind::Eclipse, 1),
-    ],
-};
-/// Hard: up to three Factories and a second Portal (Stelian doubles his main army's producer: three Factories, two
-/// Stables and two Workshops; Hard's Portal built four Recruiting posts but one Portal and one Factory all game).
-const SPEND_HARD: Spend = Spend {
-    busy_most: &[
         (super::BldgKind::Kiln, 3),
         (super::BldgKind::Airfield, 2),
         (super::BldgKind::Factory, 2),
         (super::BldgKind::Eclipse, 2),
     ],
-    ..SPEND_MEDIUM
 };
-/// The Kingdom at Medium and Hard: only its producers kept busy. Its natural by its clock as before: at saturation (once its
-/// first wave had gone) it took its Castle as the Expedition's first big wave came, and it won 30-55% where it had won
-/// 48-61% (with the busy rule its Barracks alone: 50-62%; the lab, 12 seeds).
-const SPEND_KINGDOM: Spend = Spend {
-    natural_crew: 0,
-    base_crew: 0,
-    ..SPEND_MEDIUM
+/// Medium: its Expedition's natural at saturation once its first wave has gone, and nothing else (its producers by its
+/// schedule's clock, as before, its Portal one; its Kingdom all as before, `SPEND_OFF`). With the busy rule too, the
+/// 30-seed confirm had Medium's Kingdom at 66% and 63% against its Expedition on 96 and 128 (main 59% and 53%), its
+/// Expedition's motor pool and Portal at 35% and 36% (43% and 46%): the PM, Dec 9, kept the busy rule to Hard and up.
+const SPEND_MEDIUM: Spend = Spend {
+    busy_share: 0.0,
+    busy_window: 0.0,
+    busy_bank: 0,
+    busy_most: &[],
+    ..SPEND_HARD
 };
+/// Hard's Kingdom: only its producers kept busy. Its natural by its clock as before: at saturation (once its first wave
+/// had gone) it took its Castle as the Expedition's first big wave came, and it won 30-55% where it had won 48-61% (with
+/// the busy rule its Barracks alone: 50-62%; the lab, 12 seeds).
 const SPEND_KINGDOM_HARD: Spend = Spend {
     natural_crew: 0,
     base_crew: 0,
     ..SPEND_HARD
 };
+/// Brutal, both peoples: its producers kept busy, at Hard's caps (the PM, Dec 9), nothing else.
+const SPEND_BRUTAL: Spend = SPEND_KINGDOM_HARD;
 
 /// Hard's judgment of what it has seen (ai/wits.rs; Hard reacts, step 3, Dec 8; 0 or None: off, Easy's and Medium's).
 /// Worth is gold by price (`army_worth`), distances in tiles.
@@ -950,9 +949,9 @@ pub const DIFF: [Diff; 4] = [
                 tech_at: Some(210.0),
                 ..PeopleTune::of(super::BldgKind::Conflux)
             },
-            // (its Kingdom: only its producers kept busy, Dec 8: `SPEND_KINGDOM`)
+            // (its Kingdom spends as before, Dec 9: `SPEND_MEDIUM`)
             PeopleTune {
-                spend: Some(SPEND_KINGDOM),
+                spend: Some(SPEND_OFF),
                 ..PeopleTune::of(super::BldgKind::Core)
             },
         ],
@@ -1241,6 +1240,6 @@ pub const DIFF: [Diff; 4] = [
         tech_ramp: 0.0,
         reacts: &[],
         wits: WITS_HARD,
-        spend: SPEND_OFF,
+        spend: SPEND_BRUTAL,
     },
 ];

@@ -287,7 +287,8 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
 ## Tests that guard gameplay
 
 - `crates/endfall-sim/tests/gameplay/` (one test binary: `common.rs` helpers, then `orders`, `construction`, `economy`,
-  `income` (the AI's income bonus: its multiplier exactly over many trips, 1.0 as before, replays with fractions pending),
+  `income` (the AI's income bonus, Brutal's alone since Dec 9: its multiplier exactly over many trips, 1.0 as before,
+  replays with fractions pending), `crews` (Hard's crews at the knee and spread over its mines),
   `combat`, `leash`, `ai`, `styles`, `maps`, `mines`, `seats`, `team` (play beside allies: an AI answers an attack on
   an ally's base, not a lone poke nor while its own base is attacked, and its helpers come home once the ally's base is
   clear; every ally plays against the same foe, 2v2 and 4v4; an AI follows the attack it sees a person ally make; a
@@ -742,6 +743,29 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       ramped to all of its price after the first wave (`Diff::tech_ramp`, `tech_share`) are on no level,
                       a plan's (both cost the Kingdom its games, data/diff.rs); its state hashed once set
                       (`Ai::hash_spend`)
+                      Crews at the knee (crews.rs, Hard, `Spend::mine_crew`; phase 4, Dec 9): a mine pays at most 448
+                      gold a minute (eight Villagers or six Bots inside), reached with 11 Villagers or 9 Bots at the menu
+                      maps' headquarters distances, a worker past that adding 0-2 a minute; Hard trains that crew for
+                      each mine its headquarters work (`worked_mines`, `knee_crew`; one going up counted while ahead; up
+                      to `crew_mines`), the headquarters whose own mines are shortest first, and spreads its workers so
+                      each mine has its crew (`ai_balance_crews`); another base once every mine it works has its crew
+                      and nothing armed has come at its buildings for a while, past its openings (`base_at_knee`,
+                      `base_after`); a plan's `workers` keeps its own head count. Where it takes a base (sites.rs,
+                      `Spend::site_mine`, the AI branch of `expansion_for`; a player's duty keeps the nearest mine it
+                      has seen): by the gold one headquarters reaches, two free mines within `site_reach` of one spot
+                      counting double (one base mining both), less the walk from its main, the ground nearer the foe's
+                      known bases than half the way, and how open the spot lies (`best_site`)
+                      Taking control (control.rs, Hard and up, `Wits`, off with an ally still in; phase 4, Dec 9): a
+                      wave that pulled back merges into the next, which leaves once the army has gathered at its rally
+                      (`regroup_wait`); once an attack at its buildings worth `recover_min` has broken, its next wave
+                      hits within `recover_for` with half its count, whatever its gap (`tend_recovery`, `recovering`);
+                      its raiders (the Expedition's machines once its signal reaches everywhere) harass the workers by
+                      an untowered base it knows, else an exposed producer, while its own base goes up or its next wave
+                      gathers, in by a way off the straight one, out once the defenders are worth `harass_flee` times
+                      them or a tower reaches them, then a rest and the other side (`tend_harass`, `Ai::harass`); its
+                      siege guns advance in short steps and are not moved while set up with an enemy in reach
+                      (`siege_way`, `siege_holds`); a few ranged units a turn step back from melee while reloading
+                      (`tend_kiting`); its state hashed once set (`Ai::hash_control`). No action cap is raised
   src/lib.rs          the wasm-bindgen surface: Game (orders, queries, flat snapshot arrays, events)
   src/lockstep.rs     a networked Game: orders out to the relay, everyone's back on their tick (Notion: Multiplayer design)
   src/snapshot.rs     the snapshot records, each declared once (writer + field names the client reads by name)

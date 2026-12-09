@@ -6,6 +6,8 @@
 mod answer;
 mod army;
 mod build;
+mod control;
+mod crews;
 mod economy;
 mod ffa;
 mod hands;
@@ -13,6 +15,7 @@ mod press;
 mod produce;
 mod research;
 mod scouting;
+mod sites;
 mod spend;
 mod team;
 mod wits;
@@ -199,6 +202,13 @@ pub(crate) struct Ai {
     pub far_looked: f64,
     pub far_rest: f64,
     pub tech_since: Option<f64>,
+    /// Taking control (control.rs; only on a level whose `Wits` take it, hashed once set): since when its army regroups at
+    /// its rally after a wave pulled back (`Wits::regroup_wait`), the most an attack at its buildings was worth lately
+    /// and when the last such attack broke (`Wits::recover_for`), and its harass squad's errand (`Wits::harass`).
+    pub regroup: Option<f64>,
+    pub raid_peak: f64,
+    pub broke_at: f64,
+    pub harass: Option<control::Harass>,
 }
 
 impl Ai {
@@ -406,6 +416,10 @@ impl World {
             far_looked: -1.0e9,
             far_rest: 0.0,
             tech_since: None,
+            regroup: None,
+            raid_peak: 0.0,
+            broke_at: -1.0,
+            harass: None,
         }
     }
 

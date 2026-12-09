@@ -364,6 +364,9 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
                     // Kingdom's Blacksmith at 2:30, its Castle watch's at 2:00 and its two Castles' at 4:00, step 3b)
                     let tech_at = match (level, w.ai_opening(s)) {
                         (2, Some("Four sellswords")) => 300.0,
+                        // (the Hard Vanguard's Blacksmith after its company since Dec 9, phase 4: at the player's income
+                        // half its price held from 2:30 left its ten-unit first wave five strong)
+                        (2, Some("Vanguard")) => 330.0,
                         (2, Some("Castle watch")) => 120.0,
                         (2, Some("Cavalry and siege")) => 240.0,
                         (2, Some(_)) => 150.0,

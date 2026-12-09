@@ -232,11 +232,33 @@ fn hard_s_expedition_finishes_its_wins() {
     let hard = DIFF[2];
     assert_eq!(hard.for_people(BldgKind::Conflux).finish_from, 900.0);
     assert_eq!(hard.for_people(BldgKind::Core).finish_from, NEVER);
-    // (Hard's income stays 1.10 for both peoples: at 1.00 for the Kingdom alone, owner-v1 won 62% of its defended games
-    // against it, 4% before, and the Expedition's Hard all of its games against the Kingdom's on 96; the PR's lab. Step
-    // 3b's trial for both: at 1.05 Hard beat Medium 58% and 51% of its games on 96 and 128, at 1.00 27% and 30%. Dec 2,
-    // the honest bonus: 1.18, 18% more gold, the smallest that keeps Hard over Medium in its band, the lab)
-    assert_eq!(hard.income, 1.18);
+}
+
+#[test]
+fn hard_plays_by_the_player_s_rules_with_no_income_bonus() {
+    // Phase 4, "Hard plays fair" (Stelian, Dec 9): Hard's income multiplier is the player's, for both peoples and in
+    // every opening it draws; smarter play and crews at the knee replace the 18% it was given (1.18 from Dec 2). Brutal,
+    // off the menus, keeps its bonus.
+    for hq in [BldgKind::Core, BldgKind::Conflux] {
+        let d = DIFF[2].for_people(hq);
+        assert_eq!(d.income, 1.0, "{hq:?}");
+        for o in Opening::eligible(hq, 2) {
+            assert_eq!((o.tune)(d).income, 1.0, "{}", o.name);
+            assert_eq!((o.then)(d).income, 1.0, "{}", o.name);
+        }
+    }
+    assert!(DIFF[3].income > 1.0, "Brutal keeps its bonus");
+    // (and in play: a Hard seat banks a load as it is, no fraction carried)
+    let mut w = World::with_setup(5, 2, MapKind::Standard, false, [&HUMANS, &VAEL]);
+    for _ in 0..30 * 180 {
+        w.step();
+        w.events.clear();
+    }
+    assert!(w.ledger[ENEMY as usize].mined[0] > 0);
+    assert!(
+        w.income_frac.iter().all(|&f| f == 0.0),
+        "no fraction pending at 1.0"
+    );
 }
 
 #[test]

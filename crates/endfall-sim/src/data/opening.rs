@@ -319,7 +319,7 @@ pub static OPENINGS: &[Opening] = &[
     // Hard, the Expedition: one Recruiting post, a Sentry mast by its mine and another at 4:00, its Lab early and its
     // Portal next once five escorts stand (`Diff::gate_first`), its Uplink only after the Portal's first elite
     // (`Diff::relay_after_gate`), a Rover per two Sellswords and an Android per three (its top tier from 4:00, its
-    // Factory and its natural later): eight with a Rover out between 6:00 and 9:00; every wave of its rallies home when
+    // Factory and its natural later): eight with a Rover out between 6:00 and 10:00; every wave of its rallies home when
     // visibly outmatched. (It does not wait for its wave's worth, `Diff::look_first`, as the other tech openings do: so
     // it won 75% against Hard's Kingdom and the Kingdom 35% on 96, the lab, 30 seeds; 66% and 38% as it is.)
     Opening {
@@ -334,11 +334,19 @@ pub static OPENINGS: &[Opening] = &[
             gate_first: true,
             relay_after_gate: true,
             air_at: 540.0,
-            expand_shift: d.expand_shift + 120.0,
+            // (its natural at 10:00, after its window: at 9:00 its Data center took its Rover's energy, Dec 9)
+            expand_shift: d.expand_shift + 180.0,
             tier_at: [240.0, NEVER],
-            mix_over: &[(UnitKind::Monolith, 2, 0.0), (UnitKind::Umbra, 3, 0.0)],
+            // (its Bruisers from 10:00, Dec 9: one at 5:00 took its Rover's energy at the player's income)
+            mix_over: &[
+                (UnitKind::Monolith, 2, 0.0),
+                (UnitKind::Umbra, 3, 0.0),
+                (UnitKind::Bruiser, 8, 600.0),
+            ],
             first: 360.0,
-            first_by: 540.0,
+            // (9:00 until Dec 9: at the player's income its Portal stood about 8:20 and its Rover, 550 and 52 s, came
+            // after the window; to 10:00, as Medium's Portal)
+            first_by: 600.0,
             first_needs: Some(UnitKind::Monolith),
             wave: 8,
             ..d
@@ -367,6 +375,9 @@ pub static OPENINGS: &[Opening] = &[
             first_by: 330.0,
             wave: 10,
             reinforce_group: 5,
+            // (its Blacksmith after its company, Dec 9: at the player's income, half its price held from 2:30 left
+            // its first wave five strong by 5:30 on some maps)
+            tech_at: 330.0,
             ..d
         },
         until_first: true,
@@ -518,7 +529,8 @@ pub static OPENINGS: &[Opening] = &[
     // Hard, the Expedition, never drawn: the timing its motor pool switches to (`Wits::switch`, Dec 8) once it has seen
     // the foe's natural while the foe's army it saw stays small (a turtle with a few Archers and two towers): three
     // Factories training Buggies only, its Sellswords few, its own natural after its push: sixteen Buggies out between
-    // 8:00 and 9:00, reinforced in threes every 20 seconds to the end, before the foe's Cannons come. (A bot's turtle,
+    // 8:30 and 9:30 (8:00 and 9:00 until Dec 9, at Hard's 18% more gold), reinforced in threes every 20 seconds to the end,
+    // before the foe's Cannons come. (A bot's turtle,
     // stelian-k1: about seven army supply at 8:00 and no Cannon before 11:00, beat Hard's Expedition 22 games in 40.)
     Opening {
         name: "Buggy timing",
@@ -534,8 +546,8 @@ pub static OPENINGS: &[Opening] = &[
             tech_at: 150.0,
             air_factories: 3,
             air_only: Some(UnitKind::Scythe),
-            first: 480.0,
-            first_by: 540.0,
+            first: 510.0,
+            first_by: 570.0,
             wave: 26,
             expand_shift: d.expand_shift + 120.0,
             reinforce_every: 20.0,

@@ -10,6 +10,7 @@ mod bots;
 mod combat;
 mod common;
 mod construction;
+mod crews;
 mod crowd;
 mod duties;
 mod easy;

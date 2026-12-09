@@ -427,6 +427,8 @@ impl Plan {
         let mut d = base;
         if let Some(n) = self.workers {
             d.harv = n as usize;
+            // (its own head count, not Hard's crews at the knee, `Spend::mine_crew`)
+            d.spend.mine_crew = 0;
         }
         if let Some(t) = self.first_wave {
             d.first = t;

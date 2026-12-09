@@ -1922,7 +1922,28 @@ fn the_vael_ai_keeps_one_spare_worker_at_most() {
                 UnitKind::Harvester.def().mine_load as usize,
                 UnitKind::Lumen.def().mine_load as usize,
             );
-            assert_eq!(target, ((crew * 8 + 3) / 7 * vil).div_ceil(bot));
+            // (Hard since Dec 9, phase 4: its crew at the knee, `Spend::mine_crew` Bots a mine its Data centers work,
+            // those going up counted while it is ahead)
+            let expected = if spend.mine_crew > 0 {
+                let mines = w
+                    .map
+                    .nodes
+                    .iter()
+                    .filter(|n| {
+                        n.amount > 0
+                            && w.bldgs.iter().any(|b| {
+                                b.team == ENEMY
+                                    && b.kind.def().hq
+                                    && (b.done || ahead == 1)
+                                    && (b.x - n.x).hypot(b.y - n.y) < 12.0 * TILE
+                            })
+                    })
+                    .count();
+                spend.mine_crew * mines.clamp(1, spend.crew_mines)
+            } else {
+                ((crew * 8 + 3) / 7 * vil).div_ceil(bot)
+            };
+            assert_eq!(target, expected);
             most = most.max(harvesters(&w, ENEMY).len() as i64 - target as i64);
         }
         assert!(most <= 1, "diff {diff}: {most} over its target");

@@ -9,7 +9,9 @@ use super::common::*;
 const OPENINGS: [(&str, (f64, f64)); 3] = [
     ("Four sellswords", (210.0, 300.0)),
     ("Motor pool", (390.0, 480.0)),
-    ("Portal", (360.0, 540.0)),
+    // (to 10:00 since Dec 9, phase 4: at the player's income its Rover comes about 9:10, and first_by 600 matches Medium's
+    // Portal window; 6:00-9:00 at Hard's 18% bonus)
+    ("Portal", (360.0, 600.0)),
 ];
 
 /// Seat 1, a Hard AI of the Expedition playing `opening`, against an idle Kingdom at seat 0 whose buildings never

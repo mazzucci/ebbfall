@@ -135,12 +135,13 @@ fn a_seat_at_income_one_gathers_exactly_as_before() {
 
 #[test]
 fn a_game_with_fractions_pending_replays_exactly() {
-    // Hard (either people) against a player giving random orders: its fraction is pending most of the game and in the
-    // hash; the replay (the same setup and logged orders, played again from the first tick) is tick for tick the same.
+    // Brutal (either people; Hard's bonus is gone since Dec 9, phase 4) against a player giving random orders: its
+    // fraction is pending most of the game and in the hash; the replay (the same setup and logged orders, played again
+    // from the first tick) is tick for tick the same.
     for seed in [5u32, 77] {
         let mut games = [
-            Game::with_setup(seed, 2, 0, seed % 2, 0, 1),
-            Game::with_setup(seed, 2, 0, seed % 2, 1, 0),
+            Game::with_setup(seed, 3, 0, seed % 2, 0, 1),
+            Game::with_setup(seed, 3, 0, seed % 2, 1, 0),
         ];
         for g in &mut games {
             let mut r = Mulberry32::new(seed ^ 0x1c0e);

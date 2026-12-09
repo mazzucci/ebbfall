@@ -450,6 +450,8 @@ impl World {
         // Its machines at home until its Uplink stands (`held_machines`): they defend inside its area and stay out of
         // its waves; the rest of the army as ever.
         let held = self.held_machines(&army, rally);
+        // (an attack on its buildings broken: its next wave may hit while the foe recovers, `Wits::recover_for`; control.rs)
+        self.tend_recovery(&brain.my_b, t);
         if let Some(intr) = intruder {
             self.ai_defend(&army, &held, intr, rally);
         }
@@ -470,7 +472,16 @@ impl World {
         // (an opening's window holds its raiders too: none out before its first wave's time, `Diff::first_by`)
         let d = self.level();
         if d.raids && (d.first_by == NEVER || t >= d.first) {
-            self.tend_raiders(&candidates, rally);
+            // (harassment with a purpose on a level that takes control, `Wits::harass`, its machines too once its signal
+            // reaches everywhere; control.rs)
+            let squad: Vec<Id> = army
+                .iter()
+                .copied()
+                .filter(|&a| self.unit(a).is_some_and(|u| self.harasser(u.kind)))
+                .collect();
+            if !self.tend_harass(&squad, rally, t) {
+                self.tend_raiders(&candidates, rally);
+            }
         }
         let raiders = self.ai().raiders.clone();
         let army: Vec<Id> = army
@@ -921,7 +932,29 @@ impl World {
         let short = (short || lacks) && !due_by;
         // (covering its mine after a regroup, `Diff::cover_mine`: the next wave leaves once most of the army stands by it)
         let covering = !first_out && !self.covered(army, t);
-        let short = short || covering;
+        // (a wave that pulled back merges into the next: it leaves once the army has gathered at its rally,
+        // `Wits::regroup_wait`; control.rs)
+        let rally = self.ai().rally.unwrap_or(Pt { x: gx, y: gy });
+        let regrouping = !first_out && self.regrouping(army, t, rally);
+        // (hitting while the foe recovers from an attack it broke, `Wits::recover_for`: half its count or more, whatever
+        // its gap, once worth what the foe has left by its margin; control.rs)
+        let counter = !first_out
+            && !regrouping
+            && !self.ai().attacking
+            && !army.is_empty()
+            && army.len() * 2 >= need
+            && army.len() >= floor
+            && self.recovering(t)
+            && self.foe_expected(t).is_some_and(|x| {
+                let mine: f64 = army
+                    .iter()
+                    .filter(|&&a| self.u(a).kind.def().armed())
+                    .map(|&a| army_worth(self.u(a).kind))
+                    .sum();
+                mine >= self.wits().recover_margin * x
+            });
+        let short = (short || covering || regrouping) && !counter;
+        let gap = gap && !counter;
         // (with an ally still in: half its count or more goes now to join an ally's attack, whatever its gap and strength,
         // never before its first wave's time; team.rs)
         let team = self.has_ally(self.seat());
@@ -955,7 +988,7 @@ impl World {
             return;
         }
         // (a free-for-all's endgame sends everything, whatever its strength check: ffa.rs)
-        if !ordered && !due_by && !joins && !endgame && !self.strong_enough(army, t) {
+        if !ordered && !due_by && !joins && !endgame && !counter && !self.strong_enough(army, t) {
             let looking = self.ai().looking.is_some();
             self.ai_mut().notes.wave = Some(if looking {
                 Slip::Looking
@@ -972,6 +1005,8 @@ impl World {
             WaveWhy::StallPush
         } else if army.len() >= need {
             WaveWhy::Count
+        } else if counter {
+            WaveWhy::Crushing
         } else if full {
             WaveWhy::AtCap
         } else {
@@ -1008,6 +1043,7 @@ impl World {
         ai.ready_since = None;
         ai.cover = None;
         ai.recalled = None;
+        ai.regroup = None;
         ai.staging = stage.map(|(x, y)| (x, y, t));
         ai.last_wave = t;
         ai.wave = (ai.wave + d.wave_grow).min(d.wave_max);
@@ -1060,7 +1096,12 @@ impl World {
             };
             let ox = (self.rnd() - 0.5) * 80.0;
             let oy = (self.rnd() - 0.5) * 80.0;
-            self.ai_amove(Why::Army, a, tx + ox, ty + oy);
+            // (its siege guns step and hold under fire on a level that takes control, `Wits::siege_step`; control.rs)
+            if self.siege_holds(a) {
+                continue;
+            }
+            let (tx, ty) = self.siege_way(a, tx + ox, ty + oy);
+            self.ai_amove(Why::Army, a, tx, ty);
         }
         self.ai_pace(&order[..split]);
         self.ai_pace(&order[split..]);
@@ -1762,6 +1803,8 @@ impl World {
         if self.level().answers {
             self.dive_at_siege(&alive);
         }
+        // (its ranged units step back from melee while reloading, `Wits::kite`; control.rs)
+        self.tend_kiting(&alive);
         if alive.is_empty() {
             self.no_growth_after_giving_up(); // (all of it fell: it met more than it could take)
             self.ai_mut().attacking = false;
@@ -1790,6 +1833,10 @@ impl World {
                 self.ai_move(Why::Fight, a, home.x + ox, home.y + oy);
             }
             self.no_growth_after_giving_up();
+            // (it gave up: its survivors merge into the next wave, `Wits::regroup_wait`; control.rs)
+            if why == crate::world::WaveEnd::GaveUp {
+                self.start_regroup(t);
+            }
             let ai = self.ai_mut();
             ai.attacking = false;
             ai.attackers = None;
@@ -1811,6 +1858,7 @@ impl World {
             ai.last_wave = t;
             ai.recalled = Some(t);
             ai.wave = ai.wave.max(d.recall_wave);
+            self.start_regroup(t);
         } else if !push
             && (self.level().retreat_any || self.passive_foe(t))
             && self.outmatched(&alive)
@@ -1824,6 +1872,7 @@ impl World {
                 self.ai_move(Why::Fight, a, home.x + ox, home.y + oy);
             }
             self.no_growth_after_giving_up();
+            self.start_regroup(t);
             let ai = self.ai_mut();
             ai.attacking = false;
             ai.attackers = None;
@@ -1840,6 +1889,7 @@ impl World {
                 self.ai_move(Why::Fight, a, rally.x + ox, rally.y + oy);
             }
             self.no_growth_after_giving_up();
+            self.start_regroup(t);
             let ai = self.ai_mut();
             ai.attacking = false;
             ai.attackers = None;
@@ -1872,14 +1922,20 @@ impl World {
                 for &a in &main {
                     let ox = (self.rnd() - 0.5) * 80.0;
                     let oy = (self.rnd() - 0.5) * 80.0;
-                    self.ai_amove(Why::Fight, a, gx + ox, gy + oy);
+                    // (its siege guns step and hold under fire, `Wits::siege_step`; control.rs)
+                    if self.siege_holds(a) {
+                        continue;
+                    }
+                    let (x, y) = self.siege_way(a, gx + ox, gy + oy);
+                    self.ai_amove(Why::Fight, a, x, y);
                 }
                 self.ai_pace(&main);
             } else {
                 for a in main {
                     let u = self.u(a);
                     if self.ai_task(a) == Task::Idle && dist(u.x, u.y, sx, sy) >= STAGE_NEAR {
-                        self.ai_amove(Why::Fight, a, sx, sy);
+                        let (x, y) = self.siege_way(a, sx, sy);
+                        self.ai_amove(Why::Fight, a, x, y);
                     }
                 }
             }
@@ -1903,7 +1959,8 @@ impl World {
                         self.ai_engage(Why::Fight, a, b)
                     }
                     Some(&(_, bx, by)) => {
-                        self.ai_amove(Why::Fight, a, bx, by);
+                        let (x, y) = self.siege_way(a, bx, by);
+                        self.ai_amove(Why::Fight, a, x, y);
                     }
                     // Nothing known left: the workers of the enemy's it sees (Dec 1: a few hid by their mine past the
                     // cap), else sweep the enemy's start, then the shard fields around it.

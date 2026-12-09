@@ -438,10 +438,22 @@ fn six_and_eight_ais_play_on_eight_starts() {
                         .filter(|b| b.team == s)
                         .map(|b| (b.kind.def().key, (b.tx - bx).abs().max((b.ty - by).abs())))
                         .collect();
-                    // (four by 3:00: since the arc its build order holds a 300-gold Blacksmith back, five before)
+                    // (four by 3:00: since the arc its build order holds a 300-gold Blacksmith back, five before;
+                    // a headquarters of its own away from its start counts too: since Dec 9, #509, the PM's
+                    // decision, Medium's Expedition takes its natural at saturation, at about 2:10, a Data center
+                    // some 22 tiles out in place of a fourth building at home)
+                    let hqs_out = w
+                        .bldgs
+                        .iter()
+                        .filter(|b| {
+                            b.team == s
+                                && b.kind.def().hq
+                                && (b.tx - bx).abs().max((b.ty - by).abs()) >= 16
+                        })
+                        .count();
                     assert!(
-                        near >= 4,
-                        "{seats} seats seed {seed}: seat {s} built up ({near}): {all:?}"
+                        near + hqs_out >= 4,
+                        "{seats} seats seed {seed}: seat {s} built up ({near} near, {hqs_out} out): {all:?}"
                     );
                 }
             }

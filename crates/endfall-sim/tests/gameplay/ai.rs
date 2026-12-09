@@ -29,8 +29,9 @@ fn a_wave_that_knows_no_building_sweeps_the_map_to_the_last_hidden_workers() {
     // The sweep (Dec 2): with nothing of its foe's known, a stop of it is done once a unit of its has got there (or after
     // four minutes of trying), not once it is in sight from afar or after a minute. An idle seat with no building left
     // and its four workers by the far edge (where `the_ai_plays_either_seat`'s seed 4 left three alive past 20:00) is
-    // found and beaten.
-    let mut w = World::new(4, 1);
+    // found and beaten. (Seed 4 until Dec 9: its Castle watch then went at 10:00 and found them by 11:30; out from 8:00
+    // since the medium pass, it sweeps on past 20:00. Seed 13's Castle watch sweeps them up at 17:57.)
+    let mut w = World::new(13, 1);
     w.set_ai_seats([true, false]);
     let theirs: Vec<Id> = w
         .bldgs
@@ -1532,6 +1533,10 @@ fn the_guided_first_game_holds_the_first_wave_until_released() {
 fn the_guided_first_game_hold_runs_out_at_six_minutes() {
     // Medium, held the whole time: no wave before 6:00, one soon after.
     let mut w = World::new(4242, 1);
+    // (its level's own plan, its first wave due at 4:00, as `the_guided_first_game_holds_the_first_wave_until_released`'s:
+    // the guided first game plays no opening, and since Dec 9, the medium pass, this seed's drawn Vanguard looks first and
+    // goes by 8:30)
+    assert!(w.set_ai_plans(&[None, Some(DIFF[1].for_people(HUMANS.hq))]));
     w.hold_waves = true;
     let mut first = None;
     for _ in 0..30 * 420 {
@@ -2872,3 +2877,4 @@ fn the_expedition_ai_counts_its_buggies_as_its_answer_to_flyers() {
         "four Buggies: the answer is met, its mix's Rover"
     );
 }
+

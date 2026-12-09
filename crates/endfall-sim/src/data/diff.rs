@@ -368,11 +368,16 @@ const SPEND_HARD: Spend = Spend {
         (super::BldgKind::Eclipse, 2),
     ],
 };
-/// Medium: its Expedition's natural at saturation once its first wave has gone, and nothing else (its producers by its
+/// Medium: its Expedition's natural at saturation, before its first wave too, and nothing else (its producers by its
 /// schedule's clock, as before, its Portal one; its Kingdom all as before, `SPEND_OFF`). With the busy rule too, the
 /// 30-seed confirm had Medium's Kingdom at 66% and 63% against its Expedition on 96 and 128 (main 59% and 53%), its
 /// Expedition's motor pool and Portal at 35% and 36% (43% and 46%): the PM, Dec 9, kept the busy rule to Hard and up.
+/// (Once its first wave had gone, as Hard's, until Dec 9, the medium pass: its Portal's first wave left at 10:00, and its
+/// natural stood at 11:00 with ten Bots working; with its natural before its first wave and the Castle watch's two
+/// Barracks, the motor pool and the Portal won 50% and 62% of their games against Medium's Kingdom, and 17% and 22% against
+/// Hard, from 43%, 46%, 7% and 4%, the lab, 12 seeds.)
 const SPEND_MEDIUM: Spend = Spend {
+    natural_after_first: false,
     busy_share: 0.0,
     busy_window: 0.0,
     busy_bank: 0,

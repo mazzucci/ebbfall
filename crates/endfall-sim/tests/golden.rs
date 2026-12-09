@@ -95,7 +95,9 @@ fn scripted(w: &mut World, tick: u32) {
 // these games hash as the Easy and Medium ones on the same start); the Easy and Medium games unchanged. Dec 8, how the AI
 // spends early (Hard's and Brutal's producers added when kept busy, not by the clock at 5:00): dust-hard,
 // dust-hard-scripted and dust-brutal-scripted at their third check (5:00: the clock's extra Barracks no longer placed
-// there); the Easy and Medium games unchanged.
+// there); the Easy and Medium games unchanged. Dec 9, the medium pass (its Castle watch's two Barracks out from 8:00, its
+// Vanguard looking first, its Expedition's natural at saturation before its first wave): dust-medium-rotated and
+// dust-medium at their third check (10:00); the Easy, Hard and Brutal games unchanged.
 const GAMES: [(&str, usize, bool, bool); 7] = [
     ("dust-easy", 0, false, false),
     ("dust-medium-rotated", 1, true, false),
@@ -108,9 +110,9 @@ const GAMES: [(&str, usize, bool, bool); 7] = [
 
 const EXPECTED: [[u32; 3]; 7] = [
     [3881580690, 1038505278, 2889328159],
-    [2095078656, 332138947, 2438080871],
+    [2095078656, 332138947, 2463531407],
     [3881580690, 344009620, 3142717088],
-    [3881580690, 2925607799, 4240253704],
+    [3881580690, 2925607799, 3313082142],
     [7866312, 169430953, 3907126683],
     [1956502378, 1853677021, 4052905055],
     [1956502378, 1575364179, 3450035471],
@@ -143,7 +145,7 @@ fn golden_hashes_pin_behaviour_during_refactors() {
 
 /// An Expedition player (the AI on the Kingdom): pinned like the others; an Expedition rule change updates it on
 /// purpose.
-const EXPECTED_VAEL: [u32; 3] = [1643579267, 3076965778, 3185149866];
+const EXPECTED_VAEL: [u32; 3] = [1643579267, 3076965778, 1843061964];
 
 #[test]
 fn golden_hashes_pin_a_vael_game() {
@@ -167,8 +169,10 @@ fn golden_hashes_pin_a_vael_game() {
 /// The two AIs, the Expedition against the Kingdom: pins the Expedition's units, their AI and the matchup's balance in
 /// play.
 // Re-pinned Nov 29 on Dust Quarter alongside the Expedition player game; Dec 3 (5:00 only), the Expedition's first eight
-// minutes: Medium's motor pool from one Recruiting post, waiting for its Buggies, its natural at its level's time.
-const EXPECTED_VAEL_AI: [u32; 3] = [3382366955, 1978086004, 1770576032];
+// minutes: Medium's motor pool from one Recruiting post, waiting for its Buggies, its natural at its level's time. Dec 9
+// (10:00 only), the medium pass: its natural at saturation before its first wave, the Kingdom's Castle watch or Vanguard
+// as the medium pass plays them; `EXPECTED_VAEL` (the Medium Kingdom AI against an idle player) at 10:00 with it.
+const EXPECTED_VAEL_AI: [u32; 3] = [3382366955, 1978086004, 810997499];
 
 #[test]
 fn golden_hashes_pin_a_vael_ai_against_the_human_ai() {
@@ -197,7 +201,8 @@ fn golden_hashes_pin_a_vael_ai_against_the_human_ai() {
 
 /// Re-pinned Nov 29 on Dust Quarter. With the tide enabled its seeded cycle and switches
 /// enter the hash even on dry terrain. Wet terrain behavior lives in the tide gameplay scenarios. (Dec 3, 5:00 only:
-/// the Expedition's first eight minutes, as `EXPECTED_VAEL_AI`; golden.js's `NATIVE_TIDE_HASHES` with it.)
+/// the Expedition's first eight minutes, as `EXPECTED_VAEL_AI`; golden.js's `NATIVE_TIDE_HASHES` with it; Dec 9, 10:00 only,
+/// the medium pass, as `EXPECTED_VAEL_AI`.)
 #[test]
 fn golden_hashes_pin_the_tide_on_dust_quarter() {
     let mut w = World::with_setup(1291, 1, MapKind::Standard, false, [&VAEL, &HUMANS]);
@@ -210,7 +215,7 @@ fn golden_hashes_pin_the_tide_on_dust_quarter() {
         }
         w.state_hash()
     });
-    assert_eq!(got, [3875738746, 4241193768, 2393895311]);
+    assert_eq!(got, [3875738746, 4241193768, 2363668299]);
 }
 
 /// What the state hash does not cover, pinned too: each seat's end-card stats (built, lost, killed, razed), what it
@@ -255,8 +260,10 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // second seat, where it ran to the 20-minute cap)
 // (Dec 8, how the AI spends early, Hard's and Brutal's producers added when kept busy, not by the clock: the level-3
 // mirror ends at 14:56, won by the second seat as before (17:40); the scripted player's loss at 7:59, Hard training 38)
+// (Dec 9, the medium pass: the Medium mirror (two Kingdom seats) runs to the 20-minute cap, where the first seat won at
+// 9:51; the Brutal mirror and the scripted player's loss to Hard unchanged)
 const EXPECTED_RESULTS: [&str; 3] = [
-    "38/15/39/5 lost_to 15 | 35/39/15/0 lost_to 39 | over true winner 0 conceded -1 at 17725",
+    "140/116/53/0 lost_to 116 | 81/53/116/0 lost_to 53 | over false winner -1 conceded -1 at 36000",
     "66/70/36/0 lost_to 70 | 91/36/70/17 lost_to 36 | over true winner 1 conceded -1 at 26873",
     "1/5/0/0 lost_to 5 | 38/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 14385",
 ];
@@ -293,8 +300,8 @@ fn golden_results_pin_stats_and_victory() {
 /// vision and the AIs' play with allies. Its WASM copy is "teams-2v2-ai" in src/engine/golden.js.
 // (re-pinned Nov 18: no Archer slow, its reload 2.2 s, the Drone at 4, the Ballista 24/56 every 2.4 s, the Buggy
 // shoots flyers; Dec 3, play beside allies, ai/team.rs: the team's shared foe, its rendezvous and helping an ally; Dec 3
-// again, 5:00 only, the Expedition's first eight minutes, data/opening.rs)
-const EXPECTED_TEAMS_AI: [u32; 3] = [2249821957, 760254457, 3403818718];
+// again, 5:00 only, the Expedition's first eight minutes, data/opening.rs; Dec 9, 10:00 only, the medium pass)
+const EXPECTED_TEAMS_AI: [u32; 3] = [2249821957, 760254457, 4166317610];
 
 #[test]
 fn golden_hashes_pin_two_against_two_ais() {

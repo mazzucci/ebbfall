@@ -5,10 +5,11 @@
 use super::common::*;
 
 /// The Medium openings: its people, the window its first wave leaves in (s), and the unit it goes with (the motor pool
-/// its Factory's first machine, the Drone; the Portal its Android, its answer to flyers, Dec 2).
+/// its Factory's first machine, the Drone; the Portal its Android, its answer to flyers, Dec 2; the Castle watch its two
+/// Barracks' Guards, its Ballista no longer waited for, Dec 9).
 const OPENINGS: [(&str, bool, (f64, f64), UnitKind); 4] = [
-    ("Vanguard", true, (360.0, 480.0), UnitKind::Lancer),
-    ("Castle watch", true, (420.0, 600.0), UnitKind::Bastion),
+    ("Vanguard", true, (360.0, 510.0), UnitKind::Lancer),
+    ("Castle watch", true, (480.0, 570.0), UnitKind::Trooper),
     ("Motor pool", false, (330.0, 480.0), UnitKind::Shrike),
     ("Portal", false, (420.0, 600.0), UnitKind::Umbra),
 ];
@@ -35,10 +36,7 @@ fn against_idle(seed: u32, kingdom: bool, opening: &str) -> World {
 
 /// A seed whose seat 1 misses a production cycle (its hands' lapse) between 2:00 and `before`.
 fn seed_with_a_lapse(kingdom: bool, opening: &str, before: f64) -> u32 {
-    // With 12-place Cottages, seed 1's Castle watch leaves at its 10:00 deadline without a Ballista.
-    // Seed 12 misses a production cycle and still sends its Ballista with the first wave at 8:30.
-    let first = if opening == "Castle watch" { 12 } else { 1 };
-    (first..=40)
+    (1..=40)
         .find(|&seed| {
             let w = against_idle(seed, kingdom, opening);
             (120..before as u32).any(|t| w.ai_lapse(ENEMY, t as f64) == Some("produce"))

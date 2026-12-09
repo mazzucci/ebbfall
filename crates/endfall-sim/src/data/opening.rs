@@ -117,8 +117,11 @@ pub static OPENINGS: &[Opening] = &[
         until_first: false,
         then: |d| d,
     },
-    // Medium, the Kingdom: one base and a company of eight Guards and Archers out between 6:00 and 8:00 (fives more after
-    // a winning company, as every Medium wave), its natural a minute and a half later than its level's.
+    // Medium, the Kingdom: one base and a company of eight Guards and Archers out from 6:00 once a look at the foe's army
+    // finds it worth its level's margin over what it saw (`Diff::look_first`), else by 8:30 with what it has (fives more
+    // after a winning company, as every Medium wave), its natural a minute and a half later than its level's. (Out at
+    // 6:00 whatever it saw until Dec 9, the medium pass: its all-in clock ran from the game's start, and it walked into
+    // the Castle watch's Barracks and tower, which now beat it in every game, the lab, 12 seeds; looking first, 7 in 10.)
     Opening {
         name: "Vanguard",
         hq: KINGDOM,
@@ -126,16 +129,23 @@ pub static OPENINGS: &[Opening] = &[
         style: Style::Timing,
         tune: |d| Diff {
             first: 360.0,
-            first_by: 480.0,
+            first_by: 510.0,
             wave: 8,
             expand_shift: d.expand_shift + 90.0,
+            look_first: true,
+            all_in_after: NEVER,
             ..d
         },
         until_first: true,
         then: |d| d,
     },
-    // Medium, the Kingdom: an early Watchtower at home, one Barracks and its Blacksmith soon, then the Workshop and a
-    // Ballista for each three Guards, its Stables later: twelve with a Ballista out between 7:00 and 10:00.
+    // Medium, the Kingdom: an early Watchtower at home, two Barracks and its Blacksmith soon, then the Workshop and a
+    // Ballista for each three Guards, its Stables later: twelve out from 8:00 once a look at the foe's army finds it worth
+    // twice what it saw (`Diff::look_first`; a greedy foe's small army), else by 9:30 with what it has. (One Barracks,
+    // twelve waited for with a Ballista among them until 10:00, until Dec 9, the medium pass: it went at 10:00 into the
+    // foe's grown army, it won 34% of its games against Medium's Expedition and 5% against Hard, the lab, 30 seeds, and
+    // lost all 24 of its games against a greedy one-base Expedition (the bot league's stelian-v1). Out from 6:30 or 7:00
+    // it beat that one 79-88% of the time; from 8:00, 63%, its Ballista not waited for.)
     Opening {
         name: "Castle watch",
         hq: KINGDOM,
@@ -143,13 +153,16 @@ pub static OPENINGS: &[Opening] = &[
         style: Style::Timing,
         tune: |d| Diff {
             towers: &[140.0, 480.0],
-            rax: 1,
+            rax: 2,
             tech_at: 120.0,
             air_at: 600.0,
             mix_over: &[(UnitKind::Bastion, 3, 0.0)],
-            first: 420.0,
-            first_by: 600.0,
-            first_needs: Some(UnitKind::Bastion),
+            first: 480.0,
+            first_by: 570.0,
+            first_needs: None,
+            wave_margin: 2.0,
+            look_first: true,
+            all_in_after: NEVER,
             wave: 12,
             ..d
         },
@@ -191,9 +204,13 @@ pub static OPENINGS: &[Opening] = &[
         },
     },
     // Medium, the Expedition: a Sentry mast by its mine, its Lab early and its Portal next once five escorts stand, an
-    // Android per two Sellswords and a Rover per three (its Bruisers fewer and later, its Factory and its natural later,
-    // the energy saved for it), its top tier from 4:00: seven with an Android out between 7:00 and 10:00, once worth what
-    // a look saw of the foe's army by its margin and a third of what it holds (`Diff::look_first`, `foe_share`).
+    // Android per two Sellswords and a Rover per three (its Bruisers fewer and later, its Factory later, the energy saved
+    // for it), its top tier from 4:00, its natural once its home field is saturated, before its first wave (its level's
+    // `Spend`, Dec 9): seven with an Android out between 7:00 and 10:00, once worth what a look saw of the foe's army by
+    // its margin and a third of what it holds (`Diff::look_first`, `foe_share`). (Its natural after its first wave until
+    // Dec 9, the medium pass: ten Bots and some 440 a minute until 11:00, its first wave out at 10:00 short of its count,
+    // and it lost all 13 of its games against a greedy turtle (the bot league's stelian-k1), won 18% of its Expedition
+    // mirrors and 4% against Hard.)
     Opening {
         name: "Portal",
         hq: EXPEDITION,

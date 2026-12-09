@@ -135,7 +135,7 @@ fn easy_spends_as_before_and_medium_and_hard_spend_early() {
 }
 
 #[test]
-fn the_expedition_takes_its_natural_at_saturation_once_its_first_wave_has_gone_and_trains_for_it() {
+fn the_expedition_takes_its_natural_at_saturation_after_its_first_wave_on_hard_before_it_on_medium() {
     // Hard's Four sellswords, its first wave between 3:30 and 5:00: its natural right after it, minutes before its clock
     // (7:00), its workers past one field's crew trained for the second while its Data center goes up.
     for seed in [5, 6] {
@@ -169,9 +169,12 @@ fn the_expedition_takes_its_natural_at_saturation_once_its_first_wave_has_gone_a
             workers(&w, ENEMY)
         );
     }
-    // Never before its first wave by its crew alone: Medium's openings, whose first waves come near their clocks.
+    // Medium's, by its crew before its first wave too (Dec 9, the medium pass: its openings' first waves come late, the
+    // Portal's at 10:00, and its natural after them stood at 11:00): placed once a field's crew works, before its clock
+    // (7:00) and its first wave.
     for seed in [5, 6, 7] {
         let mut w = scene(seed, 1, &VAEL, 96);
+        let one = w.crew_of(ENEMY, w.tuning(ENEMY).spend.natural_crew);
         let (mut wave, mut placed) = (None, None);
         while w.time < 720.0 && placed.is_none() {
             step(&mut w);
@@ -179,15 +182,14 @@ fn the_expedition_takes_its_natural_at_saturation_once_its_first_wave_has_gone_a
                 wave = Some(w.time);
             }
             if hqs(&w, ENEMY, false) >= 2 {
-                placed = Some(w.time);
+                placed = Some((w.time, workers(&w, ENEMY)));
             }
         }
-        if let Some(t) = placed {
-            assert!(
-                t >= wave.unwrap_or(f64::MAX).min(420.0),
-                "Medium seed {seed}: its natural at {t:.0} s, its first wave {wave:?}"
-            );
-        }
+        let (t, n) = placed.unwrap_or_else(|| panic!("Medium seed {seed}: its natural by 12:00"));
+        assert!(
+            wave.is_none() && t < 420.0 && n >= one,
+            "Medium seed {seed}: its natural at {t:.0} s with {n} workers (a field's crew {one}), its first wave {wave:?}"
+        );
     }
     // Easy keeps to its clock (9:00).
     for f in [&HUMANS, &VAEL] {

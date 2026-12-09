@@ -6,7 +6,7 @@
 export const CHECKS = [300, 2700, 9000];
 // The tide switch is native-only. golden.rs runs this companion to vael-ai-vs-human-ai
 // with the tide enabled, re-pinned on Dust Quarter on Nov 29.
-export const NATIVE_TIDE_HASHES = [3875738746, 4241193768, 2393895311]; // (re-pinned Dec 3: the Expedition's first eight minutes)
+export const NATIVE_TIDE_HASHES = [3875738746, 4241193768, 2363668299]; // (re-pinned Dec 3: the Expedition's first eight minutes; Dec 9 at 10:00, the medium pass)
 
 /** Each: golden.rs's label, the setup (map: index into MapKind::ALL; factions: index into FACTIONS; ai: the seats
  *  the scripted opponent plays; teams and size, when not a duel's) and the hashes at CHECKS. */
@@ -14,15 +14,15 @@ export const NATIVE_TIDE_HASHES = [3875738746, 4241193768, 2393895311]; // (re-p
 // Brutal games at 5:00 with golden.rs, how the AI spends early (producers added when kept busy, not by the clock).
 export const GOLDEN = [
   { name: 'dust-easy', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 1038505278, 2889328159] },
-  { name: 'dust-medium-rotated', seed: 1291, diff: 1, map: 0, side: 1, factions: [0, 0], ai: [0, 1], want: [2095078656, 332138947, 2438080871] },
+  { name: 'dust-medium-rotated', seed: 1291, diff: 1, map: 0, side: 1, factions: [0, 0], ai: [0, 1], want: [2095078656, 332138947, 2463531407] }, // (Dec 9 at 10:00, the medium pass)
   { name: 'dust-hard', seed: 1291, diff: 2, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 344009620, 3142717088] }, // (re-pinned Dec 2: Hard's buildings clear of its own crowds; step 3b, Hard's Kingdom openings; the honest income bonus)
-  { name: 'dust-medium', seed: 1291, diff: 1, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 2925607799, 4240253704] },
+  { name: 'dust-medium', seed: 1291, diff: 1, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 2925607799, 3313082142] }, // (Dec 9 at 10:00, the medium pass)
   { name: 'dust-hard-scripted', seed: 1291, diff: 2, map: 0, side: 1, factions: [0, 0], ai: [0, 1], scripted: true, want: [7866312, 169430953, 3907126683] }, // (re-pinned in step 3b: Hard's Kingdom openings; Dec 2, the honest income bonus)
   { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1956502378, 1853677021, 4052905055] },
   { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1956502378, 1575364179, 3450035471] }, // (re-pinned Dec 2: the honest income bonus)
-  { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [1643579267, 3076965778, 3185149866] },
-  { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [3382366955, 1978086004, 1770576032] }, // (re-pinned Dec 3: the Expedition's first eight minutes, Medium's motor pool)
-  { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [2249821957, 760254457, 3403818718] }, // (re-pinned Dec 3: play beside allies, ai/team.rs; the Expedition's first eight minutes)
+  { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [1643579267, 3076965778, 1843061964] }, // (Dec 9 at 10:00, the medium pass)
+  { name: 'vael-ai-vs-human-ai', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [1, 1], want: [3382366955, 1978086004, 810997499] }, // (re-pinned Dec 3: the Expedition's first eight minutes, Medium's motor pool; Dec 9 at 10:00, the medium pass)
+  { name: 'teams-2v2-ai', seed: 31, diff: 1, map: 0, side: 0, factions: [0, 1, 0, 1], teams: [0, 0, 1, 1], ai: [1, 1, 1, 1], size: 96, want: [2249821957, 760254457, 4166317610] }, // (re-pinned Dec 3: play beside allies, ai/team.rs; the Expedition's first eight minutes; Dec 9 at 10:00, the medium pass)
   { name: 'builder-steps-off', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 0], build: ['depot', 84, 13, 110], want: [51135086, 3350837637, 1279218474] },
 ];
 

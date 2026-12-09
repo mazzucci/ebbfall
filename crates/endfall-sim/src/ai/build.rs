@@ -960,12 +960,19 @@ impl World {
 
     /// Whether seat `e` puts its army first now (`Diff::army_first`): with less army than the foe's it last saw, from its
     /// stalled game's time on Hard and up, at any time on Medium (`Diff::cover_mine`'s level: Dec 2, Medium's mirrors of
-    /// slow openings spent minutes on bases and turbines with no army after their first trade).
+    /// slow openings spent minutes on bases and turbines with no army after their first trade). Where its natural may come
+    /// before its first wave (`Spend::natural_crew` without `natural_after_first`: Medium's Expedition), never while it
+    /// has no barracks of its own to catch up with (Dec 9, the medium pass: a Medium Expedition whose natural came before
+    /// its first Recruiting post, and whose scout then saw a few Guards, held that Recruiting post back for good, its bank
+    /// growing and no army ever).
     pub(crate) fn behind_on_army(&self, e: u8, t: f64) -> bool {
         let d = self.tuning(e);
+        let early_natural = d.spend.natural_crew > 0 && !d.spend.natural_after_first;
+        let rax = self.factions[e as usize].ai.rax;
         d.army_first
             && (t >= d.stall_from || d.cover_mine)
             && self.own_army_worth(e) < self.ai().army_seen.0
+            && (!early_natural || self.bldgs.iter().any(|b| b.team == e && b.kind == rax))
     }
 
     /// Whether seat `e`'s supply building, due now, comes late (`Profile::late_supply`, Easy: a newcomer's supply

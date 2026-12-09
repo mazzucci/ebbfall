@@ -196,7 +196,7 @@ fn the_hard_motor_pool_waits_for_its_buggy_when_its_drones_fall() {
             w.events.clear();
         }
         assert_eq!(
-            w.bldg(factory).unwrap().queue.first(),
+            w.bldg(factory).unwrap().queued_kinds().next(),
             Some(&UnitKind::Scythe),
             "seed {seed}: the first order after the losses"
         );

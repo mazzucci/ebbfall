@@ -100,7 +100,7 @@ test('Play offline stays on the landing page when an install is offered and in t
     assert.equal(await page.locator('#btnPauseInstall').count(), 0, 'the pause installation button is gone');
     assert.equal(await page.locator('#pause').getByRole('button', { name: /play offline/i, includeHidden: true }).count(), 0);
     assert.equal(await page.evaluate(() => window.prompted), 0);
-    await press('#btnQuit'); await press('#btnBasicBack');
+    await press('#btnQuit'); await press('#btnLeave'); await press('#btnBasicBack');
     await press('#btnInstall');
     await page.waitForFunction(() => window.prompted === 1);
     await page.evaluate(() => window.choose({ outcome: 'accepted' }));

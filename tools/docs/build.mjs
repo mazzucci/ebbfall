@@ -56,7 +56,7 @@ Use \`side=expedition\` or \`side=kingdom\` to choose the player's side and \`le
 
 ## How to play, in brief
 
-Choose a people. Send workers to mine gold, build up your base and its population (or the Expedition's grid), train an army, and destroy the enemy's base before they destroy yours. A side is out when its last building falls, or when it has nothing left to fight with and no gold to train more. The pages below are generated from the game's own data at every build, so their numbers are the game's.
+Choose a people. Send workers to mine gold, build up your base and its population (or the Expedition's grid), train an army, and destroy the enemy's base before they destroy yours. A player is out when its last building falls, or when it has nothing left to fight with and no gold to train more. The pages below are generated from the game's own data at every build, so their numbers are the game's.
 
 ## Docs
 

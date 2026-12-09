@@ -605,6 +605,31 @@ fn a_mine_running_low_is_announced_once_with_a_ping() {
 }
 
 #[test]
+fn empty_mine_pings_its_location_once_for_the_miner() {
+    use endfall_sim::world::Event;
+    let mut w = rich(5);
+    let mine = w.map.node_mut(home_fields(&w)[0]).unwrap();
+    mine.amount = 1;
+    let point = (mine.x, mine.y);
+    let mut warnings = 0;
+    let mut pings = Vec::new();
+    for _ in 0..30 * TPS {
+        w.step();
+        for event in w.events.drain(..) {
+            match event {
+                Event::Toast {
+                    team: PLAYER, msg, ..
+                } if msg.contains("mined out") => warnings += 1,
+                Event::Ping { team, x, y } if (x, y) == point => pings.push(team),
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(warnings, 1);
+    assert_eq!(pings, [PLAYER]);
+}
+
+#[test]
 fn a_worker_runs_from_an_armed_enemy_with_nobody_to_fight_it_and_goes_back_after() {
     let mut w = World::new(17, 1);
     w.disable_ai();

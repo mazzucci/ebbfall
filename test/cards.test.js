@@ -132,6 +132,36 @@ test('short of population or grid, training stays visible and grayed', { skip },
   }
 });
 
+test('capacity and research details follow the selected producers', { skip }, () => {
+  startOffers();
+  const home = E.G.bldgs.find(b => b.team === 0);
+  ui.sel = [home]; ui.mode = null; ui.place = null;
+  const get = id => C.cardItems().find(i => i.id === id);
+  for (let i = 0; i < E.QUEUE_MAX; i++) assert.equal(E.queueUnit(home, 'harvester'), null);
+  assert.equal(get('t_harvester').short, 'Queue is full');
+  ui.sel.push({ ...home, id: -1, queue: [] });
+  assert.equal(get('t_harvester').poor, false);
+  assert.match(get('t_harvester').tip, /Training time: 14s/);
+  raise('barracks'); raise('extractor');
+  assert.equal(C.buildingLimit('extractor'), 'One Market per Castle');
+  raise('forge');
+  const forge = E.G.bldgs.find(b => b.team === 0 && b.type === 'forge');
+  ui.sel = [forge];
+  assert.equal(E.research(forge, 'weapons'), null);
+  assert.equal(get('r_armor').reason, 'Blacksmith is researching Weapons I.');
+  ui.sel = [{ ...forge, id: -1, research: null }];
+  assert.equal(get('r_weapons').reason, 'Blacksmith is researching Weapons I.');
+  assert.equal(get('r_armor').dis, false);
+
+  startOffers('vael');
+  ui.sel = [E.G.units.find(u => u.team === 0 && u.d.worker)]; ui.mode = 'build';
+  assert.equal(get('b_siphon').fullName, 'Recruiting post');
+  assert.match(get('b_siphon').tip, /One builder: /);
+  ui.sel = [E.G.bldgs.find(b => b.team === 0)]; ui.mode = null;
+  assert.match(get('t_lumen').tip, /Training time: 18s/);
+  ui.sel = [];
+});
+
 test('a missing prerequisite hides production even with money to spare', { skip }, () => {
   startOffers();
   assert.equal(C.productionOffer('build', 'forge'), null);
@@ -294,6 +324,21 @@ test('the Portal teleports: its lines say so, and only its queue reads Teleporti
   assert.match(p.desc, /^Teleports Rovers and Androids from the future/);
   assert.equal(p.training, 'Teleporting');
   for (const [k, d] of Object.entries(E.BUILDINGS)) if (k !== 'eclipse' && d.trains?.length) assert.equal(d.training, undefined, `${k} keeps Training`);
+});
+
+test('Brace shows how many selected Guards are braced', { skip }, () => {
+  startOffers();
+  E.debugResearch(0, 'entrenching');
+  const hq = E.G.bldgs.find(b => b.team === 0);
+  const guards = [0, 1].map(i => E.debugSpawn(0, 'trooper', hq.x + 100 + i * 30, hq.y + 80));
+  ui.sel = guards.map(id => E.G.units.find(u => u.id === id)); ui.mode = ui.place = null;
+  const pressed = () => C.cardItems().find(i => i.id === 'a_entrench').pressed;
+  assert.equal(pressed(), 'false');
+  assert.equal(E.castAbility([ui.sel[0]], 'entrench'), null);
+  assert.equal(pressed(), 'mixed');
+  assert.equal(E.castAbility([ui.sel[1]], 'entrench'), null);
+  assert.equal(pressed(), 'true');
+  ui.sel = [];
 });
 
 test('the Cannon deploys by itself: no Deploy on its card, an order to deploy is refused, and it sets up when it stops', { skip }, () => {

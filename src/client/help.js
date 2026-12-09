@@ -14,11 +14,16 @@ export const goalLine = (grid) => (grid
 
 export const helpOpen = () => !$('helpSheet').hidden;
 
-/** Open the sheet (`grid`: the player's people's goal; `paused`: from the pause card, which says so); the focus on its
+export function setHelpPaused(paused) {
+  const line = $('helpRun'), text = paused ? 'The game is paused.' : 'The game keeps running.';
+  if (line.textContent !== text) line.textContent = text;
+}
+
+/** Open the sheet (`grid`: the player's people's goal; `paused`: whether the game clock is stopped); the focus on its
  *  close button when asked. */
 export function openHelp(grid = false, focus = true, paused = false) {
   $('helpGoal').textContent = goalLine(grid);
-  $('helpRun').textContent = paused ? 'The game is paused.' : 'The game keeps running.';
+  setHelpPaused(paused);
   $('helpSheet').classList.toggle('rightonly', !leftOrders()); // (the MOUSE setting's words: style.css)
   $('helpSheet').hidden = false;
   $('btnHelp').setAttribute('aria-expanded', 'true');
@@ -34,9 +39,9 @@ export function closeHelp() {
 
 /** Wire the ? (a toggle), the close button and the pause card's HOW TO PLAY. `grid()`: whether the player plays the
  *  Expedition. */
-export function initHelp(grid) {
+export function initHelp(grid, gamePaused) {
   $('helpMaps').textContent = menuMapLines.join(' ');
-  $('btnHelp').addEventListener('click', () => (helpOpen() ? closeHelp() : openHelp(grid())));
+  $('btnHelp').addEventListener('click', () => (helpOpen() ? closeHelp() : openHelp(grid(), true, gamePaused())));
   $('btnHelpClose').addEventListener('click', closeHelp);
-  $('btnPauseHelp').addEventListener('click', () => openHelp(grid(), true, true));
+  $('btnPauseHelp').addEventListener('click', () => openHelp(grid(), true, gamePaused()));
 }

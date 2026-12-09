@@ -205,7 +205,7 @@ string on refusal. The getters return plain objects.
 
 | JS method | Contract |
 | --- | --- |
-| `dutyPreset(name)` | Returns `{version, economy, production}` for the local people. Names are `Steady` and `Greedy`. Applying both takes two ordinary commands. |
+| `dutyPreset(name)` | Returns `{version, economy, production}` for the local people. Names are `Steady` and `Greedy`. In the Lieutenant panel a preset fills both drafts. Each Assign or Update applies its own card. |
 | `setDuty(kind, params, expires = null, version = 1)` | Sets or replaces one order, preserving its pause. Expiry must be a future absolute unsigned tick. |
 | `pauseDuty(kind, paused = true)` | Pauses at once. Pass false to resume at the next evaluation. |
 | `clearDuty(kind)` | Removes the order immediately. Existing construction and queues continue. |
@@ -395,7 +395,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   mercenaries alike refused on a full grid and trained once a Substation stands; a mercenary's grid freed by its death,
   a lost Substation leaving the use over the cap; "Not enough energy" and the grid's refusals; Wind turbines paying
   `TURBINE_RATE`, five a Data center, as one Market at full Trade; Energy efficiency at the Lab, in place of Armor and
-  Better drills, cutting what machines cost (paid and refunded at the price of the moment); no armor on its units,
+  Better drills, cutting what machines cost (each queue entry keeps the price paid for its refund); no armor on its units,
   their hp carrying it; the Rover's heavy slow salvo; one Portal a seat, a second refused while one stands or goes up,
   drawing no grid; the Android's numbers, its grid and its training time; the Lab unlocking the Uplink (275 gold; no satellite since Nov
   13) and the Portal (an Uplink's until Nov 27), the Portal going up and training (Androids and Rovers) with no Uplink; Bots
@@ -826,7 +826,7 @@ src/client/           everything that touches the browser
   screen.js           full screen / landscape lock where the page's full screen works (`pageFullscreenWorks`: not on
                       iPad or iPhone); START, TUTORIAL, REMATCH and READY go full screen on a touch screen only (with a
                       mouse, a desktop has room enough: only the button goes in; BACK TO GAME restores it either way); the
-                      player's choice to leave it, the page held still in a browser tab, the leave-game guard; in the
+                      player's choice to leave it, the page held still in a browser tab, the short confirmation shared by Back, Leave game and Restart; in the
                       installed app (display fullscreen, the manifest's orientation `any`: the menu and the docs turn
                       with the phone) those same entries lock landscape with no page full screen (Chrome 124+; refused:
                       the page's full screen as in a tab), and the menu unlocks it (`releaseLandscape`)
@@ -841,9 +841,9 @@ src/client/           everything that touches the browser
                       always pan; a command's key is its card slot's, GRID: E R T / F G H / C V B by key position),
                       `keyed`; and MOUSE (endfall.mouse): LEFT OR RIGHT CLICK orders, or RIGHT CLICK ONLY; both shown
                       where `(pointer: fine)`
-  options.js          anonymous game counts on every device, plus keyboard and mouse settings with a fine primary pointer.
+  options.js          anonymous game counts and the experimental Lieutenant toggle on every device, plus keyboard and mouse settings with a fine primary pointer.
                       Options opens from the landing page or Pause and focuses the first selected choice.
-  lieutenant.js, lieutenant.css   solo HUD button and status chips, standing-order editor, card actions and presets.
+  lieutenant.js, lieutenant.css   solo HUD button and status chips (off by default), standing-order editor, card actions and presets.
                       The cards read canonical status on the HUD clock. The dialog sizes to its contents and scrolls.
   help.js             the in-game help sheet: the ? in the top bar (between the clock and FULL SCREEN) or the pause card's
                       HOW TO PLAY opens it in the stage's top-right corner (over the pause card, below the corner's
@@ -863,9 +863,9 @@ src/client/           everything that touches the browser
                       vite.config.js `SHIPPED`, which also goes in <meta name="build"> for CI's deploy to read back
                       from the live site; a docs- or CI-only commit ships the same bytes). Single player opens Simple
                       (basic.js), which remembers the player's side and enemy level for a duel on Dust Quarter.
-                      Customize opens a temporary board for that duel. Back discards its edits. New game returns
+                      Customize opens a temporary board for that duel. Back keeps the draft for this visit. New game returns
                       to the setup that launched the game. The board (eight fixed spots, you and one to
-                      seven AIs, a token per seat whose sheet sets its race, RANDOM too, an AI's level, and its side;
+                      seven AIs, a token per seat whose sheet sets its race, RANDOM too, an AI's level, and its team;
                       with no board saved: you the Expedition against the Kingdom on Easy;
                       + AI in the lowest empty spot; the map list, any offered map that seats them, with a preview, on
                       Dust Quarter (96x96, two players) by default, a retired map ID opening the default; no FIRST
@@ -877,15 +877,15 @@ src/client/           everything that touches the browser
                       into an ordinary custom game; a plan link (`?plan=`,
                       plan.js) sets the AI's plan until Back closes the board, its line in the footer, nothing saved
   seats.js            the board's eight fixed spots (a seat keeps its spot, and its spot's color in the game, whatever
-                      its side; adding fills the lowest empty spot; single player's REMOVE moves the players after it
-                      up a spot and numbers the sides again without a gap, `removeAt`; the lobby's empties the spot): a
+                      its team; adding fills the lowest empty spot; single player's REMOVE moves the players after it
+                      up a spot and numbers the teams again without a gap, `removeAt`; the lobby's empties the spot): a
                       spot per entry (`{ race, team, diff }`, null when empty, you in spot 0) and how they become the
-                      game's seats (`arrange` puts each side's seats side by side, your side first; `startSetup`, with
+                      game's seats (`arrange` puts each team's seats side by side, your team first; `startSetup`, with
                       `spots`, each seat's spot), pure (test/seats.test.js: `arrange`, `startSetup`, `enemyLevel`,
                       `newAi`, `canRemove`, `removeAt`, `sideChoices`, ...); and the board's DOM pieces, the lobby's
-                      too, built from a seat's view: `tokenEl` (color band, name, race, level pips, its side's tag; a host's crown, a
+                      too, built from a seat's view: `tokenEl` (color band, name, race, level pips, its team's tag; a host's crown, a
                       ready check, AWAY, an open seat's SIT HERE), `emptySpot` (+ AI, + SEAT, or a faint outline),
-                      `chipRow` (a radio group), `seatSheet` (RACE, LEVEL, SIDE; footer buttons), `sheetDialog` (a
+                      `chipRow` (a radio group), `seatSheet` (RACE, LEVEL, TEAM; footer buttons), `sheetDialog` (a
                       modal <dialog>)
   maps.js             the maps the menus offer, every one whatever the players (a map seats as many as its starts: 4 on 96x96, 8 on 128x128; the chosen map decides the size; `fits`, `fitMap`: the
                       smallest offered that seats them when they outgrow it), named fixed maps and a random one per
@@ -1023,7 +1023,7 @@ src/client/           everything that touches the browser
                       nothing installs, it asks the service worker and says so until everything is saved
   online.js           Multiplayer: the lobby (open/join a room by code or link, a line on how; the room is single
                       player's board of eight spots: people, AIs and open seats as tokens, your race in your token's
-                      sheet, READY a lit toggle; the host's sheets put anyone on any side, set an AI's race and level,
+                      sheet, READY a lit toggle; the host's sheets put anyone on any team, set an AI's race and level,
                       share or fill or remove an open seat (SHARE, COMPUTER, OPEN: short words, their meaning in the
                       hover titles; the host's sheet one size whatever the seat); + AI / + SEAT in the lowest empty
                       spot; the map list; a guest's board read-only, SIT HERE; the host's REMOVE in a person's sheet (a stranger who guessed
@@ -1089,7 +1089,7 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       mouse.e2e.mjs (the MOUSE setting: what a left click orders, selects and keeps, the right-click hint),
                       touch.e2e.mjs (phone gestures: one-finger pan and glide, hold-then-drag box, SELECT box, minimap nudge),
                       online.e2e.mjs (two browsers through a local relay: room, join link, lockstep, leaving concedes,
-                      the pause card's menu and a pause for everyone, the board (AIs, levels, sides, nothing moving, a
+                      the pause card's menu and a pause for everyone, the board (AIs, levels, teams, nothing moving, a
                       guest's view, an open seat's SHARE LINK), two people against two AIs, six with AI seats in their
                       spots' colors, eight seats on phones; a code typed as shown or not, the share line, an
                       out-of-date link, the host's REMOVE, the limits' line),
@@ -1181,8 +1181,8 @@ test/cards.test.js    every card of both races (units, buildings, Build pages, a
                       layout, production offers, and the upgrade levels that apply to a unit
 test/shards.test.js   the e2e shards (test/e2e/shards.mjs): every test in exactly one shard for n = 1 to 6, deterministic,
                       balanced, a test missing from the table placed by the median
-test/seats.test.js    the board's rules: spots to seats, team ids and each seat's spot, a new AI's spot and side, the
-                      sides a sheet offers, a saved board checked (and one from before the spots)
+test/seats.test.js    the board's rules: spots to seats, team ids and each seat's spot, a new AI's spot and team, the
+                      teams a sheet offers, a saved board checked (and one from before the spots)
 test/relay-bench.test.js the Node relay's HTTP side for the device test's reports (POST/GET, chunked oversize, limits);
                       the Worker's (codes, ORIGINS, limits per address and in all, expiry) are in relay-worker.test.js,
                       with the rooms' limits (opening per address and per IPv6 /48 a minute and an hour, everyone's
@@ -1261,7 +1261,7 @@ test/store.test.js    the player's name: `cleanName` (and that the relay names a
 test/plan.test.js     a plan link's code (src/client/plan.js): round-trips, strict, the sim taking exactly the codes
                       the link takes (WASM), plans and deltas refused in lockstep; the embed channel's checks
                       (src/client/embed.js): every message shape, the player's line, allowed origins only
-test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (sides as they
+test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (teams as they
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a
                       fuzz too), a won game's setup (a RANDOM race as drawn), the card's and SHARE's words, plain text;
                       the link: the card address on the site, `?vs=` anywhere else
@@ -1270,7 +1270,7 @@ test/maps.test.js     the menus' maps (src/client/maps.js): the players each map
                       setup's map at its own size, the team splits
 relay/                the multiplayer relay (Notion: Multiplayer design): room.js, the room rules and paced reconnect replay (seats on
                       the board's fixed spots (a seat keeps its spot in the lobby), AI seats and their levels, the
-                      game's seats arranged by side only at the start (`setup.spots`), the room's map checked against
+                      game's seats arranged by team only at the start (`setup.spots`), the room's map checked against
                       its seats (it imports src/client/maps.js; a new room on `DEFAULT_MAP`), lobby, the turn clock, the log, away and back,
                       desync checks, the host's remove: the address barred while the room lasts, in its record; the
                       caps: numbers per order and per turn, a seat's numbers per game, checkpoint hashes kept, 90 minutes of turns with reconnect history sent in chunks);

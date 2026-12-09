@@ -13,8 +13,8 @@ export const LEVELS = [0, 1, 2];
 export const levelOf = (d) => (d === 3 ? 2 : d);
 /** What each level does, in plain words for its chip (no hidden bonus: the PM, Nov 13), by the sim's index. */
 export const DIFF_TIPS = [
-  'Small, slow attacks from the eighth minute, one group at a time, and an army of 14 at most: for learning',
-  'One plan a game at an even pace, its first attack between the sixth and tenth minute, with no bonus',
+  'Sends small waves from 8:00 onward. Early armies have at most 14 fighters.',
+  'Usually sends its first wave around 5:30 to 10:00, with no bonus. Travel time comes after that.',
   'Attacks sooner and harder, and gathers 18% faster than you',
   'Attacks sooner and harder still, and gathers 30% faster than you',
 ];

@@ -162,13 +162,14 @@ button,a,input{touch-action:manipulation} input,textarea{-webkit-user-select:tex
 .cb.gap{visibility:hidden}
 .cb:hover{border-color:var(--ally)} .cb:focus-visible{outline:2px solid var(--ally)}
 .cb.active{border-color:var(--ally);background:#2a2415;--cbg:#2a2415}
-.cb:disabled{opacity:.38;cursor:default}
+.cb:is(:disabled,[aria-disabled="true"]){opacity:.38;cursor:default}
 .cb .k{position:absolute;top:2px;right:3px;font:9px var(--mono);color:var(--ally2)}
 .cb .c{font:10px var(--mono);color:var(--muted)}
 .cb .c .s{color:var(--gold)}
+.cb[aria-pressed="mixed"]{border-style:dashed}
 .cb.poor{opacity:.55} /* can't afford it yet: looks inactive, a tap says what is short */
 /* Unavailable or unaffordable: its glyph in gray, dimmed with the button. */
-.cb:disabled:not(.cancel) .ico,.cb.poor:not(.cancel) .ico{color:var(--muted)}
+.cb:is(:disabled,[aria-disabled="true"]):not(.cancel) .ico,.cb.poor:not(.cancel) .ico{color:var(--muted)}
 .cb.badge::after{content:'';position:absolute;left:50%;top:5px;margin-left:4px;width:9px;height:9px;border-radius:50%;background:var(--foe2) no-repeat center/7px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M1.5 1.5l5 5M6.5 1.5l-5 5' stroke='%23111' stroke-width='1.6'/%3E%3C/svg%3E")}
 .cb .c{display:grid;grid-template-columns:1fr 1fr;gap:2px;width:100%;padding:0 4px;justify-items:start} /* gold in the left column */
 .cb .c>span{display:flex;align-items:center;gap:3px} .cb .c .dot{width:8px;height:6.5px;flex:none}
@@ -189,7 +190,7 @@ button,a,input{touch-action:manipulation} input,textarea{-webkit-user-select:tex
 .card.menu{max-width:640px}
 /* The menu is a page of its own, not a card over the game: the whole screen, its content centered. */
 @media (max-height:420px){:is(#start,#online) .card.menu{padding-top:max(6px,env(safe-area-inset-top,0px))!important;padding-bottom:max(6px,env(safe-area-inset-bottom,0px))!important} #start .card.menu .tag{font-size:11px;margin-bottom:2px} #start .card.menu .tip{margin:2px 0;font-size:11px}}
-#start,#online{padding:0;background:var(--panel)} /* (opaque: no empty game behind them) */ :is(#start,#online) .card.menu{max-width:none;height:100%;border:0;border-radius:0;display:flex;flex-direction:column;justify-content:safe center;padding:max(16px,env(safe-area-inset-top,0px)) max(24px,calc((100% - 720px) / 2),env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(24px,calc((100% - 720px) / 2),env(safe-area-inset-left,0px))} /* (safe: a menu taller than the screen scrolls from its top) */ :is(#start .card.menu:has(#menuSolo:not([hidden])),#online .card.menu:has(#onlineRoom:not([hidden]))){justify-content:flex-start} /* (the board's pages from the top: a change pushes only what is below it) */ @media (min-width:901px) and (min-height:501px){:is(#start .card.menu:has(#menuSolo:not([hidden])),#online .card.menu):not(.tall){padding-left:max(24px,calc((100% - 900px) / 2));padding-right:max(24px,calc((100% - 900px) / 2))}} /* (and up to 900 px wide where the tokens show a people's whole name (seats.js `narrow`): room for it, the level in words and SIDE 2; the lobby's join form too, so BACK and the titles sit in one place on every page) */ #menuSolo h2{min-height:46px;display:flex;align-items:center;margin:0 0 4px;padding-right:80px} /* (its first row as tall as the corner beside it: the board below it, clear) */ .opt{display:flex;align-items:center;gap:10px;margin:10px 0;flex-wrap:wrap}
+#start,#online{padding:0;background:var(--panel)} /* (opaque: no empty game behind them) */ :is(#start,#online) .card.menu{max-width:none;height:100%;border:0;border-radius:0;display:flex;flex-direction:column;justify-content:safe center;padding:max(16px,env(safe-area-inset-top,0px)) max(24px,calc((100% - 720px) / 2),env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(24px,calc((100% - 720px) / 2),env(safe-area-inset-left,0px))} /* (safe: a menu taller than the screen scrolls from its top) */ :is(#start .card.menu:has(#menuSolo:not([hidden])),#online .card.menu:has(#onlineRoom:not([hidden]))){justify-content:flex-start} /* (the board's pages from the top: a change pushes only what is below it) */ @media (min-width:901px) and (min-height:501px){:is(#start .card.menu:has(#menuSolo:not([hidden])),#online .card.menu):not(.tall){padding-left:max(24px,calc((100% - 900px) / 2));padding-right:max(24px,calc((100% - 900px) / 2))}} /* (and up to 900 px wide where the tokens show a people's whole name (seats.js `narrow`): room for it, the level in words and TEAM 2; the lobby's join form too, so BACK and the titles sit in one place on every page) */ #menuSolo h2{min-height:46px;display:flex;align-items:center;margin:0 0 4px;padding-right:80px} /* (its first row as tall as the corner beside it: the board below it, clear) */ .opt{display:flex;align-items:center;gap:10px;margin:10px 0;flex-wrap:wrap}
 .opt .lbl{font:12px var(--mono);color:var(--muted);width:76px;flex:none}
 /* The board (single player's, and the lobby's: online.js; seats.js builds it): eight fixed spots, two abreast on a narrow
    screen, four on a wide one, every token, add cell and empty spot the same size: nothing moves when a player comes,
@@ -203,15 +204,15 @@ button,a,input{touch-action:manipulation} input,textarea{-webkit-user-select:tex
 .board .ib.add{font-size:12px;white-space:nowrap;padding:0 6px} .board .spot.split{display:flex;gap:4px} .board .split .ib.add{flex:1 1 0;min-width:0;height:100%}
 .ib.ghost{border-style:dashed;color:var(--muted)} .ib.ghost:hover{color:var(--fg)}
 /* A seat's token: one button, its color as a band down its left edge; its name and a faint pen ("tap to change") on
-   top, its race, an AI's level as pips and its side's tag (SIDE 2; S2 where the token is narrow) below. The pen has a
-   column of its own and the name runs over the tag's: a wide SIDE 2 never takes room from COMPUTER 3. */
+   top, its race, an AI's level as pips and its side's tag (TEAM 2; T2 where the token is narrow) below. The pen has a
+   column of its own and the name runs over the tag's: a wide TEAM 2 never takes room from COMPUTER 3. */
 .board .ib.tok{display:grid;grid-template-columns:4px auto auto 1fr auto auto;grid-template-rows:1fr 1fr;grid-template-areas:"band name name name name pen" "band race mark . tag tag";column-gap:7px;align-items:center;padding:3px 7px 3px 0;text-align:left;overflow:hidden;container-type:inline-size}
 .tok .band{grid-area:band;align-self:stretch;margin:-3px 0;border-radius:3px 0 0 3px}
 .tok b{grid-area:name;font:600 12px var(--display);letter-spacing:.06em;white-space:nowrap} .tok.me b{color:var(--ally2)}
 .tok .race{grid-area:race;font:12px var(--mono);color:var(--muted);letter-spacing:.02em;white-space:nowrap}
 .tok .lv,.tok .st{grid-area:mark} .tok .lv{display:inline-flex;align-items:center;gap:4px;min-width:0} .tok .lw{font:11px/1 var(--mono);color:var(--fg);letter-spacing:.02em;white-space:nowrap} .tok .pen,.tok .act{grid-area:pen;justify-self:end} .tok .stag{grid-area:tag;justify-self:end}
 .tok .stag:not(:empty){font:11px/1 var(--mono);color:var(--c);border:1px solid var(--c);border-radius:3px;padding:2px 4px;letter-spacing:.04em;white-space:nowrap}
-@container (max-width:195px){.tok .stag .w{display:none}} /* (a token too narrow for its race, its level in words and SIDE 2: S2) */
+@container (max-width:195px){.tok .stag .w{display:none}} /* (a token too narrow for its race, its level in words and TEAM 2: T2) */
 .tok .pen{color:var(--dim);font:12px var(--mono);line-height:1} .tok:hover .pen{color:var(--ally)}
 .board .ib.tok.on{background:#2a2415}
 .tok.ro{cursor:default;border-style:dashed;background:transparent} .tok.ro .pen{visibility:hidden} /* (read-only: another's seat, in the lobby: flat, information, not a button) */
@@ -247,6 +248,8 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
   .board .ib.add{font-size:16px;letter-spacing:.02em}
   .sheet .opt .ib,.sheet .ft .ib,.sheet .hd b,.sheet .info,.sheet .opt .lbl,.sheet .hd .sub{font-size:16px} .sheet .opt .ib{letter-spacing:.04em}
   .sheet .opt .lbl{width:64px}
+  .sheet .opt .ib,.sheet .hd .ib.x{min-width:44px;min-height:44px}
+  .sheet .chips{gap:6px}
 }
 .note{font:12px var(--mono);color:var(--warn)} .ib.big:disabled{opacity:.45;cursor:default;background:var(--ally)}
 /* The map: a list of every map (its name and the players it seats; those with too few starts there, grayed), drawn as
@@ -353,7 +356,7 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
 @media (orientation:portrait){.screen:not(#start,#online){padding-top:calc(max(8px,env(safe-area-inset-top,0px)) + 52px)}}
 /* A menu taller than the screen (corner.js: `tall`) scrolls: its content keeps out from under the corner. */
 #start .card.menu.tall,#online .card.menu.tall{padding-right:calc(max(8px,env(safe-area-inset-right,0px)) + 102px)}
-#homeTip{z-index:22} /* (over How to play, which is over the pause card) */ #homeTip .ico.share{width:15px;height:15px;vertical-align:-2px}
+#homeTip{z-index:24} /* (over How to play, which is over the pause card) */ #homeTip .ico.share{width:15px;height:15px;vertical-align:-2px}
 .diff .ib.on{border-color:var(--ally);color:var(--ally2);background:#2a2415}
 #btnRematch{margin-left:auto} /* (wrapped onto a line of its own on a narrow screen: still on the right) */ #btnRematch.on{box-shadow:0 0 0 3px var(--ally2)} /* (online: the friend asked) */ #btnRematch.wait{background:var(--panel2);color:var(--fg);border-color:var(--line2)}
 .big{font-size:14px;padding:10px 20px;background:var(--ally);color:#1a1205;border-color:var(--ally)}
@@ -399,8 +402,16 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
    and as wide as it (156 px; the stage clips its 1 px border, so the row starts inside it, 1 px short). */
 @media (max-width:620px){:is(#btnBox,#btnHome,#btnArmy,#btnLieutenant){--bx:0px;--bw:calc((155px - 8px) / 3);bottom:8px}} /* (inside the stage's border, which clips) */
 @media (max-width:440px){#top{gap:5px;padding:0 6px} #top .ib.icon{padding:3px 6px}} /* (an upright phone: the top bar keeps to the screen) */
-@media (max-width:400px){#resSup .lbl{display:none}}
-@media (any-pointer:coarse){#hint{left:180px}} /* clear of SELECT, HOME and ARMY on tablets */
+#supplyIcon{display:none}
+@media (max-width:400px){
+  #resSup .lbl{display:none}
+  #supplyIcon{display:inline-flex} #supplyIcon .ico{width:15px;height:15px}
+}
+@media (any-pointer:coarse){#hint{left:180px}} /* clear of the map controls on tablets */
+@media (max-width:620px) and (orientation:portrait){
+  #stage:has(:is(#btnBox,#btnLieutenant):not([hidden])) #hint{left:6px;right:auto;bottom:62px;max-width:calc(100% - 12px)}
+  #stage:has(#hint:not(:empty)) #msg{bottom:110px}
+}
 .tb.grp{min-width:34px;justify-content:center} .tb.grp span{color:var(--muted)} .tb.grp.empty{opacity:.5}
 @keyframes pulse{from{box-shadow:0 0 0 rgba(255,90,90,0)}to{box-shadow:0 0 12px rgba(255,90,90,.7)}}
 /* Landscape phones: every pixel of height counts, so shrink the bars and the HUD. */
@@ -452,10 +463,12 @@ dialog.scrim[open]{display:flex} dialog.scrim::backdrop{background:transparent}
 .pausegrid #btnQuit:nth-child(odd of :not([hidden])), .pausegrid #btnResume{grid-column:1/-1}
 .pausegrid .ib:disabled{opacity:.45;cursor:default;border-style:dashed}
 .pausegrid small{display:block;font:500 10.5px var(--display);letter-spacing:.06em;color:var(--muted);margin-top:2px}
+#leave{z-index:23}
 /* OPTIONS (options.js): a row a setting, its chips and the chosen choice's line under them. Over the pause card, as How
    to play is. */
-#options{z-index:21} #optionsList{margin:10px 0 14px} .setting{margin:0 0 12px} .setting .opt{margin:0;flex-wrap:nowrap}
-.setting .line{font:11px var(--mono);color:var(--muted);margin-top:6px}
+#options{z-index:21} #optionsList{margin:8px 0 10px} .setting{margin:0 0 4px} .setting .opt{margin:0;flex-wrap:nowrap}
+.setting .opt .lbl{width:auto;min-width:76px;flex-shrink:1}
+.setting .line{font:11px var(--mono);color:var(--muted);margin-top:3px}
 .card h2{margin:0 0 4px;font-size:20px;letter-spacing:.08em}
 .tip{font-size:12.5px;color:var(--ally2);border:1px solid var(--line2);border-radius:4px;padding:6px 10px;background:var(--panel2)}
 @media (prefers-reduced-motion:reduce){.toast,.tb.alert,.cb.refused{animation:none} #minimap{transition:none!important}}

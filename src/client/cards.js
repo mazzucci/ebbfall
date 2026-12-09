@@ -1,6 +1,6 @@
 // What the command card holds for the selection: its buttons in fixed slots, each with its key (the controls scheme's:
 // controls.js). Pure state, no DOM (card.js draws the buttons; test/cards.test.js reads every card the game can show).
-import { G, UNITS, BUILDINGS, UPGRADES, ABILITIES, FACTIONS, canAfford, unlockOf, upgradeDesc, supMax, takes, unitCost, liveGame } from '../engine/index.js';
+import { G, UNITS, BUILDINGS, UPGRADES, ABILITIES, FACTIONS, canAfford, unlockOf, upgradeDesc, supMax, takes, QUEUE_MAX, unitCost, liveGame } from '../engine/index.js';
 import { ui, playerSel, armedButton } from './ui.js';
 import { keyed } from './controls.js';
 
@@ -76,7 +76,9 @@ function abilityItems(units) {
   return Object.keys(ABILITIES).filter(k => !ABILITIES[k].auto && units.some(u => (UNITS[u.type].abilities || []).includes(k))).map((k) => {
     const a = ABILITIES[k], have = units.filter(u => UNITS[u.type].abilities.includes(k)), tech = unlockOf(k);
     if (tech && !G.upgrades[G.me][tech]) return null; // (waiting for its tech: hidden)
-    return { id: 'a_' + k, label: a.name, key: a.hot, icon: k, dis: !have.some(u => canUse(u, k)), tip: a.desc };
+    const on = have.filter(u => u.mode === k).length;
+    const pressed = a.toggle ? (on === have.length ? 'true' : on ? 'mixed' : 'false') : undefined;
+    return { pressed, active: on > 0, id: 'a_' + k, label: a.name, key: a.hot, icon: k, dis: !have.some(u => canUse(u, k)), tip: a.desc };
   }).filter(Boolean).map((it, pos) => ({ ...it, pos }));
 }
 
@@ -84,10 +86,27 @@ function abilityItems(units) {
 export const money = () => myFaction().money || 'gold';
 export const moneyDot = () => (money() === 'energy' ? 'dot bolt' : 'dot shard');
 
+export function duration(seconds) {
+  const s = Math.max(0, Math.ceil(seconds));
+  return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s}s`;
+}
+
+export function buildingLimit(k) {
+  const d = BUILDINGS[k];
+  if (!d.perHq && !d.single) return '';
+  const mine = G.bldgs.filter(b => b.team === G.me), count = mine.filter(b => b.type === k).length;
+  if (d.single && count) return `Only one ${d.name}.`;
+  if (d.perHq && count >= d.perHq * mine.filter(b => b.done && b.d.hq).length) {
+    const hq = BUILDINGS[myFaction().hq].name;
+    return d.perHq === 1 ? `One ${d.name} per ${hq}` : `Maximum of ${d.perHq} ${(d.short || d.name).toLowerCase()}s per ${hq} reached.`;
+  }
+  return '';
+}
+
+const production = { build: BUILDINGS, train: UNITS, research: UPGRADES };
 /** The offer on a build, train or research button. A missing prerequisite or a finished
  *  research has no offer (or hotkey). A shortage keeps the offer and its refusal feedback. */
-const production = { build: BUILDINGS, train: UNITS, research: UPGRADES };
-export function productionOffer(kind, key) {
+export function productionOffer(kind, key, producer) {
   const d = production[kind][key], team = G.me, upgrades = G.upgrades[team];
   if (d.req) {
     const unlocked = UPGRADES[d.req] ? upgrades[d.req] : G.bldgs.some(b => b.team === team && b.type === d.req && b.done);
@@ -103,15 +122,18 @@ export function productionOffer(kind, key) {
     cost = d.cost[level - 1];
   }
   const shortages = [];
-  let short = '';
+  let short = kind === 'build' ? buildingLimit(key) : '';
+  if (kind === 'train' && producer?.queue.length >= QUEUE_MAX) short = 'Queue is full';
+  if (short) shortages.push(short);
   if (kind === 'train') {
     cost = unitCost(upgrades, key);
     const f = myFaction(), n = takes(key), [used, cap] = G.sup[team];
     offer.places = [n, f.grid ? 'grid' : 'population'];
     const supply = BUILDINGS[f.supply].name;
-    shortages.push(f.grid ? `Needs grid: build a ${supply}.` : `Population full. Build a ${supply}.`,
-      f.grid ? 'Grid at maximum.' : 'Population at its limit.');
-    if (used + n > cap) short = shortages[cap >= supMax() ? 1 : 0];
+    const supplyReasons = [f.grid ? `Needs grid: build a ${supply}.` : `Population full. Build a ${supply}.`,
+      f.grid ? 'Grid at maximum.' : 'Population at its limit.'];
+    shortages.push(...supplyReasons);
+    if (!short && used + n > cap) short = supplyReasons[cap >= supMax() ? 1 : 0];
   }
   const gold = `Not enough ${money()} (needs ${cost[0]}).`;
   shortages.push(gold);
@@ -145,7 +167,7 @@ export function cardItems() {
   const hidden = (it) => items.push({ ...it, hidden: true, slot: -1 });
   const bldgItem = (k) => {
     const d = BUILDINGS[k], offer = productionOffer('build', k);
-    return offer && { ...offer, id: 'b_' + k, label: d.short || d.name.split(' ').pop(), key: d.hot, por: ['bldg', k], tip: d.desc };
+    return offer && { ...offer, id: 'b_' + k, label: d.short || d.name.split(' ').pop(), fullName: d.name, key: d.hot, por: ['bldg', k], tip: `${d.desc} One builder: ${duration(d.build)}.` };
   };
   // What its requirement does not allow yet is left out and its key does nothing (owner, 2026-11-03: players find the
   // tech tree out as it opens); the open ones take the first free slots, in the order they unlock when several open at
@@ -203,8 +225,8 @@ export function cardItems() {
     const unitDepth = (t) => (UNITS[t].req ? 1 + depth(UNITS[t].req) : 0);
     const ordered = trains.slice().sort((a, b) => unitDepth(a) - unitDepth(b));
     for (const t of ordered) {
-      const d = UNITS[t], offer = productionOffer('train', t);
-      if (offer) at(0, { ...offer, id: 't_' + t, label: d.name, key: d.hot, por: ['unit', t], tip: d.desc });
+      const d = UNITS[t], offer = productionOffer('train', t, b);
+      if (offer) at(0, { ...offer, id: 't_' + t, label: d.name, key: d.hot, por: ['unit', t], tip: `${d.desc} Training time: ${duration(d.build)}.` });
     }
     if (b.done && b.d.researches.length) {
       // Each research in its own slot, in the table's order: from the first slot, or the second row's left on a
@@ -219,8 +241,16 @@ export function cardItems() {
         if (busy?.research.type === k) { place(cancelr); return; }
         const offer = productionOffer('research', k);
         if (!offer) return;
-        const lv = offer.level, elsewhere = G.bldgs.some(o => o.team === G.me && o.research?.type === k);
-        place({ ...offer, id: 'r_' + k, label: upName(u, lv, true), key: u.hot, dis: bl.every(o => o.research) || elsewhere, icon: k, tip: (u.level_names?.length ? upName(u, lv) + ': ' : '') + upgradeDesc(k, myFaction()) + ` ${u.time[lv - 1]} s.` }); // (any idle one of the selection takes it)
+        const lv = offer.level, fullName = upName(u, lv);
+        const elsewhere = G.bldgs.find(o => o.team === G.me && o.research?.type === k);
+        let reason = '';
+        if (elsewhere) reason = `${elsewhere.d.name} is researching ${fullName}.`;
+        else if (bl.every(o => o.research)) {
+          const current = busy.research.type;
+          reason = `${busy.d.name} is researching ${upName(UPGRADES[current], G.upgrades[G.me][current] + 1)}.`;
+        }
+        place({ ...offer, id: 'r_' + k, fullName, label: upName(u, lv, true), key: u.hot, dis: !!reason, reason, icon: k,
+          tip: `${upgradeDesc(k, myFaction())} ${u.time[lv - 1]} s.` });
       });
     }
   }

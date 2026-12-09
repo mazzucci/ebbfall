@@ -235,6 +235,12 @@ pub struct Rally {
     pub node: Option<Id>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct QueuedUnit {
+    pub kind: UnitKind,
+    pub paid: [i32; 2],
+}
+
 #[derive(Clone, Debug)]
 pub struct Bldg {
     pub id: Id,
@@ -253,7 +259,7 @@ pub struct Bldg {
     pub hit_at: f64,
     pub progress: f64,
     pub done: bool,
-    pub queue: Vec<UnitKind>,
+    pub queue: Vec<QueuedUnit>,
     pub prog: f64,
     pub rally: Option<Rally>,
     pub(crate) manual_rally: bool,
@@ -272,6 +278,10 @@ pub struct Bldg {
 }
 
 impl Bldg {
+    pub fn queued_kinds(&self) -> impl Iterator<Item = &UnitKind> {
+        self.queue.iter().map(|entry| &entry.kind)
+    }
+
     /// A finished producer with an empty training queue. Research occupies a separate slot.
     pub(crate) fn idle_producer(&self) -> bool {
         self.done && self.queue.is_empty() && !self.kind.def().trains.is_empty()
@@ -312,6 +322,12 @@ pub struct Proj {
 /// Events are for one seat (`team`: whose player sees or hears it) or, with no team, for whoever can see the spot;
 /// `Game::drain_events` passes on those of its own seat.
 pub enum Event {
+    Placement {
+        team: u8,
+        tx: i32,
+        ty: i32,
+        accepted: bool,
+    },
     /// Something of `team`'s was hit by another seat (throttled: one per fight, see ALERT_*).
     Attacked {
         team: u8,

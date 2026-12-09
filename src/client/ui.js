@@ -59,8 +59,8 @@ export function setBox() {
  *  red), why, in the sim's words (`placeRefusal`: the same check as the order's), in red. */
 export function setHint() {
   const h = $('hint'), c = touchUi ? 'Tap' : 'Click', p = ui.place;
-  const why = p && p.tx > -99 ? placeRefusal(p.type, p.tx, p.ty, G.me) : ''; // (-99: no ghost yet, or the finger over the HUD)
-  const t = why || (p ? (touchUi ? `Pick a location for the ${BUILDINGS[p.type].name}: green builds, red cannot` : `Click to place the ${BUILDINGS[p.type].name} (Esc cancels)`)
+  const why = p && !p.pending && p.tx > -99 ? placeRefusal(p.type, p.tx, p.ty, G.me) : ''; // (-99: no ghost yet, or the finger over the HUD)
+  const t = p?.pending ? 'Waiting for the room' : why || (p ? (touchUi ? `Pick a location for the ${BUILDINGS[p.type].name}: green builds, red cannot` : `Click to place the ${BUILDINGS[p.type].name} (Esc cancels)`)
     : ui.box ? 'Drag a box around your units' : ARMED[ui.mode]?.hint(c) ?? '');
   if (h.textContent !== t) h.textContent = t;
   h.classList.toggle('bad', !!why);

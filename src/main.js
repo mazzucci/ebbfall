@@ -8,16 +8,16 @@ import { G, DT, TILE, BUILDINGS, idx, resetGame, resetGameForSeat, resetGameSeat
 import { resize, render, renderTerrain, centerOn, ping, boom, deathY, hitY, healFx, castFx, muzzleFx, muzzleFlash, meleeHit, tierHit, tierMuzzle, cam, view, toWorld, nearView, ALLY, FOE, zoomLimit, startZoom, startOn, showFog, teamLayers, drawOrder, effectsShown, dyingShown, sitesShown, groundShown, shakeNow, rangeShown, targetsMarked, ghostHeadShown, rallyShown, unitTop, bldgArtTop, seatTint, spotTint, showBars, portrait } from './client/gl/render.js';
 import { updateHud, invalidateCard, cardItems, myFaction, aName } from './client/hud.js';
 import { $, ui, toast, setHint, setSelection } from './client/ui.js';
-import { bindInput, camKeys, drag, input, stopGlide } from './client/input.js';
+import { bindInput, camKeys, drag, input, stopGlide, placementReceipt } from './client/input.js';
 import { sfx, audio, audioState, renderSfx, gameSound } from './client/audio.js';
 import { simPingKind } from './client/pings.js';
 import { fx, burst, updateFx } from './client/fx.js';
 import { initTools, updateTools, onAttacked, resetTools } from './client/tools.js';
 import { resetMemory } from './client/memory.js';
-import { initPause, paused, closePause, roomPaused, roomResumed } from './client/pause.js';
+import { initPause, gamePaused, paused, closePause, roomPaused, roomResumed } from './client/pause.js';
 import { updateClock } from './client/clock.js';
 import { launchPage, showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
-import { initLieutenant, resetLieutenant, updateLieutenant } from './client/lieutenant.js';
+import { initLieutenant, resetLieutenant, syncLieutenant, updateLieutenant } from './client/lieutenant.js';
 import { initHelp, closeHelp } from './client/help.js';
 import { initShare, showShare } from './client/share.js';
 import { MAP_KINDS, onlineMap } from './client/maps.js';
@@ -26,7 +26,7 @@ import { setSpots, MUZZLE_SMOKE, MUZZLE_FLASH, MELEE_PUFF, inReach, impactOf, hi
 import { startTutorial, tutorialCombat, updateTutorial } from './client/tutorial.js';
 import { groupHintGame } from './client/grouphint.js';
 import { initLeaveDialog, armLeaveGuard, disarmLeaveGuard, enterFullscreen, isFull, pageFullscreenWorks } from './client/screen.js';
-import { online, stopOnline, wantRematch, theyWant, wantLine, ifYouLeave } from './client/online.js';
+import { online, stopOnline, wantRematch, theyWant, wantLine } from './client/online.js';
 import { sparSetup } from './client/sparring.js';
 import { sparFrame, currentPlan, startPlan, pumpClaude, endClaude, watching, watchCapped } from './client/claude.js';
 
@@ -96,13 +96,11 @@ function begin(reset) {
   // (the Expedition has no population: a grid for everything it runs, from its Substations)
   if (!menu.tutorial && !watching()) toast(myFaction().grid ? `Mine thorium for energy. Build ${aName(BUILDINGS[myFaction().supply].name)} to expand the grid: energy builds things; the grid keeps them running.`
     : `Mine gold. Build ${aName(BUILDINGS[myFaction().supply].name)} before your population is full.`);
-  armLeaveGuard({ onAsk: leaveLine, onResume: () => { last = performance.now(); }, onLeave: quitToTitle });
-}
-/** The leave dialog's line: alone the game waits and leaving loses it; online it goes on (unless a room pause holds
- *  it), and leaving hands it to the others. */
-function leaveLine() {
-  $('leaveSub').textContent = !online.playing ? 'The game is paused. If you leave, this game is lost.'
-    : `${online.hold ? 'The game is paused' : 'The game goes on'}. If you leave, ${ifYouLeave()}.`;
+  armLeaveGuard({
+    onRestart: () => { closePause(true); giveUp(); newGame(); },
+    onLeave: quitToTitle,
+    onResume: () => { last = performance.now(); },
+  });
 }
 
 /** Leave the current game for the title screen (the next back gesture then really leaves the page). */
@@ -119,6 +117,7 @@ function giveUp() {
   }
 }
 function quitToTitle() {
+  disarmLeaveGuard();
   const solo = !online.playing && !menu.tutorial;
   giveUp(); stopOnline(); // (a leaving Net closes itself once its leave is out)
   resetLieutenant(false);
@@ -181,6 +180,7 @@ function drainEvents() {
   tutorialCombat(G.events);
   for (const [i, e] of G.events.entries()) {
     if (e.t === 'sfx') sfx(e.name);
+    else if (e.t === 'placement') placementReceipt(e);
     else if (e.t === 'toast') toast(e.msg, e.bad);
     else if (e.t === 'ping') ping(e.x, e.y, simPingKind(G.events, i));
     else if (e.t === 'burst') { if (nearView(e.x, e.y)) burst(e.x, deathY(e.y, e.unit), e.team === G.me ? ALLY : FOE, e.n); boom(e.x, e.y, e.r, G.factions[e.team], e.unit); if (seen(e)) sfx('boom', e); } // (debris on screen only, where the death plays: a Balloon's up where it flew)
@@ -206,17 +206,16 @@ function endLine(win) {
     const names = online.playing ? mine.map(s => online.names[s]).filter(n => n && n !== 'the AI') : [];
     return `Your team ${win ? 'wins' : 'lost'}${names.length ? ` with ${names.join(' and ')}` : ''}` + after;
   }
-  // (then ' after mm:ss.'; in the viewer's own money word, whoever ran out: the Kingdom only ever sees gold)
-  const myWhy = G.outWhy[G.me], helpless = () => `nothing left to fight with, and no ${FACTIONS[G.factions[G.me]]?.money || 'gold'} to train more,`;
+  const myWhy = G.outWhy[G.me], helpless = 'could no longer field a fighter';
   if (G.teams.length > 2) { // (free for all, or alone against a team or several: nobody in particular beat this side, nor lost to it)
-    return (win ? 'The last one standing' : myWhy === 'conceded' ? 'You conceded' : myWhy === 'helpless' ? `You had ${helpless()}` : 'Your last building fell') + after;
+    return (win ? 'The last one standing' : myWhy === 'conceded' ? 'You conceded' : myWhy === 'helpless' ? `You ${helpless}` : 'Your last building fell') + after;
   }
   // A duel: online, the other side has a name (a friend's, as typed in the lobby). "Conceded" is said only of an enemy.
   const them = online.playing ? online.names[foes()[0]] || '' : '';
   if (G.conceded === G.me) return (them ? `You conceded to ${them}` : 'You conceded') + after;
   if (G.conceded >= 0) return `${them || 'The enemy'} conceded` + after;
-  if (win) return (G.outWhy[foes()[0]] === 'helpless' ? `${them || 'The enemy'} had ${helpless()}` : `${them ? them + "'s" : 'Their'} last building fell`) + after;
-  return (myWhy === 'helpless' ? `You had ${helpless()}` : `Your last building fell${them ? ' to ' + them : ''}`) + after;
+  if (win) return (G.outWhy[foes()[0]] === 'helpless' ? `${them || 'The enemy'} ${helpless}` : `${them ? them + "'s" : 'Their'} last building fell`) + after;
+  return (myWhy === 'helpless' ? `You ${helpless}` : `Your last building fell${them ? ' to ' + them : ''}`) + after;
 }
 
 function endGame() {
@@ -233,7 +232,8 @@ function endGame() {
   showShare(win && !online.playing && !BENCH && !watched ? wonChallenge(G.time) : null); // (a victory against the AI: its challenge link)
   if (online.playing) online.net?.over(); // (the relay stops the clock once both games are over)
   rematchButton(theyWant(), online.rematch);
-  $('end').hidden = false; $('btnRematch').focus(); sfx(win ? 'done' : 'boom'); gameSound(false); disarmLeaveGuard(); // (the wind fades out under the result)
+  disarmLeaveGuard();
+  $('end').hidden = false; queueMicrotask(() => $('btnRematch').focus()); sfx(win ? 'done' : 'boom'); gameSound(false); // (the wind fades out under the result)
   const result = G.outWhy[G.me] === 'conceded' || G.conceded === G.me ? 'conceded' : win ? 'won' : 'lost';
   counters.end(result);
   if (!online.playing && !menu.tutorial && !BENCH && !watched) {
@@ -257,10 +257,10 @@ function rematchButton(theyWant, iWant) {
 $('btnAgain').addEventListener('click', () => { const solo = !online.playing && !menu.tutorial; $('end').hidden = true; started = false; if (online.playing) online.net?.leave(); stopOnline(); showMenu(solo ? launchPage : 'menuHome'); }); // back to the menu: a new map, or the same opponent again (online: the room is left, and the friend told)
 $('btnRematch').addEventListener('click', () => { sfx('select'); if (online.playing) rematchButton(theyWantRematch, wantRematch()); else { enterFullscreen(); newGame(); } }); // (alone: full screen again on a touch screen, as START; online, READY does) the same map, seed, races and difficulty; online, another game in the room
 initLeaveDialog(); initTools(); initShare(); initLieutenant();
-initPause({ onRestart: () => { giveUp(); newGame(); }, onQuit: () => { disarmLeaveGuard(); quitToTitle(); } });
+initPause();
 /** What the menu (menu.js) and the lobby (online.js) call, through src/boot.js, once this module has loaded. */
 export const game = {
-  newGame, newOnlineGame, quitToTitle, started: () => started, // (in a game: a new version waits, src/boot.js)
+  newGame, newOnlineGame, quitToTitle, syncLieutenant, started: () => started, // (in a game: a new version waits, src/boot.js)
   room: () => { counters.stop(); $('end').hidden = true; started = false; }, // (a rematch: from the end card back to the room)
   pause: roomPaused, resume: roomResumed, // (a room pause: the pause card on every side)
   rematch: (they, iWant) => {
@@ -286,7 +286,7 @@ setInterval(() => {
   for (let i = 0; i < waiting && advance(); i++) online.net.ticked(); // (mirrored once, below)
   drainEvents();
 }, 250);
-initHelp(() => !!myFaction().grid); // the ? and the pause card's HOW TO PLAY (help.js)
+initHelp(() => !!myFaction().grid, gamePaused); // the ? and the pause card's HOW TO PLAY (help.js)
 
 // ---- loop ----
 let last = performance.now(), acc = 0, hudTimer = 0, ended = false, outSaid = false, drawn = -Infinity;

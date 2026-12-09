@@ -239,6 +239,10 @@ test('two players: open a room, join by its link, ready, play in lockstep, and l
       await a.p.exposeFunction('sawToast', (t) => toasts.add(t));
       await a.p.evaluate(() => new MutationObserver(() => { for (const t of document.querySelectorAll('#msg .toast')) window.sawToast(t.textContent); }).observe(document.getElementById('msg'), { childList: true }));
       await a.tap('#btnQuit');
+      assert.deepEqual(await a.p.locator('#leave h2, #leave button').allTextContents(), ['Leave game?', 'Stay', 'Leave']);
+      await a.tap('#btnStay');
+      assert.ok(await b.p.locator('#end').isHidden());
+      await a.tap('#btnQuit'); await a.tap('#btnLeave');
       await b.p.locator('#end').waitFor({ state: 'visible', timeout: RUN_MS });
       const card = await b.p.evaluate(() => [document.getElementById('result').textContent, document.getElementById('btnRematch').hidden]);
       assert.match(await b.p.locator('#endSub').textContent(), /^Ann conceded after /, 'the end card names the friend');
@@ -339,6 +343,7 @@ test('the board: the host adds AIs, sets their levels, races and sides and puts 
       await eventually(() => sides(b), [['YOU'], ['Ann']], 'the friend\'s side first');
       assert.deepEqual(await b.p.$$eval('#onlineBoard .tok', ts => ts.map(t => [t.querySelector('b').firstChild.textContent, t.disabled, t.classList.contains('ro')])), [['Ann', true, true], ['YOU', false, false]], 'the host\'s token read-only (flat), its own not');
       assert.equal(await b.p.locator('#onlineBoard .tok:not(.me) .crown').count(), 1, 'a crown on the host');
+      assert.match(await a.p.locator('#onlineBoard .add').innerText(), /open seat/i);
       assert.equal(await b.p.locator('#onlineBoard .add').count(), 0, 'no + SEAT for the friend');
       assert.deepEqual(await board(a.p, 'online').spots(), ['YOU', 'Bo', '+', '', '', '', '', ''], 'the host: + SEAT in the next spot');
       assert.ok(await b.p.locator('#onlineMaps').isHidden() && await b.p.locator('#onlineMapLine').isVisible(), 'no map list: one line');
@@ -384,12 +389,12 @@ test('the board: the host adds AIs, sets their levels, races and sides and puts 
       await sidesAre(b, [['Ann', 'YOU'], ['COMPUTER 2', 'COMPUTER 3']]);
       assert.equal(await b.p.evaluate(() => endfall.online.seat), 1, 'the friend still in its seat');
       const bands = await board(b.p, 'online').bands();
-      // The host's own sheet: RACE and SIDE; another person's: SIDE only (never their race).
+      // The host's own sheet: RACE and TEAM; another person's: TEAM only (never their race).
       await sheet(a, 1, [], false);
-      await eventually(() => a.p.$$eval('#onlineSheet .opt .lbl', ls => ls.map(l => l.textContent)), ['SIDE'], 'a person\'s sheet: their side only');
+      await eventually(() => a.p.$$eval('#onlineSheet .opt .lbl', ls => ls.map(l => l.textContent)), ['TEAM'], 'a person\'s sheet: their side only');
       await a.tap('#onlineSheet [data-k="close"]');
       await a.p.waitForTimeout(400); await sheet(a, 0, [], false);
-      await eventually(() => a.p.$$eval('#onlineSheet .opt .lbl', ls => ls.map(l => l.textContent)), ['RACE', 'SIDE'], 'the host\'s own: race and side');
+      await eventually(() => a.p.$$eval('#onlineSheet .opt .lbl', ls => ls.map(l => l.textContent)), ['RACE', 'TEAM'], 'the host\'s own: race and side');
       await a.p.keyboard.press('Escape');
       await a.p.waitForFunction(() => /Ready when you are/.test(document.getElementById('onlineStatus').textContent));
       await a.tap('#btnOnlineReady'); await b.tap('#btnOnlineReady');
@@ -409,7 +414,7 @@ test('the board: the host adds AIs, sets their levels, races and sides and puts 
   } finally { await a.ctx.close(); }
 });
 
-test('nothing on the lobby\'s board moves (upright and on its side) when the host adds an AI, adds a seat on a side of its own, a friend joins, sits elsewhere, or the host moves or drops someone', async () => {
+test('nothing on the lobby\'s board moves (upright and on its side) when the host adds an AI, adds a seat on a team of its own, a friend joins, sits elsewhere, or the host moves or drops someone', async () => {
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page({ ...PHONE, viewport: { width: 412, height: 915 } }, relayQ);
   try {
@@ -425,7 +430,7 @@ test('nothing on the lobby\'s board moves (upright and on its side) when the hos
     assert.deepEqual(await A.boxes(), first, 'a computer added: every spot where it was');
     await a.tap('#onlineBoard [data-k="addseat"]'); await count(a, 4);
     assert.deepEqual(await A.spots(), ['YOU', 'OPEN', 'COMPUTER 2', 'OPEN', '+', '', '', '']);
-    assert.deepEqual(await A.boxes(), first, 'a seat added on a side of its own');
+    assert.deepEqual(await A.boxes(), first, 'a seat added on a team of its own');
     const b = await joinByLink({ ...PHONE, viewport: { width: 844, height: 390 } }, `${relayQ}&room=${code}`, 'Bo');
     try {
       await a.p.waitForFunction(() => /Bo/.test(document.getElementById('onlineBoard').textContent));
@@ -465,14 +470,14 @@ test('an open seat: SHARE LINK the big button in the title, SHARE in the seat\'s
     await sheet(a, 1, [], false);
     await eventually(() => a.p.locator('#onlineSheet .info').textContent(), 'The first friend to open the link takes this seat.');
     await eventually(() => a.p.$$eval('#onlineSheet .ft button', bs => bs.map(x => [x.textContent, x.classList.contains('big')])), [['SHARE', true], ['COMPUTER', false], ['DONE', false]], 'SHARE first and big; no REMOVE at two seats');
-    await eventually(() => a.p.$$eval('#onlineSheet .opt .lbl', ls => ls.map(l => l.textContent)), ['SIDE']);
+    await eventually(() => a.p.$$eval('#onlineSheet .opt .lbl', ls => ls.map(l => l.textContent)), ['TEAM']);
     await a.tap('#onlineSheet [data-k="share"]');
     await a.p.waitForFunction(() => window.shared.length === 1);
     await eventually(() => a.p.evaluate(() => window.shared[0]), new RegExp(`\\?room=${code}`), 'the room\'s link');
     // COMPUTER: the seat the computer's (RANDOM on Medium, the first); its sheet now a computer's.
     await a.tap('#onlineSheet [data-k="giveai"]');
     await a.p.waitForFunction(() => document.querySelector('#onlineSheet .opt .lbl')?.textContent === 'RACE');
-    assert.deepEqual(await a.p.$$eval('#onlineSheet .opt .lbl', ls => ls.map(l => l.textContent)), ['RACE', 'LEVEL', 'SIDE'], 'the computer\'s sheet');
+    assert.deepEqual(await a.p.$$eval('#onlineSheet .opt .lbl', ls => ls.map(l => l.textContent)), ['RACE', 'LEVEL', 'TEAM'], 'the computer\'s sheet');
     await eventually(() => a.p.$$eval('#onlineSheet .chips .on', cs => cs.map(c => c.dataset.k)), ['race:random', 'diff:1', 'side:1']);
     await eventually(() => a.p.locator('#onlineStatus').textContent(), 'Ready when you are');
     assert.ok(!(await a.p.locator('#btnShare').getAttribute('class')).includes('big'), 'no seat open: SHARE LINK plain');
@@ -685,10 +690,78 @@ test('a rematch: both ask from the end card, both are back in the room, ready, a
   } finally { await a.ctx.close(); }
 });
 
+test('an online builder keeps a refused site armed and its portrait hints clear the controls', { engines: true }, async () => {
+  const query = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
+  const a = await page({ ...PHONE, viewport: { width: 390, height: 844 } }, query);
+  try {
+    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
+    const b = await joinByLink(DESKTOP, `${query}&room=${await roomOf(a)}`, 'Bo');
+    try {
+      await a.p.waitForFunction(() => [...document.querySelectorAll('#onlineBoard .tok')].some(e => e.textContent.includes('Bo')));
+      await a.tap('#btnOnlineReady'); await b.tap('#btnOnlineReady');
+      await a.p.waitForFunction(() => endfall.online.playing && endfall.G.tick > 30, null, { timeout: START_MS });
+      assert.equal(await a.p.locator('#btnLieutenant').isVisible(), false);
+      const point = async kind => a.p.evaluate(kind => {
+        const { G, cam } = endfall;
+        const e = kind === 'worker' ? G.units.find(u => u.team === G.me && u.d.worker && !u.inside) : G.bldgs.find(b => b.team === G.me && b.d.hq);
+        if (!e) return null;
+        const rect = document.querySelector('#game').getBoundingClientRect();
+        return [rect.x + (e.x - cam.x) * cam.zoom, rect.y + (e.y - cam.y - (kind === 'worker' ? endfall.unitTop(e.type) / 2 : 0)) * cam.zoom];
+      }, kind);
+      const cmd = id => `#cmd [data-id="${id}"]`;
+      // (workers spend most of the start inside the mine: keep trying until one is outside and tapped)
+      for (let i = 0; i < 240 && !await a.p.locator(cmd('build')).isVisible(); i++) {
+        const xy = await point('worker');
+        if (xy) await a.p.touchscreen.tap(...xy);
+        await a.p.waitForTimeout(125);
+      }
+      const supply = await a.p.evaluate(() => endfall.engine.FACTIONS[endfall.G.factions[endfall.G.me]].supply);
+      for (const order of ['attack', 'repair', 'place']) {
+        if (order === 'place') {
+          await a.p.waitForFunction(k => endfall.G.res[endfall.G.me][0] >= endfall.engine.BUILDINGS[k].cost[0], supply, { timeout: 90000 });
+          await a.tap(cmd('build')); await a.tap(cmd('b_' + supply));
+        } else await a.tap(cmd(order));
+        assert.ok(await a.p.evaluate(() => {
+          const h = document.querySelector('#hint').getBoundingClientRect();
+          return h.width && ['btnBox', 'btnHome', 'btnArmy'].every(id => {
+            const r = document.getElementById(id).getBoundingClientRect();
+            return !r.width || h.bottom <= r.top || h.left >= r.right || h.right <= r.left;
+          });
+        }), order + ' hint clears the controls');
+        if (order !== 'place') await a.tap(cmd('esc'));
+      }
+      const workerId = await a.p.evaluate(() => endfall.ui.sel[0].id);
+      await a.p.touchscreen.tap(...await point('home'));
+      await a.p.locator('#msg .toast').filter({ hasText: /Blocked by a building/ }).waitFor();
+      assert.deepEqual(await a.p.evaluate(() => [endfall.ui.sel[0]?.id, endfall.ui.place?.type, endfall.ui.place?.pending]), [workerId, supply, false]);
+      const site = await a.p.evaluate(k => {
+        const { G, engine, cam } = endfall, canvas = document.querySelector('#game'), r = canvas.getBoundingClientRect();
+        const b = engine.BUILDINGS[k], home = G.bldgs.find(b => b.team === G.me && b.d.hq);
+        for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
+          const tx = home.tx + dx, ty = home.ty + dy;
+          const x = r.x + ((tx + b.w / 2) * engine.TILE - cam.x) * cam.zoom;
+          const y = r.y + ((ty + b.h / 2) * engine.TILE - cam.y) * cam.zoom;
+          if (document.elementFromPoint(x, y) === canvas && engine.canPlace(k, tx, ty, G.me)) return [x, y];
+        }
+      }, supply);
+      assert.ok(site, 'a free site on the visible map');
+      await a.p.touchscreen.tap(...site);
+      await a.p.waitForFunction(k => !endfall.ui.place && !endfall.ui.sel.length && endfall.G.bldgs.some(b => b.team === endfall.G.me && b.type === k), supply);
+      await a.p.touchscreen.tap(...await point('home'));
+      const worker = await a.p.evaluate(() => endfall.engine.FACTIONS[endfall.G.factions[endfall.G.me]].worker);
+      await a.p.waitForFunction(k => endfall.G.res[endfall.G.me][0] >= endfall.engine.UNITS[k].cost[0], worker, { timeout: 90000 });
+      await Promise.all([a.p.locator('#msg .toast', { hasText: 'Order sent' }).waitFor(), a.tap(cmd('t_' + worker))]);
+      await a.p.waitForFunction(k => endfall.G.bldgs.some(b => b.team === endfall.G.me && b.queue.includes(k)), worker);
+    } finally { await b.ctx.close(); }
+  } finally { await a.ctx.close(); }
+});
+
 test('the pause card online: a menu over a game that goes on; a pause for everyone, which only its caller ends; leaving and the end card name the friend', async () => {
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page(DESKTOP, relayQ);
   try {
+    await a.tap('#btnOptions'); await a.tap('[data-k="lieutenant:on"]'); await a.tap('#btnOptionsClose');
     await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const code = await roomOf(a);
@@ -733,7 +806,10 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       assert.deepEqual(c.buttons, ['How to play', 'Options', 'Pause for everyone3 left', 'Leave game', 'Back to game'], 'no RESTART online; a pause for everyone, with the pauses left; OPTIONS');
       assert.equal(await a.p.locator('#btnQuit').getAttribute('title'), 'Back to the menu: Bo wins');
       assert.equal((await card(b)).open, false, 'the friend\'s screen is untouched');
-      await runs('the game goes on under the menu');
+      await a.tap('#btnPauseHelp');
+      assert.equal(await a.p.locator('#helpRun').textContent(), 'The game keeps running.');
+      await runs('the game goes on under Help');
+      await a.tap('#btnHelpClose');
       // OPTIONS from the menu: over it the game goes on too; Esc: the menu again.
       await a.tap('#btnPauseOptions');
       assert.ok(await a.p.locator('#options').isVisible(), 'OPTIONS over the menu');
@@ -764,10 +840,14 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       await b.p.evaluate(() => endfall.online.net.resume());
       assert.equal((await card(b)).open, true, 'the card stays');
       await stands('still paused');
+      await b.tap('#btnPauseHelp');
+      assert.equal(await b.p.locator('#helpRun').textContent(), 'The game is paused.');
       // Ann resumes: the game runs again in both, the same world; the friend's card goes (it opened by itself).
       await a.tap('#btnResume');
       for (const x of [a, b]) await x.p.locator('#pause').waitFor({ state: 'hidden', timeout: 5000 });
       await b.p.waitForFunction(() => [...document.querySelectorAll('#msg .toast')].some(t => t.textContent === 'Back to the game'), null, { timeout: 3000 });
+      assert.equal(await b.p.locator('#helpRun').textContent(), 'The game keeps running.');
+      await b.tap('#btnHelpClose');
       await runs('both run again');
       assert.deepEqual(await b.p.evaluate(() => [window.fs, window.fsOut || 0, window.fsAsked]), [true, 0, 0], 'Ann\'s pause left the friend\'s full screen alone');
       await sameWorld(a, b, 20, 'both ran on');
@@ -780,10 +860,10 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
       await pauseLayout(b.p, ['btnPauseHelp', 'btnPauseOptions', 'btnPauseAll', 'btnQuit', 'btnResume']);
       assert.equal(await b.p.evaluate(() => document.activeElement.id), 'btnResume');
       await b.tap('#btnResume');
-      // The back gesture's dialog: the game goes on, and who wins if you leave.
+      // System Back asks the same question while the shared game keeps running.
       await a.p.evaluate(() => history.back());
       await a.p.locator('#leave').waitFor({ state: 'visible', timeout: 5000 });
-      assert.equal(await a.p.locator('#leaveSub').textContent(), 'The game goes on. If you leave, Bo wins.');
+      assert.deepEqual(await a.p.locator('#leave h2, #leave button').allTextContents(), ['Leave game?', 'Stay', 'Leave']);
       await a.tap('#btnStay');
       // The end card leaves the room (no NEW GAME), and a rematch asked can be taken back.
       await a.p.evaluate(() => endfall.engine.concede()); // (set-up: the end card is what is tested)
@@ -823,7 +903,7 @@ test('the host switches apps to send the code: the room holds its seat, the frie
       await b.p.waitForFunction(() => document.querySelectorAll('#onlineBoard .tok').length === 2 && /YOU/.test(document.getElementById('onlineBoard').textContent));
       assert.equal(await b.p.evaluate(() => endfall.online.seat), 1, 'the friend sits in the second seat');
       const seatsB = () => b.p.$$eval('#onlineBoard .tok', ts => ts.map(t => t.getAttribute('aria-label')));
-      assert.deepEqual(await seatsB(), ['Ann AWAY, host, Side 1', 'YOU KINGDOM, Side 2: edit'], 'Ann away, not an open seat');
+      assert.deepEqual(await seatsB(), ['Ann AWAY, host, Team 1', 'YOU KINGDOM, Team 2: edit'], 'Ann away, not an open seat');
       await eventually(() => b.p.locator('#onlineStatus').textContent(), 'Waiting for Ann…');
       assert.equal(await b.p.locator('#onlineMapNote').textContent(), "Ann's pick", 'Ann still picks');
       // Ann's page reconnects by itself (no wake): her seat, the same room; both see each other.
@@ -831,7 +911,7 @@ test('the host switches apps to send the code: the room holds its seat, the frie
       assert.ok(await a.p.evaluate(() => window.tries) >= 4, 'it kept trying past the lobby\'s few tries (four: a Net with no seat gives up there)');
       assert.deepEqual(await a.p.evaluate(() => [endfall.online.seat, document.getElementById('roomShow').textContent, document.getElementById('onlineMapNote').textContent, endfall.online.net.closed]), [0, shown(code), '', false], 'Ann: seat 0, the same code, the host');
       await b.p.waitForFunction(() => !/AWAY/.test(document.getElementById('onlineBoard').textContent), null, { timeout: 5000 });
-      assert.deepEqual(await seatsB(), ['Ann KINGDOM, host, Side 1', 'YOU KINGDOM, Side 2: edit']);
+      assert.deepEqual(await seatsB(), ['Ann KINGDOM, host, Team 1', 'YOU KINGDOM, Team 2: edit']);
       for (const x of [a, b]) assert.equal(await x.p.locator('#onlineStatus').textContent(), 'Ready when you are');
       // And the room plays: both ready, the game starts, Ann the first seat.
       await a.tap('#btnOnlineReady'); await b.tap('#btnOnlineReady');
@@ -856,7 +936,7 @@ test('a friend back on another browser: the host frees the AWAY seat with ×, an
       await a.p.waitForFunction(() => /Bo/.test(document.getElementById('onlineBoard').textContent));
       await b.p.evaluate(() => { const n = endfall.online.net; n.open = () => {}; n.ws.close(); }); // (the in-app browser, left for good)
       await a.p.locator('#onlineBoard [data-k="free1"]').waitFor({ state: 'visible', timeout: 5000 });
-      assert.match(await a.p.locator('#onlineBoard [data-k="tok1"]').getAttribute('aria-label'), /^Bo AWAY, Side 2/, 'the host sees Bo AWAY, and a × to free the seat');
+      assert.match(await a.p.locator('#onlineBoard [data-k="tok1"]').getAttribute('aria-label'), /^Bo AWAY, Team 2/, 'the host sees Bo AWAY, and a × to free the seat');
       assert.equal(await a.p.locator('#onlineBoard [data-k="free1"]').getAttribute('aria-label'), "Free Bo's seat");
       await eventually(() => a.p.locator('#onlineStatus').textContent(), 'Waiting for Bo…');
       const c = await joinByLink(PHONE, `${relayQ}&room=${code}`, 'Bo');

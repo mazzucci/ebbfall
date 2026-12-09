@@ -34,7 +34,7 @@ export function economy() {
     const f = FACTIONS[p.race], w = UNITS[f.worker], hq = BUILDINGS[f.hq], m = BUILDINGS[f.market];
     const by = p.grid ? `up to ${m.perHq} per ${hq.name}, by itself` : `about a gold every ${FIGURES.marketSeconds} seconds, by itself`;
     return `<div class="erow"><p class="who">${esc(p.name)}</p><ol class="chain">
-${step(mini('mine', 48, 'A gold mine'), `${w.mineCap} ${esc(w.name)}s at once`)}
+${step(mini('mine', 48, `A ${f.ore} mine`), `${w.mineCap} ${esc(w.name)}s at once`)}
 ${step(mini(f.worker, 48, p.grid ? aName(w.name) : ''), p.grid ? 'thorium' : esc(w.name))}
 ${step(mini(f.hq, 48, p.grid ? `The ${hq.name}` : ''), p.grid ? 'energy' : esc(hq.name))}
 </ol><p class="branch">${mini(f.market, 48)}<span><b>${esc(m.name)}</b> ${esc(by)}</span></p></div>`;
@@ -145,7 +145,10 @@ export function research(people) {
   for (const b of people.buildings) for (const k of BUILDINGS[b.key].researches || []) {
     if (seen.has(k)) continue; seen.add(k);
     const u = UPGRADES[k], roman = ['', 'I', 'II', 'III'];
-    items.push(`<li><b>${esc(u.name)}${u.levels > 1 ? ` ${roman[1]} to ${roman[u.levels]}` : ''}</b> (${esc(b.name)}): ${esc(upgradeDesc(k, f))}</li>`);
+    const named = u.level_names?.length;
+    const range = !named && u.levels > 1 ? ` I to ${roman[u.levels]}` : '';
+    const levels = named ? u.level_names.map(([name]) => esc(name)).join(', then ') + '. ' : '';
+    items.push(`<li><b>${esc(u.name)}${range}</b> (${esc(b.name)}): ${levels}${esc(upgradeDesc(k, f))}</li>`);
   }
   return `<ul class="research">${items.join('')}</ul>`;
 }

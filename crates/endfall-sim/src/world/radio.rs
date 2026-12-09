@@ -21,7 +21,7 @@ use crate::data::radio::{IN_RANGE_SPEED, OUT_OF_RANGE_SPEED, area_of, map_wide, 
 /// they lose it (its last Uplink fell).
 pub const UPLINK_ON: &str = "Uplink online: your machines have the signal across the whole map.";
 pub const UPLINK_OFF: &str =
-    "Uplink lost: your machines are slower outside your Data centers' areas.";
+    "Uplink lost: your machines are slower beyond the reach of your team's Data centers.";
 
 /// What a source gives: an area round it (px), or the signal everywhere.
 #[derive(Clone, Copy, Debug, PartialEq)]

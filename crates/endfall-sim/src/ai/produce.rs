@@ -20,7 +20,7 @@ impl World {
                 .bldgs
                 .iter()
                 .filter(|b| b.team == e)
-                .flat_map(|b| b.queue.iter())
+                .flat_map(|b| b.queued_kinds())
                 .filter(|&&q| q == k)
                 .count()
     }
@@ -513,7 +513,7 @@ impl World {
             || self
                 .bldgs
                 .iter()
-                .any(|b| b.team == e && b.queue.contains(&k))
+                .any(|b| b.team == e && b.queued_kinds().any(|q| *q == k))
             || self.ai_queuing(e, &|q| q == k) > 0;
         (self.time - at < d.all_in_after
             && !have
@@ -586,7 +586,7 @@ impl World {
                     .bldgs
                     .iter()
                     .filter(|b| b.team == e)
-                    .flat_map(|b| b.queue.iter())
+                    .flat_map(|b| b.queued_kinds())
                     .filter(|&&q| q == k)
                     .count()
                 + self.ai_queuing(e, &|q| q == k)
@@ -679,7 +679,7 @@ impl World {
                 .bldgs
                 .iter()
                 .filter(|b| b.team == e)
-                .flat_map(|b| b.queue.iter())
+                .flat_map(|b| b.queued_kinds())
                 .filter(|k| k.ai_tier() == 2)
                 .count()
             + self.ai_queuing(e, &|k| k.ai_tier() == 2)
@@ -722,7 +722,7 @@ impl World {
                 .bldgs
                 .iter()
                 .filter(|b| b.team == e)
-                .flat_map(|b| b.queue.iter())
+                .flat_map(|b| b.queued_kinds())
                 .filter(|&&q| q == k)
                 .count()
             + self.ai_queuing(e, &|q| q == k);

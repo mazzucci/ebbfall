@@ -130,8 +130,8 @@ test('SHARE after a victory: the link copied, or shared with its line; it opens 
     await page.locator('#btnSoloBack').click();
     await page.locator('#menuBasic').waitFor();
     await page.locator('#btnCustomize').click();
-    assert.deepEqual(await sb.sides(), [['YOU'], ['COMPUTER 1']]);
-    assert.equal(await page.locator('#mapSel option:checked').textContent(), 'Dust Quarter · up to 4');
+    assert.deepEqual(await tokens(page), await tokens(page2));
+    assert.equal(await page.locator('#mapSel').inputValue(), String(random96));
     assert.deepEqual(errors2, []);
   } finally { await a.ctx.close(); await b2.close(); }
 });

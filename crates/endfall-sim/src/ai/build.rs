@@ -417,7 +417,7 @@ impl World {
             .bldgs
             .iter()
             .filter(|b| b.team == e)
-            .flat_map(|b| b.queue.iter().copied())
+            .flat_map(|b| b.queued_kinds().copied())
             .filter(|k| line.contains(k));
         let held: i32 = line
             .iter()
@@ -1343,7 +1343,10 @@ mod tests {
             w.extra_rax(ENEMY, &my_b, 1).is_none(),
             "an idle factory spends them first"
         );
-        w.bm(rax).unwrap().queue.push(UnitKind::Trooper);
+        w.bm(rax).unwrap().queue.push(crate::world::QueuedUnit {
+            kind: UnitKind::Trooper,
+            paid: UnitKind::Trooper.def().cost,
+        });
         assert_eq!(
             w.extra_rax(ENEMY, &my_b, 1),
             Some(BldgKind::Barracks),
@@ -1387,7 +1390,10 @@ mod tests {
         let bay = w.make_building(BldgKind::Factory, ENEMY, 40, 20, true);
         my_b.push(bay);
         assert_eq!(w.extra_rax(ENEMY, &my_b, 1), Some(BldgKind::Barracks));
-        w.bm(bay).unwrap().queue.push(UnitKind::SiegeTank);
+        w.bm(bay).unwrap().queue.push(crate::world::QueuedUnit {
+            kind: UnitKind::SiegeTank,
+            paid: UnitKind::SiegeTank.def().cost,
+        });
         assert_eq!(w.extra_rax(ENEMY, &my_b, 1), Some(BldgKind::Barracks));
         w.make_building(BldgKind::Barracks, ENEMY, 44, 20, true);
         let full = w

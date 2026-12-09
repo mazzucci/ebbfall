@@ -114,7 +114,7 @@ pub fn check_invariants(w: &World, ctx: &str) {
             b.id
         );
         assert!(
-            b.queue.iter().all(|k| b.kind.def().trains.contains(k)),
+            b.queued_kinds().all(|k| b.kind.def().trains.contains(k)),
             "{ctx}: building {} queues {:?}",
             b.id,
             b.queue
@@ -179,7 +179,7 @@ pub fn check_invariants(w: &World, ctx: &str) {
             + w.bldgs
                 .iter()
                 .filter(|b| b.team == seat)
-                .flat_map(|b| b.queue.iter())
+                .flat_map(|b| b.queued_kinds())
                 .map(|&k| w.takes(seat, k))
                 .sum::<i32>();
         let p = w.supply[t];

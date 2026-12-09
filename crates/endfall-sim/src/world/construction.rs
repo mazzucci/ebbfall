@@ -125,7 +125,7 @@ impl World {
             }
         }
         let b = self.bm(bid).unwrap();
-        if let Some(&q) = b.queue.first() {
+        if let Some(q) = b.queue.first().map(|entry| entry.kind) {
             b.prog += dt / q.def().build;
             if b.prog >= 1.0 {
                 b.prog = 0.0;

@@ -239,7 +239,8 @@ fn the_menu_preview_shows_the_map_as_it_will_be_played() {
         (1582, 3, 96),
         (5, 0, 128),
         (9, 3, 128),
-        (2, 4, 128),
+        (784, 1, 128),
+        (2, 4, 128), // Gray Warrens (ID 10) still has a preview in old games.
     ] {
         let p = endfall_sim::map_preview(seed, kind, Some(n as u32));
         let seats = endfall_sim::map::max_starts(MapSize::square(n));

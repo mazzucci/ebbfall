@@ -282,7 +282,7 @@ test('phone: fighters tapped one by one bring the group hint once, clear of SELE
     assert.deepEqual(await d.eval(() => [localStorage.getItem('endfall.games'), localStorage.getItem('endfall.groupHint')]), ['1', '1'], 'shown in the first game');
     // Two more games (RESTART): still not; the third: again.
     for (let game = 2; game <= 4; game++) {
-      await press('#btnPause'); await press('#btnRestart');
+      await press('#btnPause'); await press('#btnRestart'); await press('#btnLeave');
       await d.page.waitForFunction(() => endfall.G.time < 1 && document.getElementById('pause').hidden, null, { timeout: 5000 });
       await d.eval(() => endfall.engine.disableAi());
       ids = await threeFighters(d);

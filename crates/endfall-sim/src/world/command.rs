@@ -243,7 +243,9 @@ impl World {
             }
             Command::CancelResearch { bldg: b } if bldg(self, b) => self.cancel_research(b),
             Command::CancelConstruction { bldg: b } if bldg(self, b) => {
-                self.cancel_construction(b);
+                if self.cancel_construction(b) {
+                    self.sfx(seat, "select");
+                }
             }
             Command::Rally {
                 bldg: b,

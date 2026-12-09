@@ -116,7 +116,7 @@ impl World {
                 .bldgs
                 .iter()
                 .filter(|b| b.team == e)
-                .flat_map(|b| b.queue.iter())
+                .flat_map(|b| b.queued_kinds())
                 .filter(|&&k| fighter(k))
                 .count()
             + self.ai_queuing(e, &fighter)
@@ -2599,7 +2599,10 @@ mod tests {
         assert!(w.level_allows(Knight) && w.level_allows(Rider));
         w.make_unit(Knight, ENEMY, 800.0, 800.0);
         let hq = w.bldgs.iter().position(|b| b.team == ENEMY).unwrap();
-        w.bldgs[hq].queue.push(Knight); // (queued: counted, whatever trains it)
+        w.bldgs[hq].queue.push(crate::world::QueuedUnit {
+            kind: Knight,
+            paid: Knight.def().cost,
+        }); // (queued: counted, whatever trains it)
         assert!(
             !w.level_allows(Knight) && !w.level_allows(Monolith),
             "two at most"

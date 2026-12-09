@@ -204,8 +204,8 @@ fn play_guided(seed: u32, pace: f64, react: f64) -> (Guided, World) {
                     step = 3;
                     step_at = t;
                 } else if !reading {
-                    let q = &w.bldg(rax).unwrap().queue;
-                    let queued = |k| q.iter().filter(|&&x| x == k).count();
+                    let producer = w.bldg(rax).unwrap();
+                    let queued = |k| producer.queued_kinds().filter(|&&x| x == k).count();
                     let kind = if n + queued(UnitKind::Trooper) < SOLDIERS {
                         Some(UnitKind::Trooper)
                     } else if aa + queued(UnitKind::Lancer) < ANTI_AIR {
@@ -213,7 +213,7 @@ fn play_guided(seed: u32, pace: f64, react: f64) -> (Guided, World) {
                     } else {
                         None
                     };
-                    if let Some(kind) = kind.filter(|_| q.len() < 2) {
+                    if let Some(kind) = kind.filter(|_| producer.queue.len() < 2) {
                         let _ = w.apply(PLAYER, &Command::Queue { bldg: rax, kind });
                     }
                 }

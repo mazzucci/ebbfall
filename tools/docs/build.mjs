@@ -30,7 +30,7 @@ export function videoGame() {
 /** The date the docs last changed: the newest commit under their inputs (the copy, the data, the art), else today. */
 export function lastmod() {
   try {
-    const d = execSync('git log -1 --format=%cs -- tools/docs public/docs src/engine/constants.js crates/endfall-sim/src/data', { cwd: fileURLToPath(root), stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    const d = execSync('git log -1 --format=%cs -- tools/docs public/docs src/client/maps.js crates/endfall-sim/menu-maps.json src/engine/constants.js crates/endfall-sim/src/data', { cwd: fileURLToPath(root), stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
   } catch { /* no git: today */ }
   return new Date().toISOString().slice(0, 10);
@@ -56,7 +56,7 @@ Use \`side=expedition\` or \`side=kingdom\` to choose the player's side and \`le
 
 ## How to play, in brief
 
-Choose a people. Send workers to mine gold, build up your base and its population (or the Expedition's grid), train an army, and destroy the enemy's base before they destroy yours. A side is out when its last building falls, or when it has nothing left to fight with and no gold to train more. The pages below are generated from the game's own data at every build, so their numbers are the game's.
+Choose a people. Send workers to mine gold, build up your base and its population (or the Expedition's grid), train an army, and destroy the enemy's base before they destroy yours. A player is out when its last building falls, or when it has nothing left to fight with and no gold to train more. The pages below are generated from the game's own data at every build, so their numbers are the game's.
 
 ## Docs
 

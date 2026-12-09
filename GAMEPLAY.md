@@ -43,7 +43,11 @@ code must keep and the commands; ARCHITECTURE.md maps the code. Keep this file t
   delta with its tick are recorded with the game (a replay plays them) and the plans are hashed once any is set.
 - Maps: the menus offer 96x96 with four starts and 128x128 with eight, each size with maps of its own, any of them for
   as many players as its starts, including a duel. Dust Quarter is the default and the tutorial map (seed 1291, start 0).
-  A map is generated with all its starts, the free ones free ground.
+  The fixed 96×96 maps are Dust Quarter, Gold Crown and Long Steppe. At 128×128, Iron Compass and Sunken Court are
+  joined by DeepFields seed 784 (ID 14). All eight starts on that layout have one five-tile gate and the same 196-tile
+  walk to the opposing headquarters. Rock covers 13.7% of the map. Both sizes also offer Random.
+  The [map catalogue](crates/endfall-sim/menu-maps.json) gives the current menu names. Gray Warrens (ID 10) still
+  plays its original layout in saved games and challenges. A map is generated with all its starts, the free ones free ground.
 - Mines (Stelian, Nov 15; `map.rs`, `lay_mines`): every field is one 2x2 gold mine. Each start's own mine lies
   exactly `HQ_MINE_GAP` (4) tiles of ground from its headquarters, square to one of its sides; an expansion's field lies
   `EXP_CLUMP_R` out from its site, on the far side from its main where it can (turned 45, 90 or 135 degrees where that

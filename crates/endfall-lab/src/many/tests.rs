@@ -6,10 +6,15 @@ use endfall_sim::{
 };
 use std::collections::BTreeSet;
 
+// Keep the layouts these scenarios originally exercised, including Gray Warrens on eight starts.
+fn fixture(format: Format) -> MenuMap {
+    MenuMap::lookup(if format.seats() == 4 { "id:4" } else { "id:10" }).unwrap()
+}
+
 pub(super) fn cell(format: Format) -> Cell {
     Batch {
         formats: vec![format],
-        maps: vec![format.menu_maps()[0]],
+        maps: vec![fixture(format)],
         mixed: true,
         ..Batch::default()
     }
@@ -19,55 +24,23 @@ pub(super) fn cell(format: Format) -> Cell {
 
 #[test]
 fn fixed_map_lookup_matches_the_menu_names_seeds_kinds_and_sizes() {
-    let client = include_str!("../../../../src/client/maps.js");
-    let table = client
-        .split_once("export const MAPS = [")
-        .unwrap()
-        .1
-        .split_once("];")
-        .unwrap()
-        .0;
-    let mut fixed = Vec::new();
-    for row in table
-        .lines()
-        .map(str::trim)
-        .filter(|s| s.starts_with('{') && !s.contains("random: true"))
-    {
-        let fields = row
-            .trim_end_matches(',')
-            .trim_matches(['{', '}'])
-            .split(',');
-        let field = |name| {
-            fields
-                .clone()
-                .filter_map(|f| f.split_once(':'))
-                .find(|(k, _)| k.trim() == name)
-                .unwrap()
-                .1
-                .trim()
-        };
-        let name = field("name").trim_matches('\'');
-        let map = MenuMap::lookup(name).unwrap();
-        assert_eq!(map.name, name);
-        assert_eq!(map.seed, field("seed").parse::<u32>().unwrap());
-        assert_eq!(MenuMap::lookup(field("seed")).unwrap(), map);
-        assert_eq!(map.kind as usize, field("kind").parse::<usize>().unwrap());
-        match field("size") {
-            "96" => assert!(FOUR.contains(&map)),
-            "128" => assert!(EIGHT.contains(&map)),
-            other => panic!("unexpected many map size {other}"),
-        }
-        fixed.push(map);
+    let offered: Vec<_> = FIXED_MAPS.iter().filter(|m| m.offered).collect();
+    assert_eq!(offered.len(), 6);
+    for m in offered {
+        assert_eq!(MenuMap::lookup(&m.name).unwrap(), *m);
+        assert_eq!(MenuMap::lookup(&m.seed.to_string()).unwrap(), *m);
     }
-    assert_eq!(fixed.len(), FOUR.len() + EIGHT.len());
-    assert!(FOUR.iter().chain(&EIGHT).all(|m| fixed.contains(m)));
+    let new = MenuMap::lookup("784").unwrap();
+    assert_eq!((new.id, new.size, new.kind), (14, 128, MapKind::DeepFields));
+    assert!(MenuMap::lookup("Gray Warrens").is_err());
     assert!(MenuMap::lookup("Unknown Map").is_err());
 }
 
 #[test]
 fn selected_maps_fit_each_format_and_omitting_maps_generates_each_seed() {
+    let maps = ["id:5", "id:10"].map(|id| MenuMap::lookup(id).unwrap());
     let mut b = Batch {
-        maps: vec![FOUR[1], EIGHT[0]],
+        maps: maps.to_vec(),
         levels: vec![1],
         ..Batch::default()
     };
@@ -75,7 +48,7 @@ fn selected_maps_fit_each_format_and_omitting_maps_generates_each_seed() {
         .unwrap();
     let cells = b.cells();
     assert_eq!(cells.len(), 2);
-    for (c, m) in cells.iter().zip([FOUR[1], EIGHT[0]]) {
+    for (c, m) in cells.iter().zip(maps) {
         for seed in [17, 18] {
             let s = c.setup(seed, false);
             assert_eq!((s.map, s.seed), (m.kind, m.seed));
@@ -113,7 +86,7 @@ fn split_swaps_peoples_on_the_same_teams_and_ffa_shifts_one_ring_seat() {
         ),
     ] {
         let mut batch = Batch {
-            maps: vec![format.menu_maps()[0]],
+            maps: vec![fixture(format)],
             team_peoples: mode,
             levels: vec![1],
             seed_start: 17,

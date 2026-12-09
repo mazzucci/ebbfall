@@ -139,7 +139,7 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE], ['portrai
       assert.equal(await page.locator('#btnSound').getAttribute('aria-pressed'), 'false', 'the top bar says off too');
       await press('#btnSound');
       assert.equal(await page.evaluate(() => localStorage.getItem('endfall.muted')), '0');
-      await press('#btnPause'); await press('#btnQuit');
+      await press('#btnPause'); await press('#btnQuit'); await press('#btnLeave');
       await page.locator('#start').waitFor();
       assert.equal(await page.locator('#cornerSound').getAttribute('aria-pressed'), 'true', 'the top bar\'s setting in the corner');
       await press('#cornerSound');
@@ -185,7 +185,7 @@ test('desktop and Android: full screen in and out from the corner; START goes in
       await fs(false, 'out with the top bar\'s button');
       await press('#btnPause'); await press('#btnResume');
       await fs(false, 'BACK TO GAME leaves it out');
-      await press('#btnPause'); await press('#btnQuit'); await startGame();
+      await press('#btnPause'); await press('#btnQuit'); await press('#btnLeave'); await startGame();
       await fs(false, 'and so does START');
       // The button again: in, and the automatic entries are back.
       await press('#btnFull'); asked++;
@@ -196,16 +196,16 @@ test('desktop and Android: full screen in and out from the corner; START goes in
       await page.evaluate(() => window.systemExit());
       await press('#btnPause'); await press('#btnResume');
       await fs(false, 'a system exit: not full screen when paused, so not after either');
-      await press('#btnPause'); await press('#btnQuit'); await startGame();
+      await press('#btnPause'); await press('#btnQuit'); await press('#btnLeave'); await startGame();
       if (touch) { asked++; await fs(true, 'but START goes back in'); } else await fs(false, 'START: still no ask with a mouse');
       await press('#btnPause'); // (out: PAUSE's own exit, on a touch screen)
       await press('#cornerFull'); asked++;
       await fs(true, 'in from the corner, over the pause card');
       await press('#cornerFull');
       await fs(false, 'and out with it: a choice');
-      await press('#btnQuit'); await startGame();
+      await press('#btnQuit'); await press('#btnLeave'); await startGame();
       await fs(false, 'START leaves it out');
-      await press('#btnPause'); await press('#btnQuit');
+      await press('#btnPause'); await press('#btnQuit'); await press('#btnLeave');
       await press('#cornerFull'); asked++;
       await fs(true, 'the corner\'s button clears it');
       await startGame();
@@ -374,10 +374,10 @@ test('the pause card pauses the sound: no sound button in its corner (full scree
     await page.keyboard.press('Escape'); await page.locator('#pause').waitFor({ state: 'hidden' });
     await audio('running', 'Esc');
     await press('#btnPause'); await audio('suspended', 'the card again');
-    await press('#btnRestart'); await page.waitForFunction(() => endfall.G.time < 1 && document.getElementById('pause').hidden);
+    await press('#btnRestart'); await press('#btnLeave'); await page.waitForFunction(() => endfall.G.time < 1 && document.getElementById('pause').hidden);
     await audio('running', 'RESTART');
     await press('#btnPause'); await audio('suspended', 'the card again');
-    await press('#btnQuit'); await page.locator('#start').waitFor();
+    await press('#btnQuit'); await press('#btnLeave'); await page.locator('#start').waitFor();
     await audio('running', 'LEAVE GAME');
     assert.ok(await shown('#cornerSound'), 'the menu\'s corner has its sound button');
     assert.deepEqual(await setting(), [false, '0'], 'the setting untouched by them all');
@@ -447,7 +447,7 @@ test('the wind bed plays in a game only: none after clicks round the menu (which
     await press('#btnSound'); await audio('running', 'switched on');
     await wind(1, 'the wind again after the sound was switched on');
     // Back to the menu through the pause card: the wind is gone, and clicks round the menu start none.
-    await press('#btnPause'); await press('#btnQuit'); await page.locator('#start').waitFor();
+    await press('#btnPause'); await press('#btnQuit'); await press('#btnLeave'); await page.locator('#start').waitFor();
     await wind(0, 'LEAVE GAME');
     const n = await page.evaluate(() => window.winds.length);
     await roundTheMenu(); await page.waitForTimeout(300);

@@ -88,8 +88,8 @@ impl World {
             .map(|b| {
                 let idle = b.idle_producer() && b.research.is_none();
                 let working = b.duty_training
-                    && b.queue
-                        .first()
+                    && b.queued_kinds()
+                        .next()
                         .is_some_and(|k| mix.iter().any(|m| m.0 == *k));
                 (b.id, b.kind, idle, working)
             })

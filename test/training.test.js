@@ -9,40 +9,43 @@ import { KEY, QUEUE } from '../src/training/key.js';
 import { validRecord } from '../site/training-schema.js';
 
 const wasm = new URL('../src/engine/pkg/endfall_sim_bg.wasm', import.meta.url);
-test('a training record replays the resolved seats, plans and terminal order to the same state hash', {
-  skip: !existsSync(wasm) && 'WASM not built',
-}, async () => {
-  const sim = await import('../src/engine/pkg/endfall_sim.js');
-  sim.initSync({ module: readFileSync(wasm) });
-  const game = sim.Game.withSeats(2940, 1, 1, 2, [0, 1, 1, 0], [0, 0, 1, 1], [0, 1, 1, 1], 0, 96, [1, 0, 1, 2]);
-  game.setGameSeed(424242);
-  assert.equal(game.setPlan(2, '1.w14'), '');
-  game.advanceBot(4);
-  game.setRetreat(false);
-  assert.equal(game.planDelta(2, '1.xhold'), '');
-  game.advanceBot(400);
-  game.concede();
-  const record = buildRecord(game, 'conceded', { input: 'mouse', device: 'desktop', source: 'private', map: 5, build: 'dev' });
-  assert.equal(validRecord(record), true);
-  assert.deepEqual(record.commands.map(c => [c.tick, c.seat]), [[4, 0], [400, 0]]);
-  assert.deepEqual(record.deltas, [{ tick: 4, seat: 2, code: '1.xhold' }]);
-  assert.ok(!JSON.stringify(record).includes('private'));
-  const s = record.setup;
-  const replay = sim.Game.withSeats(s.seed, s.diff, s.kind, s.side, s.peoples.map(p => ['humans', 'vael'].indexOf(p)),
-    s.teams, s.seats.map(Number), 0, s.size, s.levels);
-  replay.setGameSeed(s.gameSeed);
-  for (const p of s.plans) assert.equal(replay.setPlan(p.seat, p.code), '');
-  for (let tick = 0; tick <= record.ticks; tick++) {
-    for (const c of record.commands.filter(c => c.tick === tick)) replay.replayBotCommand(c.seat, c.wire);
-    for (const d of record.deltas.filter(d => d.tick === tick)) replay.planDelta(d.seat, d.code);
-    if (tick < record.ticks) replay.step();
-  }
-  assert.equal(replay.stateHash(), game.stateHash());
-  game.startLockstep();
-  assert.equal(game.replayInputs(true), undefined);
-  game.free();
-  replay.free();
-});
+for (const [map, seed, kind, size] of [[5, 2940, 1, 96], [10, 2, 4, 128]]) {
+  test(`training replay on map ID ${map} reproduces the seats, plans and terminal order to the same state hash`, {
+    skip: !existsSync(wasm) && 'WASM not built',
+  }, async () => {
+    const sim = await import('../src/engine/pkg/endfall_sim.js');
+    sim.initSync({ module: readFileSync(wasm) });
+    const game = sim.Game.withSeats(seed, 1, kind, 2, [0, 1, 1, 0], [0, 0, 1, 1], [0, 1, 1, 1], 0, size, [1, 0, 1, 2]);
+    game.setGameSeed(424242);
+    assert.equal(game.setPlan(2, '1.w14'), '');
+    game.advanceBot(4);
+    game.setRetreat(false);
+    assert.equal(game.planDelta(2, '1.xhold'), '');
+    game.advanceBot(400);
+    game.concede();
+    const record = buildRecord(game, 'conceded', { input: 'mouse', device: 'desktop', source: 'private', map, build: 'dev' });
+    assert.equal(validRecord(record), true);
+    assert.deepEqual(record.commands.map(c => [c.tick, c.seat]), [[4, 0], [400, 0]]);
+    assert.deepEqual(record.deltas, [{ tick: 4, seat: 2, code: '1.xhold' }]);
+    assert.ok(!JSON.stringify(record).includes('private'));
+    const s = record.setup;
+    assert.deepEqual([s.map, s.seed, s.kind, s.size], [map, seed, kind, size]);
+    const replay = sim.Game.withSeats(s.seed, s.diff, s.kind, s.side, s.peoples.map(p => ['humans', 'vael'].indexOf(p)),
+      s.teams, s.seats.map(Number), 0, s.size, s.levels);
+    replay.setGameSeed(s.gameSeed);
+    for (const p of s.plans) assert.equal(replay.setPlan(p.seat, p.code), '');
+    for (let tick = 0; tick <= record.ticks; tick++) {
+      for (const c of record.commands.filter(c => c.tick === tick)) replay.replayBotCommand(c.seat, c.wire);
+      for (const d of record.deltas.filter(d => d.tick === tick)) replay.planDelta(d.seat, d.code);
+      if (tick < record.ticks) replay.step();
+    }
+    assert.equal(replay.stateHash(), game.stateHash());
+    game.startLockstep();
+    assert.equal(game.replayInputs(true), undefined);
+    game.free();
+    replay.free();
+  });
+}
 
 test('webdrivers require the loopback override and benchmarks stay excluded', () => {
   const w = { location: { hostname: 'localhost', search: '?__ebbfallTestTraining=true' }, navigator: { webdriver: true } };

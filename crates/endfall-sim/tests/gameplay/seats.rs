@@ -698,7 +698,7 @@ fn three_and_four_seat_games_and_two_against_two_end_through_the_menus_construct
 }
 
 #[test]
-fn six_and_eight_seat_games_end_on_the_menus_128x128_maps() {
+fn six_and_eight_seat_games_end_on_fixed_128x128_maps() {
     // M4 step 2e: what the menus start for five to eight, on their 128x128 maps (src/client/maps.js) at Medium: a person
     // who gives no order with two AI allies against three AIs (the person is out early, inert, and the allies fight
     // on); eight AIs free for all; eight AIs in four pairs. Each ends with one team standing. (Release builds only:
@@ -727,8 +727,8 @@ fn six_and_eight_seat_games_end_on_the_menus_128x128_maps() {
         "the idle person is out, or its team won"
     );
     let g = on_map(
-        GREY_WARRENS.0,
-        GREY_WARRENS.1,
+        GRAY_WARRENS.0,
+        GRAY_WARRENS.1,
         128,
         2,
         &[0, 1, 0, 1, 0, 1, 0, 1],
@@ -755,10 +755,10 @@ fn six_and_eight_seat_games_end_on_the_menus_128x128_maps() {
     ended_well(&g, "four pairs");
 }
 
-/// The menus' 128x128 maps (seed, character): src/client/maps.js.
+/// Fixed scenarios use permanent layouts, including Gray Warrens (ID 10, Labyrinth seed 2).
 const IRON_COMPASS: (u32, u32) = (5, 0);
 const SUNKEN_COURT: (u32, u32) = (9, 3);
-const GREY_WARRENS: (u32, u32) = (2, 4);
+const GRAY_WARRENS: (u32, u32) = (2, 4);
 
 #[test]
 fn allies_in_consecutive_seats_start_side_by_side_whatever_the_draw() {

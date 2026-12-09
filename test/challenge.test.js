@@ -36,6 +36,14 @@ test('a setup round-trips through its code: a duel, three Hard AIs, teams, gaps 
   }
 });
 
+test('the published Gray Warrens challenge still resolves to the original layout', () => {
+  const code = '1.a.5.ky.h00v12';
+  const c = decode(code);
+  assert.equal(c.map, 10);
+  assert.equal(encode(c), code);
+  assert.deepEqual(mapOf(c), { name: 'Gray Warrens', seed: 2, kind: 4, size: 128 });
+});
+
 test('the code is canonical: sides numbered as they first appear, the side modulo starts x players, trailing spots dropped', () => {
   const c = { map: at('Iron Compass'), side: 8 * 3 + 5, secs: 100, spots: spots(you('humans', 4), ai('vael', 7, 2), ai('vael', 4, 1)) };
   const code = encode(c);
@@ -57,7 +65,7 @@ test('only a code the game makes is a challenge: hostile, malformed, non-canonic
     undefined, null, 7, {}, [], '', ' ', good + ' ', ' ' + good, good.toUpperCase(), good + '.', good + 'x', good + '.0.1',
     '2.8.5.ky.h00v13v23v33', '0.8.5.ky.h00v13v23v33', '1.8.11.ky.h00v13v23v33', '1', '1.8', '1.8.11.ky', '1.8.11.ky.', '1..11.ky.h00v13',
     '1.08.5.ky.h00v13v23v33', '1.8.05.ky.h00v13v23v33', '1.8.5.0ky.h00v13v23v33', // (leading zeros; a side past starts x players)
-    '1.e.0.ky.h00v13', '1.z.0.ky.h00v13', // (no such map)
+    '1.f.0.ky.h00v13', '1.z.0.ky.h00v13', // (no such map)
     '1.0.0.ky.h00v13v23', // (three players on a two-start map)
     '1.0.0.ky.h00', '1.0.0.ky.h00x', '1.0.0.ky.xh00v13', // (alone; you not in spot 0)
     '1.0.0.ky.h01v13', // (your level: none)

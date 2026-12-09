@@ -1,4 +1,4 @@
-// Simple remembers a duel. Customize and Play each get a fresh board made from that choice.
+// Simple remembers a duel. Play and the initial custom draft start from that choice.
 import { $ } from './ui.js';
 import { sfx } from './audio.js';
 import { duelOpponent, legacyRows, validRows } from './seats.js';

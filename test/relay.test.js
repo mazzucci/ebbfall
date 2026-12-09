@@ -57,6 +57,21 @@ test('a name is required: trimmed, cut to 16, and a newcomer with none (empty, b
   assert.equal(got(b2, 'lobby').at(-1).seats[1].name, 'Bartholomew the', 'its name kept');
 });
 
+test('a saved Gray Warrens lobby starts and restores its original room setup', () => {
+  const { r, conn, got } = room();
+  const saved = { ...r.keep(), map: 10 };
+  assert.ok(r.restore(saved, 0));
+  const a = conn('a'), b = conn('b');
+  for (const c of [a, b]) r.connect(c, hello());
+  assert.equal(got(b, 'lobby').at(-1).map, 10);
+  for (const c of [a, b]) r.receive(c, { t: 'ready', ready: true });
+  assert.equal(got(b, 'start')[0].setup.map, 10);
+  for (const c of [a, b]) r.receive(c, { t: 'over' });
+  const restored = room().r;
+  assert.ok(restored.restoreOver(r.keepOver(), 1));
+  assert.deepEqual([restored.map, restored.setup.map], [10, 10]);
+});
+
 test('the lobby seats players, and the game starts when everyone is ready', () => {
   const { r, conn, got } = room();
   const a = conn('a'), b = conn('b'), c = conn('c');

@@ -270,7 +270,7 @@ fn easy_s_boom_fields_two_top_tier_units_at_most_and_none_before_15_00_its_timin
                 .bldgs
                 .iter()
                 .filter(|b| b.team == ENEMY)
-                .flat_map(|b| b.queue.iter())
+                .flat_map(|b| b.queued_kinds())
                 .filter(|k| k.ai_tier() == 2)
                 .count();
             queued

@@ -20,8 +20,16 @@ test('every map seats as many players as it has starts: four on 96x96, eight on 
   assert.deepEqual(SIZES.map(s => s.size), [...new Set(MAPS.map(m => m.size))]);
 });
 
+test('the third 128 menu map is DeepFields 784; Gray Warrens keeps its wire ID', () => {
+  assert.deepEqual(MAPS.map(m => m.id), [4, 5, 6, 7, 8, 9, 14, 11]);
+  assert.ok(MAPS.every(m => m.name !== 'Gray Warrens'));
+  const m = mapById(14);
+  assert.deepEqual([m.kind, m.seed, m.size], [1, 784, 128]);
+  assert.deepEqual(onlineMap({ map: 10, races: ['humans', 'vael'] }),
+    { name: 'Gray Warrens', kind: 4, seed: 2, size: 128 });
+});
+
 test('retired IDs stay reserved and old rooms play the default', () => {
-  assert.deepEqual(MAPS.map(m => m.id), [4, 5, 6, 7, 8, 9, 10, 11]);
   for (const id of [0, 1, 2, 3, 12, 13]) {
     assert.equal(mapById(id), undefined);
     assert.equal(fitMap(id, 2), DEFAULT_MAP);

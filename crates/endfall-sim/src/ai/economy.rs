@@ -132,8 +132,7 @@ impl World {
             .map(|&id| {
                 self.bldg(id)
                     .unwrap()
-                    .queue
-                    .iter()
+                    .queued_kinds()
                     .filter(|&&q| q.def().worker)
                     .count()
             })

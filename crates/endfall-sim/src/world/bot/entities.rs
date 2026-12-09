@@ -91,7 +91,7 @@ impl View {
                 .done()
         });
         building(b, self.handles[&b.id])
-            .raw("queue", array(b.queue.iter().map(|k| quote(k.def().key))))
+            .raw("queue", array(b.queued_kinds().map(|k| quote(k.def().key))))
             .num("queueProgress", b.prog)
             .raw("research", research.as_deref().unwrap_or("null"))
             .raw("rally", rally.as_deref().unwrap_or("null"))

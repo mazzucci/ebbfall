@@ -30,7 +30,7 @@ for (const [label, device] of [
       const sections = page.locator('#onlineJoin section');
       assert.deepEqual(await sections.locator('h3').allTextContents(), ['Start a room', 'Got a code?']);
       assert.deepEqual(await sections.locator('p').allTextContents(), [
-        'Get a link to send to friends. You choose the map and sides.', "Type the six letters from your friend's link.",
+        'Get a link to send to friends. You choose the map and teams.', "Type the six letters from your friend's link.",
       ]);
       const [create, join] = await sections.evaluateAll(nodes => nodes.map(e => e.getBoundingClientRect().toJSON()));
       if (device.viewport.width < device.viewport.height) assert.ok(join.top >= create.bottom && join.left === create.left);

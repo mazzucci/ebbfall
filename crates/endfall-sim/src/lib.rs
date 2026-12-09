@@ -935,6 +935,7 @@ impl Game {
             .drain(..)
             .filter_map(|e| match e {
                 Event::Sfx { team, .. }
+                | Event::Placement { team, .. }
                 | Event::Toast { team, .. }
                 | Event::Ping { team, .. }
                 | Event::Attacked { team, .. }
@@ -962,6 +963,12 @@ fn event_json(e: &Event) -> String {
     match e {
         Event::Sfx { name, .. } => o("sfx").str("name", name),
         Event::Toast { msg, bad, .. } => o("toast").str("msg", msg).num("bad", bad),
+        Event::Placement {
+            tx, ty, accepted, ..
+        } => o("placement")
+            .num("tx", tx)
+            .num("ty", ty)
+            .num("accepted", accepted),
         Event::Ping { x, y, .. } => o("ping").num("x", x).num("y", y),
         Event::Burst {
             x,

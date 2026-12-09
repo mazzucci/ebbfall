@@ -80,7 +80,8 @@ document.addEventListener('focusout', () => setTimeout(settle, 100));
 for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
 
 // ---- leave guard ----
-let armed = false, onLeave = () => {}, onAsk = () => {}, onResume = () => {};
+let armed = false, onLeave, onRestart, onResume;
+let restarting = false, opener = null;
 
 /**
  * Arm while a game is in progress. A back swipe/button pops the history entry pushed here, which opens the
@@ -88,7 +89,7 @@ let armed = false, onLeave = () => {}, onAsk = () => {}, onResume = () => {};
  * (except on iOS Safari, which never fires beforeunload).
  */
 export function armLeaveGuard(handlers) {
-  ({ onLeave, onAsk, onResume } = handlers);
+  ({ onLeave, onRestart, onResume } = handlers);
   if (armed) return;
   armed = true;
   if (history.state?.endfall !== 'game') history.pushState({ endfall: 'game' }, ''); // adopt, never stack
@@ -96,9 +97,20 @@ export function armLeaveGuard(handlers) {
 export function disarmLeaveGuard() {
   if (!armed) return;
   armed = false;
+  $('leave').hidden = true; opener = null;
   if (history.state && history.state.endfall === 'game') history.back();
 }
-export function askLeave() { if (armed) { $('leave').hidden = false; onAsk(); $('btnStay').focus(); } }
+export function askLeave(restart = false) {
+  if (!armed) return;
+  $('homeTip').hidden = true;
+  if ($('dutyPanel').open) $('dutyPanel').close();
+  if ($('leave').hidden) opener = document.activeElement;
+  restarting = restart;
+  $('leaveTitle').textContent = restart ? 'Restart game?' : 'Leave game?';
+  $('btnLeave').textContent = restart ? 'Restart' : 'Leave';
+  $('leave').hidden = false;
+  $('btnStay').focus();
+}
 
 // A guard entry left over from before a reload or tab restore: drop it (armed is false, so the popstate is ignored).
 if (history.state?.endfall === 'game') history.back();
@@ -112,7 +124,18 @@ addEventListener('popstate', () => {
 addEventListener('beforeunload', (e) => { if (armed) { e.preventDefault(); e.returnValue = ''; } });
 
 export function initLeaveDialog() {
-  $('btnStay').addEventListener('click', () => { $('leave').hidden = true; onResume(); });
-  $('btnLeave').addEventListener('click', () => { $('leave').hidden = true; disarmLeaveGuard(); onLeave(); });
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('leave').hidden) { e.preventDefault(); $('btnStay').click(); } });
+  $('btnStay').addEventListener('click', () => {
+    $('leave').hidden = true;
+    // Restore focus after the underlying card becomes interactive again.
+    const previous = opener; opener = null;
+    queueMicrotask(() => previous?.focus());
+    onResume();
+  });
+  $('btnLeave').addEventListener('click', () => {
+    if (!armed || $('leave').hidden) return;
+    $('leave').hidden = true; opener = null;
+    if (restarting) onRestart();
+    else onLeave();
+  });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('leave').hidden) { e.preventDefault(); e.stopImmediatePropagation(); $('btnStay').click(); } }, true);
 }

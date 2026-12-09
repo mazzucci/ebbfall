@@ -578,7 +578,7 @@ impl Owner {
                 + w.bldgs
                     .iter()
                     .filter(|b| b.team == me)
-                    .map(|b| b.queue.iter().filter(|&&q| q == k).count())
+                    .map(|b| b.queued_kinds().filter(|&&q| q == k).count())
                     .sum::<usize>()
         };
         let (mut swords, mut bruisers) = (count(UnitKind::Prism), count(UnitKind::Bruiser));

@@ -4,7 +4,7 @@
 // the genre is not pushed at a tutorial) and the record.
 // Single player opens a remembered Simple duel. Customize edits a temporary board for this visit.
 // A setup link opens Simple, a challenge or plan opens its board, and a room link opens the lobby.
-// Back from the board discards its setup. New game returns to the setup that launched the game.
+// Back keeps a custom draft for this visit. New game returns to the setup that launched the game.
 import { clearSparParams, sparParams, sparSetup } from './sparring.js';
 import { initBasic } from './basic.js';
 import { takeBasicLink } from './basic-link.js';
@@ -14,7 +14,6 @@ import { sfx, gameSound } from './audio.js';
 import { enterFullscreen, releaseLandscape } from './screen.js';
 import { store } from './store.js';
 import { initOffline } from './offline.js';
-import { initOptions } from './options.js';
 import { initFeedbackLinks } from './feedback.js';
 import { MAPS, DEFAULT_MAP, RANDOM_KINDS, mapName, startsOf, fits, fitMap, mapLabel, mapById, retiredMap } from './maps.js';
 import { PARAM, decode, encode, fromSetup, mapOf, line } from './challenge.js';
@@ -38,9 +37,12 @@ const urlSeed = ((q) => (q.has('plan') || q.get('spar') === '1' ? null : q.get('
 const mapParam = new URLSearchParams(location.search).get('map');
 const urlMap = /^\d{1,3}$/.test(mapParam) ? (mapById(+mapParam)?.id ?? (retiredMap(+mapParam) ? DEFAULT_MAP : null)) : null;
 
+let mapNotice = '', mapNoticeTimer;
+
 /** Pick map `i`; the random one draws a new seed and a hidden character each time it is chosen or played.
  *  (A challenge's map, seed and starts are its own: picking one makes the setup the player's.) */
 function choose(i) {
+  mapNotice = ''; clearTimeout(mapNoticeTimer);
   const m = mapById(i);
   menu.challenge = null; menu.map = i; menu.size = m.size;
   menu.side = urlSeed !== null ? 0 : (Math.random() * 2 ** 32) >>> 0;
@@ -50,10 +52,17 @@ function choose(i) {
 }
 
 export function mapSelect(sel, players, on, pick) {
-  const key = String(players);
+  // A linked game or restored room can be on a map the picker no longer offers.
+  const legacy = mapById(on)?.replacement !== undefined;
+  const key = legacy ? `${players}/${on}` : String(players);
   if (sel.dataset.key !== key) {
     const shown = MAPS.map(m => m.id);
     sel.replaceChildren(...shown.map((i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = mapLabel(i); o.disabled = !fits(i, players); return o; }));
+    if (legacy) {
+      const current = new Option(mapLabel(on), String(on));
+      current.hidden = current.disabled = true;
+      sel.add(current);
+    }
     sel.dataset.key = key;
   }
   if (sel.value !== String(on)) sel.value = String(on);
@@ -67,7 +76,7 @@ function renderMaps() {
 }
 
 // The board: eight fixed spots (seats.js), YOU in the first, an AI in any other, each with its color (its own in the
-// game), its race, level and side; the lowest empty spot a dashed + AI (a new AI on a side of its own), the rest faint.
+// game), its race, level and side; the lowest empty spot a dashed + AI (a new AI on a team of its own), the rest faint.
 // A token opens its seat's sheet: race, an AI's level and side, REMOVE (not the last enemy). The spots never move; a
 // player removed, the AIs after it move up a spot each and the sides are numbered again without the gap (seats.js
 // `removeAt`). Everyone on one side: START GAME waits, and says why. More players than the map has starts: the
@@ -78,14 +87,19 @@ let editing = -1, sheet = null;
 function setBoard(board) {
   menu.challenge = null;
   menu.board = board; menu.players = filled(board).length;
-  if (!fits(menu.map, menu.players)) choose(fitMap(menu.map, menu.players));
+  mapNotice = ''; clearTimeout(mapNoticeTimer);
+  if (!fits(menu.map, menu.players)) {
+    choose(fitMap(menu.map, menu.players));
+    mapNotice = `${mapById(menu.map).name} fits ${menu.players} players.`;
+    mapNoticeTimer = setTimeout(() => { mapNotice = ''; renderNote(); }, 4000);
+  }
   renderMaps(); // (the list: which maps seat them)
   renderSeats(); sfx('select');
 }
 /** The footer's note: why START GAME waits, or the challenge it plays. */
 function renderNote() {
-  const plan = currentPlan(), lines = [menu.challenge && line(menu.challenge), plan && (plan.spar ? `SPARRING · ${plan.spar.faction} vs ${plan.spar.opponent}` : planLine(plan.watch))].filter(Boolean);
-  $('soloNote').textContent = oneTeam(menu.board) ? 'Everyone is on one side' : lines.join(' · ');
+  const plan = currentPlan(), lines = [mapNotice, menu.challenge && line(menu.challenge), plan && (plan.spar ? `SPARRING · ${plan.spar.faction} vs ${plan.spar.opponent}` : planLine(plan.watch))].filter(Boolean);
+  $('soloNote').textContent = oneTeam(menu.board) ? 'Everyone is on one team' : lines.join(' · ');
 }
 /** A spot's player as the board shows it (seats.js `tokenEl`'s view). */
 const viewOf = (board, i) => ({ name: seatName(i), race: board[i].race, diff: i ? board[i].diff : null, side: board[i].team, sideColor: sideColor(board, board[i].team), me: !i });
@@ -97,7 +111,7 @@ function renderSeats() {
     if (had) box.querySelector(`[data-k="tok${free}"]`)?.focus();
   };
   box.replaceChildren(...board.map((r, i) => (r ? tokenEl(viewOf(board, i), seatColor(i), { short, on: i === editing, onOpen: () => openSheet(i), k: `tok${i}` })
-    : emptySpot(i === free ? [{ label: '+ SEAT', title: 'A computer player on a side of its own', k: 'add', on: add }] : []))));
+    : emptySpot(i === free ? [{ label: '+ Computer', title: 'A computer player on a team of its own', k: 'add', on: add }] : []))));
   if (focus) box.querySelector(`[data-k="${focus}"]`)?.focus();
   $('btnStart').disabled = oneTeam(board);
   renderNote(); renderSheet();
@@ -135,7 +149,7 @@ export function drawPreview(cv, i, seed, kind) {
   cv.width = n; cv.height = n;
   cv.toggleAttribute('data-random', !!m.random);
   cv.title = m.random ? 'A new map every time' : m.name;
-  cv.setAttribute('aria-label', m.random ? 'Random map, generated at game start' : m.name + ' terrain, gold mines and starting positions');
+  cv.setAttribute('aria-label', m.random ? 'Random map, generated at game start' : m.name + ' terrain, mines and possible starts');
   if (m.random || !simReady) {
     g.fillStyle = '#2a3442'; g.fillRect(0, 0, n, n);
     if (m.random) {
@@ -161,8 +175,10 @@ export function initMenu({ onStart }) {
   if (url.href !== location.href) history.replaceState(history.state, '', url);
   const duel = initBasic(linked);
   // Explicit map and seed URLs select Advanced maps.
-  const urlBoardMap = urlMap ?? (urlSeed !== null ? MAPS.find(m => m.random).id : DEFAULT_MAP);
-  let boardMap = linked ? DEFAULT_MAP : urlBoardMap;
+  const urlBoardMap = urlMap ?? (urlSeed !== null ? MAPS.find(m => m.random).id : null);
+  const defaultBoardMap = mapById(Number(store.get('map')))?.replacement ?? DEFAULT_MAP;
+  let boardMap = linked ? DEFAULT_MAP : urlBoardMap ?? defaultBoardMap;
+  let draft = null;
   function resetDuel(map) {
     menu.board = duel(); menu.players = 2;
     choose(map);
@@ -192,11 +208,16 @@ export function initMenu({ onStart }) {
   };
   $('btnSolo').addEventListener('click', () => navigate('menuBasic', 'h2'));
   $('btnCustomize').addEventListener('click', () => {
-    resetDuel(boardMap); renderMaps(); renderSeats();
+    if (draft) {
+      menu.board = draft.board; menu.players = filled(draft.board).length;
+      choose(draft.map);
+    } else resetDuel(boardMap);
+    renderMaps(); renderSeats();
     navigate('menuSolo', 'h2');
   });
   $('btnSoloBack').addEventListener('click', () => {
-    boardMap = DEFAULT_MAP;
+    if (!menu.challenge && !currentPlan()) draft = { board: menu.board, map: menu.map };
+    boardMap = defaultBoardMap;
     clearPlan(); resetDuel(DEFAULT_MAP);
     navigate('menuBasic', '#btnCustomize');
   });
@@ -207,7 +228,7 @@ export function initMenu({ onStart }) {
   showStamp(build);
   initFeedbackLinks(build);
   const plan = takePlan();
-  if (plan && !menu.challenge) choose(urlBoardMap);
+  if (plan && !menu.challenge) choose(urlBoardMap ?? DEFAULT_MAP);
   if (plan?.spar) {
     const { races, diffs } = sparSetup(plan, menu.map);
     menu.board = legacyRows({ race: races[0], enemy: races[1], diff: diffs[1], players: 2 });
@@ -215,7 +236,6 @@ export function initMenu({ onStart }) {
   initClaude({ plan, build }); // (a plan link, and an embedding page's channel: claude.js)
   renderMaps(); renderSeats();
   initOffline(build); // PLAY OFFLINE (offline.js)
-  initOptions(); // OPTIONS, here and on the pause card (options.js)
 }
 
 /** A challenge link (`?vs=CODE`): its setup on the single-player page, the line saying so, nothing saved; the

@@ -183,7 +183,10 @@ impl World {
             return Err(self.sup_full(team));
         }
         self.pay(team, cost, -1);
-        self.bm(bid).unwrap().queue.push(kind);
+        self.bm(bid)
+            .unwrap()
+            .queue
+            .push(QueuedUnit { kind, paid: cost });
         self.recalc_supply(team);
         Ok(())
     }
@@ -207,13 +210,14 @@ impl World {
         if i >= b.queue.len() {
             return;
         }
-        let t = b.queue.remove(i);
+        let entry = b.queue.remove(i);
         if i == 0 {
             b.duty_training = false;
             b.prog = 0.0;
         }
         let team = b.team;
-        self.pay(team, self.unit_cost(team, t), 1);
+        self.pay(team, entry.paid, 1);
+        self.sfx(team, "select");
         self.recalc_supply(team);
     }
 
@@ -511,7 +515,7 @@ impl World {
         for u in crew {
             self.set_task(u, Task::Idle);
         }
-        self.toast(b.team, format!("{} cancelled", b.kind.def().name), false);
+        self.toast(b.team, format!("{} canceled", b.kind.def().name), false);
         self.recalc_supply(b.team);
         self.check_end();
         true

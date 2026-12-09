@@ -1,19 +1,22 @@
 <!--
 title: How to play · Ebbfall field manual
-description: Mouse, keyboard and touch controls, mining gold, building, population and the grid, and how a game is won. Free in the browser, on a phone or a desktop.
+description: Mouse, keyboard and touch controls, mining, building, population and the grid, and how a game is won. Free in the browser, on a phone or a desktop.
 -->
 <p class="eyebrow">The field manual</p>
 <h1>How to play</h1>
-<p class="lede">Mine gold, build, grow your population, raise an army, and bring down the enemy's base before their waves bring down yours. Everything below is the game as it plays today.</p>
-<nav class="toc" aria-label="On this page"><b>On this page</b> <a href="#goal">The goal</a> <a href="#phone">Controls on a phone</a> <a href="#desktop">Controls on a desktop</a> <a href="#gold">Gold and workers</a> <a href="#building">Building</a> <a href="#cap">Population and the grid</a> <a href="#expedition">The Expedition is different</a> <a href="#win">How to win</a></nav>
+<p class="lede">Work the mines, build a base, raise an army, and bring down the enemy's base before their waves bring down yours. Everything below is the game as it plays today.</p>
+<nav class="toc" aria-label="On this page"><b>On this page</b> <a href="#goal">The goal</a> <a href="#maps">Maps</a> <a href="#phone">Controls on a phone</a> <a href="#desktop">Controls on a desktop</a> <a href="#gold">Mines and workers</a> <a href="#building">Building</a> <a href="#cap">Population and the grid</a> <a href="#expedition">The Expedition is different</a> <a href="#win">How to win</a></nav>
 
 <h2 id="goal">The goal</h2>
 {{diagram loop}}
-<p>Workers mine gold. Gold raises buildings and trains an army. The army brings down the enemy's Castle or Data center.</p>
-<p>A side is out when its last building falls, or when it has nothing left to fight with and no gold to train more. The enemy's base is across the map.</p>
+<p>Kingdom workers mine gold. Expedition workers mine thorium for energy. Spend gold or energy to build and train an army. The army brings down the enemy's Castle or Data center.</p>
+<p>A computer is out when its last building falls. A human player with a worker left can rebuild. A player with buildings can still lose if it has no workers, finished headquarters or fighters and cannot field another fighter. The enemy's base is across the map.</p>
+<p>In Customize and online rooms, Team sets who plays together. A team can include both the Kingdom and the Expedition.</p>
 <p>Choose TUTORIAL on the main menu for six steps as the Expedition against the Kingdom on Easy. Train a Bot, collect energy, build a Recruiting post, train a Sellsword, expand the grid, and send your army at the Kingdom's base.</p>
 
-<p>In solo play, you can put a <a href="/docs/lieutenant/">Lieutenant</a> in charge of workers, supply, buildings, or training.</p>
+<h2 id="maps">Maps</h2>
+<p>Choose a map in solo Customize or when hosting a multiplayer room. Each named map has a fixed layout. Random draws a fresh map at the size you choose.</p>
+{{maps}}
 
 <h2 id="phone">Controls on a phone</h2>
 <p>Hold the phone sideways: the game goes full screen in landscape when you start. On iPhone, Share, then Add to Home Screen.</p>
@@ -23,8 +26,8 @@ description: Mouse, keyboard and touch controls, mining gold, building, populati
 <table class="touch">
 <thead><tr><th scope="col">Do</th><th scope="col">How</th></tr></thead>
 <tbody>
-<tr><td>Select</td><td>tap a unit or a building (an enemy or a gold mine too, to look at it)</td></tr>
-<tr><td>Move, attack, mine</td><td>with units selected: tap the ground, tap an enemy, tap a gold mine; workers also tap a half-built building to finish it</td></tr>
+<tr><td>Select</td><td>tap a unit or a building (an enemy or a mine too, to look at it)</td></tr>
+<tr><td>Move, attack, mine</td><td>with units selected: tap the ground, tap an enemy, tap a mine; workers also tap a half-built building to finish it</td></tr>
 <tr><td>Select a group</td><td>press and hold a finger on the map until the ring fills (SELECT lights up), then drag a box without lifting; or tap SELECT, then drag. Lift without dragging and nothing changes.</td></tr>
 <tr><td>Look around</td><td>drag with one finger (flick to glide; a tap stops it); two fingers pan, pinch to zoom</td></tr>
 <tr><td>All of one type</td><td>double-tap one (a factory: all of them, and they train as one)</td></tr>
@@ -75,19 +78,19 @@ description: Mouse, keyboard and touch controls, mining gold, building, populati
 </table>
 <p>Every control: <b>?</b> in the game.</p>
 
-<h2 id="gold">Gold and workers</h2>
+<h2 id="gold">Mines and workers</h2>
 {{diagram economy}}
-<p>Every base has a gold mine a few steps from its headquarters. A new worker goes there and mines by itself; any other worker mines when you send it: select it, then tap or click the mine.</p>
+<p>Every base has a mine a few steps from its headquarters. A new worker goes there and mines by itself; any other worker mines when you send it: select it, then tap or click the mine.</p>
 <ul>
-<li>A Castle's or Data center's rally point starts on its nearest gold mine, so its new workers go mining. Set it somewhere else, or on the building itself to clear it: new workers then wait by it.</li>
+<li>A Castle's or Data center's rally point starts on its nearest mine, so its new workers go mining. Set it somewhere else, or on the building itself to clear it: new workers then wait by it.</li>
 <li>Up to {{w villagersPerMine}} Villagers, or {{w botsPerMine}} Bots, work a mine at once; more wait their turn, and a worker at a crowded mine moves to a quieter one nearby.</li>
 <li>A worker who finishes a building waits beside it. Send it back.</li>
 </ul>
 <p><b>Gold by itself.</b> The Kingdom's Market earns about a gold every {{w marketSeconds}} seconds with no workers, one per Castle; Trade research raises it. The Expedition's Wind turbines generate energy by themselves, up to {{w turbinesPerHq}} per Data center.</p>
-<p><b>A new base.</b> Build a Castle or a Data center by another gold mine. The headquarters keeps a few tiles off the mine; the game shows you where it fits.</p>
+<p><b>A new base.</b> Build a Castle or a Data center by another mine. The headquarters keeps a few tiles off the mine; the game shows you where it fits.</p>
 
 <h2 id="building">Building</h2>
-<p>Select a worker and tap <b>Build</b>. What needs another building first is under <b>Advanced</b>, which opens once your Barracks (the Expedition: Recruiting post) stands; each building shows up as it opens.</p>
+<p>Select a worker and tap <b>Build</b>. Buildings appear as you meet their needs. Defenses stay on the first page. For more buildings, open <b>Advanced</b> after your Barracks or Recruiting post is built.</p>
 <ul>
 <li>Villagers <b>repair</b> damaged buildings (the Repair button, or right-click the building): a quarter of the price for a full fix.</li>
 <li>A Bot stays at each building until it stands, and repairs buildings too (not machines).</li>
@@ -97,13 +100,13 @@ description: Mouse, keyboard and touch controls, mining gold, building, populati
 <h2 id="cap">Population and the grid</h2>
 {{diagram cap}}
 <p>Every unit needs a place. The Kingdom calls it <b>population</b>: the Castle gives {{n castlePop}}, each Cottage {{n cottagePop}}, up to {{n popMax}}. The Expedition calls it the <b>grid</b>: the Data center gives {{n dataCenterGrid}}, each Substation {{n substationGrid}}, up to {{n gridMax}}.</p>
-<p>When the number at the top turns red and pulses, not even a worker fits: build a Cottage or a Substation before you train more.</p>
+<p>When the number at the top turns red and pulses, there is no room for a worker. Below the limit, add a Cottage or Substation. At {{n popMax}} population or {{n gridMax}} grid, you need to free a place before you can train more.</p>
 
 <h2 id="expedition">The Expedition is different</h2>
 {{diagram expedition}}
 <p><b>Energy builds things; the grid keeps them running.</b> Bots dig thorium from the same mines, and the Data center's small reactor turns it into energy. Energy is spent where the Kingdom spends gold; the Recruiting post prints coins from it to pay the locals.</p>
-<p><b>Buildings go up near a Data center.</b> The Expedition's buildings go up only within {{n dataCenterArea}} tiles of a Data center. A new Data center and an Uplink can go up anywhere you have explored, and a building keeps working if its Data center falls later.</p>
-<p><b>Machines need signal.</b> Buggies, Drones, Rovers and Androids move faster with the signal and slower without it. An Uplink gives your machines the signal across the whole map. Until your first Uplink stands, and again if every Uplink falls, they have it only near a Data center: they can still go anywhere, only slower. Sellswords and Bruisers are hired locals: they need no signal.</p>
+<p><b>Buildings go up near a Data center.</b> The Expedition's buildings go up only within {{n dataCenterArea}} tiles of a finished Data center, yours or an ally's. A new Data center and an Uplink can go up anywhere you have explored, and a building keeps working if its Data center falls later.</p>
+<p><b>Machines need signal.</b> Buggies, Drones, Rovers and Androids move faster with the signal and slower without it. A finished Uplink on your team gives them signal across the map. Without one, they have signal only near your team's finished Data centers. Sellswords and Bruisers are hired locals: they need no signal.</p>
 <p><b>No armor.</b> Its units are deadly but fragile. The Lab's Energy efficiency makes its machines cheaper instead.</p>
 <p><b>The path to the Portal.</b> The Lab unlocks the Uplink and the Portal, where Rovers and Androids teleport in.</p>
 
@@ -111,10 +114,10 @@ description: Mouse, keyboard and touch controls, mining gold, building, populati
 {{figure shot-battle}}
 <ul>
 <li><b>Scout and hold.</b> The enemy's first wave comes early. A Watchtower or a Sentry mast by the mine, and a few soldiers, hold it.</li>
-<li><b>Spend the gold.</b> A bank wins nothing. More Barracks or Recruiting posts train faster.</li>
+<li><b>Spend your gold or energy.</b> A bank wins nothing. More Barracks or Recruiting posts train faster.</li>
 <li><b>Expand.</b> A second mine doubles your income; defend it.</li>
 <li><b>Then go.</b> Select the army (ARMY or <kbd>Q</kbd>), attack-move into the enemy base, and bring down the Castle or the Data center.</li>
 </ul>
-<p><b>The levels.</b> Easy: small, slow attacks from the eighth minute, one group at a time, for learning. Medium: one plan a game at an even pace, its first attack between the sixth and tenth minute, with no bonus. Hard: attacks sooner and harder, and gathers 18% faster than you.</p>
+<p><b>The levels.</b> Easy sends small waves from 8:00 onward. Its early army has at most 14 fighters. Medium usually sends its first wave around 5:30 to 10:00, depending on its opening and what it sees. The wave still has to reach your base. Medium has no bonus. Hard: attacks sooner and harder, and gathers 18% faster than you.</p>
 <p><b>Pause.</b> <kbd>P</kbd> or PAUSE shows the clock. Against a friend the game goes on under it; PAUSE FOR EVERYONE stops it for both (three a game, five minutes at most). After a win against the computer, SHARE sends a friend the same game as a challenge.</p>
 {{play}}

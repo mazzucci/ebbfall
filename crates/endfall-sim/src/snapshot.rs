@@ -2,7 +2,7 @@
 //! once, here: the macro writes both the function that fills it and the list of its field names, which the client
 //! reads (through pkg/data.js) to find a field by name. A new field is one line, with no offsets to keep in step.
 
-use crate::data::{ProjKind, UNIT_KINDS, UnitKind};
+use crate::data::{ProjKind, UNIT_KINDS};
 use crate::map::Node;
 use crate::world::{Bldg, OutWhy, Phase, Proj, Task, Unit, World};
 
@@ -46,7 +46,9 @@ pub const QUEUE_SLOTS: usize = crate::data::QUEUE_MAX;
 const _: () = assert!(QUEUE_SLOTS == 5, "the bldg record has q0..q4");
 
 fn queued(b: &Bldg, i: usize) -> f64 {
-    b.queue.get(i).map_or(-1.0, |k: &UnitKind| k.index() as f64)
+    b.queue
+        .get(i)
+        .map_or(-1.0, |entry| entry.kind.index() as f64)
 }
 
 record! {
@@ -56,7 +58,7 @@ record! {
         face = u.face, flash = u.flash, carry = u.carry,
         task = task_parts(&u.task).0, phase = task_parts(&u.task).1, target = task_parts(&u.task).2, cd = u.cd,
         ab_cd0 = u.ab_cd[0], ab_cd1 = u.ab_cd[1],
-        mode = u.mode.map_or(0, |k| k.index() + 1), swap = u.swap,
+        mode = u.mode.map_or(0, |k| k.index() + 1), swap = u.swap, settled_armor = crate::world::settled_armor(u),
     }
 }
 

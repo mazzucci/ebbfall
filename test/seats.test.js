@@ -46,7 +46,7 @@ test('basic setup recognizes two opposing peoples, including an AI in a later sa
   assert.equal(duelOpponent(spots), -1, 'a third seat');
 });
 
-test('one side, the lowest empty spot, a new AI on a side of its own', () => {
+test('one side, the lowest empty spot, a new AI on a team of its own', () => {
   assert.ok(oneTeam(board(2, 2, null, 2))); assert.ok(!oneTeam(board(0, 0, 1)));
   assert.equal(freeTeam(board(0, 1, 2)), 3); assert.equal(freeTeam(board(0, 2, 2)), 1);
   assert.equal(firstEmpty(board(0, 1, null, 2)), 2); assert.equal(firstEmpty(board(0, 1, 2, 3, 4, 5, 6, 7)), -1);
@@ -90,20 +90,20 @@ test('REMOVE: an AI, past two players, never the last enemy', () => {
 
 test('REMOVE on single player\'s board: the players after it a spot up each, no gap; the sides numbered again without the gap', () => {
   const sides = (b) => b.map(r => (r ? r.team : null));
-  assert.deepEqual(sides(removeAt(board(0, 1, 2, 3), 1)), [0, 1, 2, null, null, null, null, null], 'COMPUTER 2 and 3 move up; SIDE 3 and 4 become SIDE 2 and 3');
+  assert.deepEqual(sides(removeAt(board(0, 1, 2, 3), 1)), [0, 1, 2, null, null, null, null, null], 'COMPUTER 2 and 3 move up; TEAM 3 and 4 become TEAM 2 and 3');
   assert.deepEqual(sides(removeAt(board(0, 1, 0, 1), 2)), [0, 1, 1, null, null, null, null, null], 'an ally removed: the sides already have no gap');
-  assert.deepEqual(sides(removeAt(board(2, 0, 5, 2), 1)), [0, 1, 0, null, null, null, null, null], 'SIDE 3 and 6 left: SIDE 1 and 2, in that order');
+  assert.deepEqual(sides(removeAt(board(2, 0, 5, 2), 1)), [0, 1, 0, null, null, null, null, null], 'TEAM 3 and 6 left: TEAM 1 and 2, in that order');
   assert.deepEqual(sides(removeAt(board(0, null, 1, null, 2, 1), 4)), [0, 1, 1, null, null, null, null, null], 'a board saved with gaps: closed up too');
   const b = [{ race: 'vael', team: 0 }, { race: 'humans', team: 1, diff: 0 }, { race: 'random', team: 2, diff: 2 }, { race: 'humans', team: 2, diff: 1 }, ...Array(4).fill(null)];
   const after = removeAt(b, 1);
   assert.deepEqual(after, [{ race: 'vael', team: 0 }, { race: 'random', team: 1, diff: 2 }, { race: 'humans', team: 1, diff: 1 }, ...Array(5).fill(null)], 'each keeps its race and level');
-  assert.equal(after.length, SPOTS); assert.deepEqual(sideChoices(after).map(s => s.chip), ['SIDE 1', 'SIDE 2', 'SIDE 3'], 'as many sides as players, none past them');
+  assert.equal(after.length, SPOTS); assert.deepEqual(sideChoices(after).map(s => s.chip), ['TEAM 1', 'TEAM 2', 'TEAM 3'], 'as many sides as players, none past them');
   assert.deepEqual(startSetup(after), { races: ['vael', 'random', 'humans'], ai: [false, true, true], teams: [0, 1, 1], diffs: [0, 2, 1], diff: 2, spots: [0, 1, 2] }, 'the game: the board as it shows');
   assert.notEqual(after[1], b[2], 'a new board, the old one untouched'); assert.equal(b[1].team, 1);
 });
 
 test('the sides a sheet offers: as many as the players (any higher one in use too), each its first player\'s color', () => {
-  assert.deepEqual(sideChoices(board(0, 1)).map(s => s.chip), ['SIDE 1', 'SIDE 2']);
+  assert.deepEqual(sideChoices(board(0, 1)).map(s => s.chip), ['TEAM 1', 'TEAM 2']);
   assert.deepEqual(sideChoices(board(0, 0, 0, 0)).map(s => s.team), [0, 1, 2, 3], 'four players: up to four sides');
   assert.deepEqual(sideChoices(board(0, 5, null, 1)).map(s => s.team), [0, 1, 2, 3, 4, 5], 'a side numbered past them: offered too');
   const b = board(1, 0, 1, null, 0);

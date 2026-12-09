@@ -39,6 +39,18 @@ async function offScreen(page) {
   return out;
 }
 
+test('a Gray Warrens /vs/ link starts the original map', async () => {
+  const { ctx, page } = await open('vs/1.a.5.ky.h00v12');
+  try {
+    assert.equal(await page.locator('#mapSel').inputValue(), '10');
+    assert.equal(await page.locator('#mapSel option[value="10"]:disabled').count(), 1);
+    assert.equal(await page.locator('#mapPreview').getAttribute('title'), 'Gray Warrens');
+    await page.locator('#btnStart').click();
+    await page.waitForFunction(() => endfall.G.units.length > 0);
+    assert.deepEqual(await page.evaluate(() => [endfall.G.seed, endfall.G.mapKind, endfall.engine.MW]), [2, 4, 128]);
+  } finally { await ctx.close(); }
+});
+
 test('SHARE after a victory: the link copied, or shared with its line; it opens the same game, ready to START', { chromium: 'the clipboard, by permission' }, async () => {
   // No share sheet here (a desktop's): SHARE copies.
   const a = await open('', DESKTOP, { init: () => { delete Navigator.prototype.share; }, permissions: ['clipboard-read', 'clipboard-write'] });
@@ -118,8 +130,8 @@ test('SHARE after a victory: the link copied, or shared with its line; it opens 
     await page.locator('#btnSoloBack').click();
     await page.locator('#menuBasic').waitFor();
     await page.locator('#btnCustomize').click();
-    assert.deepEqual(await sb.sides(), [['YOU'], ['COMPUTER 1']]);
-    assert.equal(await page.locator('#mapSel option:checked').textContent(), 'Dust Quarter · up to 4');
+    assert.deepEqual(await tokens(page), await tokens(page2));
+    assert.equal(await page.locator('#mapSel').inputValue(), String(random96));
     assert.deepEqual(errors2, []);
   } finally { await a.ctx.close(); await b2.close(); }
 });

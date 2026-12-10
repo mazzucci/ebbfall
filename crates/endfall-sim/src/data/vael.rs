@@ -47,7 +47,7 @@ pub const VAEL: Faction = Faction {
     money: "energy",
     ore: "thorium",
     sounds: ["lance", "slam", "lance", "blade"],
-    repairs: true, // (its Bots repair buildings, as Villagers do; machines are not repaired: the arc, Nov 13)
+    repairs: true,
     grid: true,
     start_workers: 4, // (TUNING)
     duty_buildings: &[(BldgKind::Siphon, 1), (BldgKind::Kiln, 1)],
@@ -95,6 +95,7 @@ pub const VAEL: Faction = Faction {
 pub(super) const LUMEN: UnitDef = UnitDef {
     key: "lumen",
     name: "Bot",
+    living: false,
     cost: [50, 0],
     hp: 40.0,
     speed: 87.0, // (100 before the economy's second round: calmer trips)
@@ -121,6 +122,7 @@ pub(super) const LUMEN: UnitDef = UnitDef {
 pub(super) const SCYTHE: UnitDef = UnitDef {
     key: "scythe",
     name: "Buggy",
+    living: false,
     cost: [80, 0],
     supply: 1, // (grid: 4 before the grid was halved, Nov 14, then 1 by Stelian's list, not 2: a light machine)
     hp: 118.0, // (110 and armor 1 before Nov 14: no armor, its hp carries it: the module's note on armor)
@@ -146,6 +148,7 @@ pub(super) const SCYTHE: UnitDef = UnitDef {
 pub(super) const PRISM: UnitDef = UnitDef {
     key: "prism",
     name: "Sellsword",
+    living: true,
     cost: [100, 0],
     supply: 1, // (grid: a hired place before Nov 14; 2 before the grid was halved)
     hp: 108.0, // (110 before Nov 13: the Kingdom's Guards and Archers on par at equal gold; 100 and armor 1 before Nov 14)
@@ -168,6 +171,7 @@ pub(super) const PRISM: UnitDef = UnitDef {
 pub(super) const HALO: UnitDef = UnitDef {
     key: "halo",
     name: "Medic",
+    living: true,
     cost: [100, 0],
     hp: 60.0,
     speed: 110.0,
@@ -186,6 +190,7 @@ pub(super) const HALO: UnitDef = UnitDef {
 pub(super) const UMBRA: UnitDef = UnitDef {
     key: "umbra",
     name: "Android",
+    living: false,
     cost: [525, 0], // (250 before Nov 13: an elite, about four Sellswords' hp and damage; armies of them stay small)
     supply: 5,      // (grid: 10 before the grid was halved, Nov 14)
     hp: 575.0, // (220 before Nov 13; 440 and armor 3 before Nov 14: the module's note on armor)
@@ -211,6 +216,7 @@ pub(super) const UMBRA: UnitDef = UnitDef {
 pub(super) const MONOLITH: UnitDef = UnitDef {
     key: "monolith",
     name: "Rover",
+    living: false,
     cost: [550, 0], // (240 before Nov 13: siege that crushes a mass, dear and few; 380 before Nov 14, under the Android)
     supply: 6,      // (grid: 12 before the grid was halved, Nov 14)
     hp: 388.0, // (220 before Nov 13; 360 and armor 1 before Nov 14: the module's note on armor)
@@ -238,6 +244,7 @@ pub(super) const MONOLITH: UnitDef = UnitDef {
 pub(super) const SHRIKE: UnitDef = UnitDef {
     key: "shrike",
     name: "Drone",
+    living: false,
     cost: [65, 0],
     supply: 1, // (grid: the smallest a machine takes; 2 before the grid was halved, Nov 14)
     hp: 40.0,
@@ -264,6 +271,7 @@ pub(super) const SHRIKE: UnitDef = UnitDef {
 pub(super) const BRUISER: UnitDef = UnitDef {
     key: "bruiser",
     name: "Bruiser",
+    living: true,
     cost: [225, 0],
     supply: 2, // (grid: 4 before the grid was halved, Nov 14)
     hp: 418.0, // (320 and armor 3 before Nov 14: the module's note on armor)

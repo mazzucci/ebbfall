@@ -1107,8 +1107,12 @@ fn two_vael_ais_finish_a_game_at_every_level() {
         w.set_ai_seats([true, true]);
         let kinds = [BldgKind::Siphon, BldgKind::Kiln];
         let mut stood = [[false; 2]; 2]; // [seat][kind]: a finished one seen
-        // Seed 17's Brutal mirror now finishes at 57:39. Both sides field machines throughout.
-        let minutes = if diff == 3 { 60 } else { 40 };
+        // With recovery and repairs the Easy mirror on this seed ends at 42:19.
+        let minutes = match diff {
+            0 => 45,
+            3 => 60,
+            _ => 40,
+        };
         let mut t = 0;
         while !w.over && t < 30 * 60 * minutes {
             w.step();

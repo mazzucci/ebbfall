@@ -218,6 +218,8 @@ pub fn data_json() -> String {
         .num("enemy", ENEMY)
         .num("tech_speed", TECH_SPEED)
         .num("tech_build", TECH_BUILD)
+        .num("recovery_delay", RECOVERY_DELAY)
+        .num("recovery_rate", RECOVERY_RATE)
         .num("pump_rate", PUMP_RATE)
         .num("turbine_rate", TURBINE_RATE)
         .raw("energy_cost", array(ENERGY_COST))

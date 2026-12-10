@@ -59,6 +59,7 @@ impl View {
                     o
                 }
             }
+            Task::Repair { b } if w.unit(b).is_some() => reference(t, "target", b),
             Task::Build { b } | Task::Repair { b } => reference(t, "bldg", b),
         };
         unit(u, self.handles[&u.id])

@@ -13,6 +13,7 @@ export const DEFAULT_MH = D.consts.mh;
 export const DT = D.consts.dt;
 /** Gold a second a finished Market pays (`PUMP_RATE`). */
 export const PUMP_RATE = D.consts.pump_rate;
+export const RECOVERY_DELAY = D.consts.recovery_delay, RECOVERY_RATE = D.consts.recovery_rate;
 /** A Market's pay by Trade level (0, 1, 2), as a multiple of its rate. */
 export const TRADE_RATE = D.consts.trade_rate;
 /** The most population (the Kingdom) and grid (the Expedition) a seat can have, on every map. */
@@ -44,7 +45,7 @@ export const needsArea = (type) => RADIO.within.has(type);
  *  2026-11-11; test/engine.test.js holds it). */
 const UNIT_TEXT = {
   // the Kingdom (sim race `humans`)
-  harvester: { hot: 'G', what: 'Mines gold, builds, repairs', desc: 'Mines gold. Builds and repairs.' },
+  harvester: { hot: 'G', what: 'Mines gold, builds, repairs', desc: 'Mines gold. Builds and repairs buildings. Repairs nearby friendly machines.' },
   trooper: { hot: 'K', what: 'Holds the line, cheaply', desc: 'Cheap and steady. Fights up close, ground only. Weak against splash. Can Brace (no moving, more armor) after Shield Wall.' },
   lancer: { hot: 'H', what: 'Shoots ground and air', desc: 'Shoots ground and air, hits flyers hard. Fragile up close.' },
   medic: { hot: 'M', desc: 'Heals nearby infantry. Unarmed.' },
@@ -54,7 +55,7 @@ const UNIT_TEXT = {
   rider: { hot: 'E', what: 'Raids workers, fast', desc: 'Fast, raids workers. Faster after Horseshoes. Light armor: falls fast under ranged fire.' },
   knight: { hot: 'N', what: 'Charges in heavy armor', desc: 'Fast and tough in heavy armor, hits hard up close. Faster after Horseshoes. Can\'t hit flyers.' },
   // the Expedition (`vael`)
-  lumen: { hot: 'G', what: 'Mines thorium, builds, repairs', desc: 'Mines thorium, which the Data center turns into energy. Builds, staying at each building until it stands, and repairs buildings. Goes anywhere.' },
+  lumen: { hot: 'G', what: 'Mines thorium, builds, repairs', desc: 'Mines thorium, which the Data center turns into energy. Builds, staying at each building until it stands, and repairs buildings and nearby friendly machines. Goes anywhere.' },
   scythe: { hot: 'N', what: 'Fast, escorts and defends', desc: 'Fast, with a light gun: catches raiders and escorts. Hits ground and air. Weak against infantry in numbers. Needs signal: slower outside a Data center\'s area unless an Uplink stands.' },
   prism: { hot: 'L', what: 'Fights up close, hired', desc: 'Cheap and quick to field. Fights up close, ground only. Weak against armor. Fights anywhere.' },
   monolith: { hot: 'C', what: 'Fires rockets on the move', desc: 'Long-range rockets that hit an area. Fires while moving; can\'t hit what is close or flying, and sees no farther than others: it needs spotters. Needs signal: slower outside a Data center\'s area unless an Uplink stands.' },

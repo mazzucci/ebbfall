@@ -42,7 +42,7 @@ export const ARMED = {
   move: { button: 'move', minimap: true, hint: (c) => `${c} where to move` },
   gather: { button: 'gather', hint: (c) => `${c} a ${(FACTIONS[G.factions[G.me]] || FACTIONS.humans).ore} mine` },
   rally: { button: 'rally', hint: (c) => `${c} where new units should gather` },
-  repair: { button: 'repair', hint: (c) => `${c} a damaged building to repair` },
+  repair: { button: 'repair', hint: (c) => `${c} a damaged building or nearby machine to repair` },
 };
 
 /** The card button the armed order (or placement) belongs to, if any. */

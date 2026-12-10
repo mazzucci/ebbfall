@@ -89,7 +89,8 @@ Each record has an `op` from the table and the listed fields. Use kind, upgrade 
 | attack | unit, target (currently visible enemy the unit can hit) |
 | stop, hold | unit |
 | gather | unit, node (visible mine) |
-| build, repair | unit, bldg |
+| build | unit, bldg |
+| repair | unit, bldg (the target handle, either an owned building or a nearby parked friendly machine) |
 | place | kind, tx, ty, builder (a worker; required) |
 | queue | bldg, kind |
 | cancelQueue | bldg, index (zero-based) |

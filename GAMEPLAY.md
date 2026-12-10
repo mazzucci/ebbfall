@@ -76,6 +76,12 @@ code must keep and the commands; ARCHITECTURE.md maps the code. Keep this file t
 
 ## Units and weapons
 
+Living units slowly recover after eight seconds without attacking or taking damage. Recovery restores their full
+health in about 90 more seconds. Cavalry and hired fighters recover this way. Machines, including Balloons and Bots,
+need repairs. Park a damaged machine beside a worker, select the worker,
+then tap or right-click the machine. Workers can repair your machines and your allies’ machines. Moving the machine
+ends the repair. One worker can fully repair a machine in the time it takes to train one. A full repair costs a quarter of its price.
+
 - Who hits flyers (Stelian, Nov 18): melee weapons and artillery hit the ground only; every direct-fire ranged weapon
   hits flyers too. Read from a weapon's data (`Weapon`, a unit's `weapon`, a tower's `weapon`): melee is
   `melee`; artillery is a siege gun (`siege`) or a shot with splash (`splash > 0`: the Cannon, the Rover); direct-fire

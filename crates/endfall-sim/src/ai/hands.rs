@@ -838,7 +838,10 @@ impl World {
                 area_at(x, y)
             }),
             Order::Gather(_, n) => self.map.node(n).map(|n| area_at(n.x, n.y)),
-            Order::Build(_, b) | Order::Repair(_, b) => self.bldg(b).map(|b| area_at(b.x, b.y)),
+            Order::Build(_, b) | Order::Repair(_, b) => self.geo(b).map(|g| {
+                let (x, y) = g.center();
+                area_at(x, y)
+            }),
             Order::Place { tx, ty, .. } => Some(area_at(tx as f64 * TILE, ty as f64 * TILE)),
             Order::Rally(_, x, y) => Some(area_at(x, y)),
             Order::Queue(..) | Order::Research(..) | Order::CancelSite(_) => None,
@@ -898,7 +901,7 @@ impl World {
                 any
             }
             Order::Build(u, b) => mine(self, u) && own_b(self, b) && self.start_build(u, b),
-            Order::Repair(u, b) => mine(self, u) && own_b(self, b) && self.start_repair(u, b),
+            Order::Repair(u, b) => mine(self, u) && self.start_repair(u, b),
             Order::Place {
                 kind,
                 tx,

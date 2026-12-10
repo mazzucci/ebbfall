@@ -21,6 +21,7 @@ mod movement;
 mod orders;
 mod paths;
 pub mod radio;
+mod repair;
 mod seats;
 mod spawn;
 mod tide;
@@ -761,7 +762,7 @@ impl World {
             }
         }
         self.update_projs(dt);
-        self.regen_shields(dt);
+        self.recover_health(dt);
         self.tick_abilities(dt);
         self.update_fog();
         self.ai_tick();
@@ -812,6 +813,15 @@ impl World {
             mix(jsmath::to_i32(u.y * 16.0));
             mix(jsmath::to_i32(u.hp * 16.0));
             mix(u.task.code());
+            if u.kind.def().living && u.hp < u.maxhp && !u.recovering(self.tick) {
+                mix(u.combat_tick as i32);
+            }
+            if u.repair_debt[0] > 0.0 {
+                mix(jsmath::to_i32(u.repair_debt[0] * 65536.0));
+            }
+            if let Task::Repair { b } = u.task {
+                mix(b as i32);
+            }
             if let Some((site, tick)) = u.finished_site {
                 mix(site as i32);
                 mix(tick as i32);

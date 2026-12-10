@@ -108,9 +108,9 @@ impl View {
             }
             Repair { unit, bldg } => {
                 worker(unit)?;
-                own(bldg, true)?;
+                *bldg = id(*bldg).ok_or("Unknown repair target")?;
                 if !w.can_repair(*unit, *bldg) {
-                    return Err("Cannot repair building");
+                    return Err("Cannot repair target");
                 }
             }
             Place {

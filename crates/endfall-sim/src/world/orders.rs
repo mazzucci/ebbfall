@@ -443,21 +443,26 @@ impl World {
         }
     }
 
-    /// Whether `uid` may repair building `b`: a harvester of the same team, and the building is finished and damaged.
-    pub fn can_repair(&self, uid: Id, b: Id) -> bool {
-        match (self.unit(uid), self.bldg(b)) {
-            (Some(u), Some(bd)) => {
-                u.kind.def().worker
-                    && self.factions[u.team as usize].repairs
-                    && u.team == bd.team
-                    && bd.done
-                    && bd.maxhp - bd.hp >= 1.0
-            }
-            _ => false,
+    /// Buildings accept a worker from anywhere. A machine must be parked beside the worker.
+    pub fn can_repair(&self, uid: Id, target: Id) -> bool {
+        let Some(u) = self.unit(uid) else {
+            return false;
+        };
+        if !u.kind.def().worker || !self.factions[u.team as usize].repairs {
+            return false;
         }
+        if let Some(m) = self.unit(target) {
+            return uid != target
+                && !u.inside()
+                && self.allies(u.team, m.team)
+                && m.parked_machine()
+                && m.hp < m.maxhp
+                && dist(u.x, u.y, m.x, m.y) <= u.r + m.r + 8.0 + SETTLE;
+        }
+        self.bldg(target)
+            .is_some_and(|b| u.team == b.team && b.done && b.maxhp - b.hp >= 1.0)
     }
 
-    /// Send a harvester to repair a damaged building of its team; other requests are ignored.
     pub fn start_repair(&mut self, uid: Id, b: Id) -> bool {
         if !self.can_repair(uid, b) {
             return false;

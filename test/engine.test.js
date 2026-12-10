@@ -534,3 +534,24 @@ test('standing orders round-trip through the client binding for the local people
     assert.equal(E.dutyStatus('production'), null);
   }
 });
+
+test('the mirror resolves a machine repair target, its sparks and a resting unit’s status', { skip }, () => {
+  E.resetGame(4242, 1);
+  E.disableAi();
+  const spawn = (kind, x) => {
+    const id = E.debugSpawn(0, kind, x, 1200);
+    return E.G.units.find(u => u.id === id);
+  };
+  const worker = spawn('harvester', 900), balloon = spawn('observer', 929), guard = spawn('trooper', 990);
+  E.setResources(0, 100, 0);
+  E.debugSetHp(balloon, 5); E.debugSetHp(guard, 5);
+  assert.ok(E.canRepair(worker, balloon));
+  E.repair(worker, balloon);
+  assert.equal(worker.task.b, balloon);
+  runSeconds(2);
+  assert.ok(balloon.hp > 5 && E.G.res[0][0] < 100);
+  assert.ok(E.G.events.some(e => e.t === 'hit' && e.kind < 0 && e.air === 'observer'));
+  assert.equal(guard.recovering, false);
+  runSeconds(7);
+  assert.ok(guard.recovering && guard.hp > 5);
+});

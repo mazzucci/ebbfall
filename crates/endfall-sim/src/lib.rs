@@ -557,7 +557,12 @@ impl Game {
     pub fn start_build(&mut self, unit: u32, bldg: u32) {
         self.order(Command::Build { unit, bldg });
     }
-    /// Repair a damaged finished building of the same team (harvesters only; anything else is ignored).
+    #[wasm_bindgen(js_name = canRepair)]
+    pub fn can_repair(&self, unit: u32, target: u32) -> bool {
+        self.w.unit(unit).is_some_and(|u| u.team == self.me) && self.w.can_repair(unit, target)
+    }
+
+    /// Repair an owned building or a nearby allied machine. Both use the existing wire target slot.
     pub fn repair(&mut self, unit: u32, bldg: u32) {
         self.order(Command::Repair { unit, bldg });
     }
@@ -700,15 +705,19 @@ impl Game {
             .is_some_and(|t| self.w.can_afford(t, [gold, other]))
     }
 
-    /// Set a building's hp, within 1..max (tests and tools only).
+    /// Set an entity's hp, within 1..max (tests and tools only).
     #[wasm_bindgen(js_name = debugSetHp)]
-    pub fn debug_set_hp(&mut self, bldg: u32, hp: f64) {
-        if !self.knob() {
+    pub fn debug_set_hp(&mut self, id: u32, hp: f64) {
+        if !self.knob() || !hp.is_finite() {
             return;
         }
-        if let Some(b) = self.w.bldgs.iter_mut().find(|b| b.id == bldg)
-            && hp.is_finite()
-        {
+        if let Some(u) = self.w.units.iter_mut().find(|u| u.id == id) {
+            let hp = hp.clamp(1.0, u.maxhp);
+            if hp < u.hp {
+                u.combat_tick = self.w.tick;
+            }
+            u.hp = hp;
+        } else if let Some(b) = self.w.bldgs.iter_mut().find(|b| b.id == id) {
             b.hp = hp.clamp(1.0, b.maxhp);
         }
     }

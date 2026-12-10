@@ -107,13 +107,13 @@ function sync() {
   }
   retire(bldgs);
 
-  const U = game.units(); S.units = []; attacks.length = 0;
+  const U = game.units(); S.units = []; targets.length = 0;
   for (let o = 0; o < U.length; o += US) {
     const id = U[o + fu.id];
     let u = units.get(id);
     if (!u) { const type = UNIT_KEYS[U[o + fu.kind]]; units.set(id, u = { id, kind: 'unit', type, d: UNITS[type], team: U[o + fu.team], task: { t: null, phase: null, node: null, b: null, target: null }, abCd: [0, 0], dead: false, gen }); }
     u.gen = gen; u.x = U[o + fu.x]; u.y = U[o + fu.y]; u.hp = U[o + fu.hp]; u.maxhp = U[o + fu.maxhp]; u.sh = U[o + fu.sh]; u.maxsh = U[o + fu.maxsh]; u.r = U[o + fu.r]; u.face = U[o + fu.face]; u.flash = U[o + fu.flash];
-    u.carry = U[o + fu.carry]; u.cd = U[o + fu.cd];
+    u.recovering = !!U[o + fu.recovering]; u.carry = U[o + fu.carry]; u.cd = U[o + fu.cd];
     // Abilities: seconds of cooldown left per slot (the kind's `abilities` order) and the toggle that is on.
     // (no ability is 0: never read a key at index -1, which is a slow property lookup)
     u.abCd[0] = U[o + fu.ab_cd0]; u.abCd[1] = U[o + fu.ab_cd1]; const mode = U[o + fu.mode];
@@ -121,13 +121,18 @@ function sync() {
     const t = TASKS[U[o + fu.task]], target = U[o + fu.target], task = u.task;
     task.t = t; task.phase = task.node = task.b = task.target = null;
     if (t === 'gather') { task.phase = PHASES[U[o + fu.phase]]; task.node = nodes.get(target) || null; }
-    else if (t === 'attack') attacks.push(u, target);
-    else if (t === 'build' || t === 'repair') task.b = bldgs.get(target) || null;
+    else if (t === 'attack' || t === 'repair') targets.push(u, target);
+    else if (t === 'build') task.b = bldgs.get(target) || null;
     u.inside = t === 'gather' && task.phase === 'mine'; // (inside a gold mine: not drawn, not picked, out of reach)
     S.units.push(u);
   }
   retire(units);
-  for (let i = 0; i < attacks.length; i += 2) attacks[i].task.target = units.get(attacks[i + 1]) || bldgs.get(attacks[i + 1]) || null;
+  for (let i = 0; i < targets.length; i += 2) {
+    const task = targets[i].task, id = targets[i + 1];
+    const target = units.get(id) || bldgs.get(id) || null;
+    if (task.t === 'repair') task.b = target;
+    else task.target = target;
+  }
 
   const P = game.projectiles(); S.projs = [];
   for (let o = 0; o < P.length; o += PS) S.projs.push({ x: P[o + fp.x], y: P[o + fp.y], type: PROJ_KINDS[P[o + fp.kind]], by: UNIT_KEYS[P[o + fp.by]], team: P[o + fp.team], ax: P[o + fp.aim_x], ay: P[o + fp.aim_y] });
@@ -140,7 +145,7 @@ function sync() {
     S.events.push(e);
   }
 }
-const attacks = []; // (units attacking, and their target's id: resolved once every unit is in)
+const targets = []; // Resolve attacks and repairs after every unit is in the mirror.
 
 const touch = (r) => { dirty = true; sync(); return r; };
 const err = (s) => s || null;
@@ -244,7 +249,8 @@ export const stopUnit = (u) => touch(game.stopUnit(u.id));
 export const holdUnit = (u) => touch(game.holdUnit(u.id));
 export const startGather = (u, n) => touch(game.startGather(u.id, n.id));
 export const startBuild = (u, b) => touch(game.startBuild(u.id, b.id));
-/** A harvester repairs a damaged finished building of its team (costs a share of the price as it heals). */
+export const canRepair = (worker, target) => game.canRepair(worker.id, target.id);
+/** Worker repair uses the same wire order for a building or machine. */
 export const repair = (u, b) => touch(game.repair(u.id, b.id));
 export const formation = (us, x, y) => touch(game.formation(Uint32Array.from(us.map(u => u.id)), x, y));
 /** Every unit of `us` that has the ability (by key) and can use it now does; null, or why nobody could. */

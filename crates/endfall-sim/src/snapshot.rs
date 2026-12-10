@@ -55,6 +55,7 @@ record! {
     /// Per unit.
     UNIT_FIELDS, push_unit, |u: &Unit, w| {
         id = u.id, kind = u.kind.index(), team = u.team, x = u.x, y = u.y, hp = u.hp, maxhp = u.maxhp, sh = u.sh, maxsh = u.maxsh, r = u.r,
+        recovering = (u.recovering(w.tick) && !w.out[u.team as usize]) as u8,
         face = u.face, flash = u.flash, carry = u.carry,
         task = task_parts(&u.task).0, phase = task_parts(&u.task).1, target = task_parts(&u.task).2, cd = u.cd,
         ab_cd0 = u.ab_cd[0], ab_cd1 = u.ab_cd[1],

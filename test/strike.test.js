@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { STRIKE, strikePose, inReach, MUZZLE_FLASH, MELEE_PUFF, IMPACT, impactOf, MACHINES, SHOT_LOOK, PEOPLE_SHOT, TOWER_SHOT, deathOf, AIR_SCRAPS, DUST, DEATH_DUST, HIT_DUST, AIR_HIT_LIFT, HIT_LIFT, hitLift } from '../src/client/look.js';
+import { STRIKE, strikePose, inReach, MUZZLE_FLASH, MELEE_PUFF, IMPACT, impactOf, EXPLODING_UNITS, SHOT_LOOK, PEOPLE_SHOT, TOWER_SHOT, deathOf, AIR_SCRAPS, DUST, DEATH_DUST, HIT_DUST, AIR_HIT_LIFT, HIT_LIFT, hitLift } from '../src/client/look.js';
 import { fx, burst, partSize, updateFx } from '../src/client/fx.js';
 import { UNITS, BUILDINGS } from '../src/engine/constants.js';
 
@@ -78,9 +78,9 @@ test('impacts: steel glints for every shot but the cannonball and the rocket, th
 });
 
 test('only machines explode when they fall; fighters turn to dust', () => {
-  for (const k of MACHINES) assert.ok(UNITS[k], `${k} is a unit`);
-  for (const k of [...STRIKE.kinds, 'lancer', 'harvester', 'halo']) assert.ok(!MACHINES.has(k), `${k} falls as a fighter`);
-  for (const k of ['siegeTank', 'bastion', 'scythe', 'monolith', 'shrike', 'lumen', 'umbra']) assert.ok(MACHINES.has(k), `${k} explodes`);
+  for (const k of EXPLODING_UNITS) assert.ok(UNITS[k], `${k} is a unit`);
+  for (const k of [...STRIKE.kinds, 'lancer', 'harvester', 'halo']) assert.ok(!EXPLODING_UNITS.has(k), `${k} falls as a fighter`);
+  for (const k of ['siegeTank', 'bastion', 'scythe', 'monolith', 'shrike', 'lumen', 'umbra']) assert.ok(EXPLODING_UNITS.has(k), `${k} explodes`);
 });
 
 test('a fallen Balloon tears into scraps of canvas up where it flew; fighters turn to dust; machines and buildings explode', () => {
@@ -89,7 +89,7 @@ test('a fallen Balloon tears into scraps of canvas up where it flew; fighters tu
   assert.equal(deathOf('trooper', false), 'dust');
   assert.equal(deathOf('siegeTank', false), 'machine');
   assert.equal(deathOf(null, false), 'collapse', 'a building (look.js BLDG_DEATH)');
-  assert.ok(!MACHINES.has('observer'), 'the Balloon stays out of the machines');
+  assert.ok(!EXPLODING_UNITS.has('observer'), 'the Balloon sheds canvas');
   const A = AIR_SCRAPS;
   assert.equal(A.anim, 'scrap', 'scraps of canvas: not a round puff, which read as a stone');
   assert.ok(A.lift > 0 && A.drop > 0 && A.dropMin > 0 && A.dropMin <= 1, 'up where it flew, sinking');

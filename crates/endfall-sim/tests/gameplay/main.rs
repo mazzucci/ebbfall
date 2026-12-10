@@ -37,6 +37,7 @@ mod placement;
 mod plans;
 mod radio;
 mod random_play;
+mod recovery;
 mod seats;
 mod siege;
 mod spend;

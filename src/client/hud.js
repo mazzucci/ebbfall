@@ -1,8 +1,8 @@
 // Top bar and selection panel (the UI state is in ui.js, the command card in card.js).
 import { G, UNITS, BUILDINGS, UPGRADES, UP_DMG, QUEUE_MAX, effectLevel, hasReq, canAfford, queueUnit, cancelQueue, stopUnit, holdUnit, startBuild, cancelConstruction, research, cancelResearch, dist, visibleEnt, enemies, FACTIONS, TRADE_RATE } from '../engine/index.js';
 import { plural } from '../engine/util.js';
-/** Harvesters repairing building `b`. */
-const repairersOf = (b) => G.units.filter(u => u.task.t === 'repair' && u.task.b === b);
+/** Workers currently repairing the selected entity. */
+const beingRepaired = (b) => G.units.some(u => u.task.t === 'repair' && u.task.b === b);
 import { sfx } from './audio.js';
 import { icon, glyph } from './icons.js';
 import { portrait } from './gl/render.js';
@@ -19,7 +19,7 @@ export function bldgStatus(b) {
   if (!b.done) return siteLine(b, buildersOf(b).length > 0); // ("Constructing, 61%" or "Paused at 61%: no builder")
   if (b.research) { const u = UPGRADES[b.research.type], lv = G.upgrades[G.me][b.research.type] + 1; return 'Researching ' + upName(u, lv); }
   if (b.queue.length) return (b.d.training || 'Training') + ' ' + UNITS[b.queue[0]].name + (b.queue.length > 1 ? ' +' + (b.queue.length - 1) : '');
-  if (b.team === G.me && repairersOf(b).length) return 'Repairing';
+  if (b.team === G.me && beingRepaired(b)) return 'Repairing';
   // (a Market, raised by its side's Trade, or a Wind turbine: what it pays, in its side's money)
   if (b.d.pays && b.done) { const rate = b.d.pays * TRADE_RATE[Math.min(effectLevel(G.upgrades[b.team], 'trade'), 2)]; return `${BUILDINGS[b.type].doing} ${FACTIONS[G.factions[b.team]]?.money || 'gold'}: 1 every ${Math.round(10 / rate) / 10} s`; }
   return '';
@@ -126,7 +126,10 @@ function renderSelection() {
     named(x.d.name);
     const ps = porSize(44, 76); if (selKey !== 'one' + x.id + ps) { selKey = 'one' + x.id + ps; $('selPor').innerHTML = portrait(x.kind, x.type, ps, x.team); }
     // (research and training: the module below names what and shows how far)
-    sub.textContent = !own ? (enemies(G.me, x.team) ? 'Enemy' : 'Ally') : x.kind === 'unit' ? taskName(x) : x.done && x.research ? (x.d.trains?.length ? bldgStatus(x) : 'Researching') : x.done && x.queue.length ? x.d.training || 'Training' : bldgStatus(x);
+    const health = x.kind === 'unit' && !enemies(G.me, x.team) && (
+      x.recovering ? 'Recovering' : !x.d.living && x.hp < x.maxhp && beingRepaired(x) ? 'Being repaired' : ''
+    );
+    sub.textContent = health || (!own ? (enemies(G.me, x.team) ? 'Enemy' : 'Ally') : x.kind === 'unit' ? taskName(x) : x.done && x.research ? (x.d.trains?.length ? bldgStatus(x) : 'Researching') : x.done && x.queue.length ? x.d.training || 'Training' : bldgStatus(x));
     // (construction's words carry a percentage: they keep their room, the name gives way first)
     sub.classList.toggle('keep', own && (x.kind === 'unit' ? x.task.t === 'build' : !x.done));
     life(x.hp / x.maxhp, Math.ceil(x.hp), x.maxhp, '', x.sh, x.maxsh);

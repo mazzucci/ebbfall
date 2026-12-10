@@ -167,11 +167,12 @@ fn brace_gives_a_guard_four_armour_and_holds_it_until_it_lifts() {
     // first.
     let mut w = tech_arena(14);
     let g = w.make_unit(UnitKind::Trooper, PLAYER, 30.0 * TILE, 30.0 * TILE);
-    set_hp(&mut w, g, 1e6);
     w.hold_unit(g);
     let blow = UnitKind::Knight.def().weapon.unwrap().dmg + w.weapon_bonus(ENEMY, 3.0);
     let armor = UnitKind::Trooper.def().armor;
     let hit = |w: &mut World| {
+        // Start each armor measurement at full health so recovery cannot mask the blow.
+        set_hp(w, g, 1e6);
         let before = w.unit(g).unwrap().hp;
         let k = w.make_unit(UnitKind::Knight, ENEMY, 31.0 * TILE, 30.0 * TILE);
         w.attack_ent(k, g);

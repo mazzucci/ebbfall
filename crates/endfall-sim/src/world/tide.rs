@@ -225,7 +225,9 @@ impl World {
             let to = self
                 .map
                 .nearest_passable_to(foot, tx, ty, SWEEP_REACH, (x, y));
+            let tick = self.tick;
             let u = self.um(id);
+            u.combat_tick = tick;
             if let Some((dx, dy)) = to {
                 u.x = dx as f64 * TILE + 16.0;
                 u.y = dy as f64 * TILE + 16.0;

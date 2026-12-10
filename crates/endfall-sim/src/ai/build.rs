@@ -228,7 +228,7 @@ impl World {
         let harv: Vec<Id> = harv
             .iter()
             .copied()
-            .filter(|&h| Some(h) != rounds)
+            .filter(|&h| Some(h) != rounds && !self.walking_to_machine(h))
             .collect();
         self.nearest_builder(&harv, x, y, self.ai().scout)
     }

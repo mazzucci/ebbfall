@@ -238,7 +238,7 @@ duties, discards incoming ones and clears any configured before joining.
 - `crates/endfall-sim/tests/golden.rs`: whole games pinned to literal state hashes (native, and two of them in WASM in
   `test/engine.test.js`). Refactors must leave them unchanged; a rule change updates the table on purpose.
 - `crates/endfall-sim/tests/gameplay/` (one test binary: `common/` helpers, then `orders`, `construction`, `economy`,
-  `combat`, `ai`, `maps`, `seats`, `paths`, `water`, `tide`, `random_play`, ...): the rules scenario by scenario
+  `combat`, `recovery` (living units, machine repairs, AI use and replay), `ai`, `maps`, `seats`, `paths`, `water`, `tide`, `random_play`, ...): the rules scenario by scenario
   (what each file covers: ARCHITECTURE.md, "Tests that guard gameplay"), and `random_play_never_breaks_the_world`:
   random orders (including stale and nonsense ids) through the same `Game` API the browser uses, across many seeds,
   checking world invariants after every tick. Add a scenario here for every rule you add or change.
@@ -405,7 +405,7 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   their hp carrying it; the Rover's heavy slow salvo; as many Portals as a side builds (one a seat until Dec 8), none
   drawing grid; the Android's numbers, its grid and its training time; the Lab unlocking the Uplink (275 gold; no satellite since Nov
   13) and the Portal (an Uplink's until Nov 27), the Portal going up and training (Androids and Rovers) with no Uplink; Bots
-  repairing buildings and no machine; melee Sellswords and Bruisers hitting only the ground up close,
+  repairing buildings and nearby friendly machines; melee Sellswords and Bruisers hitting only the ground up close,
   the Expedition AI at every level raising Substations, turbines (five a Data center at most) and posts, an Uplink, a
   Portal (a second only on Hard, kept busy) and training Androids there), and `random_play_never_breaks_the_world`: random orders (including stale and nonsense ids) through the same
   `Game` API the browser uses, across many seeds, checking world invariants (positions, no walker in deep water, hp, occupancy grid, each seat's
@@ -602,6 +602,7 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       seat in `World::income_frac`, hashed, `bonus_load`, and to a paying building's rate); a main mine holds seven
                       `CRYSTAL_GOLD`, over 20 minutes at its full rate, so a normal game never runs it dry and expanding
                       is a choice for rate; an empty mine stays, takes nobody in, its workers to the nearest other), construction (a finished building's crew waits idle beside it),
+                      repair.rs (paid repairs for buildings and parked machines), ai/repair.rs (idle workers service the home rally),
                       wire.rs (commands as numbers for the network: encode, a total decode),
                       combat (the leash, `CHASE_LEASH` in data: a fight a unit picks up itself, idle, at a rally point,
                       on an attack-move or answering fire, follows its target only that far from where the fight began
@@ -994,7 +995,7 @@ src/client/           everything that touches the browser
                       heads (a turret's aimed, a rotor's spun, the Uplink's dish panned: `headFrame`; the Portal's
                       swirl brightening each time a unit comes through, then settling, `portalOpen`),
                       a selected building's oval (`selOval`), muzzle smoke at the gun's mouth (`MUZZLE_SMOKE`, `mouthOf`) and flash (`MUZZLE_FLASH`), a Balloon's fall (`AIR_SCRAPS`), a melee
-                      blow's dust and a fighter's fall (`MELEE_PUFF`, `HIT_DUST`, `DEATH_DUST`: the round `trail` earth-tinted, `DUST`), each shot's impact (`IMPACT`, `impactOf`), how hard a hit lands, one scale for every unit and tower by its weapon's damage per hit against what it struck (`hitTier`, `HIT_TIERS`: light, medium, heavy, siege; `HIT_LOOK`: light as before, medium a flash, heavy a bright blow with chips of steel, siege a blast, each with its muzzle flash and the impact sound's `weight`, audio.js `hit`; every hit in steel's cool, `HIT_STEEL`, the muzzle flashes warm; a shot on a walker up on its body, `WALKER_HIT_LIFT`), who falls as a machine (`MACHINES`), the melee units' strike poses (`STRIKE`, `strikePose`, `inReach`), each shot's
+                      blow's dust and a fighter's fall (`MELEE_PUFF`, `HIT_DUST`, `DEATH_DUST`: the round `trail` earth-tinted, `DUST`), each shot's impact (`IMPACT`, `impactOf`), how hard a hit lands, one scale for every unit and tower by its weapon's damage per hit against what it struck (`hitTier`, `HIT_TIERS`: light, medium, heavy, siege; `HIT_LOOK`: light as before, medium a flash, heavy a bright blow with chips of steel, siege a blast, each with its muzzle flash and the impact sound's `weight`, audio.js `hit`; every hit in steel's cool, `HIT_STEEL`, the muzzle flashes warm; a shot on a walker up on its body, `WALKER_HIT_LIFT`), who falls as a machine (`EXPLODING_UNITS`), the melee units' strike poses (`STRIKE`, `strikePose`, `inReach`), each shot's
                       sprite by its shooter or people (`shotArt`) and how it is drawn to read on a phone (`SHOT_STYLE`, `SHOT_BAR`, `SHOT_GLOW`, `HEAVY_TRAIL`: the Kingdom's shafts larger on a dark bar and never lit, every Expedition shot but the rocket a cool lit tracer, a heavy shot's trail), unit poses and voices, the seat colors
                       and the spot each game seat plays in (`setSpots`, `colorOf`: a player keeps its board spot's color),
                       `UNIT_ART_SCALE` (scales unit hit radii and selection rings to match the drawn bodies)

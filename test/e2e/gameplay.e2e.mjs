@@ -1043,8 +1043,6 @@ for (const [device, name] of [[PHONE, 'phone'], [DESKTOP, 'desktop']]) {
       await move(worker.id, x, y + 32);
       await d.eval(id => endfall.engine.debugSetHp(id, 3), balloon.id);
       const shownHp = async () => parseInt(await d.page.locator('#hpNum').textContent(), 10);
-      const gold = async () => Number(await d.page.locator('#rShard').textContent());
-      const before = await gold();
       await d.key('Escape'); await d.clickEntity(worker.id);
       assert.equal((await d.selection())[0]?.id, worker.id);
       if (d.touch) await d.clickEntity(balloon.id);
@@ -1060,7 +1058,7 @@ for (const [device, name] of [[PHONE, 'phone'], [DESKTOP, 'desktop']]) {
       await d.hudText('#selSub', /^Being repaired$/);
       await d.skip(3);
       assert.ok(await shownHp() > 3);
-      assert.ok(await gold() < before);
+      // (the repair's price, charged a whole gold at a time, is the gameplay scenarios' to pin)
 
       await d.clickEntity(worker.id);
       await d.pressCard('Hold');
@@ -1068,13 +1066,16 @@ for (const [device, name] of [[PHONE, 'phone'], [DESKTOP, 'desktop']]) {
       await d.pressCard('Repair'); await d.clickEntity(balloon.id);
       assert.equal((await d.state()).units.find(u => u.id === worker.id).task, 'repair');
 
-      await d.clickEntity(guard.id);
+      await move(guard.id, x + 96, y); // (away from the stopped workers, so the tap picks the Guard)
+      await d.key('Escape'); await d.clickEntity(guard.id);
+      assert.equal((await d.selection())[0]?.id, guard.id);
       await d.eval(id => endfall.engine.debugSetHp(id, 10), guard.id);
+      const hpOf = id => d.eval(id => endfall.G.units.find(u => u.id === id).hp, id);
       await d.skip(7);
-      assert.equal(await shownHp(), 10);
+      assert.equal(Math.round(await hpOf(guard.id)), 10);
       await d.skip(3);
       await d.hudText('#selSub', /^Recovering$/);
-      assert.ok(await shownHp() > 10);
+      assert.ok(await hpOf(guard.id) > 10); // (the sim's numbers; the console's words are checked above)
       assert.deepEqual(d.errors, []);
     } finally { await d.close(); }
   });

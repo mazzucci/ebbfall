@@ -355,14 +355,27 @@ impl World {
         self.ai_mut().raiders = Vec::new();
     }
 
-    /// A foe's headquarters going up that it knows (`Ai::known`): the nearest its rally (px); None: none.
+    /// A foe's headquarters going up that it knows (`Ai::known`), with no working tower it knows of within
+    /// `Wits::soft_within` tiles: the nearest its rally (px); None: none.
     fn deny_target(&self) -> Option<(f64, f64)> {
         let rally = self.ai().rally?;
+        let within = self.wits().soft_within.max(1.0) * TILE;
+        let towers: Vec<(f64, f64)> = self
+            .ai()
+            .known
+            .iter()
+            .filter(|k| {
+                self.bldg(k.0)
+                    .is_some_and(|b| b.done && b.kind.def().weapon.is_some())
+            })
+            .map(|k| (k.1, k.2))
+            .collect();
         self.ai()
             .known
             .iter()
             .filter(|k| k.3 && self.hostile(k.4))
             .filter(|k| self.bldg(k.0).is_some_and(|b| !b.done))
+            .filter(|k| towers.iter().all(|&(x, y)| dist(x, y, k.1, k.2) > within))
             .min_by(|p, q| {
                 dist(p.1, p.2, rally.x, rally.y)
                     .total_cmp(&dist(q.1, q.2, rally.x, rally.y))

@@ -306,6 +306,11 @@ pub struct Spend {
     /// left (an opening's own later natural, its first wave's army, holds until then).
     pub natural_crew: usize,
     pub natural_after_first: bool,
+    /// Its natural by its crew before its first wave only in a game where it has no ally still in, once its first wave
+    /// has gone with one (`natural_after_first` there; Hard's, Dec 9, phase 4: in team games of one people against the
+    /// other, the Expedition with its naturals before its first waves won 85% of them where the Kingdom had won 76%, and
+    /// with its clock's naturals 12%).
+    pub natural_solo: bool,
     /// While its natural is due by its crew alone, its units hold back this share of the headquarters' price, and it
     /// does not save up for it (its army keeps training; 0: it saves up, its units waiting, as for its clock's natural).
     pub natural_hold: f64,
@@ -356,6 +361,7 @@ pub struct Spend {
 pub const SPEND_OFF: Spend = Spend {
     natural_crew: 0,
     natural_after_first: false,
+    natural_solo: false,
     natural_hold: 0.0,
     base_crew: 0,
     far_tiles: 0,
@@ -385,6 +391,7 @@ pub const SPEND_OFF: Spend = Spend {
 const SPEND_HARD: Spend = Spend {
     natural_crew: 10,
     natural_after_first: false,
+    natural_solo: true,
     natural_hold: 0.5,
     base_crew: 6,
     far_tiles: 0,
@@ -418,6 +425,7 @@ const SPEND_HARD: Spend = Spend {
 /// Hard, from 43%, 46%, 7% and 4%, the lab, 12 seeds.)
 const SPEND_MEDIUM: Spend = Spend {
     natural_after_first: false,
+    natural_solo: false,
     busy_share: 0.0,
     busy_window: 0.0,
     busy_bank: 0,

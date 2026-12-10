@@ -734,7 +734,8 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       `Ai::busy`, up to `Spend::busy_most`: a second Portal; never a barracks ahead of a due air
                       factory) in place of the schedule's clock (`rax_schedule`; Medium keeps its clock), both peoples;
                       at Medium and Hard the Expedition's natural
-                      once its crew saturates its home field and its first wave has gone (`natural_by_crew`, a share of
+                      once its crew saturates its home field (Hard's before its first wave in a duel, after it with an
+                      ally still in, `Spend::natural_solo`, and after its press for the Four sellswords; `natural_by_crew`, a share of
                       its price held from its units, `Spend::natural_hold`, and all of it from its buildings) and its
                       crew one base ahead while it goes up (`Spend::base_crew`; the Kingdom keeps its clock,
                       `SPEND_KINGDOM_HARD`, and at Medium spends as before). Long-distance mining (`ai_far_mining`, `far_field`: workers past

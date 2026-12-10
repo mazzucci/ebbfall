@@ -2146,6 +2146,11 @@ fn the_vael_ai_raises_its_air_factory_sooner_than_the_humans() {
                 for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
                     (b.hp, b.maxhp) = (1e9, 1e9);
                 }
+                // (the openings it compares, pinned: the Expedition's motor pool against the Kingdom's Vanguard; since
+                // Dec 9 the draw no longer includes the Four sellswords, and its Portals' Factories at 9:00 swung the
+                // median)
+                let opening = if f.grid { "Motor pool" } else { "Vanguard" };
+                assert!(w.set_ai_openings(&[None, Some(opening)]));
                 let mut placed = None;
                 let mut full = false;
                 let mut due = due;

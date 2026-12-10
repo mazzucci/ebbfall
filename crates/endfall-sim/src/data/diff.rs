@@ -592,13 +592,8 @@ const WITS_HARD: Wits = Wits {
     home_floor: 0.25,
     hold_coming: 0.5,
     switch: &[
-        Switch {
-            from: &["Cavalry and siege"],
-            to: "Natural timing",
-            by: 420.0,
-            army: 700.0,
-            after_first: false,
-        },
+        // (the Cavalry and siege's switch to its Natural timing, off since Dec 9, phase 4, until the Hard Kingdom pass: the
+        // timing won 0 of 13 games against Hard's Expedition at the player's income; the row stays, `data::opening`)
         // (Dec 8: the Expedition's motor pool on a turtle's greedy natural, its Buggy timing; and the Four sellswords'
         // follow-up after its press; its Portal has no Drone to look with)
         Switch {

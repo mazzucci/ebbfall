@@ -322,9 +322,9 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   (`hard_kingdom`: four openings, each one's army in its window on both sizes, nothing at the foe before it), Hard's
   answers (`answers`: shown Drones, its Blacksmith sooner, its Workshop and a Watchtower by every base, no upgrade
   until answered; shown Buggies, its Workshop and Cannons; the Expedition shown Cannons, its Portal sooner; Easy and
-  Medium none), Hard's judgment (`wits`: a Cavalry and siege shown a greedy natural switches to its Natural timing and
-  goes between 7:30 and 9:30, a motor pool whose Drone sees one switches to its Buggy timing and goes between 8:00 and
-  9:00 with Buggies, no worker sent; a wave turns back before a fight it has seen it would lose; Easy and Medium none), how
+  Medium none), Hard's judgment (`wits`: its switch to the Natural timing off since Dec 9 (the scene ignored until the Hard
+  Kingdom pass), a motor pool whose Drone sees a greedy natural switches to its Buggy timing and goes between 8:30 and
+  9:30 with Buggies, no worker sent; a wave turns back before a fight it has seen it would lose; Easy and Medium none), how
   Medium and Hard spend early (`spend`: Hard's Four sellswords taking its natural right after its first wave, minutes
   before its clock, with workers past one field's crew, never before its first wave by its crew; on a plan, surplus
   workers on a near free field until the natural stands, then home, a raid there bringing them home for a minute, and the
@@ -535,7 +535,9 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       only; never shown to the player; since Dec 1 the style itself is the seat's opening draw,
                       `World::seat_opening`, from the match's seeds and the seat, the six world-RNG draws kept),
                       opening.rs (the AI's openings as data over a level's tuning, `OPENINGS`: per people and level, each
-                      with the style its draws are made in; Easy's gentle company or Archer line and home Sellswords or
+                      with the style its draws are made in, a row in `HELD` out of its level's draw but still played when
+                      forced or switched to, `Opening::drawn`: Hard's Cavalry and siege and Four sellswords since Dec 9,
+                      until the Hard Kingdom pass; Easy's gentle company or Archer line and home Sellswords or
                       late motor pool, Medium's Vanguard or Castle watch and Motor pool or Portal, each with its window,
                       `Diff::first` to `first_by`, and its push's unit, `first_needs`; Hard's Expedition's Four sellswords,
                       Motor pool or Portal, each from one Recruiting post, followed up its own way after its first wave,
@@ -723,8 +725,8 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       clock for a bigger army seen lately (`gate_seen`; never a stalled game's push), wait while a foe's
                       wave is on its side of the map (`foe_coming`); a quarter of its army stays home while a
                       headquarters of its goes up (`expanding`); with no scout unit a worker looks at the foe's natural
-                      spot (the Expedition after its first wave, the Kingdom while it may switch); and a Cavalry and
-                      siege that sees a greedy natural and a small army by 7:00 switches to its Natural timing, and a motor pool (by
+                      spot (the Expedition after its first wave, the Kingdom while it may switch); and (its Cavalry and
+                      siege's switch to its Natural timing off since Dec 9) a motor pool (by
                       6:30) or a Four sellswords' follow-up (by 7:30) to its Buggy timing (three Factories, Buggies only,
                       `Diff::air_factories`, `air_only`), the Expedition looking with a spare Drone, never a worker,
                       before its first wave

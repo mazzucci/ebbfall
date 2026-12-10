@@ -31,6 +31,15 @@ impl Opening {
             .collect()
     }
 
+    /// The rows people `hq` draws from at `level` (`eligible`, less those held out of the draw, `HELD`): a held row is
+    /// still played when forced (`World::set_ai_openings`, the lab's harness) or switched to.
+    pub fn drawn(hq: BldgKind, level: usize) -> Vec<&'static Opening> {
+        Self::eligible(hq, level)
+            .into_iter()
+            .filter(|o| !HELD.contains(&(o.name, level)))
+            .collect()
+    }
+
     /// The opening a draw in [0, 1) picks among `rows`, each as likely.
     pub fn pick(rows: &[&'static Opening], u: f64) -> Option<&'static Opening> {
         if rows.is_empty() {
@@ -48,6 +57,11 @@ impl Opening {
             .unwrap_or(0)
     }
 }
+
+/// Rows held out of a level's draw, by name and level (Dec 9, phase 4, the PM: no Hard game a dead draw at the player's
+/// income, until the Hard Kingdom pass): Hard's Cavalry and siege (it won 0 of 11 games against Hard's Expedition in the
+/// 30-seed confirm) and Hard's Four sellswords (13% against Hard's Kingdom). Both people keep two Hard openings or more.
+pub const HELD: &[(&str, usize)] = &[("Cavalry and siege", 2), ("Four sellswords", 2)];
 
 const KINGDOM: BldgKind = BldgKind::Core;
 const EXPEDITION: BldgKind = BldgKind::Conflux;

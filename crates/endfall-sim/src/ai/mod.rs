@@ -444,6 +444,12 @@ impl World {
         } else {
             Opening::eligible(self.factions[e as usize].hq, level)
         };
+        // (its draw among those not held out of it, `Opening::drawn`; a held row still played when forced)
+        let drawn: Vec<&'static Opening> = rows
+            .iter()
+            .copied()
+            .filter(|o| !HELD.contains(&(o.name, level)))
+            .collect();
         let forced = self
             .ai_openings
             .get(e as usize)
@@ -451,7 +457,7 @@ impl World {
             .flatten()
             // (by its name among the rows its level may draw: Medium and Hard each have a Motor pool and a Portal)
             .and_then(|i| rows.iter().copied().find(|r| r.name == OPENINGS[i].name));
-        let opening = forced.or_else(|| Opening::pick(&rows, self.seat_opening(e)));
+        let opening = forced.or_else(|| Opening::pick(&drawn, self.seat_opening(e)));
         let st = self
             .ai_styles
             .get(e as usize)

@@ -204,3 +204,44 @@ fn the_hard_motor_pool_waits_for_its_buggy_when_its_drones_fall() {
         );
     }
 }
+
+#[test]
+fn the_hard_portal_raises_a_sentry_mast_by_its_natural_as_it_goes_up() {
+    // (Dec 10, the Hard Kingdom pass: its early natural stood bare against the Kingdom's Vanguard and Archer company;
+    // `Spend::base_towers`, a third mast in all)
+    let mut w = against_idle(1, "Portal");
+    let (sx, sy) = w.map.bases[ENEMY as usize];
+    let start = ((sx as f64 + 2.0) * TILE, (sy as f64 + 2.0) * TILE);
+    let natural = |w: &World| {
+        w.bldgs
+            .iter()
+            .find(|b| {
+                b.team == ENEMY
+                    && b.kind == BldgKind::Conflux
+                    && (b.x - start.0).hypot(b.y - start.1) > 8.0 * TILE
+            })
+            .map(|b| (b.x, b.y))
+    };
+    while natural(&w).is_none() && w.time < 900.0 {
+        w.step();
+        w.events.clear();
+    }
+    let (nx, ny) = natural(&w).expect("its natural by 15:00");
+    let placed = w.time;
+    let mast = |w: &World| {
+        w.bldgs.iter().any(|b| {
+            b.team == ENEMY && b.kind == BldgKind::Ward && (b.x - nx).hypot(b.y - ny) < 12.0 * TILE
+        })
+    };
+    while !mast(&w) && w.time < placed + 90.0 {
+        w.step();
+        w.events.clear();
+    }
+    assert!(mast(&w), "a mast by its natural within 90 s of {placed:.0}");
+    let masts = w
+        .bldgs
+        .iter()
+        .filter(|b| b.team == ENEMY && b.kind == BldgKind::Ward)
+        .count();
+    assert!(masts <= 3, "its masts: {masts}");
+}

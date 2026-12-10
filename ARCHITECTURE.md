@@ -754,7 +754,9 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       to `crew_mines`), the headquarters whose own mines are shortest first, and spreads its workers so
                       each mine has its crew (`ai_balance_crews`); another base once every mine it works has its crew
                       and nothing armed has come at its buildings for a while, past its openings (`base_at_knee`,
-                      `base_after`); a plan's `workers` keeps its own head count. Where it takes a base (sites.rs,
+                      `base_after`); a plan's `workers` keeps its own head count; an opening's towers by each base
+                      past its main from the moment one goes up (`Spend::base_towers`, `base_tower_spot`: Hard's
+                      Portal, a Sentry mast by its natural, Dec 10). Where it takes a base (sites.rs,
                       `Spend::site_mine`, the AI branch of `expansion_for`; a player's duty keeps the nearest mine it
                       has seen): by the gold one headquarters reaches, two free mines within `site_reach` of one spot
                       counting double (one base mining both), less the walk from its main, the ground nearer the foe's

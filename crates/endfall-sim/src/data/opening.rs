@@ -356,6 +356,14 @@ pub static OPENINGS: &[Opening] = &[
         tune: |d| Diff {
             rax: 1,
             towers: &[100.0, 240.0],
+            // (a Sentry mast by its natural as it goes up, a third mast in all, Dec 10: its early natural stood bare
+            // against the Kingdom's Vanguard and Archer company; it won 24 of 64 forced games against those two, seeds
+            // 161-168, both sizes and seatings, 35 of 64 with it)
+            tower_max: &[(BldgKind::Ward, 3)],
+            spend: super::Spend {
+                base_towers: 1,
+                ..d.spend
+            },
             tech_at: 150.0,
             gate_first: true,
             relay_after_gate: true,
@@ -377,6 +385,11 @@ pub static OPENINGS: &[Opening] = &[
         until_first: true,
         then: |d| Diff {
             retreat_any: true,
+            tower_max: &[(BldgKind::Ward, 3)],
+            spend: super::Spend {
+                base_towers: 1,
+                ..d.spend
+            },
             ..d
         },
     },

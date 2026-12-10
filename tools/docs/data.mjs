@@ -2,7 +2,7 @@
 // written by `npm run build:wasm`) and the words of src/engine/constants.js, arranged as the docs pages show them: each
 // people's buildings in its Build list's order, each with the units it trains under it. Nothing here is written per
 // unit: a rebalance, a renamed unit or a new kind changes the pages at the next build.
-import { UNITS, BUILDINGS, FACTIONS, POP_MAX, GRID_MAX, PUMP_RATE, RADIO } from '../../src/engine/constants.js';
+import { UNITS, BUILDINGS, FACTIONS, POP_MAX, GRID_MAX, PUMP_RATE, RECOVERY_DELAY, RECOVERY_RATE, RADIO } from '../../src/engine/constants.js';
 
 /** Each people's page: its URL slug, the page's title, and the sim's race key. */
 const PAGES = { humans: 'kingdom', vael: 'expedition' };
@@ -93,6 +93,8 @@ export const ROSTER = PEOPLES.map(p => ({ slug: p.slug, buildings: p.buildings.m
 export const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const K = FACTIONS.humans, X = FACTIONS.vael;
 export const FIGURES = {
+  recoveryDelay: RECOVERY_DELAY,
+  recoverySeconds: Math.round(1 / RECOVERY_RATE),
   popMax: POP_MAX,
   gridMax: GRID_MAX,
   marketSeconds: Math.round(1 / PUMP_RATE),

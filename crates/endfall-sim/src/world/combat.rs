@@ -233,6 +233,7 @@ impl World {
             let settled = settled_armor(&self.units[i]);
             let u = &mut self.units[i];
             u.struck = now;
+            u.combat_tick = self.tick;
             let rest = absorb(&mut u.sh, u.maxsh, &mut u.hit_at, now, amt, sh_up);
             if rest > 0.0 {
                 u.hp -= hull_loss(rest, u.kind.def().armor + armor_up + settled);
@@ -499,6 +500,7 @@ impl World {
         let dmg = dmg + self.weapon_bonus(team, up);
         if let Some(i) = self.ui(shooter) {
             self.units[i].cd = cd;
+            self.units[i].combat_tick = self.tick;
         } else if let Some(b) = self.bm(shooter) {
             b.cd = cd;
         }
@@ -1012,10 +1014,13 @@ impl World {
     }
 
     /// Shields come back after SHIELD_DELAY s without a hit: units faster than buildings; a site under
-    /// construction keeps what it has. The hull never heals by itself.
-    pub(crate) fn regen_shields(&mut self, dt: f64) {
+    /// construction keeps what it has. Living units also recover hp after a break from combat.
+    pub(crate) fn recover_health(&mut self, dt: f64) {
         let now = self.time;
         for u in &mut self.units {
+            if u.recovering(self.tick) && !self.out[u.team as usize] {
+                u.hp = (u.hp + dt * RECOVERY_RATE * u.maxhp).min(u.maxhp);
+            }
             if u.sh < u.maxsh && now - u.hit_at >= SHIELD_DELAY {
                 u.sh = (u.sh + SHIELD_REGEN_UNIT * dt).min(u.maxsh);
             }

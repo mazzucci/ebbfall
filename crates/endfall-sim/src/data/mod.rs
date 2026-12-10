@@ -34,6 +34,10 @@ pub use vael::VAEL;
 
 pub const TILE: f64 = 32.0;
 pub const DT: f64 = 1.0 / 30.0;
+/// Seconds after the last hit taken or attack made before a living unit recovers.
+pub const RECOVERY_DELAY: f64 = 8.0;
+/// Share of maximum hit points restored per second of recovery.
+pub const RECOVERY_RATE: f64 = 1.0 / 90.0;
 pub const PLAYER: u8 = 0;
 pub const ENEMY: u8 = 1;
 /// The most seats a World can have (bit masks of seats fit a u8: `Event::Fire::seen`, the snapshot's `hid`).
@@ -296,6 +300,8 @@ def_struct! {
         air: bool = "air",
         /// How it gets about (`Move`): Walk for every ground unit, Fly for flyers (exactly the `air` ones).
         mv: Move = "move",
+        /// Living units recover out of combat. Machines need worker repairs.
+        living: bool = "living",
         /// Living infantry (Healers heal these).
         bio: bool = "bio",
         /// Hit points per second healed into nearby damaged infantry (the Healer), or with `mend` into any nearby ally.
@@ -371,7 +377,7 @@ pub struct Faction {
     pub ore: &'static str,
     /// The sound of its shots, by projectile: [bolt, shell, missile, melee] (recipe names in src/client/audio.js).
     pub sounds: [&'static str; 4],
-    /// Its workers repair damaged buildings.
+    /// Its workers repair their buildings and friendly machines.
     pub repairs: bool,
     /// Its places are a grid (the Expedition: no population; energy for gold in its words), up to `GRID_MAX` where
     /// the Kingdom's population is up to `POP_MAX` (`World::sup_max`).
@@ -499,6 +505,7 @@ const UNIT: UnitDef = UnitDef {
     air: false,
     mv: Move::Walk,
     bio: false,
+    living: false,
     heal: 0.0,
     mend: false,
     req: None,

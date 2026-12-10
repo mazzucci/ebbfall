@@ -65,6 +65,7 @@ pub const HUMANS: Faction = Faction {
 pub(super) const HARVESTER: UnitDef = UnitDef {
     key: "harvester",
     name: "Villager",
+    living: true,
     worker: true,
     cost: [50, 0],
     hp: 40.0,
@@ -89,6 +90,7 @@ pub(super) const HARVESTER: UnitDef = UnitDef {
 pub(super) const TROOPER: UnitDef = UnitDef {
     key: "trooper",
     name: "Guard",
+    living: true,
     cost: [50, 0],
     hp: 60.0,
     armor: 1.0,
@@ -112,6 +114,7 @@ pub(super) const TROOPER: UnitDef = UnitDef {
 pub(super) const LANCER: UnitDef = UnitDef {
     key: "lancer",
     name: "Archer",
+    living: true,
     cost: [75, 0],
     hp: 60.0,
     speed: 97.0, // (88 until Nov 27)
@@ -135,6 +138,7 @@ pub(super) const LANCER: UnitDef = UnitDef {
 pub(super) const SIEGE_TANK: UnitDef = UnitDef {
     key: "siegeTank",
     name: "Cannon",
+    living: false,
     cost: [275, 0], // (175 before Nov 13: siege that crushes a mass, dear and few)
     supply: 3,      // (2 before Nov 13; 3 before the economy's second round)
     hp: 240.0,      // (140 before Nov 13)
@@ -165,6 +169,7 @@ pub(super) const SIEGE_TANK: UnitDef = UnitDef {
 pub(super) const BASTION: UnitDef = UnitDef {
     key: "bastion",
     name: "Ballista",
+    living: false,
     cost: [125, 0],
     supply: 2,
     hp: 120.0,
@@ -189,6 +194,7 @@ pub(super) const BASTION: UnitDef = UnitDef {
 pub(super) const MEDIC: UnitDef = UnitDef {
     key: "medic",
     name: "Healer",
+    living: true,
     cost: [50, 0],
     hp: 45.0,
     speed: 90.0,
@@ -202,6 +208,7 @@ pub(super) const MEDIC: UnitDef = UnitDef {
 pub(super) const OBSERVER: UnitDef = UnitDef {
     key: "observer",
     name: "Balloon",
+    living: false,
     cost: [50, 0],
     hp: 60.0,
     speed: 70.0,
@@ -216,6 +223,7 @@ pub(super) const OBSERVER: UnitDef = UnitDef {
 pub(super) const RIDER: UnitDef = UnitDef {
     key: "rider",
     name: "Rider",
+    living: true,
     cost: [100, 0],
     supply: 2,
     hp: 90.0,
@@ -237,6 +245,7 @@ pub(super) const RIDER: UnitDef = UnitDef {
 pub(super) const KNIGHT: UnitDef = UnitDef {
     key: "knight",
     name: "Knight",
+    living: true,
     cost: [325, 0], // (225 before Nov 13: an elite, a big gap to a Guard; armies of them stay small)
     supply: 3,      // (2 before Nov 13; 4 before the economy's second round)
     hp: 420.0,      // (280 before Nov 13)

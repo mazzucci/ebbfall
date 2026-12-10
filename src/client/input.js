@@ -3,7 +3,7 @@
 // on the map (HOLD_MS) then dragged draws a box, as does SELECT + drag; the minimap grows under the finger and moves
 // the view by the finger's travel. A mouse: the middle button held and dragged pans. The keyboard's camera and command keys follow the controls scheme (controls.js).
 import { shownBldgs } from './memory.js';
-import { G, map, idx, TILE, WW, WH, BUILDINGS, inLockstep, liveGame, dist, visibleEnt, enemies, moveTo, attackMove, attackMoveGroup, attackEnt, startGather, startBuild, repair, placeBuilding, formation, setRally, canHit } from '../engine/index.js';
+import { G, map, idx, TILE, WW, WH, BUILDINGS, inLockstep, liveGame, dist, visibleEnt, enemies, moveTo, attackMove, attackMoveGroup, attackEnt, startGather, startBuild, canRepair, repair, placeBuilding, formation, setRally, canHit } from '../engine/index.js';
 import { doCommand, cardItems, invalidateCard, updateHud, myFaction } from './hud.js';
 import { helpOpen, closeHelp } from './help.js';
 import { $, ui, ARMED, playerSel, toast, setHint, setBox, clearMode, setSelection } from './ui.js';
@@ -168,8 +168,20 @@ function boxSelect(x0, y0, x1, y1, add, keep = false) {
   if (bs.length) select([bs[0]], false); else if (!add && !keep && !playerSel().length) { setSelection([]); updateHud(); }
 }
 
-/** One of our finished buildings that has lost hp: harvesters sent to it repair it. */
-const damaged = (e) => e && e.kind === 'bldg' && e.team === G.me && e.done && e.maxhp - e.hp >= 1 && myFaction().repairs; // (a people that does not repair: none now)
+const damagedMachine = e => e?.kind === 'unit' && !e.d.living && e.hp < e.maxhp && !enemies(G.me, e.team);
+const damaged = e => damagedMachine(e) || (e?.kind === 'bldg' && e.team === G.me && e.done && e.maxhp - e.hp >= 1);
+
+/** Validate before releasing the selection, including on a phone where the next tap starts a new job. */
+function orderRepair(units, target) {
+  const workers = units.filter(u => u.d.worker && canRepair(u, target));
+  if (!workers.length) {
+    toast('Stop the machine and bring a worker beside it', true);
+    return false;
+  }
+  for (const u of workers) repair(u, target);
+  marker(target.x, target.y, ALLY); flashTarget(target); sfx('move', voice(workers));
+  return true;
+}
 
 /** A gold mine. */
 const field = (e) => e && e.kind === 'node' ? e : null;
@@ -226,7 +238,10 @@ function commandAt(wx, wy, hit = pick(wx, wy), left = false) {
     }
   }
   else if (hit && hit.kind === 'bldg' && hit.team === G.me && !hit.done && units.some(u => u.d.worker)) { for (const u of units) if (u.d.worker) startBuild(u, hit); marker(wx, wy, ALLY); flashTarget(hit); sfx('move', voice(units)); job = true; }
-  else if (damaged(hit) && units.some(u => u.d.worker)) { for (const u of units) if (u.d.worker) repair(u, hit); else moveTo(u, wx, wy); marker(wx, wy, ALLY); flashTarget(hit); sfx('move', voice(units)); job = true; }
+  else if (damaged(hit) && units.some(u => u.d.worker)) {
+    job = orderRepair(units, hit);
+    if (job) for (const u of units) if (!u.d.worker && u !== hit) moveTo(u, wx, wy);
+  }
   else { formation(units, wx, wy); marker(wx, wy, '#5ad67d'); sfx('move', voice(units)); }
   clearMode();
   if (job) releaseWorkers(units, left);
@@ -261,8 +276,13 @@ const armedTap = {
   },
   repair(units, wx, wy) {
     const hit = pick(wx, wy);
-    if (damaged(hit)) { for (const u of units) if (u.d.worker) repair(u, hit); marker(hit.x, hit.y, ALLY); flashTarget(hit); sfx('move', voice(units)); clearMode(); releaseWorkers(units, leftJob()); return; }
-    toast(hit && hit.kind === 'bldg' && hit.team === G.me ? 'That building is not damaged' : 'Choose one of your damaged buildings', true);
+    if (damaged(hit)) {
+      const accepted = orderRepair(units, hit);
+      clearMode();
+      if (accepted) releaseWorkers(units, leftJob());
+      return;
+    }
+    toast(hit && hit.kind === 'bldg' && hit.team === G.me ? 'That building is not damaged' : 'Choose a damaged friendly machine or one of your damaged buildings', true);
     clearMode();
   },
   move: (units, wx, wy) => commandAt(wx, wy, undefined, leftJob()),
@@ -335,6 +355,7 @@ function touchTap(wx, wy, at) {
   if (G.over) return;
   if (ui.place || ui.mode) { leftAction(wx, wy, false); return; }
   const sel = playerSel(), units = sel.filter(x => x.kind === 'unit'), bl = sel.filter(x => x.kind === 'bldg'), hit = secondOf(pick(wx, wy), wx, wy, at);
+  if (damagedMachine(hit) && units.some(u => u.d.worker && u !== hit)) { commandAt(wx, wy, hit); return; }
   // Only workers selected and a tap on a mine where another of ours stands: the mine (gather), not the worker by it.
   const node = field(hit && hit.kind === 'unit' && hit.team === G.me && hit.d.worker && !ui.sel.includes(hit) && units.length && units.every(u => u.d.worker) && nodeAt(wx, wy));
   if (node) { commandAt(wx, wy, node); return; }

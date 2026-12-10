@@ -103,6 +103,10 @@ export const strikeCount = (id, now) => Math.floor(now / WORK.every + (id * 0.61
 /** Where a builder's strike lands: the contact point on its site's nearest edge (the footprint 4 px in, as a melee
  *  blow on a building finds it, gl/render.js meleeHit), and which way the site is from the builder. */
 export function strikeAt(u, b, tile = 32) {
+  if (b.kind === 'unit') {
+    const d = Math.max(1, Math.hypot(b.x - u.x, b.y - u.y)), dx = (b.x - u.x) / d, dy = (b.y - u.y) / d;
+    return { x: b.x - dx * b.r, y: b.y - dy * b.r, dx, dy };
+  }
   const x = Math.min(Math.max(u.x, b.tx * tile + 4), (b.tx + b.w) * tile - 4), y = Math.min(Math.max(u.y, b.ty * tile + 4), (b.ty + b.h) * tile - 4);
   let dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy);
   if (d < 1) { dx = b.x - u.x; dy = b.y - u.y; d = Math.max(1, Math.hypot(dx, dy)); } // (standing on its edge: towards the middle)
@@ -120,6 +124,7 @@ export const STRIKE_FX = {
 /** Whether a builder stands in reach of its site: the gap from it to the footprint's nearest point within its radius
  *  and WORK.reach px (the sim's: within its radius and 8 px, settled; a little slack for the frames between ticks). */
 export function atSite(u, b, tile = 32) {
+  if (b.kind === 'unit') return Math.hypot(u.x - b.x, u.y - b.y) <= u.r + b.r + WORK.reach;
   const cx = Math.min(Math.max(u.x, b.tx * tile), (b.tx + b.w) * tile), cy = Math.min(Math.max(u.y, b.ty * tile), (b.ty + b.h) * tile);
   return Math.hypot(cx - u.x, cy - u.y) <= u.r + WORK.reach;
 }

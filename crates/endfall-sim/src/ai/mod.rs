@@ -13,6 +13,7 @@ mod ffa;
 mod hands;
 mod press;
 mod produce;
+mod repair;
 mod research;
 mod scouting;
 mod sites;
@@ -710,6 +711,9 @@ impl World {
             building,
             ..Brain::default()
         };
+        if core.is_some() {
+            self.repair_at_rally(&b);
+        }
         self.ai_workers(&mut b);
         self.ai_harvesters(&mut b);
         self.ai_far_mining(&mut b);

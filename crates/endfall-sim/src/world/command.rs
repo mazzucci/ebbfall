@@ -39,6 +39,7 @@ pub enum Command {
         unit: Id,
         bldg: Id,
     },
+    /// Wire slot 7 keeps its original field name. The target ID can identify a building or machine.
     Repair {
         unit: Id,
         bldg: Id,
@@ -217,7 +218,9 @@ impl World {
                     })?;
             }
             Command::Repair { unit: u, bldg: b } if unit(self, u) => {
-                self.start_repair(u, b);
+                if !self.start_repair(u, b) {
+                    return Err("Cannot repair target".into());
+                }
             }
             Command::Place {
                 kind,

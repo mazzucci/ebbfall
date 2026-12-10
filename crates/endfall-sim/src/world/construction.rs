@@ -1,4 +1,4 @@
-//! Building over time: construction and repair by harvesters, research and training in buildings.
+//! Construction by workers, research and training in buildings.
 
 use super::*;
 
@@ -23,74 +23,6 @@ impl World {
         self.toast(team, format!("A {worker} cannot reach {what}"), true);
         self.set_idle(uid);
         true
-    }
-
-    /// A repairer walks to its building and restores hp at construction speed, paying REPAIR_COST of the price
-    /// for a full repair as it goes. Short of resources or done, it goes back to mining.
-    pub(crate) fn update_repair(&mut self, uid: Id, b: Id, r: f64, team: u8, dt: f64) {
-        let Some(g) = self
-            .bldg(b)
-            .filter(|bd| bd.done && bd.hp < bd.maxhp)
-            .and_then(|_| self.geo(b))
-        else {
-            self.resume_after(uid);
-            return;
-        };
-        if !self.approach_settled(uid, g, r + 8.0, SETTLE, dt) {
-            self.gave_up(uid, team, dt, "the building to repair it");
-            return;
-        }
-        self.um(uid).stuck = 0.0;
-        let bd = self.bldg(b).unwrap();
-        let (maxhp, hp, cost, build, debt) = (
-            bd.maxhp,
-            bd.hp,
-            bd.kind.def().cost,
-            bd.kind.def().build,
-            bd.repair_debt,
-        );
-        let heal = (dt / build * maxhp).min(maxhp - hp);
-        let owed = [0, 1].map(|k| debt[k] + cost[k] as f64 * REPAIR_COST * heal / maxhp);
-        let charge = owed.map(|o| o.floor() as i32);
-        if !self.can_afford(team, charge) {
-            let msg = format!("{} to repair", self.factions[team as usize].not_enough());
-            self.toast(team, msg, true);
-            let time = self.time;
-            self.um(uid).no_build_until = time + 30.0; // the AI does not send it straight back
-            self.resume_after(uid);
-            return;
-        }
-        self.pay(team, charge, -1);
-        let bd = self.bm(b).unwrap();
-        bd.repair_debt = [0, 1].map(|k| owed[k] - charge[k] as f64);
-        bd.hp = (bd.hp + heal).min(bd.maxhp);
-        let (bx, by, br, full) = (bd.x, bd.y, bd.r, bd.hp >= bd.maxhp);
-        // Welding sparks now and then, on the side the repairer works from.
-        let u = self.um(uid); // (update_unit counts cd down)
-        if u.cd <= 0.0 {
-            u.cd = 0.6;
-            let (ux, uy) = (u.x, u.y);
-            let d = dist(ux, uy, bx, by).max(1.0);
-            let k = (d - br * 0.6).max(0.0) / d;
-            self.emit(Event::Hit {
-                x: ux + (bx - ux) * k,
-                y: uy + (by - uy) * k,
-                big: false,
-                shot: None,
-                air: None,
-            });
-        }
-        if full {
-            let crew: Vec<Id> = self
-                .units
-                .iter()
-                .filter(|o| o.task == (Task::Repair { b }))
-                .map(|o| o.id)
-                .collect();
-            for o in crew {
-                self.resume_after(o);
-            }
-        }
     }
 
     pub(crate) fn update_building(&mut self, bid: Id, dt: f64) {

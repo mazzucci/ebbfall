@@ -44,6 +44,8 @@ impl World {
             maxsh: d.shields,
             hit_at: f64::NEG_INFINITY,
             struck: f64::NEG_INFINITY,
+            combat_tick: self.tick,
+            repair_debt: [0.0; 2],
             told: f64::NEG_INFINITY,
             gather_told: f64::NEG_INFINITY,
             manual_mine: false,

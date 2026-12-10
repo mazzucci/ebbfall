@@ -148,6 +148,9 @@ pub struct Unit {
     pub hit_at: f64,
     /// Last time this unit took damage, in sim seconds.
     pub struck: f64,
+    /// Tick of the last hit taken or attack made. Recovery starts after a full quiet delay.
+    pub(crate) combat_tick: u32,
+    pub(crate) repair_debt: [f64; 2],
     /// Last direct player order to this worker, in sim seconds.
     pub told: f64,
     /// Last direct gather order. The worker stays at that field briefly even under fire.
@@ -189,6 +192,16 @@ pub struct Unit {
 }
 
 impl Unit {
+    pub(crate) fn recovering(&self, tick: u32) -> bool {
+        self.kind.def().living
+            && self.hp < self.maxhp
+            && f64::from(tick.saturating_sub(self.combat_tick)) * DT > RECOVERY_DELAY
+    }
+
+    pub(crate) fn parked_machine(&self) -> bool {
+        !self.kind.def().living && matches!(self.task, Task::Idle | Task::Hold)
+    }
+
     /// Inside a gold mine (a gather task's `Phase::Mine`): not drawn, not targeted, not hit, pushing nobody.
     pub fn inside(&self) -> bool {
         matches!(
@@ -224,8 +237,8 @@ pub const ARRIVE_PATIENCE: f64 = 3.0;
 /// still count as there: it stays put instead of stepping back in and turning to and fro (movement.rs
 /// `approach_settled`).
 pub const SETTLE: f64 = 6.0;
-/// Repairing a building from nothing to full costs this share of its price, paid as the hp come back. A harvester
-/// repairs at construction speed (the building's build time for its whole hp).
+/// A full repair costs this share of the building or machine price, charged as hp return.
+/// One worker restores the full hp in the time it takes to build or train the target.
 pub const REPAIR_COST: f64 = 0.25;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

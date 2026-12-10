@@ -270,9 +270,11 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // income the player's), at 7:03 with its Castle watch held out of the draw, Hard training 26; the level-3 mirror, two
 // Brutal Kingdoms taking control (its waves regrouping before they go again, its quick units harassing), runs to the
 // 20-minute cap, where the second seat won at 14:56)
+// With field recovery and machine repairs, seat 0 wins the Medium mirror at tick 29529.
+// The Brutal mirror reaches the cap with two buildings razed by seat 0.
 const EXPECTED_RESULTS: [&str; 3] = [
-    "140/116/53/0 lost_to 116 | 81/53/116/0 lost_to 53 | over false winner -1 conceded -1 at 36000",
-    "146/118/114/0 lost_to 118 | 147/114/118/0 lost_to 114 | over false winner -1 conceded -1 at 36000",
+    "102/54/63/12 lost_to 54 | 59/63/54/0 lost_to 63 | over true winner 0 conceded -1 at 29529",
+    "151/118/119/2 lost_to 118 | 146/119/118/0 lost_to 119 | over false winner -1 conceded -1 at 36000",
     "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 12693",
 ];
 
@@ -357,4 +359,25 @@ fn golden_hashes_pin_an_idle_builder_stepping_off() {
     });
     // Dust Quarter: the Villager finishes north of the Cottage and walks around to its south edge.
     assert_eq!(got, [51135086, 3350837637, 1279218474]);
+}
+
+/// "field-repairs" in golden.js. Pin paid machine repair and passive recovery across native and WASM.
+#[test]
+fn golden_hashes_pin_field_repairs() {
+    let mut g = Game::with_seats(4242, 1, 0, 0, &[0, 0], &[], &[0, 0], 0, Some(96)).unwrap();
+    let worker = g.debug_spawn(PLAYER, "harvester", 900., 1200.);
+    let machine = g.debug_spawn(PLAYER, "observer", 929., 1200.);
+    let guard = g.debug_spawn(PLAYER, "trooper", 990., 1200.);
+    g.set_resources(PLAYER, 100, 0);
+    g.debug_set_hp(machine, 5.);
+    g.debug_set_hp(guard, 5.);
+    g.repair(worker, machine);
+    let got = CHECKS.map(|tick| {
+        while g.tick() < tick {
+            g.step();
+        }
+        g.state_hash()
+    });
+    println!("field-repairs: {got:?}");
+    assert_eq!(got, [3038989642, 3145840171, 3067613386]);
 }

@@ -107,8 +107,8 @@ fn every_level_plays_the_new_rosters_to_the_end() {
             let mut hits = [0, 0];
             let mut tier = [0u8; 2]; // the most advanced unit each seat fielded
             let cap = match seed {
-                44 => 65.0, // Medium Kingdom mirror with 12-place Cottages ends at 63:39.
-                51 => 80.0, // Brutal Expedition mirror with the Dec 6 grid ends at 77:13.
+                44 => 65.0,  // Medium Kingdom mirror with 12-place Cottages ends at 63:39.
+                51 => 100.0, // With recovery and repairs, the Brutal Expedition mirror ends at 99:12.
                 _ => 50.0,
             };
             while !w.over && w.time < cap * 60.0 {
@@ -1107,8 +1107,12 @@ fn two_vael_ais_finish_a_game_at_every_level() {
         w.set_ai_seats([true, true]);
         let kinds = [BldgKind::Siphon, BldgKind::Kiln];
         let mut stood = [[false; 2]; 2]; // [seat][kind]: a finished one seen
-        // Seed 17's Brutal mirror now finishes at 57:39. Both sides field machines throughout.
-        let minutes = if diff == 3 { 60 } else { 40 };
+        // With recovery and repairs the Easy mirror on seed 17 ends at 42:19 and the Brutal mirror at 64:36.
+        let minutes = match diff {
+            0 => 45,
+            3 => 65,
+            _ => 40,
+        };
         let mut t = 0;
         while !w.over && t < 30 * 60 * minutes {
             w.step();

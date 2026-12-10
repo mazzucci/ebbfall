@@ -15,6 +15,8 @@ pub const NEVER: f64 = f64::MAX;
 /// The AI reads a seat's through `World::tuning`: its level's, or a plan the balance lab set for that seat.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Diff {
+    /// Radius in tiles around the home rally where idle workers service parked machines.
+    pub repair_rally: f64,
     pub income: f64,
     pub wave: usize,
     pub wave_grow: usize,
@@ -911,6 +913,7 @@ pub const DIFF: [Diff; 4] = [
     // meets a growing army later. One mine until then: a second's crew of workers would only pile up gold it has no
     // factory to spend on.
     Diff {
+        repair_rally: 5.0,
         income: 1.0,
         wave: 4, // (its first wave: three of the Expedition's (its `wave_scale`), the rest at home; five of the Kingdom's, `people`)
         wave_grow: 1, // (its waves grow slowly: 4, 5, 6 ... to 12; the Expedition's at its 0.6)
@@ -1023,6 +1026,7 @@ pub const DIFF: [Diff; 4] = [
     // the Markets make up the income (the lab after PR 1 tunes them). Since Dec 2 each Medium seat's opening moves its
     // first attack into a window between 5:30 and 10:00 (data/opening.rs) and plays these numbers after it.
     Diff {
+        repair_rally: 5.0,
         income: 1.0,
         wave: 7,
         wave_grow: 2,
@@ -1152,6 +1156,7 @@ pub const DIFF: [Diff; 4] = [
         // Dec 9, phase 4, "Hard plays fair" (Stelian): 1.0, the player's rules; its crews at the knee
         // (`Spend::mine_crew`), its bases where one headquarters mines the most (`site_mine`) and taking control
         // (`Wits`: harassment, regrouping, hitting a recovering foe, a little micro) carry its step over Medium.
+        repair_rally: 5.0,
         income: 1.0,
         wave: 8,
         wave_grow: 3,
@@ -1289,6 +1294,7 @@ pub const DIFF: [Diff; 4] = [
     // stays until its building stands) that it gathered far less than the Expedition AI. It trains its workers before
     // its buildings: its build order left its Castle idle for want of gold while its crew was still short.
     Diff {
+        repair_rally: 5.0,
         income: 1.3,
         wave: 7,
         wave_grow: 4,

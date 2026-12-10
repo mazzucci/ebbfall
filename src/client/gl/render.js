@@ -523,7 +523,7 @@ class UnitObj {
    *  phase from its id): a pale glint and a little dust on a Kingdom wall, a welding spark on the Expedition's, a soft
    *  knock heard only on screen, and its body nudged towards the site for two frames. `now`: the renderer's clock (s). */
   work(u, now) {
-    const T = u.task, b = T.t === 'build' || T.t === 'repair' ? T.b : null, working = b && (T.t === 'build' ? !b.done : b.done && b.hp < b.maxhp);
+    const T = u.task, b = T.t === 'build' || T.t === 'repair' ? T.b : null, working = b && (T.t === 'build' ? !b.done : (b.kind === 'unit' || b.done) && b.hp < b.maxhp);
     if (!working || b.dead || this.moving || !atSite(u, b, TILE)) { this.strikes = undefined; this.nudge = 0; return; }
     const c = strikeCount(u.id, now);
     if (this.strikes !== undefined && c !== this.strikes) {

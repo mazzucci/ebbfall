@@ -1011,6 +1011,76 @@ test('harvesters repair a damaged building (right-click on desktop, the Repair b
   }
 });
 
+
+for (const [device, name] of [[PHONE, 'phone'], [DESKTOP, 'desktop']]) {
+  test(`${name}: a worker repairs a parked Balloon and a resting Guard recovers`, async () => {
+    const d = await newGame(device, 1, 4242, { ai: false });
+    try {
+      await d.grant(2000, 0);
+      const barracks = await buildAndFinish(d, 'c', 'barracks', 0);
+      await d.clickEntity(barracks.id); await d.pressCard('Guard');
+      const workshop = await buildAndFinish(d, 's', 'factory', 1);
+      await d.clickEntity(workshop.id); await d.pressCard('Balloon');
+      assert.ok(await d.skipUntil(() => endfall.G.units.some(u => u.type === 'observer' && u.team === 0)));
+      const s = await d.state();
+      const balloon = mine(s, 'observer')[0], guard = mine(s, 'trooper')[0], workers = mine(s, 'harvester');
+      await d.stopByUI(workers.map(u => u.id));
+      const worker = workers[0];
+      // Two adjacent tile centers on open ground. Both moves and the order under test go through the map.
+      const site = await d.findSpot('factory', { tx: workshop.tx + 4, ty: workshop.ty + 5 });
+      const x = (site.tx + 1.5) * 32, y = (site.ty + 1.5) * 32;
+      async function move(id, wx, wy) {
+        await d.key('Escape'); await d.clickEntity(id);
+        assert.equal((await d.selection())[0]?.id, id);
+        if (d.touch) await d.clickWorld(wx, wy);
+        else await d.rightClickWorld(wx, wy);
+        assert.ok(await d.skipUntil(([id, wx, y]) => {
+          const u = endfall.G.units.find(u => u.id === id);
+          return u.task.t === 'idle' && Math.hypot(u.x - wx, u.y - y) < 8;
+        }, [id, wx, wy], { seconds: 35 }));
+      }
+      await move(balloon.id, x, y);
+      await move(worker.id, x, y + 32);
+      await d.eval(id => endfall.engine.debugSetHp(id, 3), balloon.id);
+      const shownHp = async () => parseInt(await d.page.locator('#hpNum').textContent(), 10);
+      await d.key('Escape'); await d.clickEntity(worker.id);
+      assert.equal((await d.selection())[0]?.id, worker.id);
+      if (d.touch) await d.clickEntity(balloon.id);
+      else {
+        const [bx, by] = await d.eval(id => {
+          const u = endfall.G.units.find(u => u.id === id);
+          return [u.x, u.y - endfall.unitTop(u.type) / 2];
+        }, balloon.id);
+        await d.rightClickWorld(bx, by);
+      }
+      assert.equal((await d.state()).units.find(u => u.id === worker.id).task, 'repair');
+      await d.clickEntity(balloon.id);
+      await d.hudText('#selSub', /^Being repaired$/);
+      await d.skip(3);
+      assert.ok(await shownHp() > 3);
+      // (the repair's price, charged a whole gold at a time, is the gameplay scenarios' to pin)
+
+      await d.clickEntity(worker.id);
+      await d.pressCard('Hold');
+      assert.equal((await d.state()).units.find(u => u.id === worker.id).task, 'hold');
+      await d.pressCard('Repair'); await d.clickEntity(balloon.id);
+      assert.equal((await d.state()).units.find(u => u.id === worker.id).task, 'repair');
+
+      await move(guard.id, x + 96, y); // (away from the stopped workers, so the tap picks the Guard)
+      await d.key('Escape'); await d.clickEntity(guard.id);
+      assert.equal((await d.selection())[0]?.id, guard.id);
+      await d.eval(id => endfall.engine.debugSetHp(id, 10), guard.id);
+      const hpOf = id => d.eval(id => endfall.G.units.find(u => u.id === id).hp, id);
+      await d.skip(7);
+      assert.equal(Math.round(await hpOf(guard.id)), 10);
+      await d.skip(3);
+      await d.hudText('#selSub', /^Recovering$/);
+      assert.ok(await hpOf(guard.id) > 10); // (the sim's numbers; the console's words are checked above)
+      assert.deepEqual(d.errors, []);
+    } finally { await d.close(); }
+  });
+}
+
 test('a gold mine can be selected to see what is left (desktop click, phone tap)', async () => {
   for (const device of [DESKTOP, PHONE]) {
     const d = await newGame(device, 1, 4242, { ai: false });

@@ -1019,11 +1019,12 @@ fn a_medic_mends_a_hull_only_ally_and_two_medics_do_not_double_up() {
         "a Sellsword has no shields"
     );
     let maxhp = w.unit(sellsword).unwrap().maxhp;
-    w.units.iter_mut().find(|u| u.id == sellsword).unwrap().hp = maxhp - 30.0;
+    w.damage(sellsword, 30.0, None);
+    let hurt = w.unit(sellsword).unwrap().hp;
     run(&mut w, 2);
     let hp = w.unit(sellsword).unwrap().hp;
     assert!(
-        (hp - (maxhp - 30.0 + 2.0 * mend)).abs() < 1.0,
+        (hp - (hurt + 2.0 * mend)).abs() < 1.0,
         "its hull mended at {mend}/s: {hp}"
     );
     run(&mut w, 10);
@@ -1031,9 +1032,10 @@ fn a_medic_mends_a_hull_only_ally_and_two_medics_do_not_double_up() {
     // A second Medic: still one Medic's rate on the one patient.
     let t2 = w.make_unit(UnitKind::Halo, PLAYER, x + 80.0, y);
     w.hold_unit(t2);
-    w.units.iter_mut().find(|u| u.id == sellsword).unwrap().hp = maxhp - 60.0;
+    w.damage(sellsword, 60.0, None);
+    let hurt = w.unit(sellsword).unwrap().hp;
     run(&mut w, 2);
-    let gain = w.unit(sellsword).unwrap().hp - (maxhp - 60.0);
+    let gain = w.unit(sellsword).unwrap().hp - hurt;
     assert!(
         (gain - 2.0 * mend).abs() < 1.0,
         "two Medics do not double up: {gain} in 2 s"
@@ -1104,9 +1106,9 @@ fn shields_take_hits_first_and_come_back_out_of_combat() {
 }
 
 #[test]
-fn nothing_has_shields_and_bots_repair_buildings_only() {
+fn nothing_has_shields_and_both_workers_repair_buildings() {
     // No shields since the re-theme (the mechanism stays, as data): no unit or building has any. A Bot repairs a
-    // damaged building as a Villager does (the arc, Nov 13: an Uplink, say), and no machine: those are not repaired.
+    // damaged building as a Villager does (an Uplink, for example).
     for k in BLDG_KINDS {
         assert_eq!(k.def().shields, 0.0, "{k:?} has no shields");
     }
@@ -1129,12 +1131,6 @@ fn nothing_has_shields_and_bots_repair_buildings_only() {
     run(&mut w, 60);
     assert_eq!(w.bldg(uplink).unwrap().hp, max, "repaired in full");
     assert!(w.ledger[PLAYER as usize].spent[0] > spent, "at a price");
-    // A machine is not repaired.
-    let (x, y) = (w.unit(l[1]).unwrap().x, w.unit(l[1]).unwrap().y);
-    let buggy = w.make_unit(UnitKind::Scythe, PLAYER, x + 40.0, y);
-    w.damage(buggy, 30.0, None);
-    assert!(!w.can_repair(l[1], buggy), "a Bot cannot repair a Buggy");
-    assert!(!w.start_repair(l[1], buggy));
     // The Kingdom still repairs.
     let mut w = rich(4242);
     let h = harvesters(&w, PLAYER);

@@ -118,7 +118,7 @@ export const IMPACT = { arrow: 'glint', ballista_bolt: 'glint', tracer: 'glint',
 export const impactOf = (e) => (e.proj ? IMPACT[shotArt(e.by, e.proj, e.people)] ?? 'spark' : 'weld');
 /** The units that fall as machines (a small explosion and its light); every other unit falls as a fighter, into a
  *  puff of earth-colored dust (no fire, no scorch), or a flyer into scraps of canvas (AIR_SCRAPS). */
-export const MACHINES = new Set(['siegeTank', 'bastion', 'scythe', 'monolith', 'shrike', 'lumen', 'umbra']);
+export const EXPLODING_UNITS = new Set(['siegeTank', 'bastion', 'scythe', 'monolith', 'shrike', 'lumen', 'umbra']);
 /** The dust's tint: earth, so a melee blow's puff or a fallen fighter reads as dust, not smoke. Always on the pale
  *  round `trail`, never the `puff`, whose dark third tone the tint turns olive (a stone, not dust). */
 export const DUST = 0xd8c49a;
@@ -133,7 +133,7 @@ export const HIT_LIFT = { observer: 0.3 };
 export const AIR_HIT_LIFT = 0.6;
 /** The lift of a shot landing on a flyer of kind `air` (HIT_LIFT). */
 export const hitLift = (air) => HIT_LIFT[air] ?? AIR_HIT_LIFT;
-/** A fallen flyer that is no machine (the Balloon): no fireball and no dust off the ground, but its envelope torn into
+/** A fallen Balloon sheds its envelope in strips of
  *  canvas where it flew, `lift` of its drawn height (render.js unitTop) above its ground point (a round puff there,
  *  pale or gray, read as a stone). `n` scraps (gl/fx.js `scrap`: strips of the envelope's cream canvas with a tan seam,
  *  rippling as they flutter, each from its own point of the ripple) of sizes between `scale`, and `drapes` bigger, softer
@@ -146,7 +146,7 @@ export const AIR_SCRAPS = { anim: 'scrap', lift: 0.7, n: 7, spread: 18, burst: 4
   drapes: 2, drapeAnim: 'drape', drapeScale: [1.1, 1.35], drapeDrop: 0.7, drapeSway: 1.3, drapeHz: 0.5, drapeLife: [2.0, 2.5] };
 /** How a unit of kind `unit` falls (`air`: it flies): 'machine' (it explodes), 'air' (AIR_SCRAPS) or 'dust' (a
  *  fighter's puff of earth); a building (`unit` null): 'collapse' (BLDG_DEATH). */
-export const deathOf = (unit, air) => (!unit ? 'collapse' : MACHINES.has(unit) ? 'machine' : air ? 'air' : 'dust');
+export const deathOf = (unit, air) => (!unit ? 'collapse' : EXPLODING_UNITS.has(unit) ? 'machine' : air ? 'air' : 'dust');
 /** The gray of a fall's smoke: on the soft round `trail` (the chunky `puff` breaks up at 3x above scale 2), at `fade`. */
 export const GRAY_SMOKE = { tint: 0x8c8c8c, fade: 0.8 };
 /** A building's fall (Stelian, 2026-11-15, the designer's option C, and the designer's notes on it): it collapses, it

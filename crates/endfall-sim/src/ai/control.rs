@@ -923,6 +923,50 @@ mod tests {
     }
 
     #[test]
+    fn hurt_harassers_return_to_the_rally_for_repair_and_recovery() {
+        let mut w = World::with_setup(1291, 2, MapKind::Standard, false, [&HUMANS, &VAEL]);
+        w.set_ai_instant(true);
+        for _ in 0..crate::ai::AI_TURN {
+            w.step();
+        }
+        let rally = w.ai().rally.unwrap();
+        let drone = w.make_unit(UnitKind::Shrike, 1, rally.x + 3.0 * TILE, rally.y);
+        let living = w.make_unit(UnitKind::Prism, 1, rally.x + 3.0 * TILE, rally.y);
+        w.ai_mut().raiders = vec![drone, living];
+        for id in [drone, living] {
+            w.damage(id, w.u(id).maxhp * 0.8, None);
+        }
+        let (drone_hp, living_hp) = (w.u(drone).hp, w.u(living).hp);
+        w.tend_harass(&[drone, living], rally, w.time);
+        assert!(w.ai().raiders.is_empty());
+        for id in [drone, living] {
+            assert_eq!(
+                w.u(id).task,
+                Task::Move {
+                    x: rally.x,
+                    y: rally.y
+                }
+            );
+        }
+        for _ in 0..150 {
+            w.step();
+        }
+        assert!(w.u(drone).parked_machine());
+        assert!(crate::jsmath::dist(w.u(drone).x, w.u(drone).y, rally.x, rally.y) < TILE);
+        assert_eq!((w.u(drone).hp, w.u(living).hp), (drone_hp, living_hp));
+
+        // A free worker at home can now service the Drone. The Sellsword heals after its quiet delay.
+        w.res[1] = [1000, 0];
+        let worker = w.make_unit(UnitKind::Lumen, 1, rally.x, rally.y);
+        for _ in 0..150 {
+            w.step();
+        }
+        assert_eq!(w.u(worker).task, Task::Repair { b: drone });
+        assert!(w.u(drone).hp > drone_hp);
+        assert!(w.u(living).hp > living_hp);
+    }
+
+    #[test]
     fn a_set_up_cannon_under_fire_is_not_moved_and_a_plan_s_steps_are_short() {
         let (mut w, _, _) = ready(4);
         let (hx, hy) = home(&w);

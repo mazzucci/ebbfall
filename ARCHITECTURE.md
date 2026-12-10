@@ -769,7 +769,9 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       then the site: `deny_target`), else, after its first wave, at the workers by an untowered base
                       (those farthest from the foe's towers first) or an exposed producer while its own base goes up or
                       its next wave gathers; in by a way off the straight one, a hurt unit home on its own
-                      (`harass_hurt`; one joins only with `harass_ready` of its health, the hook for healing), out once
+                      (`harass_hurt`) to wait at its rally out of its squads and waves until it has `harass_ready` of
+                      its health again (`Ai::mending`, `tend_mending`: a living unit recovers there, a machine parks
+                      within `repair_rally` for its workers to repair; 75 s at most), out once
                       the defenders are worth `harass_flee` times it or a tower reaches it, then a rest and the other
                       side; its siege guns are not moved while set up with an enemy in reach (`siege_holds`; stepping,
                       `siege_way`, a plan's only); a few ranged units a turn step back from melee while reloading

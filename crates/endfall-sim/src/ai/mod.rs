@@ -210,6 +210,9 @@ pub(crate) struct Ai {
     pub raid_peak: f64,
     pub broke_at: f64,
     pub harass: Option<control::Harass>,
+    /// Its harassers sent home hurt and when (`Wits::harass_hurt`): out of its squads and waves at its rally until they
+    /// have `Wits::harass_ready` of their health again (living units recover, machines are repaired there).
+    pub mending: Vec<(Id, f64)>,
 }
 
 impl Ai {
@@ -421,6 +424,7 @@ impl World {
             raid_peak: 0.0,
             broke_at: -1.0,
             harass: None,
+            mending: Vec::new(),
         }
     }
 

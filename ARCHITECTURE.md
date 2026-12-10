@@ -423,7 +423,9 @@ claude/bots/league.mjs  the pipe bot league CLI. league-schedule.mjs builds cros
                       grids and start fairness. league-report.mjs writes the tables. test/index.js runs the host and
                       league.test.mjs suites with node --test claude/bots/test/.
 replay.html           the unlisted /replay page for local agent sparring logs. Under src/client/replay/, log.js reads
-                      the JSONL and playback.js applies the seed, opening plan and accepted changes at their ticks.
+                      the JSONL and playback.js applies the seed, opening plan, the AI openings the header names
+                      (`openings`, optional: each seat's as recorded, forced through `setAiOpening`; older logs draw
+                      again) and accepted changes at their ticks.
                       viewer.js handles files and the replay clock, battle.js uses the game's renderer and camera,
                       timeline.js lists and seeks decisions, and viewer.css lays them out beside or below the field.
 voice-lab.html        a page apart from the game for judging the announcer's voices (a second Vite entry;

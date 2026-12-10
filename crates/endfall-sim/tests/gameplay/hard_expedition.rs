@@ -7,7 +7,9 @@ use super::common::*;
 
 /// The Hard Expedition openings: the window its first wave leaves in (s), and the units its wave must hold.
 const OPENINGS: [(&str, (f64, f64)); 3] = [
-    ("Four sellswords", (210.0, 300.0)),
+    // (Dec 10, the Hard Kingdom pass: its press out between 5:00 and 6:30, 3:30 and 5:00 before; the PM approved the
+    // retiming, which brought it back into Hard's draw)
+    ("Four sellswords", (300.0, 390.0)),
     ("Motor pool", (390.0, 480.0)),
     ("Portal", (360.0, 540.0)),
 ];
@@ -88,7 +90,8 @@ fn four_sellswords_meeting_more_fighters_come_home_and_return_with_eight_and_a_b
     let (_, kinds) = first_wave(&mut w, 360.0).expect("its four out");
     assert!(kinds.len() >= 4, "{kinds:?}");
     let wave = w.ai_wave_of(ENEMY).unwrap().to_vec();
-    // (on its way: six Guards of the foe's stand in its path, in its sight)
+    // (on its way: eight Guards of the foe's stand in its path, in its sight; six until Dec 10, the Hard Kingdom pass,
+    // when its press grew from four Sellswords to six: eight are more than its wave again)
     for _ in 0..10 * TPS {
         w.step();
         w.events.clear();
@@ -98,7 +101,7 @@ fn four_sellswords_meeting_more_fighters_come_home_and_return_with_eight_and_a_b
         .find_map(|&id| w.unit(id))
         .map(|u| (u.x, u.y))
         .unwrap();
-    let guards: Vec<Id> = (0..6)
+    let guards: Vec<Id> = (0..8)
         .map(|i| {
             w.make_unit(
                 UnitKind::Trooper,
@@ -119,7 +122,7 @@ fn four_sellswords_meeting_more_fighters_come_home_and_return_with_eight_and_a_b
         }
     }
     let recalled_at = w.time;
-    assert!(recalled, "six fighters, more than its four: home");
+    assert!(recalled, "eight fighters, more than its six: home");
     // (they go home once its hands carry the order out: a move, not a fight)
     let mut home = 0;
     for _ in 0..2 * TPS {

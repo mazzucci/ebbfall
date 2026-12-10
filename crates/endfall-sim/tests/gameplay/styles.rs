@@ -85,8 +85,8 @@ fn every_level_plays_each_of_its_openings_or_styles_over_many_games_and_easy_nev
                 }
             }
         }
-        // (the rows its draw takes, `Opening::drawn`; those held out of it, Hard's Cavalry and siege and Four sellswords
-        // since Dec 9, phase 4, until the Hard Kingdom pass, never drawn)
+        // (the rows its draw takes, `Opening::drawn`; those held out of it, Hard's Cavalry and siege and Castle watch
+        // since Dec 9, phase 4, never drawn; its Four sellswords held too until Dec 10)
         for hq in [HUMANS.hq, VAEL.hq] {
             for r in Opening::drawn(hq, level) {
                 let n = openings

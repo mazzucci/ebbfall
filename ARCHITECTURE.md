@@ -318,15 +318,15 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   of the block, a lost scout and razed Barracks recovered), Medium's plans (`medium`: each opening's army in its window
   despite a missed cycle, nothing at the foe before it, a wave below 40% regrouping by its mine and the next leaving
   from there), Hard's Expedition's plans (`hard_expedition`: each opening's army in its window, nothing at the foe
-  before it; four Sellswords meeting six Guards come home and return with eight and a Bruiser), Hard's Kingdom's
+  before it; six Sellswords meeting eight Guards come home and return with eight and a Bruiser), Hard's Kingdom's
   (`hard_kingdom`: four openings, each one's army in its window on both sizes, nothing at the foe before it), Hard's
   answers (`answers`: shown Drones, its Blacksmith sooner, its Workshop and a Watchtower by every base, no upgrade
   until answered; shown Buggies, its Workshop and Cannons; the Expedition shown Cannons, its Portal sooner; Easy and
   Medium none), Hard's judgment (`wits`: its switch to the Natural timing off since Dec 9 (the scene ignored until the Hard
   Kingdom pass), a motor pool whose Drone sees a greedy natural switches to its Buggy timing and goes between 8:30 and
   9:30 with Buggies, no worker sent; a wave turns back before a fight it has seen it would lose; Easy and Medium none), how
-  Medium and Hard spend early (`spend`: Hard's Four sellswords taking its natural right after its first wave, minutes
-  before its clock, with workers past one field's crew, never before its first wave by its crew; on a plan, surplus
+  Medium and Hard spend early (`spend`: Hard's Four sellswords taking its natural right after its first wave, within
+  two and a half minutes, with workers past one field's crew, never before its first wave by its crew; on a plan, surplus
   workers on a near free field until the natural stands, then home, a raid there bringing them home for a minute, and the
   tech building's hold from half to all of its price over a minute once the first wave has gone; a second Portal on Hard
   once its first is kept busy, one on Medium; Barracks only when kept busy on Hard and Brutal, never by the clock, Medium's
@@ -536,8 +536,8 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       `World::seat_opening`, from the match's seeds and the seat, the six world-RNG draws kept),
                       opening.rs (the AI's openings as data over a level's tuning, `OPENINGS`: per people and level, each
                       with the style its draws are made in, a row in `HELD` out of its level's draw but still played when
-                      forced or switched to, `Opening::drawn`: Hard's Cavalry and siege, Four sellswords and Castle watch since Dec 9,
-                      until the Hard Kingdom pass; Easy's gentle company or Archer line and home Sellswords or
+                      forced or switched to, `Opening::drawn`: Hard's Cavalry and siege and Castle watch since Dec 9 (its Four sellswords
+                      too until Dec 10, retimed to six out at 5:00-6:30); Easy's gentle company or Archer line and home Sellswords or
                       late motor pool, Medium's Vanguard or Castle watch and Motor pool or Portal, each with its window,
                       `Diff::first` to `first_by`, and its push's unit, `first_needs`; Hard's Expedition's Four sellswords,
                       Motor pool or Portal, each from one Recruiting post, followed up its own way after its first wave,

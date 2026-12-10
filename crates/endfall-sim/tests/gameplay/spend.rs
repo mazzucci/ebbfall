@@ -137,14 +137,16 @@ fn easy_spends_as_before_and_medium_and_hard_spend_early() {
 #[test]
 fn the_expedition_takes_its_natural_at_saturation_after_its_first_wave_on_hard_before_it_on_medium()
 {
-    // Hard's Four sellswords, its first wave between 3:30 and 5:00: its natural right after it, minutes before its clock
-    // (7:00), its workers past one field's crew trained for the second while its Data center goes up.
+    // Hard's Four sellswords, its first wave between 5:00 and 6:30: its natural right after it, within two and a half
+    // minutes, its workers past one field's crew trained for the second while its Data center goes up. (Before its clock,
+    // 7:00, and within two minutes of its wave until Dec 10, the Hard Kingdom pass, when its press left between 3:30 and
+    // 5:00; it leaves at 5:00 now, and its natural comes some 130 s after it.)
     for seed in [5, 6] {
         let mut w = scene(seed, 2, &VAEL, 96);
         assert!(w.set_ai_openings(&[None, Some("Four sellswords")]));
         let one = w.crew_of(ENEMY, w.tuning(ENEMY).spend.natural_crew);
         let (mut wave, mut placed) = (None, None);
-        while w.time < 420.0 && placed.is_none() {
+        while w.time < 540.0 && placed.is_none() {
             step(&mut w);
             if wave.is_none() && w.ai_wave_of(ENEMY).is_some() {
                 wave = Some(w.time);
@@ -153,11 +155,10 @@ fn the_expedition_takes_its_natural_at_saturation_after_its_first_wave_on_hard_b
                 placed = Some((w.time, workers(&w, ENEMY)));
             }
         }
-        let tw = wave.unwrap_or_else(|| panic!("seed {seed}: its first wave by 7:00"));
-        let (t, n) =
-            placed.unwrap_or_else(|| panic!("seed {seed}: its natural before its clock, 7:00"));
+        let tw = wave.unwrap_or_else(|| panic!("seed {seed}: its first wave by 9:00"));
+        let (t, n) = placed.unwrap_or_else(|| panic!("seed {seed}: its natural by 9:00"));
         assert!(
-            t >= tw && t < tw + 120.0,
+            t >= tw && t < tw + 150.0,
             "seed {seed}: its natural at {t:.0} s, its first wave at {tw:.0} s"
         );
         assert!(n >= one, "seed {seed}: {n} workers, a field's crew {one}");

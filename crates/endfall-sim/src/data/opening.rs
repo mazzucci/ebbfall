@@ -60,20 +60,18 @@ impl Opening {
 
 /// Rows held out of a level's draw, by name and level (Dec 9, phase 4, the PM: no Hard game a dead draw at the player's
 /// income, until the Hard Kingdom pass): Hard's Cavalry and siege (it won 0 of 11 games against Hard's Expedition in the
-/// 30-seed confirm), Hard's Four sellswords (13% against Hard's Kingdom) and Hard's Castle watch (0 of 40 against Hard's
-/// Expedition once the other two were held). Both people keep two Hard openings.
-pub const HELD: &[(&str, usize)] = &[
-    ("Cavalry and siege", 2),
-    ("Four sellswords", 2),
-    ("Castle watch", 2),
-];
+/// 30-seed confirm) and Hard's Castle watch (0 of 40 against Hard's Expedition once the other two were held; with healing,
+/// Dec 10, 4 of 63 against the Motor pool and the Portal, the Cavalry and siege 0 of 95 against the Expedition, the
+/// forced-opening matrix). The Kingdom keeps two Hard openings; the Expedition draws its three again since Dec 10 (its
+/// Four sellswords, held at 13% against Hard's Kingdom, retimed: `OPENINGS`).
+pub const HELD: &[(&str, usize)] = &[("Cavalry and siege", 2), ("Castle watch", 2)];
 
 const KINGDOM: BldgKind = BldgKind::Core;
 const EXPEDITION: BldgKind = BldgKind::Conflux;
 
 /// Every opening, by people and level. Easy's are gentle (its readability rules are its level's: `Diff::home_only`,
 /// `one_group`, `wave_only`; no first wave before 8:00); Medium's each follow one plan to a first push in a window of
-/// its own (`Diff::first` to `first_by`); Hard's Expedition presses with its Sellswords between 3:30 and 5:00, or techs:
+/// its own (`Diff::first` to `first_by`); Hard's Expedition presses with its Sellswords between 5:00 and 6:30, or techs:
 /// its Factory first and goes with its machines between 6:30 and 8:00 (its motor pool), or to its Portal and goes between
 /// 6:00 and 9:00, each from one Recruiting post (Hard's three starting posts left its army four Sellswords strong when
 /// the Kingdom's first wave came), and follows it up its own way (`Opening::then`). Hard's Kingdom presses with a
@@ -259,14 +257,16 @@ pub static OPENINGS: &[Opening] = &[
         until_first: true,
         then: |d| d,
     },
-    // Hard, the Expedition: four Sellswords hired at once from its one Recruiting post, out between 3:30 and 5:00, its Lab
-    // and its masts after them. After that wave it recovers into machines: its Factory at 4:00 before its Lab
+    // Hard, the Expedition: Sellswords hired at once from its one Recruiting post, six out between 5:00 and 6:30 (its
+    // workers before them), its Lab and its masts after them. After that wave it recovers into machines: its Factory at 4:00 before its Lab
     // (`Diff::air_first`), Drones, then a Buggy per two Sellswords; a wave that meets five fighters or more, more than it
     // has left, comes home and returns with eight and a Bruiser, or after its `all_in_after` without one (`Diff::recall_at`;
     // its top tier from 5:00 for it), every wave of its rallies home when visibly outmatched (`Diff::retreat_any`), and
     // two masts stand at home by 4:00. (Its Lab first until Dec 3: its melee line alone could not touch a motor pool's
     // Drones, and it won 33% of its Hard games; 45% with its Factory first in the forced-opening harness, 33% with its Lab
-    // first and its Factory next.)
+    // first and its Factory next. Four out between 3:30 and 5:00 until Dec 10, the Hard Kingdom pass: at the player's
+    // income it won 12 of 64 forced games against Hard's Vanguard and Archer company, seeds 161-168, and 10 of 62 on
+    // 169-176, both sizes and seatings; 26 of 64 and 29 of 61 so, and it is drawn again.)
     Opening {
         name: "Four sellswords",
         hq: EXPEDITION,
@@ -280,15 +280,17 @@ pub static OPENINGS: &[Opening] = &[
                 ..d.spend
             },
             rax: 1,
+            workers_first: true,
             towers: &[420.0, 480.0],
             tech_at: 300.0,
-            first: 210.0,
-            first_by: 300.0,
-            wave: 6,
+            first: 300.0,
+            first_by: 390.0,
+            wave: 10,
             ..d
         },
         until_first: true,
         then: |d| Diff {
+            workers_first: true,
             recall_at: 5,
             recall_wave: 13,
             recall_needs: Some(UnitKind::Bruiser),

@@ -62,9 +62,14 @@ impl Opening {
 /// income, until the Hard Kingdom pass): Hard's Cavalry and siege (it won 0 of 11 games against Hard's Expedition in the
 /// 30-seed confirm) and Hard's Castle watch (0 of 40 against Hard's Expedition once the other two were held; with healing,
 /// Dec 10, 4 of 63 against the Motor pool and the Portal, the Cavalry and siege 0 of 95 against the Expedition, the
-/// forced-opening matrix). The Kingdom keeps two Hard openings; the Expedition draws its three again since Dec 10 (its
-/// Four sellswords, held at 13% against Hard's Kingdom, retimed: `OPENINGS`).
-pub const HELD: &[(&str, usize)] = &[("Cavalry and siege", 2), ("Castle watch", 2)];
+/// forced-opening matrix), and Hard's Four sellswords (13% against Hard's Kingdom; retimed Dec 10 it won 44% of its games
+/// against Hard's Kingdom, but 38% against Medium, 2 of 22 against Medium's Kingdom on 128, and Hard's win over Medium on
+/// 128 fell from 74% to 66% with it drawn, the 30-seed confirm). Both people keep two Hard openings.
+pub const HELD: &[(&str, usize)] = &[
+    ("Cavalry and siege", 2),
+    ("Four sellswords", 2),
+    ("Castle watch", 2),
+];
 
 const KINGDOM: BldgKind = BldgKind::Core;
 const EXPEDITION: BldgKind = BldgKind::Conflux;
@@ -266,7 +271,8 @@ pub static OPENINGS: &[Opening] = &[
     // Drones, and it won 33% of its Hard games; 45% with its Factory first in the forced-opening harness, 33% with its Lab
     // first and its Factory next. Four out between 3:30 and 5:00 until Dec 10, the Hard Kingdom pass: at the player's
     // income it won 12 of 64 forced games against Hard's Vanguard and Archer company, seeds 161-168, and 10 of 62 on
-    // 169-176, both sizes and seatings; 26 of 64 and 29 of 61 so, and it is drawn again.)
+    // 169-176, both sizes and seatings; 26 of 64 and 29 of 61 so. Still held: against Medium's Kingdom it won 13 of 62,
+    // `HELD`.)
     Opening {
         name: "Four sellswords",
         hq: EXPEDITION,

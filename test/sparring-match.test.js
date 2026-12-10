@@ -108,8 +108,8 @@ test('the replay viewer loads a Gray Warrens trace with its recorded terrain and
 // (the player's income, crews at the knee, taking control, its Cavalry and siege held out of the draw): it wins at tick
 // 16255, its end 12 ticks after. With field recovery and machine repairs, all 17 decisions still fit and the
 // terminal hash is 459546557. Dec 10, the Hard Kingdom pass: its header names the openings it was recorded with
-// (`openings`: the Motor pool for the bot's seat, the Vanguard for Hard's), forced on replay, so the Four sellswords
-// drawn again leaves it as recorded.)
+// (`openings`: the Motor pool for the bot's seat, the Vanguard for Hard's), forced on replay, so a change to the openings
+// a seat may draw (`HELD`, the table) leaves it as recorded.)
 test('the exported Dust Quarter defeat replays from disk with its own sight and terminal hash', () => {
   wasm.initSync({ module: readFileSync(new URL('../src/engine/pkg/endfall_sim_bg.wasm', import.meta.url)) });
   const log = parseTrace(readFileSync(new URL('./fixtures/sparring-hard.jsonl', import.meta.url), 'utf8'));

@@ -8,7 +8,7 @@ use super::common::*;
 /// The Hard Expedition openings: the window its first wave leaves in (s), and the units its wave must hold.
 const OPENINGS: [(&str, (f64, f64)); 3] = [
     // (Dec 10, the Hard Kingdom pass: its press out between 5:00 and 6:30, 3:30 and 5:00 before; the PM approved the
-    // retiming, which brought it back into Hard's draw)
+    // retiming; it stays held out of Hard's draw, `data::HELD`)
     ("Four sellswords", (300.0, 390.0)),
     ("Motor pool", (390.0, 480.0)),
     ("Portal", (360.0, 540.0)),

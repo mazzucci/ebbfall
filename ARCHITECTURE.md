@@ -538,8 +538,8 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       `World::seat_opening`, from the match's seeds and the seat, the six world-RNG draws kept),
                       opening.rs (the AI's openings as data over a level's tuning, `OPENINGS`: per people and level, each
                       with the style its draws are made in, a row in `HELD` out of its level's draw but still played when
-                      forced or switched to, `Opening::drawn`: Hard's Cavalry and siege and Castle watch since Dec 9 (its Four sellswords
-                      too until Dec 10, retimed to six out at 5:00-6:30); Easy's gentle company or Archer line and home Sellswords or
+                      forced or switched to, `Opening::drawn`: Hard's Cavalry and siege, Four sellswords (retimed Dec 10 to six out at
+                      5:00-6:30) and Castle watch since Dec 9; Easy's gentle company or Archer line and home Sellswords or
                       late motor pool, Medium's Vanguard or Castle watch and Motor pool or Portal, each with its window,
                       `Diff::first` to `first_by`, and its push's unit, `first_needs`; Hard's Expedition's Four sellswords,
                       Motor pool or Portal, each from one Recruiting post, followed up its own way after its first wave,

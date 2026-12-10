@@ -477,7 +477,7 @@ impl World {
             let squad: Vec<Id> = army
                 .iter()
                 .copied()
-                .filter(|&a| self.unit(a).is_some_and(|u| self.harasser(u.kind)))
+                .filter(|&a| self.unit(a).is_some_and(|u| self.harasser(u.kind, true)))
                 .collect();
             if !self.tend_harass(&squad, rally, t) {
                 self.tend_raiders(&candidates, rally);
@@ -945,7 +945,7 @@ impl World {
             && army.len() * 2 >= need
             && army.len() >= floor
             && self.recovering(t)
-            && self.foe_expected(t).is_some_and(|x| {
+            && self.foe_floored(t).is_some_and(|x| {
                 let mine: f64 = army
                     .iter()
                     .filter(|&&a| self.u(a).kind.def().armed())
@@ -1278,7 +1278,7 @@ impl World {
         if army.len() * 2 < need {
             return false;
         }
-        let Some(expected) = self.foe_expected(t) else {
+        let Some(expected) = self.foe_floored(t) else {
             return false;
         };
         let mine: f64 = army
@@ -1288,6 +1288,18 @@ impl World {
             .map(|u| army_worth(u.kind))
             .sum();
         mine >= CRUSH * expected
+    }
+
+    /// The enemy army it expects (`foe_expected`), and at least a share of what it holds itself on a level that takes
+    /// control (`Wits::crush_floor`): what a wave short of its count must crush, or beat while the foe recovers.
+    pub(super) fn foe_floored(&self, t: f64) -> Option<f64> {
+        let expected = self.foe_expected(t)?;
+        let floor = self.wits().crush_floor;
+        Some(if floor > 0.0 {
+            expected.max(floor * self.own_holdings(self.seat()))
+        } else {
+            expected
+        })
     }
 
     /// The enemy army it expects (None: never seen): its last sighting, a stale one (older than `sighting_age`) plus
@@ -1460,9 +1472,19 @@ impl World {
         }
         let target = share * self.own_army_worth(seat);
         let out = self.ai().attackers.clone().unwrap_or_default();
+        // (its push's unit spared before its first wave on a level that takes control, `Wits::guard_spares_push`)
+        let push = self
+            .level()
+            .first_needs
+            .filter(|_| self.wits().guard_spares_push && self.ai().last_wave < 0.0);
         let fits = |w: &World, a: Id| {
             let d = w.u(a).kind.def();
-            !out.contains(&a) && d.armed() && Self::hits_of(w.u(a).kind).0 && !d.air && !d.capital
+            !out.contains(&a)
+                && d.armed()
+                && Self::hits_of(w.u(a).kind).0
+                && !d.air
+                && !d.capital
+                && Some(w.u(a).kind) != push
         };
         let kept: Vec<Id> = self
             .ai()
@@ -1631,6 +1653,11 @@ impl World {
         };
         let out = self.ai().attackers.clone().unwrap_or_default();
         let raider = self.factions[seat as usize].ai.raider;
+        // (its push's unit spared before its first wave on a level that takes control, `Wits::guard_spares_push`)
+        let push = self
+            .level()
+            .first_needs
+            .filter(|_| self.wits().guard_spares_push && self.ai().last_wave < 0.0);
         let mut guards: Vec<Id> = self
             .ai()
             .guards
@@ -1652,6 +1679,7 @@ impl World {
                     && !d.air
                     && !d.capital
                     && self.u(*a).kind != raider
+                    && Some(self.u(*a).kind) != push
             })
             .collect();
         free.sort_by(|&p, &q| {

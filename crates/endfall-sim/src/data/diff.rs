@@ -384,7 +384,7 @@ pub const SPEND_OFF: Spend = Spend {
 /// alone, 23-33%.
 const SPEND_HARD: Spend = Spend {
     natural_crew: 10,
-    natural_after_first: true,
+    natural_after_first: false,
     natural_hold: 0.5,
     base_crew: 6,
     far_tiles: 0,
@@ -494,11 +494,17 @@ pub struct Wits {
     pub recover_min: f64,
     pub recover_for: f64,
     pub recover_margin: f64,
-    /// Harassment with a purpose: up to `harass` of its raiders (the Expedition's machines once its signal reaches
-    /// everywhere) go at the foe's workers by an untowered base, or an exposed producer, while its own base goes up or its
-    /// next wave gathers; they leave once the defenders near them are worth `harass_flee` times them (or a tower reaches
-    /// them), rest `harass_rest` seconds and come back from the other side, `harass_side` tiles off the straight way.
+    /// Pressure from a small group (Stelian, Dec 9: harass, retreat to save them, go again, while home prepares the next
+    /// wave): up to `harass` of its quick units (`harass_speed` px/s or faster, the Expedition's machines once its signal
+    /// reaches everywhere; a quarter of its fighters at most) go at a foe's headquarters going up (from the first), else
+    /// the workers by an untowered base or an exposed producer while its own base goes up or its next wave gathers (after
+    /// its first wave); a unit below `harass_hurt` of its health goes home, the squad leaves once the defenders near it are
+    /// worth `harass_flee` times it (or a tower reaches it), rests `harass_rest` seconds and comes back from the other side,
+    /// `harass_side` tiles off the straight way; a unit joins with `harass_ready` of its health or more.
     pub harass: usize,
+    pub harass_speed: f64,
+    pub harass_hurt: f64,
+    pub harass_ready: f64,
     pub harass_flee: f64,
     pub harass_rest: f64,
     pub harass_side: f64,
@@ -508,6 +514,15 @@ pub struct Wits {
     /// units a turn step back `kite_step` tiles from an enemy melee fighter within `kite_near` tiles while reloading.
     pub siege_hold: bool,
     pub siege_step: f64,
+    /// Its expansion's guards (three of its army) and its home reserve never take its opening's push unit
+    /// (`Diff::first_needs`) before its first wave: with its natural before its push, the motor pool's Buggies, its
+    /// cheapest fighters, stood in its reserve while its base went up, and its wave left without them.
+    pub guard_spares_push: bool,
+    /// A wave short of its count goes early as crushing what the foe has (`CRUSH` times the army it expects) only if
+    /// it also crushes this share of what it holds itself (`World::own_holdings`): the most of the foe's army a look
+    /// happens to see is rarely all of it, and Hard's Four sellswords sent four Sellswords at a time into Medium's whole
+    /// army so (0: what it saw alone).
+    pub crush_floor: f64,
     pub kite: usize,
     pub kite_near: f64,
     pub kite_step: f64,
@@ -545,11 +560,16 @@ pub const WITS_OFF: Wits = Wits {
     recover_for: 0.0,
     recover_margin: 0.0,
     harass: 0,
+    harass_speed: 0.0,
+    harass_hurt: 0.0,
+    harass_ready: 0.0,
     harass_flee: 0.0,
     harass_rest: 0.0,
     harass_side: 0.0,
     siege_hold: false,
     siege_step: 0.0,
+    guard_spares_push: false,
+    crush_floor: 0.0,
     kite: 0,
     kite_near: 0.0,
     kite_step: 0.0,
@@ -595,12 +615,17 @@ const WITS_HARD: Wits = Wits {
     recover_min: 300.0,
     recover_for: 45.0,
     recover_margin: 1.0,
-    harass: 5,
+    harass: 6,
+    harass_speed: 110.0,
+    harass_hurt: 0.35,
+    harass_ready: 0.6,
     harass_flee: 0.8,
     harass_rest: 20.0,
     harass_side: 10.0,
     siege_hold: true,
     siege_step: 0.0,
+    guard_spares_push: true,
+    crush_floor: 0.3,
     kite: 3,
     kite_near: 1.5,
     kite_step: 2.0,

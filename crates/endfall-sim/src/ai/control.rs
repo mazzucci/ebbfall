@@ -120,102 +120,117 @@ impl World {
         t - since <= w.regroup_wait && (near as f64) < army.len() as f64 * w.regroup_share
     }
 
-    /// Whether its harass squad may take unit kind `k` (`Wits::harass`): its people's raider, a machine only once its
-    /// signal reaches everywhere (its Uplink stands).
-    pub(crate) fn harasser(&self, k: UnitKind) -> bool {
+    /// Whether its harass squad may take unit kind `k` (`Wits::harass`): a quick one (`Wits::harass_speed` or faster:
+    /// the Kingdom's Riders and Knights, the Expedition's Drones and Buggies; at a headquarters going up, `deny`, any
+    /// fighter), never a worker, a siege gun or a capital unit, a flyer only if armed against the ground, a machine only
+    /// once its signal reaches everywhere (its Uplink stands).
+    pub(crate) fn harasser(&self, k: UnitKind, deny: bool) -> bool {
         let seat = self.seat();
-        k == self.factions[seat as usize].ai.raider
+        let d = k.def();
+        !d.worker
+            && !d.capital
+            && Self::hits_of(k).0
+            && (deny || d.speed >= self.wits().harass_speed)
+            && !k.siege()
             && (!radio::needs_range(k) || self.signal_everywhere(seat))
     }
 
-    /// Harassment with a purpose (`Wits::harass`), in place of the raiders' plain hunt: its squad goes while its own base
-    /// goes up or its next wave gathers, at the foe's workers by an untowered base it knows (the nearest the squad), else
-    /// an exposed producer; in by a way `Wits::harass_side` tiles off the straight one, out once the defenders near it are
-    /// worth `Wits::harass_flee` times it or a tower reaches it, then a rest and the other side. False: off on this level.
+    /// Pressure from a small group (`Wits::harass`; Stelian, Dec 9: "make every unit built inflict as much damage as possible
+    /// before it dies"), in place of the raiders' plain hunt. Its squad, a quarter of its fighters at most, goes first at a
+    /// foe's headquarters going up that it knows (its builders, then the site: no second base for free), else at the
+    /// workers by an untowered base, else at an exposed producer; in by a way `Wits::harass_side` tiles off the straight
+    /// one; a unit hurt below `Wits::harass_hurt` goes home on its own, and the squad leaves once the defenders near it are
+    /// worth `Wits::harass_flee` times it or a tower reaches it, rests `Wits::harass_rest` seconds and comes back from the
+    /// other side. Before its opening's first wave only at a headquarters going up. A unit joins a squad only with
+    /// `Wits::harass_ready` of its health (the hook for healing). False: off on this level.
     pub(crate) fn tend_harass(&mut self, candidates: &[Id], rally: Pt, t: f64) -> bool {
         let w = self.wits();
         if w.harass == 0 {
             return false;
         }
-        let healthy = |w: &World, id: Id| w.unit(id).is_some_and(|u| u.hp >= u.maxhp * 0.4);
+        let share = |w: &World, id: Id| w.unit(id).map_or(0.0, |u| u.hp / u.maxhp);
         let mut squad: Vec<Id> = Vec::new();
+        let mut home: Vec<Id> = Vec::new();
         for r in self.ai().raiders.clone() {
             if self.unit(r).is_none() {
                 continue;
             }
-            if healthy(self, r) {
+            if share(self, r) >= w.harass_hurt {
                 squad.push(r);
             } else {
-                self.ai_move(Why::Army, r, rally.x, rally.y); // (home, once: it joins the army)
+                home.push(r); // (hurt: out of the fight before it falls, home to join the army)
             }
+        }
+        if !home.is_empty() {
+            self.ai_order(
+                Why::Army,
+                Order::Move(home.iter().map(|&r| (r, rally.x, rally.y)).collect()),
+            );
         }
         let errand = self.ai().harass;
+        let side = errand.map_or(1.0, |h| h.side);
         let resting = errand.is_some_and(|h| h.phase == REST && t < h.at);
-        // (a new squad only after its opening's first wave, and a quarter of its fighters at most: before, the motor pool's
-        // Drones went harassing and its push left five strong)
-        let most = w.harass.min(self.fighters_of(self.seat()) / SQUAD_SHARE);
-        if squad.is_empty() && !resting && self.ai().last_wave >= 0.0 {
-            let fit: Vec<Id> = candidates
-                .iter()
-                .copied()
-                .filter(|&id| healthy(self, id))
-                .take(most)
-                .collect();
-            if fit.len() >= SQUAD_MIN {
-                squad = fit;
-            }
-        }
-        if squad.is_empty() {
+        if resting {
             self.ai_mut().raiders = squad;
-            if !resting {
-                self.ai_mut().harass = errand.map(|h| Harass {
-                    phase: REST,
-                    at: t,
-                    ..h
-                });
-            }
             return true;
         }
-        let side = errand.map_or(1.0, |h| h.side);
-        let (mx, my) = centre(self, &squad);
-        let mut h = match errand {
-            Some(h) if h.phase != REST => h,
-            Some(h) if t < h.at => {
-                self.ai_mut().raiders = squad;
+        // A new errand (or its squad gone): its target, then its squad.
+        if squad.is_empty() || errand.is_none_or(|h| h.phase == REST) {
+            let opening = self.ai().last_wave < 0.0;
+            let e = self.seat();
+            let gathering = self.expanding(e) || !self.ai().attacking;
+            let deny = self.deny_target();
+            let target = deny.or_else(|| {
+                (!opening && gathering)
+                    .then(|| self.harass_target(rally.x, rally.y))
+                    .flatten()
+            });
+            let Some((x, y)) = target else {
+                self.idle_squad(&squad, rally);
                 return true;
-            }
-            _ => {
-                // (a new errand: while its base goes up or its wave gathers, at a target it knows)
-                let e = self.seat();
-                let due = self.expanding(e) || !self.ai().attacking;
-                let target = self.harass_target(mx, my).filter(|_| due);
-                let Some((x, y)) = target else {
-                    // (none: the squad waits at the rally)
-                    for &r in &squad {
-                        let u = self.u(r);
-                        if self.ai_task(r) == Task::Idle && dist(u.x, u.y, rally.x, rally.y) > 160.0
-                        {
-                            self.ai_move(Why::Army, r, rally.x, rally.y);
-                        }
-                    }
-                    self.ai_mut().raiders = squad;
+            };
+            if squad.is_empty() {
+                // (its quickest first; at a headquarters going up any fighter, at workers its quick ones only)
+                let most = w.harass.min(self.fighters_of(e) / SQUAD_SHARE);
+                let mut fit: Vec<Id> = candidates
+                    .iter()
+                    .copied()
+                    .filter(|&id| share(self, id) >= w.harass_ready)
+                    .filter(|&id| self.harasser(self.u(id).kind, deny.is_some()))
+                    .collect();
+                fit.sort_by(|&p, &q| {
+                    self.u(q)
+                        .kind
+                        .def()
+                        .speed
+                        .total_cmp(&self.u(p).kind.def().speed)
+                        .then(p.cmp(&q))
+                });
+                squad = fit.into_iter().take(most).collect();
+                if squad.len() < SQUAD_MIN {
+                    self.ai_mut().raiders = Vec::new();
                     return true;
-                };
-                let h = Harass {
-                    x,
-                    y,
-                    side,
-                    phase: APPROACH,
-                    at: t,
-                };
-                let (wx, wy) = self.harass_way(&h, rally);
-                self.ai_order(
-                    Why::Army,
-                    Order::Move(squad.iter().map(|&r| (r, wx, wy)).collect()),
-                );
-                h
+                }
             }
-        };
+            let h = Harass {
+                x,
+                y,
+                side,
+                phase: APPROACH,
+                at: t,
+            };
+            let (wx, wy) = self.harass_way(&h, rally);
+            self.ai_order(
+                Why::Army,
+                Order::Move(squad.iter().map(|&r| (r, wx, wy)).collect()),
+            );
+            let a = self.ai_mut();
+            a.harass = Some(h);
+            a.raiders = squad;
+            return true;
+        }
+        let mut h = errand.unwrap();
+        let (mx, my) = centre(self, &squad);
         // Out once the defenders are too many, or a tower reaches it: home, a rest, then the other side.
         if self.harass_beaten(&squad, mx, my) {
             self.ai_order(
@@ -239,34 +254,67 @@ impl World {
                 h.at = t;
             }
         }
+        let mut done = false;
         if h.phase == STRIKE {
-            let prey: Vec<(Id, f64, f64)> = self
+            // (its prey: the workers by its target, those farthest from the foe's towers it sees first; a headquarters
+            // going up, its builders and then the site)
+            let towers: Vec<(f64, f64)> = self
+                .bldgs
+                .iter()
+                .filter(|b| {
+                    self.hostile(b.team)
+                        && b.done
+                        && b.kind.def().weapon.is_some()
+                        && self.ai_sees(b.x, b.y)
+                })
+                .map(|b| (b.x, b.y))
+                .collect();
+            let exposed = |x: f64, y: f64| {
+                towers
+                    .iter()
+                    .map(|&(tx, ty)| dist(tx, ty, x, y))
+                    .fold(f64::INFINITY, f64::min)
+            };
+            let prey: Vec<(Id, f64)> = self
                 .units
                 .iter()
                 .filter(|o| self.hostile(o.team) && o.kind.def().worker && self.ai_sees_unit(o))
                 .filter(|o| dist(o.x, o.y, h.x, h.y) < PREY_NEAR * TILE)
-                .map(|o| (o.id, o.x, o.y))
+                .map(|o| (o.id, exposed(o.x, o.y)))
                 .collect();
+            let site = self
+                .ai()
+                .known
+                .iter()
+                .filter(|k| dist(k.1, k.2, h.x, h.y) < 2.0 * TILE)
+                .filter_map(|k| self.bldg(k.0))
+                .find(|b| !b.done)
+                .map(|b| b.id);
             for &r in &squad {
-                let hunting = matches!(self.ai_task(r), Task::Attack { target, .. }
-                    if self.unit(target).is_some_and(|t| t.kind.def().worker));
-                if hunting {
+                let busy = matches!(self.ai_task(r), Task::Attack { target, .. }
+                    if self.unit(target).is_some_and(|t| t.kind.def().worker) || Some(target) == site);
+                if busy {
                     continue;
                 }
                 let (ux, uy) = (self.u(r).x, self.u(r).y);
-                let near = prey.iter().min_by(|a, b| {
-                    dist(a.1, a.2, ux, uy)
-                        .total_cmp(&dist(b.1, b.2, ux, uy))
-                        .then(a.0.cmp(&b.0))
+                let pick = prey.iter().max_by(|a, b| {
+                    let score = |p: &(Id, f64)| {
+                        let o = self.u(p.0);
+                        p.1.min(20.0 * TILE) - 0.5 * dist(o.x, o.y, ux, uy)
+                    };
+                    score(a).total_cmp(&score(b)).then(b.0.cmp(&a.0))
                 });
-                match near {
-                    Some(&(p, _, _)) => {
+                match (pick, site) {
+                    (Some(&(p, _)), _) => {
                         self.ai_attack(Why::Fight, r, p);
                     }
-                    None if self.ai_task(r) == Task::Idle => {
+                    (None, Some(s)) => {
+                        self.ai_attack(Why::Fight, r, s);
+                    }
+                    (None, None) if self.ai_task(r) == Task::Idle => {
                         self.ai_amove(Why::Army, r, h.x, h.y);
                     }
-                    None => {}
+                    _ => {}
                 }
             }
             // (its target gone, or nothing left to hunt there for a while: home to rest, then the other side)
@@ -275,24 +323,52 @@ impl World {
                 .known
                 .iter()
                 .any(|k| dist(k.1, k.2, h.x, h.y) < 2.0 * TILE && self.bldg(k.0).is_some());
-            if gone || (prey.is_empty() && t - h.at > APPROACH_MOST) {
-                self.ai_order(
-                    Why::Army,
-                    Order::Move(squad.iter().map(|&r| (r, rally.x, rally.y)).collect()),
-                );
-                h = Harass {
-                    side: -h.side,
-                    phase: REST,
-                    at: t + w.harass_rest,
-                    ..h
-                };
-                squad.clear();
-            }
+            done = gone || (prey.is_empty() && site.is_none() && t - h.at > APPROACH_MOST);
+        }
+        if done {
+            self.ai_order(
+                Why::Army,
+                Order::Move(squad.iter().map(|&r| (r, rally.x, rally.y)).collect()),
+            );
+            h = Harass {
+                side: -h.side,
+                phase: REST,
+                at: t + w.harass_rest,
+                ..h
+            };
+            squad.clear();
         }
         let a = self.ai_mut();
         a.harass = Some(h);
         a.raiders = squad;
         true
+    }
+
+    /// A squad with no errand waits at the rally (and is the army's again).
+    fn idle_squad(&mut self, squad: &[Id], rally: Pt) {
+        for &r in squad {
+            let u = self.u(r);
+            if self.ai_task(r) == Task::Idle && dist(u.x, u.y, rally.x, rally.y) > 160.0 {
+                self.ai_move(Why::Army, r, rally.x, rally.y);
+            }
+        }
+        self.ai_mut().raiders = Vec::new();
+    }
+
+    /// A foe's headquarters going up that it knows (`Ai::known`): the nearest its rally (px); None: none.
+    fn deny_target(&self) -> Option<(f64, f64)> {
+        let rally = self.ai().rally?;
+        self.ai()
+            .known
+            .iter()
+            .filter(|k| k.3 && self.hostile(k.4))
+            .filter(|k| self.bldg(k.0).is_some_and(|b| !b.done))
+            .min_by(|p, q| {
+                dist(p.1, p.2, rally.x, rally.y)
+                    .total_cmp(&dist(q.1, q.2, rally.x, rally.y))
+                    .then(p.0.cmp(&q.0))
+            })
+            .map(|k| (k.1, k.2))
     }
 
     /// Its squad's way in (px): `APPROACH_SHORT` tiles short of the target on the way from its rally, `Wits::harass_side`
@@ -759,6 +835,78 @@ mod tests {
                 .all(|&r| matches!(w.u(r).task, Task::Move { .. })),
             "home"
         );
+    }
+
+    #[test]
+    fn a_squad_goes_at_once_at_a_headquarters_going_up_its_builder_first_then_the_site() {
+        // Before its first wave (its next wave nowhere near ready), a foe's Castle going up that it sees: a squad of its
+        // Riders goes, kills the builder and then hits the site.
+        let (mut w, _, b) = ready(40);
+        w.ai_mut().last_wave = -20.0;
+        let (hx, hy) = home(&w);
+        let ((nx, ny), workers) = foe_natural(&mut w);
+        let site = w.ai().known.last().unwrap().0;
+        if let Some(s) = w.bldgs.iter_mut().find(|x| x.id == site) {
+            (s.done, s.progress, s.hp, s.maxhp) = (false, 0.3, 300.0, 1300.0);
+        }
+        let riders: Vec<Id> = (0..4)
+            .map(|i| w.make_unit(UnitKind::Rider, 1, hx + 40.0 + i as f64 * 20.0, hy + 40.0))
+            .collect();
+        w.update_fog();
+        assert!(w.tend_harass(&riders, b.rally, 400.0));
+        let h = w.ai().harass.expect("a squad at the site");
+        assert_eq!((h.phase, (h.x, h.y)), (APPROACH, (nx, ny)));
+        let squad = w.ai().raiders.clone();
+        assert!(squad.len() >= 2);
+        // (there, its workers in sight: at them; none left, the site)
+        for (i, &r) in squad.iter().enumerate() {
+            let u = w.um(r);
+            (u.x, u.y) = (nx + 120.0 + i as f64 * 10.0, ny);
+        }
+        w.update_fog();
+        w.tend_harass(&riders, b.rally, 430.0);
+        w.tend_harass(&riders, b.rally, 431.0);
+        assert!(squad.iter().all(
+            |&r| matches!(w.u(r).task, Task::Attack { target, .. } if workers.contains(&target))
+        ));
+        w.units.retain(|u| !workers.contains(&u.id));
+        w.update_fog();
+        w.tend_harass(&riders, b.rally, 432.0);
+        assert!(
+            squad
+                .iter()
+                .all(|&r| matches!(w.u(r).task, Task::Attack { target, .. } if target == site))
+        );
+    }
+
+    #[test]
+    fn a_hurt_raider_leaves_the_squad_and_goes_home() {
+        let (mut w, _, b) = ready(40);
+        let (hx, hy) = home(&w);
+        foe_natural(&mut w);
+        let riders: Vec<Id> = (0..5)
+            .map(|i| w.make_unit(UnitKind::Rider, 1, hx + 40.0 + i as f64 * 20.0, hy + 40.0))
+            .collect();
+        w.update_fog();
+        w.tend_harass(&riders, b.rally, 400.0);
+        let squad = w.ai().raiders.clone();
+        let hurt = squad[0];
+        let max = w.u(hurt).maxhp;
+        w.um(hurt).hp = max * 0.2;
+        w.tend_harass(&riders, b.rally, 401.0);
+        assert!(!w.ai().raiders.contains(&hurt));
+        assert!(matches!(w.u(hurt).task, Task::Move { .. }), "home");
+        // (and a hurt one never joins a new squad, `Wits::harass_ready`)
+        assert!(
+            !w.harasser(UnitKind::Trooper, false),
+            "a Guard is too slow to harass"
+        );
+        assert!(w.harasser(UnitKind::Knight, false));
+        assert!(
+            w.harasser(UnitKind::Trooper, true),
+            "any fighter at a site going up"
+        );
+        assert!(!w.harasser(UnitKind::SiegeTank, true), "never a siege gun");
     }
 
     #[test]

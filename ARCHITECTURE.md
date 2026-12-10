@@ -759,12 +759,16 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       wave that pulled back merges into the next, which leaves once the army has gathered at its rally
                       (`regroup_wait`); once an attack at its buildings worth `recover_min` has broken, its next wave
                       hits within `recover_for` with half its count, whatever its gap (`tend_recovery`, `recovering`);
-                      its raiders (the Expedition's machines once its signal reaches everywhere) harass the workers by
-                      an untowered base it knows, else an exposed producer, while its own base goes up or its next wave
-                      gathers, in by a way off the straight one, out once the defenders are worth `harass_flee` times
-                      them or a tower reaches them, then a rest and the other side (`tend_harass`, `Ai::harass`); its
-                      siege guns advance in short steps and are not moved while set up with an enemy in reach
-                      (`siege_way`, `siege_holds`); a few ranged units a turn step back from melee while reloading
+                      pressure from a small group (`tend_harass`, `Ai::harass`): a squad of its quick units (Riders and
+                      Knights, Drones and Buggies once the Expedition's signal reaches everywhere; a quarter of its
+                      fighters at most) goes at a foe's headquarters going up as soon as it sees one (its builders,
+                      then the site: `deny_target`), else, after its first wave, at the workers by an untowered base
+                      (those farthest from the foe's towers first) or an exposed producer while its own base goes up or
+                      its next wave gathers; in by a way off the straight one, a hurt unit home on its own
+                      (`harass_hurt`; one joins only with `harass_ready` of its health, the hook for healing), out once
+                      the defenders are worth `harass_flee` times it or a tower reaches it, then a rest and the other
+                      side; its siege guns are not moved while set up with an enemy in reach (`siege_holds`; stepping,
+                      `siege_way`, a plan's only); a few ranged units a turn step back from melee while reloading
                       (`tend_kiting`); its state hashed once set (`Ai::hash_control`). No action cap is raised
   src/lib.rs          the wasm-bindgen surface: Game (orders, queries, flat snapshot arrays, events)
   src/lockstep.rs     a networked Game: orders out to the relay, everyone's back on their tick (Notion: Multiplayer design)

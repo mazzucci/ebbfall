@@ -254,6 +254,12 @@ pub static OPENINGS: &[Opening] = &[
         levels: &[2],
         style: Style::Timing,
         tune: |d| Diff {
+            // (its natural at saturation only once its press has gone, Dec 9: Hard's Expedition takes it before its first
+            // wave at the player's income, and the Data center's 350 left this press at 6:00)
+            spend: super::Spend {
+                natural_after_first: true,
+                ..d.spend
+            },
             rax: 1,
             towers: &[420.0, 480.0],
             tech_at: 300.0,
@@ -280,8 +286,9 @@ pub static OPENINGS: &[Opening] = &[
     // Hard, the Expedition: one Recruiting post, its Factory first at 2:00 and its Lab after it (`Diff::air_first`:
     // Drones first, then a Buggy beside each Sellsword, waited for once a Drone stands, `Diff::mix_waits`), masts at 2:30
     // and 4:00: sixteen out with a Buggy among them between 6:30 and 8:00 once worth what a look saw and a third of what it
-    // holds (`Diff::look_first`, `foe_share`), its natural after its window (at 7:00 it saved for it, its factories
-    // stopped, as its push went); every wave of its rallies home when visibly outmatched. (Twelve between 5:00 and 6:30
+    // holds (`Diff::look_first`, `foe_share`), its natural at saturation before its push since Dec 9 (its level's
+    // `Spend`: after its window at Hard's old 18% bonus, it won 3 of 15 games against a bot's turtle at the player's
+    // income, 15 of 15 with it); every wave of its rallies home when visibly outmatched. (Twelve between 5:00 and 6:30
     // until Dec 3: its army out when the Kingdom's first company came, and into the Castle watch's towers. Against the
     // Cavalry and siege's quicker Cannons it won 30% of its Hard games so, 39% now, in the 30-seed confirm. Its Drones
     // lost in a fight came back as Drones until Dec 4, the cheaper price first whenever its bank fell short: it won 33% of
@@ -319,7 +326,7 @@ pub static OPENINGS: &[Opening] = &[
     // Hard, the Expedition: one Recruiting post, a Sentry mast by its mine and another at 4:00, its Lab early and its
     // Portal next once five escorts stand (`Diff::gate_first`), its Uplink only after the Portal's first elite
     // (`Diff::relay_after_gate`), a Rover per two Sellswords and an Android per three (its top tier from 4:00, its
-    // Factory and its natural later): eight with a Rover out between 6:00 and 10:00; every wave of its rallies home when
+    // Factory and its natural later): eight with a Rover out between 6:00 and 9:00; every wave of its rallies home when
     // visibly outmatched. (It does not wait for its wave's worth, `Diff::look_first`, as the other tech openings do: so
     // it won 75% against Hard's Kingdom and the Kingdom 35% on 96, the lab, 30 seeds; 66% and 38% as it is.)
     Opening {
@@ -334,8 +341,7 @@ pub static OPENINGS: &[Opening] = &[
             gate_first: true,
             relay_after_gate: true,
             air_at: 540.0,
-            // (its natural at 10:00, after its window: at 9:00 its Data center took its Rover's energy, Dec 9)
-            expand_shift: d.expand_shift + 180.0,
+            expand_shift: d.expand_shift + 120.0,
             tier_at: [240.0, NEVER],
             // (its Bruisers from 10:00, Dec 9: one at 5:00 took its Rover's energy at the player's income)
             mix_over: &[
@@ -344,9 +350,7 @@ pub static OPENINGS: &[Opening] = &[
                 (UnitKind::Bruiser, 8, 600.0),
             ],
             first: 360.0,
-            // (9:00 until Dec 9: at the player's income its Portal stood about 8:20 and its Rover, 550 and 52 s, came
-            // after the window; to 10:00, as Medium's Portal)
-            first_by: 600.0,
+            first_by: 540.0,
             first_needs: Some(UnitKind::Monolith),
             wave: 8,
             ..d
@@ -433,6 +437,7 @@ pub static OPENINGS: &[Opening] = &[
             expand_at_of: &[(BldgKind::Core, 150.0, 150.0)],
             natural_first: true,
             tech_at: 240.0,
+            tech_hold: 1.0,
             air_at: 360.0,
             tier_at: [420.0, NEVER],
             towers: &[120.0, 480.0],

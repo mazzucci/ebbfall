@@ -526,6 +526,12 @@ pub struct Wits {
     pub harass_flee: f64,
     pub harass_rest: f64,
     pub harass_side: f64,
+    /// An opening's raid before its first wave (Hard reacts, the Kingdom timings, Dec 10; NEVER: none): from this time its
+    /// harass squad, `raid_size` of its fighters (any that hit the ground, not only its quick ones, past the quarter of its
+    /// fighters a squad takes after its first wave), goes at the workers by the foe's untowered base it knows of, else at
+    /// the foe's likely natural (`World::rescout_sites`): the greedy natural of a foe whose army comes late.
+    pub raid_from: f64,
+    pub raid_size: usize,
     /// Small micro: its siege guns are not moved while set up with an enemy in reach (`siege_hold`) and advance at most
     /// `siege_step` tiles an order (0: straight on; the lab, stelian-v1, 40 games: stepping cost the Kingdom's Cannon
     /// openings 9 games, 63% to 40%, its guns packing and setting up again at every step); up to `kite` of its ranged
@@ -584,6 +590,8 @@ pub const WITS_OFF: Wits = Wits {
     harass_flee: 0.0,
     harass_rest: 0.0,
     harass_side: 0.0,
+    raid_from: NEVER,
+    raid_size: 0,
     siege_hold: false,
     siege_step: 0.0,
     guard_spares_push: false,
@@ -635,6 +643,8 @@ const WITS_HARD: Wits = Wits {
     harass_flee: 0.8,
     harass_rest: 20.0,
     harass_side: 10.0,
+    raid_from: NEVER,
+    raid_size: 0,
     siege_hold: true,
     siege_step: 0.0,
     guard_spares_push: true,

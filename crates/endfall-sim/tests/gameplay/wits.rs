@@ -190,13 +190,11 @@ fn a_wave_turns_back_before_a_fight_it_has_seen_it_would_lose() {
     );
 }
 
-#[test]
-fn a_motor_pool_whose_drone_sees_a_greedy_natural_switches_to_its_buggy_timing() {
-    // Seat 1, Hard's Expedition playing its motor pool, against an idle Kingdom at seat 0 that took its natural at 3:00:
-    // its own Drone looks at the natural (no worker sent), it switches to its Buggy timing, and goes between 8:00 and
-    // 9:00 with Buggies only, Factories three.
+/// Seat 1, Hard's Expedition (playing `opening` when forced, else its own draw), against an idle Kingdom at seat 0
+/// whose buildings never fall, on 96x96.
+fn hard_expedition(seed: u32, opening: Option<&str>) -> World {
     let mut w = World::with_size(
-        1,
+        seed,
         2,
         MapKind::Standard,
         MapSize::square(96),
@@ -204,10 +202,18 @@ fn a_motor_pool_whose_drone_sees_a_greedy_natural_switches_to_its_buggy_timing()
         &[&HUMANS, &VAEL],
     );
     assert!(w.set_ai_seats([false, true]));
-    assert!(w.set_ai_openings(&[None, Some("Motor pool")]));
+    if let Some(o) = opening {
+        assert!(w.set_ai_openings(&[None, Some(o)]));
+    }
     for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
         (b.hp, b.maxhp) = (1e9, 1e9);
     }
+    w
+}
+
+/// `hard_expedition` whose idle Kingdom took its natural at 3:00: the world at 3:00.
+fn greedy_natural_at_three(seed: u32, opening: Option<&str>) -> World {
+    let mut w = hard_expedition(seed, opening);
     run_to(&mut w, 180.0);
     let (fx, fy) = foe_start(&w);
     let (ex, ey) = w
@@ -226,6 +232,15 @@ fn a_motor_pool_whose_drone_sees_a_greedy_natural_switches_to_its_buggy_timing()
     if let Some(b) = w.bldgs.iter_mut().find(|b| b.id == id) {
         (b.hp, b.maxhp) = (1e9, 1e9);
     }
+    w
+}
+
+#[test]
+fn a_motor_pool_whose_drone_sees_a_greedy_natural_switches_to_its_buggy_timing() {
+    // Seat 1, Hard's Expedition playing its motor pool, against an idle Kingdom at seat 0 that took its natural at 3:00:
+    // its own Drone looks at the natural (no worker sent), it switches to its Buggy timing, and goes between 8:00 and
+    // 9:00 with Buggies only, Factories three.
+    let mut w = greedy_natural_at_three(1, Some("Motor pool"));
     let far_worker = |w: &World| {
         let (hx, hy) = w
             .bldgs
@@ -273,4 +288,51 @@ fn a_motor_pool_whose_drone_sees_a_greedy_natural_switches_to_its_buggy_timing()
         .filter(|b| b.team == ENEMY && b.kind == BldgKind::Kiln)
         .count();
     assert!(factories >= 2, "Factories: {factories}");
+}
+
+#[test]
+fn the_opening_drawn_at_the_start_replays_a_switch_by_itself() {
+    // A recorded game names the opening each AI seat drew at its first turn (`Game::aiOpenings`), not the one it ended on:
+    // forced at the start of a replay (`setAiOpening`), it plays the same game, the switch again by itself.
+    let drew_motor_pool = |seed| {
+        let mut w = hard_expedition(seed, None);
+        run_to(&mut w, 2.0);
+        w.ai_drawn_opening(ENEMY) == Some("Motor pool")
+    };
+    // (cheap: the seat's draw at its first turn, from the match's seeds alone)
+    let seeds: Vec<u32> = (1..=40).filter(|&s| drew_motor_pool(s)).take(3).collect();
+    assert!(
+        !seeds.is_empty(),
+        "a seed whose Hard Expedition draws its motor pool"
+    );
+    let mut switched = 0;
+    for seed in seeds {
+        let mut drawn = greedy_natural_at_three(seed, None);
+        run_to(&mut drawn, 360.0);
+        assert_eq!(
+            drawn.ai_drawn_opening(ENEMY),
+            Some("Motor pool"),
+            "seed {seed}"
+        );
+        let mut forced = greedy_natural_at_three(seed, drawn.ai_drawn_opening(ENEMY));
+        run_to(&mut forced, 360.0);
+        assert_eq!(forced.state_hash(), drawn.state_hash(), "seed {seed}");
+        assert_eq!(
+            forced.ai_opening(ENEMY),
+            drawn.ai_opening(ENEMY),
+            "seed {seed}"
+        );
+        assert_eq!(
+            forced.ai_drawn_opening(ENEMY),
+            Some("Motor pool"),
+            "seed {seed}"
+        );
+        if drawn.ai_opening(ENEMY) == Some("Buggy timing") {
+            switched += 1;
+        }
+    }
+    assert!(
+        switched > 0,
+        "a drawn motor pool switched to its Buggy timing"
+    );
 }

@@ -60,6 +60,9 @@ export async function play(options, source, game_seed, selection = DEFAULT_MAP, 
     match.missed_turns = match.seats.reduce((n,s) => n+s.missed,0);
     match.drops = match.seats.reduce((n,s) => n+s.drops,0);
     match.state_hash = game.stateHash();
+    // Each computer seat's opening as drawn at its first turn (null for a pipe bot's seat), only now the match is over:
+    // never in anything a bot sees. Replay forces it before play, as the replay page does.
+    match.openings = JSON.parse(game.aiOpenings());
     match.commands = JSON.parse(game.botCommandLog());
     const path = await trace.finish();
     // (a fault says why and whose, on the summary line too: the match log may live where a reader cannot open it)

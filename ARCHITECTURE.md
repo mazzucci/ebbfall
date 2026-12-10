@@ -421,7 +421,9 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
 claude/bots/league.mjs  the pipe bot league CLI. league-schedule.mjs builds cross and mirror fixtures, including paired
                       starts. options.mjs resolves menu and lab maps. league-survey.mjs computes map summaries, mirror
                       grids and start fairness. league-report.mjs writes the tables. test/index.js runs the host and
-                      league.test.mjs suites with node --test claude/bots/test/.
+                      league.test.mjs suites with node --test claude/bots/test/. match.mjs writes each computer seat's
+                      opening as drawn at its first turn into the log header once play is over (`openings`, from
+                      `Game::aiOpenings`; null for a pipe bot, never sent to one); replay.mjs forces it (`setAiOpening`).
 replay.html           the unlisted /replay page for local agent sparring logs. Under src/client/replay/, log.js reads
                       the JSONL and playback.js applies the seed, opening plan, the AI openings the header names
                       (`openings`, optional: each seat's as recorded, forced through `setAiOpening`; older logs draw

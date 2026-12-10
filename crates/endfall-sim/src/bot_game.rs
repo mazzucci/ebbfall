@@ -1,6 +1,6 @@
 //! The trusted headless adapter. The pipe exposes neither this object nor engine entity IDs.
 use super::*;
-use crate::data::{Obj, array};
+use crate::data::{Obj, array, quote};
 use crate::world::bot::View;
 
 impl Game {
@@ -123,6 +123,18 @@ impl Game {
         }
         let _ = self.w.apply(seat, &c);
         Ok(())
+    }
+
+    /// Each seat's AI opening as it drew it at its first turn, by name (null: a seat no AI plays, before its first turn,
+    /// or a level without openings), kept through a switch: a JSON array in seat order. Read-only and outside the
+    /// state hash. The bot host writes it into the match log's header once the match is over (`openings`), never into
+    /// anything a bot sees; a replay forces it (`setAiOpening`) and any switch happens again by itself.
+    #[wasm_bindgen(js_name = aiOpenings)]
+    pub fn ai_openings(&self) -> String {
+        array(
+            (0..self.w.seats() as u8)
+                .map(|s| self.w.ai_drawn_opening(s).map_or("null".into(), quote)),
+        )
     }
 
     #[wasm_bindgen(js_name = botWinner)]

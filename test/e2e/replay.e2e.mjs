@@ -36,7 +36,7 @@ test('a local sparring log plays to its recorded result at 8×', { timeout: 3000
     assert.equal(await page.locator('#clock').textContent(), paused);
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await page.getByText('Recorded result', { exact: false }).waitFor({ timeout: 220000 });
-    assert.match(await page.locator('#result').textContent(), /Defeat at 08:15\. Final state hash matches/);
+    assert.match(await page.locator('#result').textContent(), /Defeat at 07:57\. Final state hash matches/);
     assert.equal(await rows.last().getAttribute('aria-current'), 'step');
     await rows.nth(1).click();
     await page.waitForFunction(() => document.querySelector('#clock').textContent.startsWith('00:30'));
@@ -62,10 +62,11 @@ test('a dropped version-mismatched trace can seek and finish with a hash warning
     assert.ok(list.y >= stage.y + stage.height, 'timeline below the battlefield on a phone');
     assert.ok(await page.locator('#result').isHidden());
     await page.locator('#timeline button').last().click();
-    await page.waitForFunction(() => document.querySelector('#clock').textContent.startsWith('08:00'), null, { timeout: 90000 });
+    // (its last decision at 7:30 since Dec 9, phase 4: Hard's win comes at 7:57, and the decision at 8:00 was dropped)
+    await page.waitForFunction(() => document.querySelector('#clock').textContent.startsWith('07:30'), null, { timeout: 90000 });
     await page.getByLabel('Speed').selectOption('8');
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await page.getByText(/Final state hash differs/).waitFor({ timeout: 180000 });
-    assert.match(await page.locator('#result').textContent(), /Defeat at 08:15/);
+    assert.match(await page.locator('#result').textContent(), /Defeat at 07:57/);
   } finally { await ctx.close(); }
 });

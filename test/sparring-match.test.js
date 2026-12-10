@@ -105,8 +105,8 @@ test('the replay viewer loads a Gray Warrens trace with its recorded terrain and
 // at 8:43, its end 12 ticks after, at 8:44. Dec 6, with the new supply rules and the 9:00 natural, the Kingdom wins
 // at tick 22835. With the Cottage trimmed to 12, it wins at tick 15061. Dec 8, how the AI spends early (Hard's producers
 // added when kept busy, not by the clock): it wins at tick 14853, its end 12 ticks after. Dec 9, phase 4, Hard plays fair
-// (the player's income, crews at the knee, taking control): it wins at tick 14307, its end 12 ticks after, the
-// decision after it dropped. The first 16 decisions fit before victory.)
+// (the player's income, crews at the knee, taking control, its Cavalry and siege held out of the draw): it wins at tick
+// 16255, its end 12 ticks after. All 17 decisions fit before victory.)
 test('the exported Dust Quarter defeat replays from disk with its own sight and terminal hash', () => {
   wasm.initSync({ module: readFileSync(new URL('../src/engine/pkg/endfall_sim_bg.wasm', import.meta.url)) });
   const log = parseTrace(readFileSync(new URL('./fixtures/sparring-hard.jsonl', import.meta.url), 'utf8'));

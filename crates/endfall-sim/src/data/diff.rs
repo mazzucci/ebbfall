@@ -1,6 +1,7 @@
-//! The scripted opponent's tuning per difficulty: a level is mostly how well it plays, not what it is given (Hard
-//! gathers 18% faster than the player, so it beats Medium; Brutal 30%: `Diff::income`, exactly that much more of every
-//! load and every paying building's rate since Dec 2, `World::bonus_load`).
+//! The scripted opponent's tuning per difficulty: a level is how well it plays, not what it is given. Easy, Medium and
+//! Hard play by the player's rules (Hard's 18% went on Dec 9, phase 4: crews at the knee and taking control instead);
+//! Brutal, off the menus, gathers 30% more (`Diff::income`, exactly that much more of every load and every paying
+//! building's rate, `World::bonus_load`).
 
 /// A time for a step it never takes.
 pub const NEVER: f64 = f64::MAX;
@@ -307,6 +308,11 @@ pub struct Spend {
     /// left (an opening's own later natural, its first wave's army, holds until then).
     pub natural_crew: usize,
     pub natural_after_first: bool,
+    /// Its natural by its crew before its first wave only in a game where it has no ally still in, once its first wave
+    /// has gone with one (`natural_after_first` there; Hard's, Dec 9, phase 4: in team games of one people against the
+    /// other, the Expedition with its naturals before its first waves won 85% of them where the Kingdom had won 76%, and
+    /// with its clock's naturals 12%).
+    pub natural_solo: bool,
     /// While its natural is due by its crew alone, its units hold back this share of the headquarters' price, and it
     /// does not save up for it (its army keeps training; 0: it saves up, its units waiting, as for its clock's natural).
     pub natural_hold: f64,
@@ -328,12 +334,36 @@ pub struct Spend {
     pub busy_window: f64,
     pub busy_bank: i32,
     pub busy_most: &'static [(super::BldgKind, usize)],
+    /// Crews at the knee (phase 4, Dec 9; 0: the levels' crews, `harv` and `base_crew`): this many of its own workers
+    /// for each mine its headquarters work (a mine within `FIELD` tiles of one, a site going up counted once its crew is
+    /// ahead), up to `crew_mines` mines; its workers spread so each such mine has its crew, the surplus of one moved to
+    /// another short of it. The plateau, measured on the menu maps at their headquarters-to-mine distances: a mine pays
+    /// 448 gold a minute at most (eight Villagers or six Bots inside), 11 Villagers bring 441-444 and 9 Bots 446, and a
+    /// worker past that adds 0-2 a minute.
+    pub mine_crew: usize,
+    pub crew_mines: usize,
+    /// Another base at saturation (0: none but its natural, `passive_expand` and every base dry): with two bases or more,
+    /// every mine it works at its crew (`mine_crew`), its first wave gone, nothing of the enemy's armed at its buildings
+    /// for this many seconds and its last base placed `PASSIVE_BASE_GAP` ago, it takes one more, up to `max_bases`.
+    pub base_at_knee: f64,
+    /// No base at saturation (`base_at_knee`) before this game time (s): its army's openings first.
+    pub base_after: f64,
+    /// Where it takes a base (the AI's own rule, never a player duty's; 0: the nearest free mine, as before): by the gold
+    /// one headquarters can reach, every free mine within `site_reach` tiles of the spot worth `site_mine` tiles of walk
+    /// from its main (two such mines, one base mining both, count double), less `site_foe` tiles for each tile the spot
+    /// lies nearer the foe's known bases than half the way between the two starts, and `site_open` tiles at a spot
+    /// open on every side (its share of open ground on a ring `SITE_RING` tiles round it: the ways in).
+    pub site_mine: f64,
+    pub site_reach: f64,
+    pub site_foe: f64,
+    pub site_open: f64,
 }
 
 /// Easy (and Medium's Kingdom): none of it.
 pub const SPEND_OFF: Spend = Spend {
     natural_crew: 0,
     natural_after_first: false,
+    natural_solo: false,
     natural_hold: 0.0,
     base_crew: 0,
     far_tiles: 0,
@@ -343,6 +373,14 @@ pub const SPEND_OFF: Spend = Spend {
     busy_window: 0.0,
     busy_bank: 0,
     busy_most: &[],
+    mine_crew: 0,
+    crew_mines: 0,
+    base_at_knee: 0.0,
+    base_after: 0.0,
+    site_mine: 0.0,
+    site_reach: 0.0,
+    site_foe: 0.0,
+    site_open: 0.0,
 };
 /// Hard: a producer more of a kind kept busy, up to three Factories and a second Portal (Stelian doubles his main army's
 /// producer: three Factories, two Stables and two Workshops; Hard's Portal built four Recruiting posts but one Portal and
@@ -354,7 +392,8 @@ pub const SPEND_OFF: Spend = Spend {
 /// alone, 23-33%.
 const SPEND_HARD: Spend = Spend {
     natural_crew: 10,
-    natural_after_first: true,
+    natural_after_first: false,
+    natural_solo: true,
     natural_hold: 0.5,
     base_crew: 6,
     far_tiles: 0,
@@ -369,6 +408,14 @@ const SPEND_HARD: Spend = Spend {
         (super::BldgKind::Factory, 2),
         (super::BldgKind::Eclipse, 2),
     ],
+    mine_crew: 9,
+    crew_mines: 3,
+    base_at_knee: 120.0,
+    base_after: 660.0,
+    site_mine: 12.0,
+    site_reach: 9.0,
+    site_foe: 2.0,
+    site_open: 6.0,
 };
 /// Medium: its Expedition's natural at saturation, before its first wave too, and nothing else (its producers by its
 /// schedule's clock, as before, its Portal one; its Kingdom all as before, `SPEND_OFF`). With the busy rule too, the
@@ -380,10 +427,19 @@ const SPEND_HARD: Spend = Spend {
 /// Hard, from 43%, 46%, 7% and 4%, the lab, 12 seeds.)
 const SPEND_MEDIUM: Spend = Spend {
     natural_after_first: false,
+    natural_solo: false,
     busy_share: 0.0,
     busy_window: 0.0,
     busy_bank: 0,
     busy_most: &[],
+    mine_crew: 0,
+    crew_mines: 0,
+    base_at_knee: 0.0,
+    base_after: 0.0,
+    site_mine: 0.0,
+    site_reach: 0.0,
+    site_foe: 0.0,
+    site_open: 0.0,
     ..SPEND_HARD
 };
 /// Hard's Kingdom: only its producers kept busy. Its natural by its clock as before: at saturation (once its first wave
@@ -392,10 +448,23 @@ const SPEND_MEDIUM: Spend = Spend {
 const SPEND_KINGDOM_HARD: Spend = Spend {
     natural_crew: 0,
     base_crew: 0,
+    mine_crew: 11,
     ..SPEND_HARD
 };
-/// Brutal, both peoples: its producers kept busy, at Hard's caps (the PM, Dec 9), nothing else.
-const SPEND_BRUTAL: Spend = SPEND_KINGDOM_HARD;
+/// Brutal, both peoples: its producers kept busy, at Hard's caps (the PM, Dec 9), nothing else (its crews its level's).
+const SPEND_BRUTAL: Spend = Spend {
+    natural_crew: 0,
+    natural_after_first: true,
+    mine_crew: 0,
+    crew_mines: 0,
+    base_at_knee: 0.0,
+    base_after: 0.0,
+    site_mine: 0.0,
+    site_reach: 0.0,
+    site_foe: 0.0,
+    site_open: 0.0,
+    ..SPEND_KINGDOM_HARD
+};
 
 /// Hard's judgment of what it has seen (ai/wits.rs; Hard reacts, step 3, Dec 8; 0 or None: off, Easy's and Medium's).
 /// Worth is gold by price (`army_worth`), distances in tiles.
@@ -423,6 +492,50 @@ pub struct Wits {
     /// With no scout unit of its standing (the Balloon; the Expedition has none), its rounds of the foe's likely
     /// expansions (`Diff::rescout`) go with a worker, no more often than every this many seconds (0: none).
     pub worker_scout: f64,
+    /// Taking control (phase 4, Dec 9; ai/control.rs; 0: off). A losing wave's merge: a wave that pulled back (gave up,
+    /// outmatched, turned back) is not fed back out piecemeal: its next leaves once `regroup_share` of its army stands
+    /// within `regroup_near` tiles of its rally, or after `regroup_wait` seconds.
+    pub regroup_share: f64,
+    pub regroup_near: f64,
+    pub regroup_wait: f64,
+    /// Hitting while the foe recovers: once an attack on its buildings worth `recover_min` or more has broken (none of it
+    /// left there), for `recover_for` seconds its next wave goes with half its count or more, whatever its gap, once
+    /// worth `recover_margin` times the foe's army it expects.
+    pub recover_min: f64,
+    pub recover_for: f64,
+    pub recover_margin: f64,
+    /// Pressure from a small group (Stelian, Dec 9: harass, retreat to save them, go again, while home prepares the next
+    /// wave): up to `harass` of its quick units (`harass_speed` px/s or faster, the Expedition's machines once its signal
+    /// reaches everywhere; a quarter of its fighters at most) go at a foe's headquarters going up (from the first), else
+    /// the workers by an untowered base or an exposed producer while its own base goes up or its next wave gathers (after
+    /// its first wave); a unit below `harass_hurt` of its health goes home, the squad leaves once the defenders near it are
+    /// worth `harass_flee` times it (or a tower reaches it), rests `harass_rest` seconds and comes back from the other side,
+    /// `harass_side` tiles off the straight way; a unit joins with `harass_ready` of its health or more.
+    pub harass: usize,
+    pub harass_speed: f64,
+    pub harass_hurt: f64,
+    pub harass_ready: f64,
+    pub harass_flee: f64,
+    pub harass_rest: f64,
+    pub harass_side: f64,
+    /// Small micro: its siege guns are not moved while set up with an enemy in reach (`siege_hold`) and advance at most
+    /// `siege_step` tiles an order (0: straight on; the lab, stelian-v1, 40 games: stepping cost the Kingdom's Cannon
+    /// openings 9 games, 63% to 40%, its guns packing and setting up again at every step); up to `kite` of its ranged
+    /// units a turn step back `kite_step` tiles from an enemy melee fighter within `kite_near` tiles while reloading.
+    pub siege_hold: bool,
+    pub siege_step: f64,
+    /// Its expansion's guards (three of its army) and its home reserve never take its opening's push unit
+    /// (`Diff::first_needs`) before its first wave: with its natural before its push, the motor pool's Buggies, its
+    /// cheapest fighters, stood in its reserve while its base went up, and its wave left without them.
+    pub guard_spares_push: bool,
+    /// A wave short of its count goes early as crushing what the foe has (`CRUSH` times the army it expects) only if
+    /// it also crushes this share of what it holds itself (`World::own_holdings`): the most of the foe's army a look
+    /// happens to see is rarely all of it, and Hard's Four sellswords sent four Sellswords at a time into Medium's whole
+    /// army so (0: what it saw alone).
+    pub crush_floor: f64,
+    pub kite: usize,
+    pub kite_near: f64,
+    pub kite_step: f64,
 }
 
 /// A switch of opening from what it scouted (`Wits::switch`): an opening of `from`, before its first wave and by `by`,
@@ -450,6 +563,26 @@ pub const WITS_OFF: Wits = Wits {
     hold_coming: 0.0,
     switch: &[],
     worker_scout: 0.0,
+    regroup_share: 0.0,
+    regroup_near: 0.0,
+    regroup_wait: 0.0,
+    recover_min: 0.0,
+    recover_for: 0.0,
+    recover_margin: 0.0,
+    harass: 0,
+    harass_speed: 0.0,
+    harass_hurt: 0.0,
+    harass_ready: 0.0,
+    harass_flee: 0.0,
+    harass_rest: 0.0,
+    harass_side: 0.0,
+    siege_hold: false,
+    siege_step: 0.0,
+    guard_spares_push: false,
+    crush_floor: 0.0,
+    kite: 0,
+    kite_near: 0.0,
+    kite_step: 0.0,
 };
 /// Hard and Brutal.
 const WITS_HARD: Wits = Wits {
@@ -461,13 +594,8 @@ const WITS_HARD: Wits = Wits {
     home_floor: 0.25,
     hold_coming: 0.5,
     switch: &[
-        Switch {
-            from: &["Cavalry and siege"],
-            to: "Natural timing",
-            by: 420.0,
-            army: 700.0,
-            after_first: false,
-        },
+        // (the Cavalry and siege's switch to its Natural timing, off since Dec 9, phase 4, until the Hard Kingdom pass: the
+        // timing won 0 of 13 games against Hard's Expedition at the player's income; the row stays, `data::opening`)
         // (Dec 8: the Expedition's motor pool on a turtle's greedy natural, its Buggy timing; and the Four sellswords'
         // follow-up after its press; its Portal has no Drone to look with)
         Switch {
@@ -486,6 +614,26 @@ const WITS_HARD: Wits = Wits {
         },
     ],
     worker_scout: 120.0,
+    regroup_share: 0.75,
+    regroup_near: 8.0,
+    regroup_wait: 40.0,
+    recover_min: 300.0,
+    recover_for: 45.0,
+    recover_margin: 1.0,
+    harass: 6,
+    harass_speed: 110.0,
+    harass_hurt: 0.35,
+    harass_ready: 0.6,
+    harass_flee: 0.8,
+    harass_rest: 20.0,
+    harass_side: 10.0,
+    siege_hold: true,
+    siege_step: 0.0,
+    guard_spares_push: true,
+    crush_floor: 0.3,
+    kite: 3,
+    kite_near: 1.5,
+    kite_step: 2.0,
 };
 
 /// A class of enemy units an answer counts (`Answer::of`), as the AI sees them (`World::update_knowledge`).
@@ -1004,9 +1152,12 @@ pub const DIFF: [Diff; 4] = [
         // 91% and 78% at 1.20; at 1.18 the 30-seed confirm, seeds 101 to 130, 89% and 79%. Dec 8, how it spends early
         // (its producers added when kept busy, its Expedition's natural at saturation): 94% and 91% at 1.18 on 12 seeds,
         // 87% and 82% at 1.15, 82% and 82% at 1.12; kept at 1.18: at 1.15 to 1.17 Hard's motor pool's first wave left
-        // without its Buggy and its Portal's without its elite, `each_hard_expedition_opening_reaches_its_army...`)
+        // without its Buggy and its Portal's without its elite, `each_hard_expedition_opening_reaches_its_army...`).
+        // Dec 9, phase 4, "Hard plays fair" (Stelian): 1.0, the player's rules; its crews at the knee
+        // (`Spend::mine_crew`), its bases where one headquarters mines the most (`site_mine`) and taking control
+        // (`Wits`: harassment, regrouping, hitting a recovering foe, a little micro) carry its step over Medium.
         repair_rally: 5.0,
-        income: 1.18,
+        income: 1.0,
         wave: 8,
         wave_grow: 3,
         harv: 11,
@@ -1136,7 +1287,7 @@ pub const DIFF: [Diff; 4] = [
         wits: WITS_HARD,
         spend: SPEND_HARD,
     },
-    // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given 18%; until Dec 2 the rounded loads and
+    // Brutal: Hard, faster still, gathering 30% more than the player (Hard is given nothing since Dec 9; until Dec 2 the rounded loads and
     // shorter trips made its 1.3 some 55-75% more, and Hard's 1.1 some 20-25%), and
     // building supply far enough ahead (two at a time) that the extra income becomes army, not a bank. Three
     // factories to start, like Hard: with four, the Kingdom AI's builders spent so long off the line (a Kingdom builder

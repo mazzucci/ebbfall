@@ -11,11 +11,12 @@ export const LEVELS = [0, 1, 2];
 /** A saved or linked level as the menus offer it: a Hard of Nov 11 to 13 (3, from a saved board, a challenge link or a
  *  room) is today's Hard (2); anything else as it is. */
 export const levelOf = (d) => (d === 3 ? 2 : d);
-/** What each level does, in plain words for its chip (no hidden bonus: the PM, Nov 13), by the sim's index. */
+/** What each level does, in plain words for its chip (no hidden bonus: the PM, Nov 13; none at all on the menus' levels
+ *  since Dec 9, Hard plays by the player's rules), by the sim's index. */
 export const DIFF_TIPS = [
-  'Sends small waves from 8:00 onward. Early armies have at most 14 fighters.',
-  'Usually sends its first wave around 5:30 to 10:00, with no bonus. Travel time comes after that.',
-  'Attacks sooner and harder, and gathers 18% faster than you',
+  'Sends small waves from 8:00 onward. Early armies have at most 14 fighters. No hidden advantage.',
+  'Usually sends its first wave around 5:30 to 10:00, with no hidden advantage. Travel time comes after that.',
+  'Attacks sooner and harder, and plays smarter, with no hidden advantage: your rules',
   'Attacks sooner and harder still, and gathers 30% faster than you',
 ];
 

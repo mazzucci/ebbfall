@@ -154,7 +154,9 @@ fn the_hard_motor_pool_waits_for_its_buggy_when_its_drones_fall() {
     // until Dec 4 the Drone's price came first whenever its bank fell short, and Drones lost in a fight came back as Drones)
     for seed in [1, 2, 3] {
         let mut w = against_idle(seed, "Motor pool");
-        while w.time < 345.0 {
+        // (its scene 45 s later since Dec 9, phase 4: Hard's Expedition takes its natural at saturation before its push,
+        // so its Drones come about 45 s later; 5:45, 5:50 and 6:05 before)
+        while w.time < 390.0 {
             w.step();
             w.events.clear();
         }
@@ -166,7 +168,7 @@ fn the_hard_motor_pool_waits_for_its_buggy_when_its_drones_fall() {
             .map(|u| u.id)
             .skip(2)
             .collect();
-        assert!(!gone.is_empty(), "seed {seed}: Drones by 5:45");
+        assert!(!gone.is_empty(), "seed {seed}: Drones by 6:30");
         // Start with a Buggy due and an empty Factory. An order from before the losses
         // says nothing about what the Factory chooses after them.
         w.units
@@ -181,7 +183,7 @@ fn the_hard_motor_pool_waits_for_its_buggy_when_its_drones_fall() {
             w.cancel_queue(factory, 0);
         }
         w.recalc_supply(ENEMY);
-        while w.time < 350.0 {
+        while w.time < 395.0 {
             w.res[ENEMY as usize][0] = 70;
             w.step();
             w.events.clear();
@@ -191,7 +193,7 @@ fn the_hard_motor_pool_waits_for_its_buggy_when_its_drones_fall() {
             );
         }
         w.res[ENEMY as usize][0] = 1000;
-        while w.time < 365.0 && w.bldg(factory).unwrap().queue.is_empty() {
+        while w.time < 410.0 && w.bldg(factory).unwrap().queue.is_empty() {
             w.step();
             w.events.clear();
         }

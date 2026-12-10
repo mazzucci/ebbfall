@@ -15,9 +15,9 @@ export const NATIVE_TIDE_HASHES = [3875738746, 4241193768, 2363668299]; // (re-p
 export const GOLDEN = [
   { name: 'dust-easy', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 1038505278, 2889328159] },
   { name: 'dust-medium-rotated', seed: 1291, diff: 1, map: 0, side: 1, factions: [0, 0], ai: [0, 1], want: [2095078656, 332138947, 2463531407] }, // (Dec 9 at 10:00, the medium pass)
-  { name: 'dust-hard', seed: 1291, diff: 2, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 344009620, 3142717088] }, // (re-pinned Dec 2: Hard's buildings clear of its own crowds; step 3b, Hard's Kingdom openings; the honest income bonus)
+  { name: 'dust-hard', seed: 1291, diff: 2, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 2399302245, 4138713562] }, // (re-pinned Dec 2: Hard's buildings clear of its own crowds; step 3b, Hard's Kingdom openings; the honest income bonus; Dec 9, phase 4: Hard plays fair)
   { name: 'dust-medium', seed: 1291, diff: 1, map: 0, side: 0, factions: [0, 0], ai: [0, 1], want: [3881580690, 2925607799, 3313082142] }, // (Dec 9 at 10:00, the medium pass)
-  { name: 'dust-hard-scripted', seed: 1291, diff: 2, map: 0, side: 1, factions: [0, 0], ai: [0, 1], scripted: true, want: [7866312, 169430953, 3907126683] }, // (re-pinned in step 3b: Hard's Kingdom openings; Dec 2, the honest income bonus)
+  { name: 'dust-hard-scripted', seed: 1291, diff: 2, map: 0, side: 1, factions: [0, 0], ai: [0, 1], scripted: true, want: [7866312, 1261157319, 4121288316] }, // (re-pinned in step 3b: Hard's Kingdom openings; Dec 2, the honest income bonus; Dec 9, phase 4: Hard plays fair)
   { name: 'dust-easy-scripted', seed: 1291, diff: 0, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1956502378, 1853677021, 4052905055] },
   { name: 'dust-brutal-scripted', seed: 1291, diff: 3, map: 0, side: 0, factions: [0, 0], ai: [0, 1], scripted: true, want: [1956502378, 1575364179, 3450035471] }, // (re-pinned Dec 2: the honest income bonus)
   { name: 'vael-player', seed: 1291, diff: 1, map: 0, side: 0, factions: [1, 0], ai: [0, 1], want: [1643579267, 3076965778, 1843061964] }, // (Dec 9 at 10:00, the medium pass)

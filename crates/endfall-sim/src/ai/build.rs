@@ -366,6 +366,33 @@ impl World {
                 .unwrap()
                 .then((a.1, a.2).cmp(&(b.1, b.2)))
         });
+        let fits = |tx: i32, ty: i32| {
+            self.can_place(self.factions[seat as usize].hq, tx, ty, seat)
+                && reachable(tx, ty)
+                && ours(tx as f64 + 2.0, ty as f64 + 2.0)
+                && self.walkway_for(seat, tx, ty, 4, 4)
+                && self.map.nodes.iter().all(|n| {
+                    jsmath::hypot(
+                        n.x / TILE - (tx as f64 + 2.0),
+                        n.y / TILE - (ty as f64 + 2.0),
+                    ) >= 3.5 + (n.s - 1) as f64 / 2.0
+                })
+        };
+        // (the AI's own rule on a level that weighs its sites, `Spend::site_mine`: by the gold one headquarters reaches and
+        // its safety; sites.rs. A player's duty keeps the nearest mine it has seen.)
+        if self.is_ai(seat) && self.tuning(seat).spend.site_mine > 0.0 {
+            let mines: Vec<(f64, f64, i32)> = fields
+                .iter()
+                .filter_map(|&(_, nx, ny)| {
+                    self.map
+                        .nodes
+                        .iter()
+                        .find(|n| n.tx == nx && n.ty == ny)
+                        .map(|n| (n.x / TILE, n.y / TILE, n.amount))
+                })
+                .collect();
+            return self.best_site(seat, (cx, cy), &mines, &fits);
+        }
         // (rings from 6 tiles out: a headquarters keeps `HQ_MINE_GAP` of ground from the mine, so nearer ones are refused)
         for &(_, nx, ny) in fields.iter().take(6) {
             for r in 6..13 {
@@ -373,17 +400,7 @@ impl World {
                     let a = k as f64 / 16.0 * PI * 2.0;
                     let tx = jsmath::round(nx as f64 + jsmath::cos(a) * r as f64 - 2.0) as i32;
                     let ty = jsmath::round(ny as f64 + jsmath::sin(a) * r as f64 - 2.0) as i32;
-                    if self.can_place(self.factions[seat as usize].hq, tx, ty, seat)
-                        && reachable(tx, ty)
-                        && ours(tx as f64 + 2.0, ty as f64 + 2.0)
-                        && self.walkway_for(seat, tx, ty, 4, 4)
-                        && self.map.nodes.iter().all(|n| {
-                            jsmath::hypot(
-                                n.x / TILE - (tx as f64 + 2.0),
-                                n.y / TILE - (ty as f64 + 2.0),
-                            ) >= 3.5 + (n.s - 1) as f64 / 2.0
-                        })
-                    {
+                    if fits(tx, ty) {
                         return Some((tx, ty));
                     }
                 }
@@ -1043,18 +1060,36 @@ impl World {
             && self.bases_dry(&my_b);
         // (its natural also once its home field is saturated, `Spend::natural_crew`: spend.rs)
         let by_crew = self.natural_by_crew(e, &my_b, harv.len());
-        let exp_spot =
-            if ((t > self.expand_time(e) || dry || by_crew) && hqs < 2 || passive || all_dry)
-                && harv.len() + 2 >= self.crew_of(e, d.harv)
-            {
-                self.expansion_spot(cx, cy)
-            } else {
-                None
-            };
+        // (another base once every mine it works has its crew, `Spend::base_at_knee`: crews.rs)
+        let knee = d.spend.base_at_knee > 0.0
+            && hqs >= 2
+            && hqs < d.max_bases
+            && hqs == brain.cores.len()
+            && ai.last_wave >= 0.0
+            && t - ai.attacked_at > d.spend.base_at_knee
+            && t >= d.spend.base_after
+            && t - ai.last_base_at > PASSIVE_BASE_GAP
+            && harv.len() >= self.knee_crew(e, false);
+        // (its crew before a base: its level's, or at the knee one mine's, `Spend::mine_crew`)
+        let crew_ready = if d.spend.mine_crew > 0 {
+            harv.len() + 2 >= d.spend.mine_crew
+        } else {
+            harv.len() + 2 >= self.crew_of(e, d.harv)
+        };
+        let exp_spot = if ((t > self.expand_time(e) || dry || by_crew) && hqs < 2
+            || passive
+            || all_dry
+            || knee)
+            && crew_ready
+        {
+            self.expansion_spot(cx, cy)
+        } else {
+            None
+        };
         let expand = exp_spot.is_some(); // nowhere to go: no saving, research carries on
         // (due by its crew alone, on a level that holds a share of its price from its units meanwhile,
         // `Spend::natural_hold`: no saving up, its army keeps training; spend.rs)
-        let by_clock = (t > self.expand_time(e) || dry) && hqs < 2 || passive || all_dry;
+        let by_clock = (t > self.expand_time(e) || dry) && hqs < 2 || passive || all_dry || knee;
         brain.natural_hold = if expand && by_crew && !by_clock && d.spend.natural_hold > 0.0 {
             (self.factions[e as usize].hq.def().cost[0] as f64 * d.spend.natural_hold) as i32
         } else {
@@ -1071,7 +1106,7 @@ impl World {
         self.ai_mut().notes.expand = natural_due
             .then(|| {
                 use crate::world::Slip;
-                if harv.len() + 2 < self.crew_of(e, d.harv) {
+                if !crew_ready {
                     Some(Slip::Workers)
                 } else if exp_spot.is_none() {
                     Some(Slip::NoSpot)

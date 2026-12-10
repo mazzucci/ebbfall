@@ -226,7 +226,8 @@ fn the_opening_and_the_lapses_are_each_seats_own_draws_from_the_match_seed() {
     let mut h = game(11, 2, None);
     run(&mut h, 2);
     for s in 0..2u8 {
-        let rows = Opening::eligible(h.factions[s as usize].hq, 2);
+        // (its draw's rows: those not held out of it, `Opening::drawn`, since Dec 9)
+        let rows = Opening::drawn(h.factions[s as usize].hq, 2);
         match Opening::pick(&rows, h.seat_opening(s)) {
             Some(o) => {
                 assert_eq!(h.ai_opening(s), Some(o.name));

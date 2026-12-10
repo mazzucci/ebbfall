@@ -56,9 +56,9 @@ fn every_level_plays_each_of_its_openings_or_styles_over_many_games_and_easy_nev
     // Pressure); a level without draws its style.
     for level in 0..3 {
         let mut openings: Vec<(&str, BldgKind, usize)> = Vec::new();
-        // (each opening counted over as many seats as twenty of them each: 40 seats a people where it has two, 80 for
-        // Hard's Kingdom's four)
-        let seeds = if level == 2 { 80 } else { 40 };
+        // (each opening counted over as many seats as twenty of them each: 40 seats a people where it draws two, as every
+        // level since Dec 9, Hard's Kingdom's Cavalry and siege and Castle watch held out of the draw)
+        let seeds = 40;
         for seed in 1..=seeds {
             let mut w = duel(seed, level, [&HUMANS, &VAEL]);
             past_first_turns(&mut w);
@@ -68,8 +68,8 @@ fn every_level_plays_each_of_its_openings_or_styles_over_many_games_and_easy_nev
                 let o = w
                     .ai_opening(s)
                     .unwrap_or_else(|| panic!("level {level}, seat {s}: an opening"));
-                if seed > 40 && Opening::eligible(hq, level).len() <= 3 {
-                    continue; // (its openings counted over 40 seats, as every level's)
+                if seed as usize > 20 * Opening::drawn(hq, level).len() {
+                    continue; // (its openings counted over twenty seats each)
                 }
                 let row = OPENINGS
                     .iter()
@@ -85,12 +85,22 @@ fn every_level_plays_each_of_its_openings_or_styles_over_many_games_and_easy_nev
                 }
             }
         }
-        for r in OPENINGS.iter().filter(|o| o.levels.contains(&level)) {
-            let n = openings
-                .iter()
-                .find(|p| p.0 == r.name && p.1 == r.hq)
-                .map_or(0, |p| p.2);
-            assert!((10..=30).contains(&n), "level {level}: {} {n}", r.name);
+        // (the rows its draw takes, `Opening::drawn`; those held out of it, Hard's Cavalry and siege and Four sellswords
+        // since Dec 9, phase 4, until the Hard Kingdom pass, never drawn)
+        for hq in [HUMANS.hq, VAEL.hq] {
+            for r in Opening::drawn(hq, level) {
+                let n = openings
+                    .iter()
+                    .find(|p| p.0 == r.name && p.1 == r.hq)
+                    .map_or(0, |p| p.2);
+                assert!((10..=30).contains(&n), "level {level}: {} {n}", r.name);
+            }
+        }
+        for &(name, _) in HELD.iter().filter(|h| h.1 == level) {
+            assert!(
+                openings.iter().all(|p| p.0 != name),
+                "level {level}: {name} held out of the draw"
+            );
         }
     }
 }
@@ -364,6 +374,9 @@ fn each_people_plays_its_own_opening_at_a_level_easy_s_kingdom_more_workers_and_
                     // Kingdom's Blacksmith at 2:30, its Castle watch's at 2:00 and its two Castles' at 4:00, step 3b)
                     let tech_at = match (level, w.ai_opening(s)) {
                         (2, Some("Four sellswords")) => 300.0,
+                        // (the Hard Vanguard's Blacksmith after its company since Dec 9, phase 4: at the player's income
+                        // half its price held from 2:30 left its ten-unit first wave five strong)
+                        (2, Some("Vanguard")) => 330.0,
                         (2, Some("Castle watch")) => 120.0,
                         (2, Some("Cavalry and siege")) => 240.0,
                         (2, Some(_)) => 150.0,

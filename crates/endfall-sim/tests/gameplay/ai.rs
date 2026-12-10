@@ -107,8 +107,8 @@ fn every_level_plays_the_new_rosters_to_the_end() {
             let mut hits = [0, 0];
             let mut tier = [0u8; 2]; // the most advanced unit each seat fielded
             let cap = match seed {
-                44 => 65.0, // Medium Kingdom mirror with 12-place Cottages ends at 63:39.
-                51 => 80.0, // Brutal Expedition mirror with the Dec 6 grid ends at 77:13.
+                44 => 65.0,  // Medium Kingdom mirror with 12-place Cottages ends at 63:39.
+                51 => 100.0, // With recovery and repairs, the Brutal Expedition mirror ends at 99:12.
                 _ => 50.0,
             };
             while !w.over && w.time < cap * 60.0 {
@@ -1107,10 +1107,10 @@ fn two_vael_ais_finish_a_game_at_every_level() {
         w.set_ai_seats([true, true]);
         let kinds = [BldgKind::Siphon, BldgKind::Kiln];
         let mut stood = [[false; 2]; 2]; // [seat][kind]: a finished one seen
-        // With recovery and repairs the Easy mirror on this seed ends at 42:19.
+        // With recovery and repairs the Easy mirror on seed 17 ends at 42:19 and the Brutal mirror at 64:36.
         let minutes = match diff {
             0 => 45,
-            3 => 60,
+            3 => 65,
             _ => 40,
         };
         let mut t = 0;
@@ -1926,7 +1926,28 @@ fn the_vael_ai_keeps_one_spare_worker_at_most() {
                 UnitKind::Harvester.def().mine_load as usize,
                 UnitKind::Lumen.def().mine_load as usize,
             );
-            assert_eq!(target, ((crew * 8 + 3) / 7 * vil).div_ceil(bot));
+            // (Hard since Dec 9, phase 4: its crew at the knee, `Spend::mine_crew` Bots a mine its Data centers work,
+            // those going up counted while it is ahead)
+            let expected = if spend.mine_crew > 0 {
+                let mines = w
+                    .map
+                    .nodes
+                    .iter()
+                    .filter(|n| {
+                        n.amount > 0
+                            && w.bldgs.iter().any(|b| {
+                                b.team == ENEMY
+                                    && b.kind.def().hq
+                                    && (b.done || ahead == 1)
+                                    && (b.x - n.x).hypot(b.y - n.y) < 12.0 * TILE
+                            })
+                    })
+                    .count();
+                spend.mine_crew * mines.clamp(1, spend.crew_mines)
+            } else {
+                ((crew * 8 + 3) / 7 * vil).div_ceil(bot)
+            };
+            assert_eq!(target, expected);
             most = most.max(harvesters(&w, ENEMY).len() as i64 - target as i64);
         }
         assert!(most <= 1, "diff {diff}: {most} over its target");
@@ -2129,6 +2150,11 @@ fn the_vael_ai_raises_its_air_factory_sooner_than_the_humans() {
                 for b in w.bldgs.iter_mut().filter(|b| b.team == PLAYER) {
                     (b.hp, b.maxhp) = (1e9, 1e9);
                 }
+                // (the openings it compares, pinned: the Expedition's motor pool against the Kingdom's Vanguard; since
+                // Dec 9 the draw no longer includes the Four sellswords, and its Portals' Factories at 9:00 swung the
+                // median)
+                let opening = if f.grid { "Motor pool" } else { "Vanguard" };
+                assert!(w.set_ai_openings(&[None, Some(opening)]));
                 let mut placed = None;
                 let mut full = false;
                 let mut due = due;

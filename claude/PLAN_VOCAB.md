@@ -32,10 +32,12 @@ fit, and every adjustment is reported back (`adjusted`).
 
 ## How the AI economy works
 
-A base has one gold mine by its headquarters. **A main base saturates at about 14 workers** (measured: 13 workers mine
-about 460 a minute on Hard, 14 about 570, and 17 or 23 still about 575): workers past that add almost nothing until a
-second base gives them another mine. The `workers` field is the AI's crew target at its main; it ends up with about 3
-more (builders, its scout), and about 3 more again once it has a second base. Hard mines 10% faster than a person.
+A base has one gold mine by its headquarters. **A mine saturates at about 11 Villagers or 9 Bots**, at 448 gold a
+minute (measured Dec 9 on the menu maps: eight Villagers or six Bots fit inside; below the knee each Villager brings
+about 41 a minute and each Bot about 54): workers past that add almost nothing until another base gives them another
+mine. Hard trains that crew for each mine its bases work. The `workers` field sets the AI's crew target at its main
+instead; it ends up with about 3 more (builders, its scout), and about 3 more again once it has a second base. No level
+the menus offer mines faster than a person.
 
 The AI builds **one building at a time**, in a fixed priority each half second: supply first (Cottages, Substations)
 when it is near its cap; then its Market or turbines, its barracks to the count due, then **its tech building** (not

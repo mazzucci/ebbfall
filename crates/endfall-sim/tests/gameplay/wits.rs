@@ -100,6 +100,21 @@ fn easy_and_medium_judge_nothing_and_hard_does() {
 }
 
 #[test]
+fn hard_no_longer_switches_to_its_natural_timing() {
+    // (off since Dec 9, phase 4, until the Hard Kingdom pass: the timing won 0 of 13 games against Hard's Expedition)
+    for level in [2, 3] {
+        assert!(
+            DIFF[level]
+                .wits
+                .switch
+                .iter()
+                .all(|s| s.to != "Natural timing")
+        );
+    }
+}
+
+#[test]
+#[ignore = "Natural timing switch off until the Hard Kingdom pass (Dec 9)"]
 fn a_cavalry_and_siege_that_sees_a_greedy_natural_switches_to_its_natural_timing() {
     let mut plain = scene(1, "Cavalry and siege");
     let mut greedy = scene(1, "Cavalry and siege");

@@ -31,6 +31,15 @@ impl Opening {
             .collect()
     }
 
+    /// The rows people `hq` draws from at `level` (`eligible`, less those held out of the draw, `HELD`): a held row is
+    /// still played when forced (`World::set_ai_openings`, the lab's harness) or switched to.
+    pub fn drawn(hq: BldgKind, level: usize) -> Vec<&'static Opening> {
+        Self::eligible(hq, level)
+            .into_iter()
+            .filter(|o| !HELD.contains(&(o.name, level)))
+            .collect()
+    }
+
     /// The opening a draw in [0, 1) picks among `rows`, each as likely.
     pub fn pick(rows: &[&'static Opening], u: f64) -> Option<&'static Opening> {
         if rows.is_empty() {
@@ -48,6 +57,16 @@ impl Opening {
             .unwrap_or(0)
     }
 }
+
+/// Rows held out of a level's draw, by name and level (Dec 9, phase 4, the PM: no Hard game a dead draw at the player's
+/// income, until the Hard Kingdom pass): Hard's Cavalry and siege (it won 0 of 11 games against Hard's Expedition in the
+/// 30-seed confirm), Hard's Four sellswords (13% against Hard's Kingdom) and Hard's Castle watch (0 of 40 against Hard's
+/// Expedition once the other two were held). Both people keep two Hard openings.
+pub const HELD: &[(&str, usize)] = &[
+    ("Cavalry and siege", 2),
+    ("Four sellswords", 2),
+    ("Castle watch", 2),
+];
 
 const KINGDOM: BldgKind = BldgKind::Core;
 const EXPEDITION: BldgKind = BldgKind::Conflux;
@@ -254,6 +273,12 @@ pub static OPENINGS: &[Opening] = &[
         levels: &[2],
         style: Style::Timing,
         tune: |d| Diff {
+            // (its natural at saturation only once its press has gone, Dec 9: Hard's Expedition takes it before its first
+            // wave at the player's income, and the Data center's 350 left this press at 6:00)
+            spend: super::Spend {
+                natural_after_first: true,
+                ..d.spend
+            },
             rax: 1,
             towers: &[420.0, 480.0],
             tech_at: 300.0,
@@ -280,8 +305,9 @@ pub static OPENINGS: &[Opening] = &[
     // Hard, the Expedition: one Recruiting post, its Factory first at 2:00 and its Lab after it (`Diff::air_first`:
     // Drones first, then a Buggy beside each Sellsword, waited for once a Drone stands, `Diff::mix_waits`), masts at 2:30
     // and 4:00: sixteen out with a Buggy among them between 6:30 and 8:00 once worth what a look saw and a third of what it
-    // holds (`Diff::look_first`, `foe_share`), its natural after its window (at 7:00 it saved for it, its factories
-    // stopped, as its push went); every wave of its rallies home when visibly outmatched. (Twelve between 5:00 and 6:30
+    // holds (`Diff::look_first`, `foe_share`), its natural at saturation before its push since Dec 9 (its level's
+    // `Spend`: after its window at Hard's old 18% bonus, it won 3 of 15 games against a bot's turtle at the player's
+    // income, 15 of 15 with it); every wave of its rallies home when visibly outmatched. (Twelve between 5:00 and 6:30
     // until Dec 3: its army out when the Kingdom's first company came, and into the Castle watch's towers. Against the
     // Cavalry and siege's quicker Cannons it won 30% of its Hard games so, 39% now, in the 30-seed confirm. Its Drones
     // lost in a fight came back as Drones until Dec 4, the cheaper price first whenever its bank fell short: it won 33% of
@@ -336,7 +362,12 @@ pub static OPENINGS: &[Opening] = &[
             air_at: 540.0,
             expand_shift: d.expand_shift + 120.0,
             tier_at: [240.0, NEVER],
-            mix_over: &[(UnitKind::Monolith, 2, 0.0), (UnitKind::Umbra, 3, 0.0)],
+            // (its Bruisers from 10:00, Dec 9: one at 5:00 took its Rover's energy at the player's income)
+            mix_over: &[
+                (UnitKind::Monolith, 2, 0.0),
+                (UnitKind::Umbra, 3, 0.0),
+                (UnitKind::Bruiser, 8, 600.0),
+            ],
             first: 360.0,
             first_by: 540.0,
             first_needs: Some(UnitKind::Monolith),
@@ -367,6 +398,9 @@ pub static OPENINGS: &[Opening] = &[
             first_by: 330.0,
             wave: 10,
             reinforce_group: 5,
+            // (its Blacksmith after its company, Dec 9: at the player's income, half its price held from 2:30 left
+            // its first wave five strong by 5:30 on some maps)
+            tech_at: 330.0,
             ..d
         },
         until_first: true,
@@ -422,6 +456,7 @@ pub static OPENINGS: &[Opening] = &[
             expand_at_of: &[(BldgKind::Core, 150.0, 150.0)],
             natural_first: true,
             tech_at: 240.0,
+            tech_hold: 1.0,
             air_at: 360.0,
             tier_at: [420.0, NEVER],
             towers: &[120.0, 480.0],
@@ -518,7 +553,8 @@ pub static OPENINGS: &[Opening] = &[
     // Hard, the Expedition, never drawn: the timing its motor pool switches to (`Wits::switch`, Dec 8) once it has seen
     // the foe's natural while the foe's army it saw stays small (a turtle with a few Archers and two towers): three
     // Factories training Buggies only, its Sellswords few, its own natural after its push: sixteen Buggies out between
-    // 8:00 and 9:00, reinforced in threes every 20 seconds to the end, before the foe's Cannons come. (A bot's turtle,
+    // 8:30 and 9:30 (8:00 and 9:00 until Dec 9, at Hard's 18% more gold), reinforced in threes every 20 seconds to the end,
+    // before the foe's Cannons come. (A bot's turtle,
     // stelian-k1: about seven army supply at 8:00 and no Cannon before 11:00, beat Hard's Expedition 22 games in 40.)
     Opening {
         name: "Buggy timing",
@@ -534,8 +570,8 @@ pub static OPENINGS: &[Opening] = &[
             tech_at: 150.0,
             air_factories: 3,
             air_only: Some(UnitKind::Scythe),
-            first: 480.0,
-            first_by: 540.0,
+            first: 510.0,
+            first_by: 570.0,
             wave: 26,
             expand_shift: d.expand_shift + 120.0,
             reinforce_every: 20.0,

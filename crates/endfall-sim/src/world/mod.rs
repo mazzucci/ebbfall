@@ -433,7 +433,8 @@ impl World {
         true
     }
     /// Force each seat's AI opening by its name (`OPENINGS`; None: its own draw; empty: none forced) before play: the
-    /// lab's and the tests' per-opening games. Never from the menus, JS or the network. False (nothing changes) for a list
+    /// lab's and the tests' per-opening games, and a sparring trace replayed as recorded (`Game::setAiOpening`, single
+    /// player). Never from the menus or the network. False (nothing changes) for a list
     /// of another length or a name that is no opening of that seat's people; a level without openings ignores it.
     pub fn set_ai_openings(&mut self, names: &[Option<&str>]) -> bool {
         if !names.is_empty() && names.len() != self.seats() {

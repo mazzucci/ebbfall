@@ -363,6 +363,8 @@ impl Game {
         for (seat, code) in &self.plans {
             let _ = w.set_plan(*seat, code);
         }
+        // (and any opening forced before play, `setAiOpening`)
+        w.ai_openings = old.ai_openings.clone();
         let deltas = match &self.replay {
             Some(r) => r.deltas.clone(),
             None => self.deltas.clone(),
@@ -444,6 +446,42 @@ impl Game {
                 String::new()
             }
             Err(e) => e,
+        }
+    }
+
+    /// Force AI seat `seat`'s opening by its name before play, in place of the one it draws (`World::set_ai_openings`):
+    /// a sparring trace replayed as it was recorded (src/client/replay/playback.js), whatever today's draw. Single player
+    /// only: refused in lockstep and while watching a replay; a replay of this game plays it. "" when set, else why not
+    /// (no such AI seat, the game already started, or no opening of that seat's people by that name).
+    #[wasm_bindgen(js_name = setAiOpening)]
+    pub fn set_ai_opening(&mut self, seat: u8, name: &str) -> String {
+        if self.lock.is_some() {
+            return "No forced opening in an online game".into();
+        }
+        if self.replay.is_some() {
+            return "Watching a replay".into();
+        }
+        let Some(s) = self.valid_team(seat).filter(|&s| self.w.is_ai(s)) else {
+            return "No such AI seat".into();
+        };
+        if self.w.tick > 0 {
+            return "The game already started".into();
+        }
+        let mut names: Vec<Option<&str>> = (0..self.w.seats())
+            .map(|i| {
+                self.w
+                    .ai_openings
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .map(|o| data::OPENINGS[o].name)
+            })
+            .collect();
+        names[s as usize] = Some(name);
+        if self.w.set_ai_openings(&names) {
+            String::new()
+        } else {
+            format!("No opening {name:?} for that seat")
         }
     }
 

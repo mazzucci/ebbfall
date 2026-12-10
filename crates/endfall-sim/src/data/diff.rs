@@ -357,6 +357,10 @@ pub struct Spend {
     pub site_reach: f64,
     pub site_foe: f64,
     pub site_open: f64,
+    /// Towers by each base past its main (the Hard Kingdom pass, Dec 10; 0: none but its clock's): this many of its
+    /// tower within `crews::FIELD` tiles of each headquarters of its away from its start, from the moment one goes up, so
+    /// an early natural is held (its home floor, `Wits::home_floor`, meanwhile).
+    pub base_towers: usize,
 }
 
 /// Easy (and Medium's Kingdom): none of it.
@@ -381,6 +385,7 @@ pub const SPEND_OFF: Spend = Spend {
     site_reach: 0.0,
     site_foe: 0.0,
     site_open: 0.0,
+    base_towers: 0,
 };
 /// Hard: a producer more of a kind kept busy, up to three Factories and a second Portal (Stelian doubles his main army's
 /// producer: three Factories, two Stables and two Workshops; Hard's Portal built four Recruiting posts but one Portal and
@@ -416,6 +421,7 @@ const SPEND_HARD: Spend = Spend {
     site_reach: 9.0,
     site_foe: 2.0,
     site_open: 6.0,
+    base_towers: 0,
 };
 /// Medium: its Expedition's natural at saturation, before its first wave too, and nothing else (its producers by its
 /// schedule's clock, as before, its Portal one; its Kingdom all as before, `SPEND_OFF`). With the busy rule too, the
@@ -440,6 +446,7 @@ const SPEND_MEDIUM: Spend = Spend {
     site_reach: 0.0,
     site_foe: 0.0,
     site_open: 0.0,
+    base_towers: 0,
     ..SPEND_HARD
 };
 /// Hard's Kingdom: only its producers kept busy. Its natural by its clock as before: at saturation (once its first wave
@@ -463,6 +470,7 @@ const SPEND_BRUTAL: Spend = Spend {
     site_reach: 0.0,
     site_foe: 0.0,
     site_open: 0.0,
+    base_towers: 0,
     ..SPEND_KINGDOM_HARD
 };
 

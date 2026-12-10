@@ -19,6 +19,8 @@ export function parseTrace(text) {
       !pair(match.factions, race) || !pair(match.levels, n => uint(n) && n < DIFF.length) ||
       typeof match.opening_plan !== 'string' || !match.opening_plan.length)
     throw new Error('The match is missing a supported map, seeds, factions, levels or opening plan.');
+  if (match.openings != null && !pair(match.openings, n => n === null || typeof n === 'string' && n.length > 0))
+    throw new Error('The match names its openings as neither a name nor null for each seat.');
   if (!uint(match.terminal_tick) || !uint(match.state_hash) || typeof match.result !== 'string' || !match.result)
     throw new Error('This log is incomplete. A finished match record needs a terminal tick, state hash and result.');
 

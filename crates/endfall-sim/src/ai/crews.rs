@@ -74,6 +74,50 @@ impl World {
             .sum()
     }
 
+    /// Where seat `e` wants a tower by one of its bases past its main (`Spend::base_towers`): the middle (tiles) of the first
+    /// headquarters of its, standing or going up, more than 8 tiles from its start with fewer of its towers within `FIELD`
+    /// tiles; None: none due (or its level's most towers, `Diff::tower_max`, standing).
+    pub(crate) fn base_tower_spot(&self, e: u8, my_b: &[Id]) -> Option<(f64, f64)> {
+        let want = self.tuning(e).spend.base_towers;
+        if want == 0 {
+            return None;
+        }
+        let tower = self.factions[e as usize].ai.tower;
+        let cap = self
+            .tuning(e)
+            .tower_max
+            .iter()
+            .find(|m| m.0 == tower)
+            .map_or(usize::MAX, |m| m.1);
+        if self.ai_count(my_b, false, tower) >= cap {
+            return None;
+        }
+        let (sx, sy) = self.map.bases[e as usize];
+        let (sx, sy) = ((sx as f64 + 2.0) * TILE, (sy as f64 + 2.0) * TILE);
+        let towers: Vec<(f64, f64)> = my_b
+            .iter()
+            .filter_map(|&id| self.bldg(id))
+            .filter(|b| b.kind == tower)
+            .map(|b| (b.x, b.y))
+            .collect();
+        my_b.iter()
+            .filter_map(|&id| self.bldg(id))
+            .filter(|b| b.kind.def().hq && dist(b.x, b.y, sx, sy) > 8.0 * TILE)
+            .find(|b| {
+                towers
+                    .iter()
+                    .filter(|&&(x, y)| dist(x, y, b.x, b.y) < FIELD * TILE)
+                    .count()
+                    < want
+            })
+            .map(|b| {
+                (
+                    b.tx as f64 + b.w as f64 / 2.0,
+                    b.ty as f64 + b.h as f64 / 2.0,
+                )
+            })
+    }
+
     /// The mine worker `h` works (gathering it, or fled from a raid there), if any.
     fn mine_of(&self, h: Id) -> Option<Id> {
         match self.unit(h).map(|_| self.ai_task(h)) {

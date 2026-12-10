@@ -7,7 +7,9 @@ use super::common::*;
 
 /// The Hard Expedition openings: the window its first wave leaves in (s), and the units its wave must hold.
 const OPENINGS: [(&str, (f64, f64)); 3] = [
-    ("Four sellswords", (210.0, 300.0)),
+    // (Dec 10, the Hard Kingdom pass: its press out between 5:00 and 6:30, 3:30 and 5:00 before; the PM approved the
+    // retiming; it stays held out of Hard's draw, `data::HELD`)
+    ("Four sellswords", (300.0, 390.0)),
     ("Motor pool", (390.0, 480.0)),
     ("Portal", (360.0, 540.0)),
 ];
@@ -88,7 +90,8 @@ fn four_sellswords_meeting_more_fighters_come_home_and_return_with_eight_and_a_b
     let (_, kinds) = first_wave(&mut w, 360.0).expect("its four out");
     assert!(kinds.len() >= 4, "{kinds:?}");
     let wave = w.ai_wave_of(ENEMY).unwrap().to_vec();
-    // (on its way: six Guards of the foe's stand in its path, in its sight)
+    // (on its way: eight Guards of the foe's stand in its path, in its sight; six until Dec 10, the Hard Kingdom pass,
+    // when its press grew from four Sellswords to six: eight are more than its wave again)
     for _ in 0..10 * TPS {
         w.step();
         w.events.clear();
@@ -98,7 +101,7 @@ fn four_sellswords_meeting_more_fighters_come_home_and_return_with_eight_and_a_b
         .find_map(|&id| w.unit(id))
         .map(|u| (u.x, u.y))
         .unwrap();
-    let guards: Vec<Id> = (0..6)
+    let guards: Vec<Id> = (0..8)
         .map(|i| {
             w.make_unit(
                 UnitKind::Trooper,
@@ -119,7 +122,7 @@ fn four_sellswords_meeting_more_fighters_come_home_and_return_with_eight_and_a_b
         }
     }
     let recalled_at = w.time;
-    assert!(recalled, "six fighters, more than its four: home");
+    assert!(recalled, "eight fighters, more than its six: home");
     // (they go home once its hands carry the order out: a move, not a fight)
     let mut home = 0;
     for _ in 0..2 * TPS {
@@ -203,4 +206,45 @@ fn the_hard_motor_pool_waits_for_its_buggy_when_its_drones_fall() {
             "seed {seed}: the first order after the losses"
         );
     }
+}
+
+#[test]
+fn the_hard_portal_raises_a_sentry_mast_by_its_natural_as_it_goes_up() {
+    // (Dec 10, the Hard Kingdom pass: its early natural stood bare against the Kingdom's Vanguard and Archer company;
+    // `Spend::base_towers`, a third mast in all)
+    let mut w = against_idle(1, "Portal");
+    let (sx, sy) = w.map.bases[ENEMY as usize];
+    let start = ((sx as f64 + 2.0) * TILE, (sy as f64 + 2.0) * TILE);
+    let natural = |w: &World| {
+        w.bldgs
+            .iter()
+            .find(|b| {
+                b.team == ENEMY
+                    && b.kind == BldgKind::Conflux
+                    && (b.x - start.0).hypot(b.y - start.1) > 8.0 * TILE
+            })
+            .map(|b| (b.x, b.y))
+    };
+    while natural(&w).is_none() && w.time < 900.0 {
+        w.step();
+        w.events.clear();
+    }
+    let (nx, ny) = natural(&w).expect("its natural by 15:00");
+    let placed = w.time;
+    let mast = |w: &World| {
+        w.bldgs.iter().any(|b| {
+            b.team == ENEMY && b.kind == BldgKind::Ward && (b.x - nx).hypot(b.y - ny) < 12.0 * TILE
+        })
+    };
+    while !mast(&w) && w.time < placed + 90.0 {
+        w.step();
+        w.events.clear();
+    }
+    assert!(mast(&w), "a mast by its natural within 90 s of {placed:.0}");
+    let masts = w
+        .bldgs
+        .iter()
+        .filter(|b| b.team == ENEMY && b.kind == BldgKind::Ward)
+        .count();
+    assert!(masts <= 3, "its masts: {masts}");
 }

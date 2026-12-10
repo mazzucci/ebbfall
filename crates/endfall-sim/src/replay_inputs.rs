@@ -12,6 +12,8 @@ impl Game {
             || self.watching
             || self.untracked && !staged_test
             || w.log.is_none()
+            // (a forced opening, `setAiOpening`, is not among these inputs)
+            || w.ai_openings.iter().any(Option::is_some)
             || !w
                 .ai_seats
                 .iter()

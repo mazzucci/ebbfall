@@ -728,8 +728,10 @@ impl World {
             // (and its requirement standing: the Kingdom's Stables need its Market)
             && self.has_req(e, s.air);
         let answer_building = self.answer_building(e, &my_b);
+        // (or by a base past its main, `Spend::base_towers`: its natural held as it goes up; crews.rs)
         let tower_base = self
             .answer_tower_base(e, &my_b)
+            .or_else(|| self.base_tower_spot(e, &my_b))
             .filter(|_| self.ai_count(&my_b, true, s.rax) >= 1 && !self.guided);
         let want = if let Some(r) = uplink {
             Some(r)

@@ -486,7 +486,8 @@ impl World {
         let raiders = self.ai().raiders.clone();
         let army: Vec<Id> = army
             .into_iter()
-            .filter(|a| !raiders.contains(a) && !held.contains(a))
+            // (and its harassers home hurt, until mended: control.rs)
+            .filter(|a| !raiders.contains(a) && !held.contains(a) && !self.mending(*a))
             .collect();
         self.tend_held_machines(&held, rally);
         // Its scout (the Balloon) stays out of them too: it looks at the foe before a wave (`strong_enough`), and on its

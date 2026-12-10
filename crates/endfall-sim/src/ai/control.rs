@@ -34,6 +34,8 @@ const PREY_NEAR: f64 = 12.0;
 /// The least of its raiders that make a squad, and the share of its fighters a squad takes at most (one in this many).
 const SQUAD_MIN: usize = 2;
 const SQUAD_SHARE: usize = 4;
+/// The longest (s) a hurt harasser waits at home to mend (a machine with no gold for its repair, a unit hit there again).
+const MEND_MOST: f64 = 75.0;
 /// A ranged unit kites only with a reach of this many tiles or more.
 const KITE_RANGE: f64 = 3.0;
 
@@ -55,6 +57,10 @@ impl Ai {
             mix(jsmath::to_i32(h.side));
             mix(h.phase as i32 + 1);
             mix(jsmath::to_i32(h.at * 30.0));
+        }
+        for &(id, at) in &self.mending {
+            mix(id as i32);
+            mix(jsmath::to_i32(at * 30.0));
         }
     }
 }
@@ -142,7 +148,8 @@ impl World {
     /// one; a unit hurt below `Wits::harass_hurt` goes home on its own, and the squad leaves once the defenders near it are
     /// worth `Wits::harass_flee` times it or a tower reaches it, rests `Wits::harass_rest` seconds and comes back from the
     /// other side. Before its opening's first wave only at a headquarters going up. A unit joins a squad only with
-    /// `Wits::harass_ready` of its health (the hook for healing). False: off on this level.
+    /// `Wits::harass_ready` of its health, and one sent home hurt waits there until it has it again (`tend_mending`).
+    /// False: off on this level.
     pub(crate) fn tend_harass(&mut self, candidates: &[Id], rally: Pt, t: f64) -> bool {
         let w = self.wits();
         if w.harass == 0 {
@@ -158,7 +165,7 @@ impl World {
             if share(self, r) >= w.harass_hurt {
                 squad.push(r);
             } else {
-                home.push(r); // (hurt: out of the fight before it falls, home to join the army)
+                home.push(r); // (hurt: out of the fight before it falls, home to mend)
             }
         }
         if !home.is_empty() {
@@ -166,7 +173,9 @@ impl World {
                 Why::Army,
                 Order::Move(home.iter().map(|&r| (r, rally.x, rally.y)).collect()),
             );
+            self.ai_mut().mending.extend(home.iter().map(|&r| (r, t)));
         }
+        self.tend_mending(rally, t);
         let errand = self.ai().harass;
         let side = errand.map_or(1.0, |h| h.side);
         let resting = errand.is_some_and(|h| h.phase == REST && t < h.at);
@@ -342,6 +351,35 @@ impl World {
         a.harass = Some(h);
         a.raiders = squad;
         true
+    }
+
+    /// Its hurt harassers wait at its rally (`Ai::mending`): a living unit recovers there out of the fight, a machine
+    /// parks within `Diff::repair_rally` of it for its idle workers to repair (repair.rs). One that strays (pushed,
+    /// pulled into a defence) walks back once idle; each is the army's again with `Wits::harass_ready` of its health, or
+    /// after `MEND_MOST` seconds whatever its health.
+    fn tend_mending(&mut self, rally: Pt, t: f64) {
+        let ready = self.wits().harass_ready;
+        let near = self.tuning(self.seat()).repair_rally * TILE;
+        let mut keep = Vec::new();
+        for (id, at) in self.ai().mending.clone() {
+            let Some(u) = self.unit(id) else {
+                continue;
+            };
+            if u.hp >= ready * u.maxhp || t - at >= MEND_MOST {
+                continue;
+            }
+            let stray = dist(u.x, u.y, rally.x, rally.y) > near;
+            if stray && matches!(u.task, Task::Idle | Task::Hold) && !self.ai_busy(id) {
+                self.ai_move(Why::Army, id, rally.x, rally.y);
+            }
+            keep.push((id, at));
+        }
+        self.ai_mut().mending = keep;
+    }
+
+    /// Whether `id` waits at home hurt (`Ai::mending`): out of its waves and squads.
+    pub(crate) fn mending(&self, id: Id) -> bool {
+        self.ai().mending.iter().any(|m| m.0 == id)
     }
 
     /// A squad with no errand waits at the rally (and is the army's again).
@@ -920,6 +958,43 @@ mod tests {
             "any fighter at a site going up"
         );
         assert!(!w.harasser(UnitKind::SiegeTank, true), "never a siege gun");
+    }
+
+    #[test]
+    fn hurt_harassers_wait_at_home_out_of_the_waves_until_mended() {
+        let (mut w, army, mut b) = ready(4);
+        let rally = b.rally;
+        let hurt = [army[0], army[1]];
+        w.ai_mut().raiders = hurt.to_vec();
+        for id in hurt {
+            w.damage(id, w.u(id).maxhp * 0.8, None);
+        }
+        w.tend_harass(&[], rally, 400.0);
+        assert_eq!(w.ai().mending, vec![(hurt[0], 400.0), (hurt[1], 400.0)]);
+        // (a wave leaves without them)
+        w.ai_army(&mut b);
+        let out = w.ai().attackers.clone().unwrap_or_default();
+        assert!(out.len() >= 4, "a wave left: {out:?}");
+        assert!(hurt.iter().all(|h| !out.contains(h)), "{out:?}");
+        // (one pushed away walks back once idle; a unit mended past `harass_ready` is the army's again)
+        let far = w.make_unit(UnitKind::Trooper, 1, rally.x + 12.0 * TILE, rally.y);
+        w.damage(far, w.u(far).maxhp * 0.8, None);
+        w.ai_mut().mending.push((far, 401.0));
+        w.tend_harass(&[], rally, 402.0);
+        assert_eq!(
+            w.u(far).task,
+            Task::Move {
+                x: rally.x,
+                y: rally.y
+            }
+        );
+        let ready = w.wits().harass_ready;
+        w.um(hurt[0]).hp = w.u(hurt[0]).maxhp * ready;
+        w.tend_harass(&[], rally, 403.0);
+        assert!(!w.mending(hurt[0]) && w.mending(hurt[1]) && w.mending(far));
+        // (and none waits longer than `MEND_MOST`)
+        w.tend_harass(&[], rally, 400.0 + super::MEND_MOST);
+        assert!(!w.mending(hurt[1]) && w.mending(far));
     }
 
     #[test]

@@ -97,7 +97,11 @@ fn scripted(w: &mut World, tick: u32) {
 // dust-hard-scripted and dust-brutal-scripted at their third check (5:00: the clock's extra Barracks no longer placed
 // there); the Easy and Medium games unchanged. Dec 9, the medium pass (its Castle watch's two Barracks out from 8:00, its
 // Vanguard looking first, its Expedition's natural at saturation before its first wave): dust-medium-rotated and
-// dust-medium at their third check (10:00); the Easy, Hard and Brutal games unchanged.
+// dust-medium at their third check (10:00); the Easy, Hard and Brutal games unchanged. Dec 9, phase 4, Hard plays fair
+// (its income at the player's 1.0, crews at the knee, its sites by the gold one base reaches, its Expedition's natural at
+// saturation, taking control): dust-hard and dust-hard-scripted at their second and third checks (5:00, 10:00); the Easy,
+// Medium and Brutal games unchanged. Then Hard's Castle watch held out of the draw until the Hard Kingdom pass: both Hard
+// games at their third check (10:00), their Kingdom seat drawing another opening.
 const GAMES: [(&str, usize, bool, bool); 7] = [
     ("dust-easy", 0, false, false),
     ("dust-medium-rotated", 1, true, false),
@@ -111,9 +115,9 @@ const GAMES: [(&str, usize, bool, bool); 7] = [
 const EXPECTED: [[u32; 3]; 7] = [
     [3881580690, 1038505278, 2889328159],
     [2095078656, 332138947, 2463531407],
-    [3881580690, 344009620, 3142717088],
+    [3881580690, 2399302245, 4138713562],
     [3881580690, 2925607799, 3313082142],
-    [7866312, 169430953, 3907126683],
+    [7866312, 1261157319, 4121288316],
     [1956502378, 1853677021, 4052905055],
     [1956502378, 1575364179, 3450035471],
 ];
@@ -262,10 +266,14 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // mirror ends at 14:56, won by the second seat as before (17:40); the scripted player's loss at 7:59, Hard training 38)
 // (Dec 9, the medium pass: the Medium mirror (two Kingdom seats) runs to the 20-minute cap, where the first seat won at
 // 9:51; the Brutal mirror and the scripted player's loss to Hard unchanged)
+// (Dec 9, phase 4, Hard plays fair: the scripted player's loss to Hard at 8:23, Hard training 31 (its crew at the knee, its
+// income the player's), at 7:03 with its Castle watch held out of the draw, Hard training 26; the level-3 mirror, two
+// Brutal Kingdoms taking control (its waves regrouping before they go again, its quick units harassing), runs to the
+// 20-minute cap, where the second seat won at 14:56)
 const EXPECTED_RESULTS: [&str; 3] = [
     "140/116/53/0 lost_to 116 | 81/53/116/0 lost_to 53 | over false winner -1 conceded -1 at 36000",
-    "66/70/36/0 lost_to 70 | 91/36/70/17 lost_to 36 | over true winner 1 conceded -1 at 26873",
-    "1/5/0/0 lost_to 5 | 38/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 14385",
+    "146/118/114/0 lost_to 118 | 147/114/118/0 lost_to 114 | over false winner -1 conceded -1 at 36000",
+    "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 12693",
 ];
 
 #[test]

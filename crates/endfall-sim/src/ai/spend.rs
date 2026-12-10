@@ -52,8 +52,12 @@ impl World {
     /// wave gone where its level waits for it (`Spend::natural_after_first`: an opening's own natural, often later, holds
     /// until then).
     pub(crate) fn natural_by_crew(&self, e: u8, my_b: &[Id], crew: usize) -> bool {
+        // (with an ally still in, once its first wave has gone on a level that takes it sooner only in a duel,
+        // `Spend::natural_solo`)
+        let sp = self.tuning(e).spend;
+        let after_first = sp.natural_after_first || (sp.natural_solo && self.has_ally(e));
         self.saturated(e, my_b, crew)
-            && (!self.tuning(e).spend.natural_after_first
+            && (!after_first
                 || self
                     .ai
                     .get(e as usize)

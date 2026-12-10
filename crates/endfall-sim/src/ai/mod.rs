@@ -6,6 +6,8 @@
 mod answer;
 mod army;
 mod build;
+mod control;
+mod crews;
 mod economy;
 mod ffa;
 mod hands;
@@ -13,6 +15,7 @@ mod press;
 mod produce;
 mod research;
 mod scouting;
+mod sites;
 mod spend;
 mod team;
 mod wits;
@@ -199,6 +202,13 @@ pub(crate) struct Ai {
     pub far_looked: f64,
     pub far_rest: f64,
     pub tech_since: Option<f64>,
+    /// Taking control (control.rs; only on a level whose `Wits` take it, hashed once set): since when its army regroups at
+    /// its rally after a wave pulled back (`Wits::regroup_wait`), the most an attack at its buildings was worth lately
+    /// and when the last such attack broke (`Wits::recover_for`), and its harass squad's errand (`Wits::harass`).
+    pub regroup: Option<f64>,
+    pub raid_peak: f64,
+    pub broke_at: f64,
+    pub harass: Option<control::Harass>,
 }
 
 impl Ai {
@@ -406,6 +416,10 @@ impl World {
             far_looked: -1.0e9,
             far_rest: 0.0,
             tech_since: None,
+            regroup: None,
+            raid_peak: 0.0,
+            broke_at: -1.0,
+            harass: None,
         }
     }
 
@@ -430,6 +444,12 @@ impl World {
         } else {
             Opening::eligible(self.factions[e as usize].hq, level)
         };
+        // (its draw among those not held out of it, `Opening::drawn`; a held row still played when forced)
+        let drawn: Vec<&'static Opening> = rows
+            .iter()
+            .copied()
+            .filter(|o| !HELD.contains(&(o.name, level)))
+            .collect();
         let forced = self
             .ai_openings
             .get(e as usize)
@@ -437,7 +457,7 @@ impl World {
             .flatten()
             // (by its name among the rows its level may draw: Medium and Hard each have a Motor pool and a Portal)
             .and_then(|i| rows.iter().copied().find(|r| r.name == OPENINGS[i].name));
-        let opening = forced.or_else(|| Opening::pick(&rows, self.seat_opening(e)));
+        let opening = forced.or_else(|| Opening::pick(&drawn, self.seat_opening(e)));
         let st = self
             .ai_styles
             .get(e as usize)

@@ -94,9 +94,19 @@ impl World {
     /// The crew AI seat `e` trains workers for, with `cores` finished Cores: its difficulty's, and `EXP_CREW` more
     /// for each base past the first, up to `CREW_BASES`; in its worker's crew size for a mine (`crew_of`).
     pub fn harv_target_of(&self, e: u8, cores: usize) -> usize {
+        let d = self.tuning(e);
+        // (crews at the knee, `Spend::mine_crew`: its crew a mine its headquarters work, those going up too when `cores`
+        // counts one more than stand; crews.rs)
+        if d.spend.mine_crew > 0 {
+            let done = self
+                .bldgs
+                .iter()
+                .filter(|b| b.team == e && b.kind.def().hq && b.done)
+                .count();
+            return self.knee_crew(e, cores > done);
+        }
         let more = cores.saturating_sub(1).min(CREW_BASES);
         // (more a base on a level that spends early, `Spend::base_crew`)
-        let d = self.tuning(e);
         let per = if d.spend.base_crew > 0 {
             d.spend.base_crew
         } else {
@@ -159,7 +169,19 @@ impl World {
             .count();
         let crew = harv.len() - away.min(1);
         let mut queued = queued_h;
-        for &c in &cores {
+        // (crews at the knee: the headquarters whose own mines are shortest of their crews first, crews.rs)
+        let knee = self.tuning(e).spend.mine_crew;
+        let order: Vec<Id> = if knee > 0 {
+            let mut by: Vec<(i64, Id)> = cores
+                .iter()
+                .map(|&c| (-(self.base_shortfall(c, &harv) as i64), c))
+                .collect();
+            by.sort();
+            by.into_iter().map(|p| p.1).collect()
+        } else {
+            cores.clone()
+        };
+        for &c in &order {
             if crew + queued < harv_target
                 && self.ai_queue_len(c) == 0
                 && self.ai_order(
@@ -169,6 +191,12 @@ impl World {
             {
                 queued += 1;
             }
+        }
+        // (crews at the knee: every mine its headquarters work to its crew, the surplus of one moved to another; crews.rs)
+        if knee > 0 {
+            self.ai_balance_crews(&harv);
+            brain.cores = cores;
+            return;
         }
         // An expansion gets harvesters from the main base until five work its fields.
         if let Some(&exp) = cores.get(1) {

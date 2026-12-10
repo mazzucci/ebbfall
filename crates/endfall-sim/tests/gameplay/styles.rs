@@ -56,9 +56,9 @@ fn every_level_plays_each_of_its_openings_or_styles_over_many_games_and_easy_nev
     // Pressure); a level without draws its style.
     for level in 0..3 {
         let mut openings: Vec<(&str, BldgKind, usize)> = Vec::new();
-        // (each opening counted over as many seats as twenty of them each: 40 seats a people where it draws two, 60 for
-        // Hard's Kingdom's three, its Cavalry and siege held out of the draw since Dec 9)
-        let seeds = if level == 2 { 60 } else { 40 };
+        // (each opening counted over as many seats as twenty of them each: 40 seats a people where it draws two, as every
+        // level since Dec 9, Hard's Kingdom's Cavalry and siege and Castle watch held out of the draw)
+        let seeds = 40;
         for seed in 1..=seeds {
             let mut w = duel(seed, level, [&HUMANS, &VAEL]);
             past_first_turns(&mut w);

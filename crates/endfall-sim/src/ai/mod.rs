@@ -149,6 +149,9 @@ pub(crate) struct Ai {
     pub style: Option<Style>,
     /// Its opening (`data::opening`, an index into `OPENINGS`), drawn at its first turn on a level that has openings.
     pub opening: Option<usize>,
+    /// The opening it drew (or was forced to) at its first turn, kept when a switch (`Wits::switch`) changes `opening`:
+    /// what a replay forces (`Game::aiOpenings`, `setAiOpening`), the switch then happening again by itself. Not hashed.
+    pub drawn: Option<usize>,
     /// Its tuning once its first wave has left, for an opening that lasts until then (`Opening::until_first`): its
     /// level's own in its style. Taken at that wave.
     pub after: Option<Diff>,
@@ -390,6 +393,7 @@ impl World {
             reached: false,
             style: None,
             opening: None,
+            drawn: None,
             after: None,
             tuned: None,
             sweep: 0,
@@ -471,6 +475,7 @@ impl World {
             .or(opening.map(|o| o.style))
             .unwrap_or_else(|| style_of(level, self.seat_opening(e)));
         self.settle_opening(opening, st, r);
+        self.ai_mut().drawn = opening.map(|o| o.index());
     }
 
     /// Seat taking its turn: play `opening` (None: its level's own) in style `st` with its style's draws `r`: its tuning,

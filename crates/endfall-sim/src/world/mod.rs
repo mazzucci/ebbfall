@@ -460,6 +460,12 @@ impl World {
         let i = self.ai.get(team as usize)?.as_ref()?.opening?;
         Some(OPENINGS[i].name)
     }
+    /// The opening seat `team`'s AI drew at its first turn (its name; None as for `ai_opening`), kept through a switch:
+    /// what a replay forces to play the game again (`Game::aiOpenings`). Never shown to the player.
+    pub fn ai_drawn_opening(&self, team: u8) -> Option<&'static str> {
+        let i = self.ai.get(team as usize)?.as_ref()?.drawn?;
+        Some(OPENINGS[i].name)
+    }
     /// Give each seat's AI a plan of its own before play, a whole `Diff` in place of its level's (None: its level's;
     /// empty: none), with fresh brains. The balance lab's only: never from the menus, JS or the network. False
     /// (nothing changes) for a list of another length.

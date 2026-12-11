@@ -12,8 +12,8 @@ import { attentionMap, Budget, profiles } from '../profile.mjs';
 import { standings } from '../league-report.mjs';
 import { play } from '../match.mjs';
 import { prepare } from '../source.mjs';
-import { createGame } from '../game.mjs';
-import { StderrTail } from '../pipe.mjs';
+import { createGame, loadEngine } from '../game.mjs';
+import { BotPipe, StderrTail } from '../pipe.mjs';
 import { limits } from '../limits.mjs';
 
 const path = name => fileURLToPath(new URL(name, import.meta.url));
@@ -179,6 +179,47 @@ test('--map selects a large map and terminal-tick commands replay in a fresh pro
   checkReplay(t,result.path,header.state_hash);
 });
 
+// Every key and value under a parsed JSON value, depth first.
+function* walk(value) {
+  if (value && typeof value === 'object') for (const [k,v] of Object.entries(value)) { yield [k,v]; yield* walk(v); }
+}
+
+test('a match against the computer writes its drawn opening into the log header after play, and replays forcing it', async t => {
+  // (every message a bot is sent, and when the host reads the openings)
+  const sent = [], reads = [];
+  const {request} = BotPipe.prototype, {aiOpenings} = loadEngine().Game.prototype;
+  BotPipe.prototype.request = function(message, wait) { sent.push(message); return request.call(this,message,wait); };
+  loadEngine().Game.prototype.aiOpenings = function() { reads.push(sent.length); return aiOpenings.call(this); };
+  t.after(() => { BotPipe.prototype.request = request; loadEngine().Game.prototype.aiOpenings = aiOpenings; });
+  const {result,header} = await match(t,'state',{vs:'hard',ticks:64});
+  assert.equal(header.result,'lost');
+  const [bot,computer] = header.openings;
+  assert.equal(bot,null);
+  assert.equal(typeof computer,'string');
+  assert.ok(computer.length);
+  // Read once, after the last message to a bot; no message names an opening, no observation or receipt carries it.
+  assert.deepEqual(reads,[sent.length]);
+  assert.deepEqual(sent.map(m => m.type),['init','turn','turn','turn']);
+  assert.ok(sent.some(m => m.receipts?.length));
+  for (const m of sent) {
+    for (const [key,value] of walk(m)) {
+      assert.doesNotMatch(key,/opening/i);
+      if (m.type === 'turn') assert.notEqual(value,computer);
+    }
+  }
+  checkReplay(t,result.path,header.state_hash);
+  // An older log, without the field, replays as before; a name no seat can play stops the replay.
+  const [line,...rest] = readFileSync(result.path,'utf8').split('\n');
+  const dir = temp(t), old = join(dir,'old.jsonl'), wrong = join(dir,'wrong.jsonl');
+  const {openings,...older} = JSON.parse(line);
+  writeFileSync(old,[JSON.stringify(older),...rest].join('\n'));
+  checkReplay(t,old,header.state_hash);
+  writeFileSync(wrong,[JSON.stringify({...older,openings:[null,'No such opening']}),...rest].join('\n'));
+  const refused = cli(t,'../replay.mjs',[wrong]);
+  assert.notEqual(refused.status,0);
+  assert.match(refused.stderr,/Recorded opening: No opening "No such opening" for that seat/);
+});
+
 test('the CLI refuses small maps before starting any games', t => {
   // (every 64x64 map is gone, Nov 29: the old names are refused, before any game starts)
   for (const name of ['Open Plains', 'Random 64']) {
@@ -333,6 +374,7 @@ test('duel seats keep separate views, budgets, state, receipts, jails and versio
     assert.equal(m.result,'won',header.failure);
     assert.deepEqual(header.factions,['Expedition',mirror ? 'Expedition' : 'Kingdom']);
     assert.deepEqual(header.ai,[0,0]);
+    assert.deepEqual(header.openings,[null,null]); // (no computer seat, no opening)
     assert.deepEqual(header.commands.map(c => [c.seat,c.tick]),[[0,31],[1,40],[1,88]]);
     assert.deepEqual(summary.seats.map(s => [s.profile,s.delayed,s.applied]),[['master',1,1],['hard',2,2]]);
     assert.notEqual(header.bot_seeds[0],header.bot_seeds[1]);

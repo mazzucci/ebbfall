@@ -471,7 +471,7 @@ impl World {
             .collect();
         // (an opening's window holds its raiders too: none out before its first wave's time, `Diff::first_by`)
         let d = self.level();
-        if d.raids && (d.first_by == NEVER || t >= d.first) {
+        if d.raids && (d.first_by == NEVER || t >= d.first || t >= self.wits().raid_from) {
             // (harassment with a purpose on a level that takes control, `Wits::harass`, its machines too once its signal
             // reaches everywhere; control.rs)
             let squad: Vec<Id> = army

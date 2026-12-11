@@ -36,6 +36,8 @@ const SQUAD_MIN: usize = 2;
 const SQUAD_SHARE: usize = 4;
 /// The longest (s) a hurt harasser waits at home to mend (a machine with no gold for its repair, a unit hit there again).
 const MEND_MOST: f64 = 75.0;
+/// A base more than this many tiles from the foe's start is past its main (its natural: a raid's first target).
+const RAID_PAST: f64 = 12.0;
 /// A ranged unit kites only with a reach of this many tiles or more.
 const KITE_RANGE: f64 = 3.0;
 
@@ -186,13 +188,20 @@ impl World {
         // A new errand (or its squad gone): its target, then its squad.
         if squad.is_empty() || errand.is_none_or(|h| h.phase == REST) {
             let opening = self.ai().last_wave < 0.0;
+            // (an opening's raid before its first wave, `Wits::raid_from`: at the foe's untowered base it knows of, else
+            // at its likely natural)
+            let raiding = opening && t >= w.raid_from;
             let e = self.seat();
             let gathering = self.expanding(e) || !self.ai().attacking;
             let deny = self.deny_target();
             let target = deny.or_else(|| {
-                (!opening && gathering)
-                    .then(|| self.harass_target(rally.x, rally.y))
-                    .flatten()
+                if raiding {
+                    self.raid_target(rally)
+                } else {
+                    (!opening && gathering)
+                        .then(|| self.harass_target(rally.x, rally.y))
+                        .flatten()
+                }
             });
             let Some((x, y)) = target else {
                 self.idle_squad(&squad, rally);
@@ -200,12 +209,16 @@ impl World {
             };
             if squad.is_empty() {
                 // (its quickest first; at a headquarters going up any fighter, at workers its quick ones only)
-                let most = w.harass.min(self.fighters_of(e) / SQUAD_SHARE);
+                let most = if raiding && deny.is_none() {
+                    w.raid_size
+                } else {
+                    w.harass.min(self.fighters_of(e) / SQUAD_SHARE)
+                };
                 let mut fit: Vec<Id> = candidates
                     .iter()
                     .copied()
                     .filter(|&id| share(self, id) >= w.harass_ready)
-                    .filter(|&id| self.harasser(self.u(id).kind, deny.is_some()))
+                    .filter(|&id| self.harasser(self.u(id).kind, deny.is_some() || raiding))
                     .collect();
                 fit.sort_by(|&p, &q| {
                     self.u(q)
@@ -216,7 +229,8 @@ impl World {
                         .then(p.cmp(&q))
                 });
                 squad = fit.into_iter().take(most).collect();
-                if squad.len() < SQUAD_MIN {
+                // (a raid waits for its whole squad)
+                if squad.len() < SQUAD_MIN || (raiding && deny.is_none() && squad.len() < most) {
                     self.ai_mut().raiders = Vec::new();
                     return true;
                 }
@@ -265,6 +279,29 @@ impl World {
         }
         let mut done = false;
         if h.phase == STRIKE {
+            // (a raid sent at a likely site: on to the foe's base it now sees there)
+            let at_site = self
+                .ai()
+                .known
+                .iter()
+                .any(|k| dist(k.1, k.2, h.x, h.y) < 2.0 * TILE && self.bldg(k.0).is_some());
+            let raid = self.ai().last_wave < 0.0 && t >= w.raid_from;
+            if raid
+                && !at_site
+                && let Some(k) = self
+                    .ai()
+                    .known
+                    .iter()
+                    .filter(|k| k.3 && self.hostile(k.4) && self.bldg(k.0).is_some())
+                    .filter(|k| dist(k.1, k.2, h.x, h.y) < PREY_NEAR * TILE)
+                    .min_by(|p, q| {
+                        dist(p.1, p.2, h.x, h.y)
+                            .total_cmp(&dist(q.1, q.2, h.x, h.y))
+                            .then(p.0.cmp(&q.0))
+                    })
+            {
+                (h.x, h.y) = (k.1, k.2);
+            }
             // (its prey: the workers by its target, those farthest from the foe's towers it sees first; a headquarters
             // going up, its builders and then the site)
             let towers: Vec<(f64, f64)> = self
@@ -332,7 +369,11 @@ impl World {
                 .known
                 .iter()
                 .any(|k| dist(k.1, k.2, h.x, h.y) < 2.0 * TILE && self.bldg(k.0).is_some());
-            done = gone || (prey.is_empty() && site.is_none() && t - h.at > APPROACH_MOST);
+            // (a raid at a likely site walks onto it before it calls the site empty)
+            let looked =
+                !raid || dist(mx, my, h.x, h.y) < ARRIVED * TILE || t - h.at > APPROACH_MOST;
+            done =
+                (gone && looked) || (prey.is_empty() && site.is_none() && t - h.at > APPROACH_MOST);
         }
         if done {
             self.ai_order(
@@ -420,6 +461,49 @@ impl World {
                     .then(p.0.cmp(&q.0))
             })
             .map(|k| (k.1, k.2))
+    }
+
+    /// Its raid's target before its first wave (`Wits::raid_from`, px): the foe's base past its main it knows of with no
+    /// working tower it knows of near (the greedy natural), else the expansion spot nearest the foe's start past its main, else what a
+    /// harass goes at after the first wave (`harass_target`).
+    fn raid_target(&self, rally: Pt) -> Option<(f64, f64)> {
+        let within = self.wits().soft_within.max(1.0) * TILE;
+        let (fx, fy) = (self.foe_base().0 * TILE, self.foe_base().1 * TILE);
+        let known = &self.ai().known;
+        let towers: Vec<(f64, f64)> = known
+            .iter()
+            .filter(|k| {
+                self.bldg(k.0)
+                    .is_some_and(|b| b.done && b.kind.def().weapon.is_some())
+            })
+            .map(|k| (k.1, k.2))
+            .collect();
+        known
+            .iter()
+            .filter(|k| k.3 && self.hostile(k.4) && self.bldg(k.0).is_some())
+            .filter(|k| dist(k.1, k.2, fx, fy) > RAID_PAST * TILE)
+            .filter(|k| towers.iter().all(|&(x, y)| dist(x, y, k.1, k.2) > within))
+            .min_by(|p, q| {
+                dist(p.1, p.2, rally.x, rally.y)
+                    .total_cmp(&dist(q.1, q.2, rally.x, rally.y))
+                    .then(p.0.cmp(&q.0))
+            })
+            .map(|k| (k.1, k.2))
+            .or_else(|| {
+                // (else its natural: the expansion spot nearest its start past its main, where a headquarters would stand)
+                self.map
+                    .expansions
+                    .iter()
+                    .map(|&(ex, ey)| ((ex + 2.0) * TILE, (ey + 2.0) * TILE))
+                    .filter(|&(ex, ey)| dist(ex, ey, fx, fy) > RAID_PAST * TILE)
+                    .min_by(|p, q| {
+                        dist(p.0, p.1, fx, fy)
+                            .total_cmp(&dist(q.0, q.1, fx, fy))
+                            .then(p.0.total_cmp(&q.0))
+                            .then(p.1.total_cmp(&q.1))
+                    })
+            })
+            .or_else(|| self.harass_target(rally.x, rally.y))
     }
 
     /// Its squad's way in (px): `APPROACH_SHORT` tiles short of the target on the way from its rally, `Wits::harass_side`
@@ -958,6 +1042,52 @@ mod tests {
             "any fighter at a site going up"
         );
         assert!(!w.harasser(UnitKind::SiegeTank, true), "never a siege gun");
+    }
+
+    #[test]
+    fn a_raid_before_the_first_wave_goes_at_the_foe_s_likely_natural_then_the_one_it_knows() {
+        let (mut w, army, b) = ready(40);
+        let plan = Diff {
+            reserve: 0.0,
+            wave: 40,
+            wave_margin: 0.0,
+            wits: Wits {
+                raid_from: 240.0,
+                raid_size: 4,
+                ..DIFF[2].wits
+            },
+            ..DIFF[2]
+        };
+        assert!(w.set_ai_plans(&[None, Some(plan)]));
+        w.ai_mut().last_wave = -1.0; // (its first wave not out yet)
+        // Before its time: no raid (and no harassment before a first wave).
+        w.tend_harass(&army, b.rally, 200.0);
+        assert!(w.ai().raiders.is_empty() && w.ai().harass.is_none());
+        // From it: its whole squad of four, any of its fighters, at the expansion spot nearest the foe's start.
+        let (fx, fy) = w.map.bases[0];
+        let (fx, fy) = (fx as f64 + 2.0, fy as f64 + 2.0);
+        let spot = w
+            .map
+            .expansions
+            .iter()
+            .map(|&(ex, ey)| ((ex + 2.0) * TILE, (ey + 2.0) * TILE))
+            .filter(|&(ex, ey)| (ex / TILE - fx).hypot(ey / TILE - fy) > super::RAID_PAST)
+            .min_by(|p, q| {
+                (p.0 / TILE - fx)
+                    .hypot(p.1 / TILE - fy)
+                    .total_cmp(&(q.0 / TILE - fx).hypot(q.1 / TILE - fy))
+            })
+            .unwrap();
+        assert!(w.tend_harass(&army, b.rally, 250.0));
+        let h = w.ai().harass.expect("a raid");
+        assert_eq!((h.phase, (h.x, h.y)), (APPROACH, spot));
+        assert_eq!(w.ai().raiders.len(), 4);
+        // Once it knows the foe's natural (untowered), its next raid goes there.
+        let ((nx, ny), _) = foe_natural(&mut w);
+        w.update_fog();
+        let natural = w.bldgs.iter().find(|b| (b.x, b.y) == (nx, ny)).unwrap().id;
+        w.ai_mut().known.push((natural, nx, ny, true, 0));
+        assert_eq!(w.raid_target(b.rally), Some((nx, ny)));
     }
 
     #[test]

@@ -100,6 +100,8 @@ function environment(over = {}) {
     COMMANDER_MONTHLY_USD: '0', ...over, players,
     COMMANDER_PLAYER: { idFromName: k => k, get(k) { if (!players.has(k)) players.set(k, new CommanderPlayer({ storage: memoryStorage() })); return players.get(k); } },
     COMMANDER_BUDGET: { idFromName: k => k, get: () => budget },
+    closed: [],
+    COMMANDER_GAME: { idFromName: k => k, get: (k) => ({ fetch: async (req) => { env.closed.push([k, new URL(req.url).pathname]); return Response.json(true); } }) },
   };
   budget.env = env;
   return env;
@@ -150,6 +152,7 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   // sign-out clears the cookie, and the old cookie no longer signs in
   const out = await api(env, 'signout', { method: 'POST', cookie });
   assert.equal(out.headers.get('Set-Cookie'), 'ebc=; Max-Age=0; Path=/api/commander; HttpOnly; Secure; SameSite=Lax');
+  assert.deepEqual(env.closed, [[k, '/close']], 'the live game closed and dropped');
   assert.equal((await api(env, 'me', { cookie })).status, 401);
   // sign in again (the same row), then delete: the row and its counters gone, the cookie cleared
   const again = await api(env, 'signin', { method: 'POST', body: { credential, adult: true, terms: 'v2' } });
@@ -161,6 +164,12 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   assert.equal(await obj.get(), null);
   assert.equal(obj.storage.data.size, 0, 'nothing left of the player');
   assert.equal((await api(env, 'me', { cookie: cookie2 })).status, 401);
+  assert.equal(env.closed.length, 2, 'delete closes the live game too');
+  // a new signup after the delete: a cookie from before it does not sign in
+  const third = await api(env, 'signin', { method: 'POST', body: { credential, adult: true, terms: 'v2' } });
+  assert.equal(third.status, 200);
+  assert.equal((await api(env, 'me', { cookie: cookie2 })).status, 401, 'the old cookie stays dead');
+  assert.equal((await api(env, 'me', { cookie })).status, 401);
   // the WebSocket: refused without a cookie (in Node, as an error response: no WebSocketPair here)
   const ws = await worker.fetch(new Request(`${ORIGIN}/api/commander/ws`, { headers: { Upgrade: 'websocket', Origin: ORIGIN } }), env);
   assert.equal(ws.status, 401);

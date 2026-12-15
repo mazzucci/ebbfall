@@ -5,8 +5,8 @@
 //   GET  me         {player}, or 401
 //   POST terms      {terms, adult: true} -> {player} (accepting a new version)
 //   POST updates    {updates} -> {player}
-//   POST signout    clears the cookie (and every copy of it: the player's generation moves on)
-//   POST delete     deletes the player's row and counters, clears the cookie
+//   POST signout    clears the cookie (and every copy of it: the player's generation moves on), ends a live game
+//   POST delete     deletes the player's row and counters, ends a live game and its conversation, clears the cookie
 //   GET  ws         the game's WebSocket (cookie required): to the player's game object (do.js)
 // Off (the kill switch, or no COMMANDER_SECRET): everything but config answers 503 `off`; signing out and deleting still
 // work under the kill switch while the secret is set. No client id: sign-in answers 503. Nothing here logs.
@@ -41,7 +41,8 @@ async function body(req) {
   try { const o = JSON.parse(raw); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch { return null; }
 }
 
-/** At most this many sign-ins and sockets a minute from one address (the binding, where there is one). */
+/** At most this many sign-ins a minute from one address (the binding, where there is one; sockets need a signed-in
+ *  player already, and many players share an address behind a carrier's NAT). */
 async function limited(req, env) {
   if (!env.COMMANDER_LIMIT) return false;
   const key = addressKey(req.headers.get('CF-Connecting-IP')) || 'unknown';
@@ -115,13 +116,19 @@ async function updates(req, env, s, deps) {
 
 async function signout(req, env, s, deps) {
   const p = await signedIn(req, s, deps);
-  if (p) await call(deps.players(p.key), 'signout');
+  if (p) {
+    await call(deps.players(p.key), 'signout');
+    await deps.endGame?.(p.key);
+  }
   return json(200, {}, { 'Set-Cookie': clearCookie() });
 }
 
 async function remove(req, env, s, deps) {
   const p = await signedIn(req, s, deps);
-  if (p) await call(deps.players(p.key), 'remove');
+  if (p) {
+    await call(deps.players(p.key), 'remove');
+    await deps.endGame?.(p.key);
+  }
   return json(200, {}, { 'Set-Cookie': clearCookie() });
 }
 
@@ -132,7 +139,6 @@ async function remove(req, env, s, deps) {
 export async function socketAuth(req, env, s = settings(env), deps) {
   if (!s.enabled) return { code: 'off', message: MESSAGES.off };
   if (!sameOrigin(req)) return { code: 'auth', message: 'Not from this site.' };
-  if (await limited(req, env)) return { code: 'busy', message: 'Too many connections: try again in a minute.' };
   const p = await signedIn(req, s, deps);
   if (!p) return { code: 'auth', message: MESSAGES.auth };
   if (p.row.terms.version !== s.termsVersion) return { code: 'auth', message: 'Accept the new commander terms first.' };
@@ -167,6 +173,8 @@ export function workerDeps(env) {
     players: (key) => env.COMMANDER_PLAYER.get(env.COMMANDER_PLAYER.idFromName(key)),
     budget: () => env.COMMANDER_BUDGET.get(env.COMMANDER_BUDGET.idFromName('global')),
     games: (key) => env.COMMANDER_GAME.get(env.COMMANDER_GAME.idFromName(key)),
+    // (signed out or deleted: the live game closed and its conversation deleted)
+    endGame: (key) => env.COMMANDER_GAME.get(env.COMMANDER_GAME.idFromName(key)).fetch(new Request('https://do/close', { method: 'POST' })),
     verify: (token) => verifier.verify(token),
   };
 }

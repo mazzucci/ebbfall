@@ -87,6 +87,24 @@ export function lineSplitter() {
   };
 }
 
+/** A message_delta's usage over what message_start said: its fields replace those it carries; with a fallback's
+ *  `iterations` (each attempt's own usage), their sum, as each attempt is billed. */
+function deltaUsage(prev, u) {
+  if (Array.isArray(u.iterations) && u.iterations.length) {
+    return u.iterations.map(usageOf).reduce((a, b) => ({ input: a.input + b.input, cacheRead: a.cacheRead + b.cacheRead,
+      cacheWrite: a.cacheWrite + b.cacheWrite, output: a.output + b.output }));
+  }
+  return { input: u.input_tokens ?? prev.input, cacheRead: u.cache_read_input_tokens ?? prev.cacheRead,
+    cacheWrite: u.cache_creation_input_tokens ?? prev.cacheWrite, output: u.output_tokens ?? prev.output };
+}
+
+/** A reply's blocks as the next request echoes them: after a fallback, the declined attempt's thinking (and any tool
+ *  use) before the last fallback block left out, as the API asks; everything else as it came. */
+export function echoed(blocks) {
+  const last = blocks.findLastIndex(b => b.type === 'fallback');
+  return last < 0 ? blocks : blocks.filter((b, i) => i > last || !['thinking', 'redacted_thinking', 'tool_use'].includes(b.type));
+}
+
 /** The API's usage object as ours. */
 const usageOf = (u = {}) => ({ input: u.input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0,
   cacheWrite: u.cache_creation_input_tokens ?? 0, output: u.output_tokens ?? 0 });
@@ -110,35 +128,40 @@ export function modelBrain({ apiKey, model, effort, system, fetch: get = (...a) 
         });
         if (!res.ok || !res.body) throw new ModelError(`the model answered ${res.status}`);
         const blocks = [], split = lineSplitter();
-        let usage = usageOf(), served = model, stop = null;
-        for await (const { event, data } of sse(res.body)) {
-          if (event === 'error' || data.type === 'error') throw new ModelError(`the model failed: ${data.error?.type ?? 'error'}`);
-          if (data.type === 'message_start') {
-            served = data.message?.model ?? served;
-            usage = usageOf(data.message?.usage);
-          } else if (data.type === 'content_block_start') {
-            blocks[data.index] = structuredClone(data.content_block);
-          } else if (data.type === 'content_block_delta') {
-            const b = blocks[data.index], d = data.delta;
-            if (!b) continue;
-            if (d.type === 'text_delta') { b.text = (b.text ?? '') + d.text; if (b.type === 'text') yield* split.push(d.text); }
-            else if (d.type === 'thinking_delta') b.thinking = (b.thinking ?? '') + d.thinking;
-            else if (d.type === 'signature_delta') b.signature = (b.signature ?? '') + d.signature;
-          } else if (data.type === 'message_delta') {
-            const u = data.usage ?? {};
-            usage = { input: u.input_tokens ?? usage.input, cacheRead: u.cache_read_input_tokens ?? usage.cacheRead,
-              cacheWrite: u.cache_creation_input_tokens ?? usage.cacheWrite, output: u.output_tokens ?? usage.output };
-            stop = data.delta?.stop_reason ?? stop;
-          } else if (data.type === 'content_block_stop') {
-            if (blocks[data.index]?.type === 'text') yield* split.end();
+        let usage = usageOf(), served = model, stop = null, fellBack = false;
+        try {
+          for await (const { event, data } of sse(res.body)) {
+            if (event === 'error' || data.type === 'error') throw new ModelError(`the model failed: ${data.error?.type ?? 'error'}`);
+            if (data.type === 'message_start') {
+              served = data.message?.model ?? served;
+              usage = usageOf(data.message?.usage);
+            } else if (data.type === 'content_block_start') {
+              blocks[data.index] = structuredClone(data.content_block);
+              if (data.content_block?.type === 'fallback') fellBack = true;
+            } else if (data.type === 'content_block_delta') {
+              const b = blocks[data.index], d = data.delta;
+              if (!b) continue;
+              if (d.type === 'text_delta') { b.text = (b.text ?? '') + d.text; if (b.type === 'text') yield* split.push(d.text); }
+              else if (d.type === 'thinking_delta') b.thinking = (b.thinking ?? '') + d.thinking;
+              else if (d.type === 'signature_delta') b.signature = (b.signature ?? '') + d.signature;
+            } else if (data.type === 'message_delta') {
+              usage = deltaUsage(usage, data.usage ?? {});
+              if ((data.usage?.iterations ?? []).some(i => i?.type === 'fallback_message')) fellBack = true;
+              stop = data.delta?.stop_reason ?? stop;
+            } else if (data.type === 'content_block_stop') {
+              if (blocks[data.index]?.type === 'text') yield* split.end();
+            }
           }
+        } catch (e) {
+          // billed all the same, as far as it got
+          const err = e instanceof ModelError ? e : new ModelError(e.name === 'AbortError' ? 'the model took too long' : 'the model stopped');
+          err.usage = usage; err.served = fellBack ? null : served;
+          throw err;
         }
+        // (a fallback's tokens priced at the dearest known: which model served which part is not told here)
+        if (fellBack) served = null;
         if (stop === 'refusal') throw new ModelError('the model declined this turn', { usage, served });
-        const content = blocks.filter(Boolean);
-        yield { done: { content, usage, usd: costUsd(served, usage), model: served } };
-      } catch (e) {
-        if (e.name === 'AbortError') throw new ModelError('the model took too long');
-        throw e;
+        yield { done: { content: echoed(blocks.filter(Boolean)), usage, usd: costUsd(served, usage), model: served } };
       } finally {
         clearTimeout(timer);
       }

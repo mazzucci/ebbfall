@@ -10,7 +10,8 @@
 // --fake-google: sign-in takes a made-up credential, `fake:{"sub":"1","email":"a@example.com","name":"A"}`, instead of
 // a Google ID token (config says `fakeGoogle: true` and, with no --client-id, the client id "fake"). Only here, only
 // with this flag; the Worker always checks Google's signature. The mock answers unless --real-model is given with
-// ANTHROPIC_API_KEY in the environment (and --monthly-usd above 0: the cap refuses every call at 0). The cookie's key is
+// ANTHROPIC_API_KEY in the environment (and --monthly-usd above 0: the cap refuses every call at 0), never together
+// with --fake-google (npm run dev serves the LAN, and its proxy would let anyone there spend). The cookie's key is
 // random per run (COMMANDER_SECRET from the environment otherwise), so a restart signs everyone out.
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
@@ -23,7 +24,7 @@ import { CommanderPlayer } from '../site/commander/players.js';
 import { CommanderBudget } from '../site/commander/budget.js';
 import { memoryStorage } from '../site/commander/rpc.js';
 import { sessionPorts } from '../site/commander/ports.js';
-import { Session, LIMITS } from '../site/commander/session.js';
+import { Session, LIMITS, MESSAGES } from '../site/commander/session.js';
 import { TokenError, googleVerifier } from '../site/commander/google.js';
 
 export const PORT = 8790;
@@ -75,9 +76,33 @@ export function startCommanderServer({ port = PORT, fakeGoogle = false, env: giv
     }
   });
 
-  // the game sockets: one live game per player (a second socket closes the first, "busy"), its session kept here
-  // between reconnects until the game ends
-  const live = new Map(), kept = new Map();
+  // the game sockets: one live game per player, as the Worker's game object holds it: one session that outlives its
+  // sockets (a reconnect, or a second tab, which closes the first with "busy", takes it over, a turn running included),
+  // its conversation kept in memory until the game ends or the player signs out
+  const games = new Map(); // key -> {session, ws, kept: {meta, history}}
+  const gameOf = (key) => {
+    let g = games.get(key);
+    if (g) return g;
+    g = { ws: null, kept: null };
+    const ports = sessionPorts({
+      s: s(), player: player(key), budget, fetch,
+      save: async (meta, added) => { g.kept = { meta: structuredClone(meta), history: [...(g.kept?.history ?? []), ...structuredClone(added)] }; },
+      clear: async () => { g.kept = null; },
+    });
+    g.session = new Session({
+      send: (m) => { if (g.ws?.readyState === 1) g.ws.send(JSON.stringify(m)); },
+      close: (code, reason) => g.ws?.close(code, reason), ports,
+    });
+    games.set(key, g);
+    return g;
+  };
+  deps.endGame = async (key) => {
+    const g = games.get(key);
+    if (!g) return;
+    games.delete(key);
+    if (g.ws?.readyState === 1) { g.ws.send(JSON.stringify({ t: 'error', code: 'auth', message: MESSAGES.auth })); g.ws.close(4001, 'auth'); }
+    await g.session.stop();
+  };
   const wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.message });
   http.on('upgrade', async (req, sock, head) => {
     if (new URL(req.url, 'http://x').pathname !== PREFIX + 'ws') { sock.destroy(); return; }
@@ -86,23 +111,12 @@ export function startCommanderServer({ port = PORT, fakeGoogle = false, env: giv
     try { auth = await socketAuth(new Request(`http://${req.headers.host || 'localhost'}${req.url}`, { headers }), env, s(), deps); } catch { sock.destroy(); return; }
     wss.handleUpgrade(req, sock, head, (ws) => {
       ws.on('error', () => {});
-      const send = (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
-      if (auth.code) { send({ t: 'error', code: auth.code, message: auth.message }); ws.close(4001, auth.code); return; }
-      const key = auth.key, old = live.get(key);
-      if (old) { old.send(JSON.stringify({ t: 'error', code: 'busy', message: 'The commander is playing in another tab.' })); old.close(4005, 'busy'); }
-      live.set(key, ws);
-      const ports = sessionPorts({
-        s: s(), player: player(key), budget, fetch,
-        save: async (meta, added) => {
-          const k = kept.get(key) ?? { meta, history: [] };
-          kept.set(key, { meta: structuredClone(meta), history: [...k.history, ...structuredClone(added)] });
-        },
-        clear: async () => { kept.delete(key); },
-      });
-      const session = new Session({ send, close: (code, reason) => ws.close(code, reason), ports, state: kept.get(key) ?? null });
-      ws.session = session;
-      ws.on('message', (data, binary) => { if (!binary) session.receive(data.toString()); });
-      ws.on('close', () => { if (live.get(key) === ws) live.delete(key); });
+      if (auth.code) { ws.send(JSON.stringify({ t: 'error', code: auth.code, message: auth.message })); ws.close(4001, auth.code); return; }
+      const g = gameOf(auth.key);
+      if (g.ws && g.ws.readyState === 1) { g.ws.send(JSON.stringify({ t: 'error', code: 'busy', message: MESSAGES.busy })); g.ws.close(4005, 'busy'); }
+      g.ws = ws;
+      ws.on('message', (data, binary) => { if (!binary) g.session.receive(data.toString()); });
+      ws.on('close', () => { if (g.ws === ws) g.ws = null; });
     });
   });
 
@@ -112,7 +126,7 @@ export function startCommanderServer({ port = PORT, fakeGoogle = false, env: giv
     http.listen(port, '127.0.0.1', () => resolve(http.address().port)); // (this machine only: the fake sign-in lets anyone in)
   });
   return {
-    ready, players, budget, env,
+    ready, players, budget, env, games,
     get port() { return http.address()?.port; },
     close: () => new Promise(r => { for (const ws of wss.clients) ws.terminate(); wss.close(); http.close(() => r()); }),
   };
@@ -131,6 +145,8 @@ function args(argv) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const o = args(process.argv.slice(2));
+  // (the fake sign-in lets anyone who reaches the dev server in, the LAN included: never with a paid model)
+  if (o['real-model'] && o['fake-google']) { console.error('commander server: --real-model and --fake-google do not go together'); process.exit(1); }
   const env = {};
   if (process.env.COMMANDER_SECRET) env.COMMANDER_SECRET = process.env.COMMANDER_SECRET;
   if (o['client-id'] ?? process.env.COMMANDER_CLIENT_ID) env.COMMANDER_CLIENT_ID = o['client-id'] ?? process.env.COMMANDER_CLIENT_ID;

@@ -120,13 +120,13 @@ function objects(envOver = {}) {
   return { env, player, budget, ports: (o = {}) => sessionPorts({ s: settings(env), player, budget, ...o }) };
 }
 
-test('limits: a player\'s games a day (counted once per game), the kill switch, the month\'s cap', async t => {
+test('limits: a player\'s games a day (a reconnect counts nothing), the kill switch, the month\'s cap', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 15, 12) });
   const o = objects();
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
   const p = o.ports();
   assert.deepEqual(await p.hello({ game: 'a'.repeat(16) }), { ok: true, today: { games: 1, limit: 2 } });
-  assert.deepEqual(await p.hello({ game: 'a'.repeat(16) }), { ok: true, today: { games: 1, limit: 2 } }, 'a reconnect counts nothing');
+  assert.deepEqual(await p.hello({ game: 'a'.repeat(16), resume: true }), { ok: true, today: { games: 1, limit: 2 } }, 'a reconnect counts nothing');
   assert.equal((await p.hello({ game: 'b'.repeat(16) })).ok, true);
   assert.deepEqual(await p.hello({ game: 'c'.repeat(16) }), { ok: false, code: 'limit', today: { games: 2, limit: 2 } });
   t.mock.timers.tick(12 * 3600 * 1000);
@@ -294,4 +294,133 @@ test('the system prompt is PROMPT.md\'s (node site/commander/prompt-build.mjs), 
   assert.equal(/^COMMANDER_TERMS_VERSION = "([^"]+)"/m.exec(toml)?.[1], TERMS_VERSION);
   assert.equal(settings({}).termsVersion, TERMS_VERSION);
   assert.equal(/^COMMANDER_MODEL = "([^"]+)"/m.exec(toml)?.[1], settings({}).model);
+});
+
+// The review's findings, each kept fixed.
+
+test('a game id used again after its end counts as a new game; an end mid-turn stores nothing and runs nothing more', async () => {
+  const o = objects({ COMMANDER_DAILY_GAMES: '1' });
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const brain = heldBrain(), saves = [], clears = [];
+  const ports = { ...o.ports(), brain, save: async (m, added) => saves.push([structuredClone(m), added.length]), clear: async () => clears.push(1) };
+  const out = [], s = new Session({ send: (m) => out.push(m), ports });
+  await s.receive(hello());
+  await s.receive(turn(0));
+  await s.receive(turn(1, { typed: 'queued' }));
+  await tick();
+  saves.length = 0;
+  await s.receive(JSON.stringify({ t: 'end', result: 'lost', at: '5:00' }));
+  brain.release();
+  await s.idle();
+  assert.equal(brain.turns.length, 1, 'the waiting turn never ran');
+  assert.deepEqual(saves, [], 'nothing stored after the end');
+  assert.ok(!out.some(m => m.t === 'line' || m.t === 'done'), 'nothing told of the dropped turn');
+  out.length = 0;
+  await s.receive(hello());
+  assert.equal(out[0].code, 'limit', 'the same id again is a new game: over the day\'s one');
+});
+
+test('the patch reports, a failed turn\'s typed orders and an empty reply survive; a done always goes', async () => {
+  let calls = 0;
+  const seen = [];
+  const brain = {
+    mock: false,
+    async *turn({ messages, typed }) {
+      seen.push({ messages: structuredClone(messages), typed });
+      calls++;
+      if (calls === 1) throw new Error('network');
+      if (calls === 2) { yield { line: { id: 1, train: 'Villager', n: 1 } }; yield { done: { content: [{ type: 'text', text: '  \n' }], usage: { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 }, usd: 0 } }; return; }
+      yield { done: { content: [{ type: 'text', text: '{"say":"ok"}' }], usage: { input: 1, cacheRead: 0, cacheWrite: 0, output: 1 }, usd: 0 } };
+    },
+  };
+  const saved = [];
+  const out = [], s = new Session({ send: (m) => out.push(m), ports: { brain, hello: async () => ({ ok: true }), allow: async () => ({ ok: true }),
+    spent: async () => { throw new Error('budget unreachable'); }, save: async (m, added) => saved.push([structuredClone(m), added]) } });
+  await s.receive(hello());
+  await s.receive(turn(0, { typed: 'build a castle', why: 'typed' }));
+  await s.idle();
+  assert.deepEqual(out.slice(-2).map(m => m.t + (m.code ?? '')), ['errormodel', 'done']);
+  await s.receive(turn(1));
+  await s.idle();
+  assert.deepEqual(seen[1].typed, ['build a castle'], 'the failed turn\'s order carried to the next');
+  assert.equal(out.at(-1).t, 'done', 'a done though the budget was out of reach');
+  assert.deepEqual(s.history.map(h => h.role), ['user'], 'an empty reply adds no assistant message');
+  await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { id: 1, train: 'Villager', n: 1 }, ok: false, reason: 'no Castle' }] }));
+  assert.deepEqual(saved.at(-1)[0].results, [{ label: '#1', refused: 'no Castle' }], 'the reports saved at once (the object may sleep)');
+  await s.receive(turn(2));
+  await s.idle();
+  assert.match(seen[2].messages.at(-1).content, /patches: #1 refused: no Castle/);
+  assert.deepEqual(seen[2].messages.map(m => m.role), ['user', 'user'], 'the history as it was, the new turn last');
+});
+
+test('a turn\'s text stays under its cap, the oldest stream lines left out first', async () => {
+  const brain = heldBrain(), { s } = session(brain);
+  await s.receive(hello());
+  await s.receive(turn(0, { lines: Array.from({ length: 400 }, (_, i) => `0:${String(i % 60).padStart(2, '0')} ! line ${i} ` + 'x'.repeat(200)) }));
+  await tick();
+  const text = brain.turns[0].messages.at(-1).content;
+  assert.ok(text.length <= LIMITS.turnText, `${text.length}`);
+  assert.match(text, /stream: \(\d+ earlier lines left out\)/);
+  assert.match(text, /line 399 /, 'the newest kept');
+  assert.match(text, /you: Kingdom/, 'the header kept');
+  brain.release();
+  await s.idle();
+});
+
+test('the game object: a reconnect mid-turn takes the turn over; sign-out closes it and keeps nothing', async () => {
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const api = fakeApi([reply(['{"say":"late"}'])]);
+  const slow = async (...a) => { await gate; return api.fetch(...a); };
+  const o = objects({ ANTHROPIC_API_KEY: 'k', COMMANDER_MONTHLY_USD: '5' });
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const env = { ...o.env, COMMANDER_PLAYER: { idFromName: k => k, get: () => o.player }, COMMANDER_BUDGET: { idFromName: k => k, get: () => o.budget } };
+  const storage = memoryStorage(), sockets = [], state = { storage, getWebSockets: () => sockets };
+  await storage.put('player', 'f'.repeat(64));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = slow;
+  try {
+    const sock = () => { const ws = { got: [], send: (m) => ws.got.push(JSON.parse(m)), close() { ws.closed = true; } }; return ws; };
+    const a = sock(), b = sock(), game = new CommanderGame(state, env);
+    await game.webSocketMessage(a, hello());
+    const running = game.webSocketMessage(a, turn(1));
+    await tick();
+    const back = game.webSocketMessage(b, hello()); // (the phone came back: the same game)
+    await tick();
+    release();
+    await Promise.all([running, back]);
+    assert.ok(b.got.some(m => m.t === 'line' && m.line.say === 'late') && b.got.some(m => m.t === 'done' && m.n === 1), 'the new socket gets the rest');
+    assert.equal(game.session.history.length, 2);
+    assert.equal(storage.data.get('length'), 2, 'stored once');
+    sockets.push(b);
+    const res = await game.fetch(new Request('https://do/close', { method: 'POST' }));
+    assert.equal(res.status, 200);
+    assert.equal(b.got.at(-1).code, 'auth');
+    assert.ok(b.closed);
+    assert.equal(storage.data.size, 0, 'nothing kept');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('a fallback: its attempts\' usage summed at the dearest price, the declined thinking left out of the echo', async () => {
+  const sse = ev('message_start', { message: { model: 'claude-sonnet-5-5', usage: { input_tokens: 10, output_tokens: 1 } } })
+    + ev('content_block_start', { index: 0, content_block: { type: 'thinking', thinking: '' } })
+    + ev('content_block_delta', { index: 0, delta: { type: 'signature_delta', signature: 'a' } })
+    + ev('content_block_stop', { index: 0 })
+    + ev('content_block_start', { index: 1, content_block: { type: 'fallback', from: { model: 'claude-sonnet-5-5' }, to: { model: 'claude-sonnet-5' } } })
+    + ev('content_block_stop', { index: 1 })
+    + ev('content_block_start', { index: 2, content_block: { type: 'text', text: '' } })
+    + ev('content_block_delta', { index: 2, delta: { type: 'text_delta', text: '{"say":"hi"}' } })
+    + ev('content_block_stop', { index: 2 })
+    + ev('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5, iterations: [
+      { type: 'message', input_tokens: 10, output_tokens: 3 }, { type: 'fallback_message', input_tokens: 10, output_tokens: 5 }] } })
+    + ev('message_stop', {});
+  const api = fakeApi([sse]);
+  const brain = modelBrain({ apiKey: 'k', model: 'claude-sonnet-5-5', effort: 'low', system: 'S', fetch: api.fetch });
+  let done;
+  for await (const o of brain.turn({ messages: [{ role: 'user', content: 'x' }] })) if (o.done) done = o.done;
+  assert.deepEqual(done.usage, { input: 20, cacheRead: 0, cacheWrite: 0, output: 8 });
+  assert.equal(done.usd, costUsd('claude-opus-5-5', done.usage));
+  assert.deepEqual(done.content.map(b => b.type), ['fallback', 'text']);
 });

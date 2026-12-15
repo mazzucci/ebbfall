@@ -1,9 +1,11 @@
 // The commander's game object: one Durable Object per player's live game (named by the player's key: a player runs one
 // commander game at a time; a new game id starts afresh, the same one carries on after a reconnect), holding its
 // socket through the WebSocket Hibernation API (as relay/'s rooms) and its session (session.js) with the conversation
-// in storage, so the object may sleep between turns and wake with it. A second socket for the player closes the first
-// ("busy": another tab). The stored conversation is deleted when the game ends, and two hours after its last turn.
-import { Session } from './session.js';
+// in storage, so the object may sleep between turns and wake with it. One session, whatever the socket: a reconnect
+// (or a second tab, which closes the first with "busy") rebinds it, so a turn running meanwhile answers on the new
+// socket and nothing is stored twice. The stored conversation is deleted when the game ends, when the player signs out
+// or is deleted (POST https://do/close from routes.js), and two hours after its last change.
+import { Session, MESSAGES } from './session.js';
 import { sessionPorts } from './ports.js';
 import { settings } from './config.js';
 
@@ -17,28 +19,47 @@ export class CommanderGame {
     this.session = null;
   }
 
-  /** The upgrade, from the Worker (routes.js) once the cookie checked out: the player's key in X-Commander-Player. */
+  /** The upgrade, from the Worker (routes.js) once the cookie checked out: the player's key in X-Commander-Player. Or
+   *  `close`: the player signed out or was deleted. */
   async fetch(req) {
+    if (new URL(req.url).pathname === '/close' && req.method === 'POST') return this.closeAll();
     if (req.headers.get('Upgrade') !== 'websocket') return new Response(null, { status: 426 });
     const key = req.headers.get('X-Commander-Player');
     if (!/^[0-9a-f]{64}$/.test(key || '')) return new Response(null, { status: 400 });
     await this.state.storage.put('player', key);
     for (const old of this.state.getWebSockets()) {
-      try { old.send(JSON.stringify({ t: 'error', code: 'busy', message: 'The commander is playing in another tab.' })); old.close(4005, 'busy'); } catch { /* gone */ }
+      try { old.send(JSON.stringify({ t: 'error', code: 'busy', message: MESSAGES.busy })); old.close(4005, 'busy'); } catch { /* gone */ }
     }
     const [client, server] = Object.values(new WebSocketPair());
     this.state.acceptWebSocket(server);
-    this.session = null; // (bound to the new socket on its first message)
+    try { server.serializeAttachment({ key }); } catch { /* the storage's copy serves */ }
+    this.socket = server;
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** The session for socket `ws`, restored from storage after a sleep. */
+  /** The player signed out or was deleted: the socket closed, the game dropped, nothing kept. */
+  async closeAll() {
+    for (const ws of this.state.getWebSockets()) {
+      try { ws.send(JSON.stringify({ t: 'error', code: 'auth', message: MESSAGES.auth })); ws.close(4001, 'auth'); } catch { /* gone */ }
+    }
+    await this.session?.stop();
+    this.session = null;
+    await this.state.storage.deleteAll();
+    await this.state.storage.deleteAlarm?.();
+    return Response.json(true);
+  }
+
+  /** The session (restored from storage after a sleep), its messages to socket `ws` from now on. */
   async sessionFor(ws) {
-    if (this.session?.ws === ws) return this.session;
+    this.socket = ws;
+    if (this.session) return this.session;
     const storage = this.state.storage;
     const meta = (await storage.get('meta')) ?? null;
     const history = meta ? [...(await storage.list({ prefix: 'h:' })).values()] : [];
-    const env = this.env, s = settings(env), key = await storage.get('player');
+    let key = null;
+    try { key = ws.deserializeAttachment?.()?.key ?? null; } catch { /* none */ }
+    key ??= await storage.get('player');
+    const env = this.env, s = settings(env);
     const ports = sessionPorts({
       s, player: env.COMMANDER_PLAYER.get(env.COMMANDER_PLAYER.idFromName(key)),
       budget: env.COMMANDER_BUDGET.get(env.COMMANDER_BUDGET.idFromName('global')),
@@ -54,12 +75,12 @@ export class CommanderGame {
         await storage.delete(['meta', 'length']);
       },
     });
+    // (sent to the socket of the moment: a reconnect gets the rest of a turn running)
     const session = new Session({
-      send: (m) => { try { ws.send(JSON.stringify(m)); } catch { /* closed */ } },
-      close: (code, reason) => { try { ws.close(code, reason); } catch { /* closed */ } },
+      send: (m) => { try { this.socket?.send(JSON.stringify(m)); } catch { /* closed */ } },
+      close: (code, reason) => { try { this.socket?.close(code, reason); } catch { /* closed */ } },
       ports, state: meta ? { meta, history } : null,
     });
-    session.ws = ws;
     this.session = session;
     return session;
   }
@@ -70,13 +91,13 @@ export class CommanderGame {
     await session.idle(); // (the object stays awake while a turn runs)
   }
 
-  webSocketClose(ws) { if (this.session?.ws === ws) this.session = null; }
+  webSocketClose(ws) { if (this.socket === ws) this.socket = null; }
   webSocketError(ws) { this.webSocketClose(ws); }
 
-  /** Two hours after the last turn: the conversation forgotten. */
+  /** Two hours after the last change: the conversation forgotten (the session too, if the object is awake). */
   async alarm() {
-    const key = await this.state.storage.get('player');
+    if (this.session?.running) { await this.state.storage.setAlarm(Date.now() + FORGET_MS); return; }
+    this.session = null;
     await this.state.storage.deleteAll();
-    if (key) await this.state.storage.put('player', key);
   }
 }

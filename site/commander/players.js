@@ -1,11 +1,12 @@
 // A commander player: one Durable Object each, named by the player's key (token.js: HMAC(COMMANDER_SECRET, Google's
 // sub)), holding one row: name, email, Google sub, signup time, the terms version accepted and when, adult, updates,
-// the sign-in generation (signing out bumps it), today's games (UTC day, the per-game random ids that counted) and the
-// usage counters. Deleting the player deletes the row and every counter. Nothing here is logged.
+// the sign-in generation (random at signup, so a cookie from before a delete never matches a new row; signing out moves
+// it on), today's games (UTC day, the per-game random ids counted: one entry per game started) and the usage counters. Deleting the player deletes the row and every counter. Nothing here is logged.
 import { serve } from './rpc.js';
 
 const METHODS = ['get', 'signin', 'accept', 'setUpdates', 'signout', 'remove', 'game', 'usage'];
 const day = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
+const randomGen = () => crypto.getRandomValues(new Uint32Array(1))[0] % 2 ** 31;
 const ZERO = { turns: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, usd: 0 };
 
 export class CommanderPlayer {
@@ -23,7 +24,7 @@ export class CommanderPlayer {
     const now = new Date().toISOString(), old = await this.row();
     return this.put({
       sub, name, email, signup: old?.signup ?? now, terms: { version: terms, at: old?.terms?.version === terms ? old.terms.at : now },
-      adult: true, updates: !!updates, gen: old?.gen ?? 0, today: old?.today ?? { day: day(), games: [] },
+      adult: true, updates: !!updates, gen: old?.gen ?? randomGen(), today: old?.today ?? { day: day(), games: [] },
       usage: old?.usage ?? { ...ZERO }, todayUsage: old?.todayUsage ?? { day: day(), ...ZERO },
     });
   }
@@ -43,18 +44,19 @@ export class CommanderPlayer {
   /** Sign out: every cookie made before no longer signs in. */
   async signout() {
     const row = await this.row();
-    return row ? this.put({ ...row, gen: row.gen + 1 }) : null;
+    return row ? this.put({ ...row, gen: (row.gen + 1) % 2 ** 31 }) : null;
   }
 
   /** Delete the player: the row and every counter. */
   async remove() { await this.storage.deleteAll(); return true; }
 
-  /** A game starting (its hello): counted once per game id a UTC day, refused past `limit`. */
-  async game({ game, limit }) {
+  /** A game's hello: a game resumed (a reconnect to one still held) counts nothing if it counted today; any other
+   *  counts once, refused past `limit`. */
+  async game({ game, limit, resume = false }) {
     const row = await this.row();
     if (!row) return { ok: false, code: 'auth' };
     const today = row.today?.day === day() ? row.today : { day: day(), games: [] };
-    if (today.games.includes(game)) return { ok: true, today: { games: today.games.length, limit } };
+    if (resume && today.games.includes(game)) return { ok: true, today: { games: today.games.length, limit } };
     if (today.games.length >= limit) return { ok: false, code: 'limit', today: { games: today.games.length, limit } };
     today.games = [...today.games, game];
     await this.put({ ...row, today });

@@ -37,7 +37,8 @@ export function googleVerifier({ clientId, fetch: get = (...a) => fetch(...a), n
   }
   async function key(kid) {
     const fresh = !(cache && cache.until > now());
-    let c = fresh ? await load() : cache;
+    // (stale keys serve while Google's cannot be fetched)
+    let c = fresh ? await load().catch((e) => { if (cache) return cache; throw e; }) : cache;
     // a key newer than the cache (Google rotates them): fetched again, at most once a minute (a made-up kid cannot
     // make every request fetch)
     if (!c.keys.has(kid) && !fresh && now() - loaded > 60000) c = await load();
@@ -50,7 +51,7 @@ export function googleVerifier({ clientId, fetch: get = (...a) => fetch(...a), n
     const [h, p, s, extra] = token.split('.');
     if (!h || !p || !s || extra !== undefined) no('malformed token');
     const head = part(h);
-    if (head.alg !== 'RS256' || typeof head.kid !== 'string') no('not RS256');
+    if (!head || typeof head !== 'object' || head.alg !== 'RS256' || typeof head.kid !== 'string') no('not RS256');
     const k = await key(head.kid);
     if (!k) no('unknown key');
     let sig;
@@ -58,6 +59,7 @@ export function googleVerifier({ clientId, fetch: get = (...a) => fetch(...a), n
     const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', k, sig, new TextEncoder().encode(h + '.' + p));
     if (!ok) no('bad signature');
     const c = part(p), t = now() / 1000;
+    if (!c || typeof c !== 'object') no('malformed token');
     if (c.aud !== clientId) no('wrong audience');
     if (!ISSUERS.includes(c.iss)) no('wrong issuer');
     if (typeof c.exp !== 'number' || c.exp + SKEW < t) no('expired');

@@ -5,8 +5,9 @@
 //
 // Queueing: a turn arriving while one runs waits; when the running one ends, everything that waited goes as ONE turn:
 // its stream lines in the order they came (each turn's lines are what is new since the last), the latest header, and
-// every typed order in order (typed orders are never dropped; the latest minute or wake simply wins). Its reply's lines
-// carry the latest turn number, and a `done` goes for every turn it covered, the usage on the last.
+// every typed order in order (typed orders are never dropped: a turn whose model call fails carries them to the next;
+// more than 20 waiting at once is refused as `proto`; the latest minute or wake simply wins). Its reply's lines carry
+// the latest turn number, and a `done` goes for every turn it covered, the usage on the last.
 import { mockOrder, mockTurn } from './mock.js';
 import { headerLines, patchLine, planLines, streamLines } from './render.js';
 import { ModelError, costUsd } from './model.js';
@@ -14,7 +15,8 @@ import { ModelError, costUsd } from './model.js';
 export const PROTO = 1;
 export const WHY = ['start', 'wake', 'minute', 'typed', 'handback'];
 /** Limits on what a client sends, per message and per game. */
-export const LIMITS = { lines: 400, lineChars: 1000, typed: 500, header: 64 * 1024, results: 64, turns: 200, message: 128 * 1024 };
+export const LIMITS = { lines: 400, lineChars: 1000, typed: 500, header: 64 * 1024, results: 64, turns: 120, message: 128 * 1024,
+  waitingTyped: 20, turnText: 16 * 1024 };
 const PEOPLE = { kingdom: 'kingdom', humans: 'kingdom', expedition: 'expedition', vael: 'expedition' };
 const PEOPLE_NAME = { kingdom: 'the Kingdom', expedition: 'the Expedition' };
 
@@ -31,8 +33,9 @@ const bad = (m) => { throw new Proto(m); };
 function label(line) {
   if (!isObj(line)) return 'line';
   if ('say' in line) return 'say';
-  if (typeof line.op === 'string') return line.op + (line.id !== undefined ? ` #${line.id}` : '');
-  return line.id !== undefined ? `#${line.id}` : 'line';
+  const id = Number.isInteger(line.id) && line.id >= 0 && line.id <= 65535 ? ` #${line.id}` : '';
+  if (typeof line.op === 'string') return line.op.slice(0, 12) + id;
+  return id ? id.trim() : 'line';
 }
 
 /** The mock as a brain: the typed orders' lines, then the turn's own (no history, no cost). */
@@ -49,21 +52,26 @@ export const mockBrain = {
 
 export class Session {
   /**
-   * `send(msg)`: a message to the client. `close(code, reason)`: close its socket. `ports`: `hello(setup)` ->
-   * `{ok, today?, code?}` (counts the game for the player, checks the kill switch and, for a model, the cap); `allow()`
-   * -> `{ok, code?}` before each model call; `spent({usage, usd})` after one; `brain` (mockBrain, or model.js
-   * modelBrain); `save(meta, added)` (optional) after each turn: the session's state and the history entries added;
-   * `clear()` (optional) once the game ended. `state`: a session restored from storage (`meta`, `history`).
+   * `send(msg)`: a message to the client. `close(code, reason)`: close its socket. `ports`: `hello({...setup, resume})`
+   * -> `{ok, today?, code?}` (counts the game for the player unless it resumes, checks the kill switch and, for a model,
+   * the cap); `allow()` -> `{ok, code?}` before each model call; `spent({usage, usd})` after one; `brain` (mockBrain, or
+   * model.js modelBrain); `save(meta, added)` (optional) after each change: the session's state and the history entries
+   * added since the last save; `clear()` (optional) once the game ended. `state`: a session restored from storage
+   * (`meta`, `history`).
    */
   constructor({ send, close = () => {}, ports, state = null }) {
     this.send = send;
     this.close = close;
     this.ports = ports;
-    this.meta = state?.meta ?? null; // {setup, turns, results, ended}
+    this.meta = state?.meta ?? null; // {setup, turns, results, carry, ended}
     this.history = state?.history ?? [];
     this.running = null; // the turn loop while it runs
     this.waiting = null; // the turn that waits: {ns, lines, header, at, why, typed}
     this.chain = Promise.resolve();
+    // the game's generation: an end, another game or a stop moves it on, and a turn still running then stores nothing
+    // and tells nothing (what it cost is counted all the same)
+    this.epoch = 0;
+    this.unsaved = []; // history entries a failed save left to the next
   }
 
   /** A text frame from the client. Errors in it are the client's (`proto`), told and survived. */
@@ -101,20 +109,37 @@ export class Session {
     if (!people) bad('people: kingdom or expedition');
     const setup = { game: m.game, people, build: short(m.build, 64) ? m.build : '', level: short(m.level, 32) || Number.isInteger(m.level) ? m.level : null,
       map: short(m.map, 64) || Number.isInteger(m.map) ? m.map : null, size: Number.isInteger(m.size) && m.size > 0 && m.size <= 1024 ? m.size : null };
-    const r = await this.ports.hello(setup);
+    // the same game, not ended, still held (a reconnect) carries on with its history and counts nothing; anything else
+    // is a new game, counted (a game id used again after its end counts again)
+    const resume = !!this.meta && this.meta.setup.game === setup.game && !this.meta.ended;
+    const r = await this.ports.hello({ ...setup, resume });
     if (!r.ok) {
       this.send({ t: 'error', code: r.code, message: r.message ?? MESSAGES[r.code] ?? 'Not now.' });
       this.close(4000 + (CLOSE[r.code] ?? 0), r.code);
       return;
     }
-    // the same game again (a reconnect) carries on with its history; another one starts afresh
-    if (this.meta?.setup.game !== setup.game || this.meta?.ended) {
-      this.meta = { setup, turns: 0, results: [], ended: false };
-      this.history = [];
+    if (!resume) {
+      this.forget();
+      this.meta = { setup, turns: 0, results: [], carry: [], ended: false };
       await this.ports.clear?.();
       await this.save([]);
     }
     this.send({ t: 'ready', mock: !!this.ports.brain.mock, today: r.today });
+  }
+
+  /** The game so far dropped: the turn running stores nothing, those waiting never run. */
+  forget() {
+    this.epoch++;
+    this.waiting = null;
+    this.history = [];
+    this.unsaved = [];
+  }
+
+  /** Stop for good (the player signed out or was deleted): nothing more runs, nothing stays stored. */
+  async stop() {
+    this.forget();
+    this.meta = null;
+    await this.ports.clear?.();
   }
 
   check(m) {
@@ -139,13 +164,13 @@ export class Session {
     const w = this.waiting;
     if (w) {
       // waiting already: one turn, everything in order, the latest header
+      if (w.typed.length + typed.length > LIMITS.waitingTyped) bad(`at most ${LIMITS.waitingTyped} orders waiting at once`);
       w.ns.push(m.n);
       w.lines = [...w.lines, ...m.lines].slice(-LIMITS.lines * 2);
       if (m.header) w.header = m.header;
       w.at = m.at;
       w.typed.push(...typed);
       w.why = w.typed.length ? 'typed' : m.why;
-      if (w.typed.length > 8) w.typed.splice(0, w.typed.length - 8);
     } else {
       this.waiting = { ns: [m.n], lines: m.lines, header: m.header ?? null, at: m.at, why: m.why, typed };
     }
@@ -157,7 +182,7 @@ export class Session {
       while (this.waiting) {
         const t = this.waiting;
         this.waiting = null;
-        await this.answer(t).catch(e => this.fail(e));
+        await this.answer(t);
       }
     } finally {
       this.running = null;
@@ -170,77 +195,103 @@ export class Session {
     while (this.running) await this.running;
   }
 
+  /** One turn: answered, and a `done` for every turn it covers whatever happens (unless the game was dropped). */
   async answer(t) {
-    const n = t.ns.at(-1);
-    const done = (usage) => t.ns.forEach((k, i) => this.send(i === t.ns.length - 1 && usage ? { t: 'done', n: k, usage } : { t: 'done', n: k }));
-    const brain = this.ports.brain;
+    const epoch = this.epoch;
+    let usage = null;
+    try {
+      usage = await this.reply(t, epoch);
+    } catch (e) {
+      if (epoch === this.epoch) this.fail(e);
+    } finally {
+      if (epoch === this.epoch) {
+        t.ns.forEach((k, i) => this.send(i === t.ns.length - 1 && usage ? { t: 'done', n: k, usage } : { t: 'done', n: k }));
+      }
+    }
+  }
+
+  /** The reply to turn `t`; its usage as the client is told it, or null. */
+  async reply(t, epoch) {
+    const n = t.ns.at(-1), brain = this.ports.brain;
     if (this.meta.turns >= LIMITS.turns) {
       this.send({ t: 'error', code: 'limit', message: 'This game has had all its commander turns.' });
-      return done();
+      return null;
     }
     if (!brain.mock) {
-      const ok = await this.ports.allow();
+      let ok;
+      try { ok = await this.ports.allow(); } catch { ok = { ok: false, code: 'busy', message: 'The commander is unavailable: try again soon.' }; }
+      if (epoch !== this.epoch) return null;
       if (!ok.ok) {
-        this.send({ t: 'error', code: ok.code, message: MESSAGES[ok.code] });
-        return done();
+        this.send({ t: 'error', code: ok.code, message: ok.message ?? MESSAGES[ok.code] });
+        return null;
       }
     }
     this.meta.turns++;
-    // the patch reports so far go with this turn; those arriving while it runs, with the next
-    const told = this.meta.results;
+    // orders a failed turn left, then this turn's; the patch reports so far (those arriving while it runs: the next's)
+    const typed = [...(this.meta.carry ?? []), ...t.typed], told = this.meta.results;
+    this.meta.carry = [];
     this.meta.results = [];
-    const text = this.text(t, told);
-    const user = { role: 'user', content: text };
+    const user = { role: 'user', content: this.text(t, told, typed) };
     const view = { turn: this.meta.turns, tick: t.header?.tick ?? ticksOf(t.at), header: t.header, status: t.header?.plan,
       people: this.meta.setup.people, size: t.header?.map?.w ?? this.meta.setup.size };
     const bad = [];
     let result = null;
     try {
-      for await (const out of brain.turn({ messages: [...this.history, user], view, typed: t.typed })) {
+      for await (const out of brain.turn({ messages: [...this.history, user], view, typed })) {
+        if (epoch !== this.epoch) continue; // (dropped: read to the end for its usage, tell nothing)
         if (out.line) this.send({ t: 'line', n, line: out.line });
         else if (out.bad !== undefined) bad.push(out.bad);
         else if (out.done) result = out.done;
       }
     } catch (e) {
-      // what the failed call used is spent all the same
-      if (e.usage) await this.spend(e.usage, e.served);
+      // what the failed call used is spent all the same; its orders and reports go with the next turn
+      if (e.usage) await this.spend(e.usage, costUsd(e.served, e.usage));
+      if (epoch !== this.epoch) return null;
       this.send({ t: 'error', code: 'model', message: e instanceof ModelError ? capital(e.message) + '.' : 'The commander did not answer.' });
-      this.meta.results = [...told, ...this.meta.results]; // (unread: told next turn)
+      this.meta.carry = [...typed, ...this.meta.carry].slice(-LIMITS.waitingTyped);
+      this.meta.results = [...told, ...this.meta.results];
       await this.save([]);
-      return done();
+      return null;
     }
-    // the model's lines that were not JSON: told back to it next turn, after the client's results
+    if (result?.usage) await this.spend(result.usage, result.usd);
+    if (epoch !== this.epoch) return null;
+    // the model's lines that were not JSON: told back to it next turn, before the client's results
     this.meta.results = [...bad.map(b => ({ label: 'line', error: 'not one JSON object: ' + b.slice(0, 60) })), ...this.meta.results];
     const added = [];
-    if (!brain.mock && result?.content) {
-      added.push(user, { role: 'assistant', content: result.content });
+    if (!brain.mock) {
+      // an empty reply (the prompt allows one) keeps the turn and no assistant message: the API takes no empty one
+      const content = usable(result?.content);
+      added.push(user, ...(content ? [{ role: 'assistant', content }] : []));
       this.history.push(...added);
     }
-    if (result?.usage) await this.ports.spent({ usage: result.usage, usd: result.usd });
     await this.save(added);
-    done(result?.usage ? { input: result.usage.input + result.usage.cacheWrite, cached: result.usage.cacheRead, output: result.usage.output } : null);
+    return result?.usage ? { input: result.usage.input + result.usage.cacheWrite, cached: result.usage.cacheRead, output: result.usage.output } : null;
   }
 
-  async spend(usage, served) {
-    try { await this.ports.spent({ usage, usd: costUsd(served, usage) }); } catch { /* counted best effort */ }
+  /** A reply's cost counted (best effort: an object out of reach loses it, never the turn). */
+  async spend(usage, usd) {
+    try { await this.ports.spent({ usage, usd }); } catch { /* counted best effort */ }
   }
 
-  /** The turn as the model reads it (render.js, as the lab renders it). */
-  text(t, told) {
-    const s = this.meta.setup, out = [];
-    out.push(`== turn ${this.meta.turns} at ${t.at}${t.why === 'minute' ? '' : ` (${WHY_WORDS[t.why]})`}`);
-    if (this.meta.turns === 1) {
-      out.push(`game: you play ${PEOPLE_NAME[s.people]}` + (s.level !== null ? ` against the computer (${s.level})` : '')
+  /** The turn as the model reads it (render.js, as the lab renders it), at most LIMITS.turnText characters: the
+   *  stream's oldest lines are left out first. */
+  text(t, told, typed) {
+    const s = this.meta.setup, head = [], tail = [];
+    head.push(`== turn ${this.meta.turns} at ${t.at}${t.why === 'minute' ? '' : ` (${WHY_WORDS[t.why]})`}`);
+    if (!this.history.length) {
+      head.push(`game: you play ${PEOPLE_NAME[s.people]}` + (s.level !== null ? ` against the computer (${s.level})` : '')
         + (s.map !== null ? ` on map ${s.map}` : '') + (s.size ? `, ${s.size}x${s.size} tiles` : ''));
     }
-    for (const o of t.typed) out.push(`player: ${JSON.stringify(o)}`);
-    if (told.length) out.push('patches: ' + told.map(patchLine).join(' | '));
-    const stream = streamLines(t.lines);
-    if (stream.length) out.push('stream:', ...stream.map(l => '  ' + l));
+    for (const o of typed) head.push(`player: ${JSON.stringify(o)}`);
+    if (told.length) head.push('patches: ' + told.map(patchLine).join(' | '));
     if (t.header) {
-      try { out.push(...headerLines(t.header), ...planLines(t.header.plan)); } catch { out.push('header: unreadable this turn'); }
+      try { tail.push(...headerLines(t.header), ...planLines(t.header.plan)); } catch { tail.push('header: unreadable this turn'); }
     }
-    return out.join('\n') + '\n';
+    const fixed = [...head, ...tail].join('\n').length;
+    let stream = streamLines(t.lines).map(l => '  ' + l), left = 0;
+    while (stream.length && fixed + stream.join('\n').length + 40 > LIMITS.turnText) { stream.shift(); left++; }
+    const lines = stream.length || left ? ['stream:' + (left ? ` (${left} earlier lines left out)` : ''), ...stream] : [];
+    return ([...head, ...lines, ...tail].join('\n') + '\n').slice(0, LIMITS.turnText);
   }
 
   async results(m) {
@@ -253,18 +304,34 @@ export class Session {
       this.meta.results.push(r.ok ? { label: label(r.line) } : { label: label(r.line), refused: reason || 'refused' });
     }
     this.meta.results.splice(0, Math.max(0, this.meta.results.length - LIMITS.results * 2));
+    await this.save([]); // (kept for the next turn, a sleep of the object between)
   }
 
   async end(m) {
     this.check(m);
     if (!['won', 'lost', 'left'].includes(m.result)) bad('result: won, lost or left');
-    this.meta.ended = true;
-    this.history = [];
+    this.forget();
+    this.meta = { ...this.meta, ended: true, results: [], carry: [] };
     // (game records wait for the legal OK: scrub.js gameRecord's shape, nothing stored)
     await this.ports.clear?.();
   }
 
-  async save(added) { await this.ports.save?.(this.meta, added); }
+  /** The state and the history entries added since the last save (with any a failed save left). */
+  async save(added) {
+    this.unsaved.push(...added);
+    try {
+      await this.ports.save?.(this.meta, this.unsaved);
+      this.unsaved = [];
+    } catch { /* the next save carries them */ }
+  }
+}
+
+/** A reply's content as the history keeps it: whitespace-only text blocks out (the API refuses them); null when no
+ *  text is left (an empty answer). */
+function usable(content) {
+  if (!Array.isArray(content)) return null;
+  const kept = content.filter(b => b.type !== 'text' || (b.text ?? '').trim());
+  return kept.some(b => b.type === 'text') ? kept : null;
 }
 
 const WHY_WORDS = { start: 'game start', wake: 'woken', typed: 'the player spoke', handback: 'your turn: Claude drives', minute: 'a minute on' };

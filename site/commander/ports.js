@@ -12,13 +12,13 @@ export function sessionPorts({ s, player, budget, fetch, save, clear }) {
   const brain = s.mock ? mockBrain : modelBrain({ apiKey: s.apiKey, model: s.model, effort: s.effort, system: SYSTEM, fetch });
   return {
     brain, save, clear,
-    async hello({ game }) {
+    async hello({ game, resume }) {
       if (!s.enabled) return { ok: false, code: 'off' };
       if (!brain.mock) {
         const b = await call(budget, 'check');
         if (!b.ok) return b;
       }
-      return call(player, 'game', { game, limit: s.daily });
+      return call(player, 'game', { game, limit: s.daily, resume });
     },
     allow: () => call(budget, 'check'),
     async spent({ usage, usd }) {

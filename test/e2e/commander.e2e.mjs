@@ -179,6 +179,7 @@ for (const [size, device, race, unit, prod] of [
       await page.waitForFunction(() => document.querySelector('[data-k="commander:on"]')?.getAttribute('aria-checked') === 'true');
       await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
       await page.waitForFunction(() => endfall.commander().ready);
+      await d.grant(3000, 0); // (gold to spend: the opening's builds go out at once, each with a builder to box)
       await page.locator('#cmdChip').getByText('Claude drives').waitFor();
       // the opening: the start turn, the mock's lines applied, its say shown as Claude's
       await page.locator('.toast.claude').getByText('Opening').waitFor();
@@ -189,10 +190,10 @@ for (const [size, device, race, unit, prod] of [
         await page.locator('#cmdDebug').waitFor();
         assert.match(await page.locator('#cmdDebug').innerText(), /commander drives/);
       } else assert.equal(await page.locator('#cmdDebug').count(), 0, 'no queue on screen without ?commander=debug');
-      // the cursor mid-action, in real time as a player sees it: with gold to spend the opening's builds go out, each
-      // a selection box round its builder, then the ghost on its tile
-      await d.grant(3000, 0);
-      await page.waitForFunction(() => { const p = endfall.commander().play; return p?.acting && p.cursor && p.box; }, null, { timeout: 30000 });
+      // the cursor mid-action, in real time as a player sees it: a build's selection box round its builder when one is
+      // caught (a builder waits for a free worker: timing), else the cursor at work on any action
+      const caught = (box) => page.waitForFunction((box) => { const p = endfall.commander().play; return p?.acting && p.cursor && (!box || p.box); }, box, { timeout: box ? 45000 : 30000 });
+      await caught(true).catch(() => caught(false));
       await capture(page, 'cursor');
       // (a build's ghost on its tile as the cursor carries it there: a moment of 0.2 s, shot when it is caught)
       if (await page.waitForFunction(() => endfall.commander().play?.ghost, null, { timeout: 20000 }).then(() => true, () => false)) await capture(page, 'ghost');

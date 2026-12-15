@@ -263,3 +263,21 @@ test('the sim takes the new bodies the adapter makes', { skip }, () => {
   assert.deepEqual(JSON.parse(g.planStatus()).items.map(it => it.kind), ['produce', 'wave', 'raze', 'build', 'wave']);
   g.free();
 });
+
+test('train.from takes a building kind (the nearest finished one), a say may carry an id, and an unseen mine says why', { skip }, () => {
+  const c = { ...withMines(), home: { tx: 100, ty: 100 }, buildings: [
+    { id: 40, name: 'Barracks', tx: 10, ty: 10, done: true }, { id: 41, name: 'Barracks', tx: 98, ty: 99, done: true },
+    { id: 42, name: 'Barracks', tx: 100, ty: 100, done: false }, { id: 43, name: 'Castle', tx: 100, ty: 96, done: true }] };
+  assert.equal(wire({ id: 3, train: 'Guard', from: 'Barracks' }, c).at(-1), 41);
+  assert.equal(wire({ id: 3, train: 'Guard', from: 40 }, c).at(-1), 40);
+  assert.match(error({ id: 3, train: 'Knight', from: 'Stables' }, c), /no finished Stables of yours yet/);
+  assert.match(error({ id: 3, train: 'Guard', from: 'Portal' }, c), /not one of the Kingdom's/);
+  assert.deepEqual(A.adapt('{"id":7,"say":"On it."}', c), { say: 'On it.' });
+  // mines: roles and ids alike; one never seen (no gold on the header) is refused with the cause
+  const seen = { ...c, mines: [{ id: 22, role: 'your main', tx: 1, ty: 1, gold: 9000 }, { id: 84, role: 'your natural', tx: 9, ty: 9, gold: null }] };
+  assert.deepEqual(wire({ id: 3, gather: { select: {} }, mine: 22 }, seen).slice(-1), [22]);
+  assert.deepEqual(wire({ id: 3, gather: { select: {} }, mine: 'your main' }, seen).slice(-1), [22]);
+  assert.match(error({ id: 3, gather: { select: {} }, mine: 'your natural' }, seen), /mine #84 has not been seen yet .*scouts by itself/);
+  assert.match(error({ id: 3, gather: { select: {} }, mine: 99 }, seen), /no mine #99 on the header's list/);
+  assert.deepEqual(wire({ id: 3, build: 'Castle', mine: 84 }, seen).slice(4), [9, B('core'), 84, 0]);
+});

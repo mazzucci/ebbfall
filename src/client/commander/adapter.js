@@ -6,14 +6,15 @@
 //   adapt(line, ctx) -> { wire: Float64Array } | { say: string } | { error: string }
 //
 // `wire` is what `Game.planEdit` takes: the edit's numbers without the command code and owner (`[op, ...]`).
-// `ctx` is `{ vocab, plan?, groups?, mines? }`: `vocab` from `vocabulary(data, people)` (data: src/engine/pkg/data.js's
+// `ctx` is `{ vocab, plan?, groups?, mines?, buildings?, home? }`: `vocab` from `vocabulary(data, people)` (data: src/engine/pkg/data.js's
 // default export); `plan` the current `planStatus()`, refreshed after each applied edit (only `before` needs it);
 // `groups` the header's group labels (`{g1: [ids]}`, stable across header calls); `mines` the header's mines (their
-// roles: "your main", "your natural", "their main", "their natural"). An insert with no `pos` or `before` goes last.
+// roles: "your main", "your natural", "their main", "their natural"); `buildings` the header's own buildings and `home`
+// your start's tile (a kind in `train.from` is the nearest finished one). An insert with no `pos` or `before` goes last.
 //
 // The format (claude/commander-lab/PROMPT.md teaches it):
 //   a line with an item is an insert:   {"id":3,"train":"trooper","n":5,"when":{"gold":200},"pos":0}
-//   items:   {"build":"barracks","at":[tx,ty],"builder":id?}  {"train":kind,"n":1..50,"from":buildingId?}
+//   items:   {"build":"barracks","at":[tx,ty],"builder":id?}  {"train":kind,"n":1..50,"from":buildingIdOrKind?}
 //            {"research":upgrade}  {"move":G,"to":[tx,ty]}  {"attack":G,"to":[tx,ty]} or {"attack":G,"target":enemyId}
 //            {"gather":G,"mine":mineId}  {"hold":G,"to":[tx,ty],"r":tiles}  {"defend":[tx,ty],"r":tiles}
 //            {"rules":{"retreat":0..99,"repairers":0..16,"focus":kind}}  {"build":"Castle","mine":mineIdOrRole}
@@ -71,6 +72,7 @@ export function vocabulary(data, people) {
   const allUnits = table(unitKinds, data.units, unitKinds, table(kin, data.units, unitKinds));
   return {
     people: faction.name, key: fkey, worker: faction.worker, hq: faction.hq, supply: faction.supply,
+    bldgName: (i) => data.buildings[bldgKinds[i]]?.name,
     unit: table(units, data.units, unitKinds), bldg: table(bldgs, data.buildings, bldgKinds),
     upgrade: table(ups, data.upgrades, upgrades), anyUnit: allUnits,
     keys: { unit: label(units, data.units), bldg: label(bldgs, data.buildings), upgrade: label(ups, data.upgrades) },
@@ -209,7 +211,7 @@ function body(ctx, o, k) {
     }
     case 'train':
       return [1, unitKind(ctx, v, 'train'), whole(o.n ?? 1, 'train.n', 1, LIMITS.train),
-        o.from === undefined ? 0 : whole(o.from, 'train.from', 1, 2 ** 32 - 1)];
+        o.from === undefined ? 0 : typeof o.from === 'string' ? nearestBuilding(ctx, o.from, 'train.from') : whole(o.from, 'train.from', 1, ID_MAX)];
     case 'research':
       return [2, kind(ctx.vocab.upgrade, ctx.vocab.keys.upgrade, v, 'research', ctx.vocab.people)];
     case 'move': {
@@ -221,9 +223,15 @@ function body(ctx, o, k) {
       const target = o.to !== undefined ? [1, ...point(ctx, o.to, 'attack.to')] : [0, whole(o.target, 'attack.target', 1, ID_MAX)];
       return [4, ...group(ctx, v, 'attack'), ...target];
     }
-    case 'gather':
-      if (o.mine === undefined) bad('gather: needs "mine":mineId (from the header\'s mines)');
-      return [5, ...group(ctx, v, 'gather'), mineOf(ctx, o.mine, 'gather.mine').id];
+    case 'gather': {
+      if (o.mine === undefined) bad('gather: needs "mine": a mine\'s id or role (from the header\'s mines)');
+      const m = mineOf(ctx, o.mine, 'gather.mine');
+      // (workers gather only at a mine the seat has seen: the header shows its gold once it has)
+      const known = ctx.mines?.find(x => x.id === m.id);
+      if (ctx.mines?.length && !known) bad(`gather.mine: no mine #${m.id} on the header's list`);
+      if (known && known.gold === null) bad(`gather.mine: mine #${m.id} has not been seen yet (no gold shown): send a unit to look first, or build by it ("build":"<headquarters>","mine":${m.id}), which scouts by itself`);
+      return [5, ...group(ctx, v, 'gather'), m.id];
+    }
     case 'hold': {
       const [x, y] = o.to === undefined ? bad('hold: needs "to":[tx,ty]') : point(ctx, o.to, 'hold.to');
       return [6, ...group(ctx, v, 'hold'), x, y, num(o.r ?? 4, 'hold.r', 0, LIMITS.radius)];
@@ -256,6 +264,16 @@ function body(ctx, o, k) {
         num(v.r ?? 12, 'raze.r', 0, LIMITS.radius)];
     }
   }
+}
+
+/** `train.from` as a building kind: the nearest finished one of yours (to your start) on the header's list. */
+function nearestBuilding(ctx, v, what) {
+  const name = ctx.vocab.bldgName(bldgKind(ctx, v, what));
+  const home = ctx.home ?? { tx: 0, ty: 0 };
+  const own = (ctx.buildings ?? []).filter(b => b.name === name && b.done)
+    .sort((a, b) => (a.tx - home.tx) ** 2 + (a.ty - home.ty) ** 2 - ((b.tx - home.tx) ** 2 + (b.ty - home.ty) ** 2) || a.id - b.id);
+  if (!own.length) bad(`${what}: no finished ${name} of yours yet (leave "from" out to train at any that can)`);
+  return own[0].id;
 }
 
 const flag = (v, what) => typeof v === 'boolean' ? Number(v) : v === 0 || v === 1 ? v : bad(`${what}: true or false`);
@@ -364,7 +382,7 @@ export function adapt(line, ctx) {
   try {
     if (!isObj(o)) bad('a line is one JSON object');
     if ('say' in o) {
-      only(o, ['say'], 'say');
+      only(o, ['say', 'id'], 'say'); // (an id on a say is ignored)
       if (typeof o.say !== 'string') bad('say: text');
       return { say: o.say };
     }

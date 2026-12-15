@@ -33,11 +33,11 @@ pub(super) fn clusters(w: &World, ids: &[Id]) -> Vec<Vec<Id>> {
         }
     }
     let mut out: Vec<(usize, Vec<Id>)> = Vec::new();
-    for i in 0..ids.len() {
+    for (i, &id) in ids.iter().enumerate() {
         let r = find(&mut root, i);
         match out.iter_mut().find(|c| c.0 == r) {
-            Some(c) => c.1.push(ids[i]),
-            None => out.push((r, vec![ids[i]])),
+            Some(c) => c.1.push(id),
+            None => out.push((r, vec![id])),
         }
     }
     out.into_iter()

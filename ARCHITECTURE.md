@@ -253,8 +253,11 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   it isn't available yet and stays off; else `GET me`, and the sheet (signin.js) in the card in place of its list when
   nobody is signed in: Google Identity Services' button (the script loaded only then; the ID-token callback with the
   config's client id), locked until the required "I am 18 or older and accept the commander terms and privacy notice"
-  box is ticked (linking /docs/terms/commander/), an optional unticked "Send me updates", then `POST signin`
-  (`signinBody` checks the box again); a player whose terms are not current ticks the box again and `POST terms`.
+  box is ticked (linking the config's `termsUrl`), an optional unticked "Send me updates", then `POST signin`
+  (`signinBody` checks the box again; against the local server's `fakeGoogle`, on loopback only, a plain button gives
+  its made-up credential and Google's script is never loaded); a player whose terms are not current ticks the box
+  again and `POST terms`. Who is signed in is asked anew each time (OPTIONS opening, ON); a lapsed sign-in, changed
+  terms or the relay's `auth` turn the commander off with a line saying so, and ON asks again.
   Signed in, OPTIONS shows UPDATES (`POST updates`), SIGN OUT and DELETE MY DATA (asked twice). The Lieutenant hides
   while the commander is on. `?commanderMock=1`: an in-page mock relay (mock.js runs claude/commander-lab/mock.mjs, the
   shared mock model), no sign-in. The CSP allows exactly Google's script (`https://accounts.google.com/gsi/client`) and
@@ -272,8 +275,11 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   every 60 game-seconds without one, at once on a typed order (`typed`), and on a hand-back; none while the tab is
   hidden (kept for the next). Each relay `line` is applied as it comes (adapter.js with the header of the turn it
   answers and the plan now, then `planEdit`); after a turn's `done` its `results` (`{line, ok, reason?}` per line). A
-  socket that drops reconnects twice (the same game id; a `wake` turn after) and then gives up; `auth`, `limit`, `cap`,
-  `off` and `proto` stop it.
+  socket that drops reconnects twice (the same game id; a `wake` turn on the next visible frame) and then gives up;
+  `auth`, `limit`, `cap` and `off`, any refusal at hello and a socket the relay closed with its own code (4000-4099:
+  another tab took the game over) stop it; a `busy` turn or a later `proto` is survived. Turns stay within the relay's
+  limits (400 lines, 1000 characters a line, 64 results with every refusal kept). The model may not turn the plan on
+  or off, nor take control back (`drive {1}`) but in answer to a typed order ("your turn"): refused in its results.
 - Visible play (play.js): each `commander` event, while the commander drives: a drawn cursor (plain DOM over the
   canvas, never the real mouse; a caption on a desktop, "Train Guard") glides to the units, a selection box goes round
   them (and the renderer's own rings: `commanderSel`), the cursor glides to the spot and clicks as the action lands
@@ -1482,7 +1488,8 @@ test/groundplan.test.js  the ground's plan (src/client/gl/groundplan.js): the sa
 test/audio.test.js    the sound engine on a stub Web Audio API: every recipe plays, every sound the sim names exists
 test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare does, test/cloudflare-assets.mjs: the pages
                       at their canonical addresses, the _headers the deploy writes and the site's CSP (site/cache.js; its
-                      relay allowed too: `TEST_CSP`), and what is not a file by the site's Worker, the docs' videos
+                      relay allowed too: `TEST_CSP`), /api/commander and its socket to a commander server a test
+                      starts (`site.commander`), and what is not a file by the site's Worker, the docs' videos
                       first (run_worker_first, with ASSETS faked as Cloudflare's: no byte ranges), or its 1103 when
                       `site.blocked`), drives mouse/keys/touch, stops workers through the UI for a
                       tap, `stopByUI`: a box and S; its `test` takes `engines: true`
@@ -1535,7 +1542,8 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       `tall` or not, fitting with PLAY OFFLINE's answer),
                       lieutenant.e2e.mjs (phone and desktop duty controls, crew and supply growth, and screenshots
                       in target/codex/shots; online.e2e.mjs checks that both online clients hide the controls),
-                      commander.e2e.mjs (phone and desktop, a stub relay in the page and Google's script stood in for:
+                      commander.e2e.mjs (phone and desktop, against the relay's own tools/commander-server.mjs with its
+                      fake sign-in, proxied by the harness (`site.commander`: /api/commander and its socket):
                       OPTIONS's toggle, the sign-in's required box, the Lieutenant hidden, the updates choice, sign out
                       and delete my data; a typed order acknowledged, the plan changed and the units acting, the cursor
                       and box mid-action, a selected unit taking control and the chip handing back; "not available

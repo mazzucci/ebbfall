@@ -3,7 +3,8 @@
 // window.endfall debug handle is used only to read positions, fast-forward time and grant resources; every game action
 // goes through clicks, taps and keys.
 import { test as nodeTest } from 'node:test';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import { connect as tcpConnect } from 'node:net';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, extname, normalize } from 'node:path';
@@ -96,13 +97,36 @@ const RULES = parseHeaders(headersFile().replace(cspValue(), () => TEST_CSP));
  *  (nothing is sent), `mailFails`, the binding throwing as a failed send does; the minute's limit and the budget object
  *  always say yes (test/site-feedback.test.js tests them). `sent`: every file asked for, [path, status, bytes of body];
  *  `deployed`: files a later deploy changed (a Map, path to bytes: '/sw.js'), served in their dist/ copies' place. */
-export const site = { blocked: false, worker: [], mail: [], mailFails: false, sent: [], deployed: null };
+export const site = { blocked: false, worker: [], mail: [], mailFails: false, sent: [], deployed: null, commander: null };
 const env = {
   FEEDBACK_EMAIL: { async send(m) { if (site.mailFails) { const e = new Error('not sent'); e.code = 'E_DELIVERY_FAILED'; throw e; } site.mail.push(m); return { messageId: 'test' }; } },
   FEEDBACK_LIMIT: { async limit() { return { success: true }; } },
   FEEDBACK_BUDGET: { idFromName: (n) => n, get: () => ({ fetch: async () => Response.json({ ok: true }) }) },
   ASSETS: assetsBinding((path) => { const p = fileAt(path); return p && readFileSync(p); }, (path) => TYPES[extname(path)] || 'application/octet-stream'),
 };
+/** /api/commander/* (and its socket) to the commander's local server at `site.commander` (tools/commander-server.mjs,
+ *  started by the test that needs it), as Vite's dev server proxies it: the page sees one origin, cookies and all. */
+function toCommander(req, res, url) {
+  const t = new URL(site.commander);
+  const out = httpRequest({ host: t.hostname, port: t.port, method: req.method, path: url.pathname + url.search, headers: req.headers }, (r) => {
+    res.writeHead(r.statusCode, r.headers); r.pipe(res);
+  });
+  out.on('error', (e) => { res.writeHead(502, { 'content-type': 'text/plain' }); res.end(String(e)); });
+  req.pipe(out);
+}
+function upgradeCommander(req, sock, head) {
+  if (!site.commander || !req.url.startsWith('/api/commander/')) { sock.destroy(); return; }
+  const t = new URL(site.commander), up = tcpConnect(Number(t.port), t.hostname, () => {
+    const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
+    for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+    up.write(lines.join('\r\n') + '\r\n\r\n');
+    if (head?.length) up.write(head);
+    sock.pipe(up).pipe(sock);
+  });
+  const done = () => { sock.destroy(); up.destroy(); };
+  up.on('error', done); sock.on('error', done);
+}
+
 /** The paths the Worker answers before any file (site/wrangler.toml's run_worker_first). */
 const WORKER_FIRST = workerFirstRules(readFileSync(new URL('../../site/wrangler.toml', import.meta.url), 'utf8'));
 
@@ -133,6 +157,7 @@ export async function start() {
     let route = null;
     try { route = (req.method === 'GET' || req.method === 'HEAD') && !workerFirst(WORKER_FIRST, url.pathname) ? resolve(url.pathname, (p) => !!fileAt(p)) : null; } catch { /* a malformed address: not a file */ }
     if (route?.redirect) { res.writeHead(307, { location: route.redirect + url.search }); return res.end(); }
+    if (!route && site.commander && url.pathname.startsWith('/api/commander/')) return toCommander(req, res, url);
     if (!route) return toWorker(req, res, url).catch((e) => { res.writeHead(500); res.end(String(e)); });
     // As Cloudflare's assets answer: an ETag of the content, revalidated every time unless _headers says otherwise, a 304
     // where the browser has it (checked on ebbfall.com).
@@ -143,6 +168,7 @@ export async function start() {
     res.writeHead(same ? 304 : 200, headers);
     res.end(same || req.method === 'HEAD' ? undefined : bytes);
   });
+  server.on('upgrade', upgradeCommander);
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}/`;
   // Sharded, the browser starts with the first test that asks for a page (`context`): a file none of whose tests are in

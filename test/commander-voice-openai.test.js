@@ -185,3 +185,30 @@ test('usage cost: audio and text, cached at their own rates', () => {
   // audio in 1000 x 10 + cached audio 1000 x 0.30 + text in 500 x 0.60 + cached text 500 x 0.06 + out 100 x 2.40 + 1000 x 20
   assert.equal(Math.round(usageCost(u) * 1e8) / 1e8, Math.round((10000 + 300 + 300 + 30 + 240 + 20000) / 1e6 * 1e8) / 1e8);
 });
+
+test('a dropped session opens again and says so (the app resends its context)', async () => {
+  const { fake, s, ev } = await open(async (api) => { await api.speak('back', 80); });
+  fake.drop();
+  await until(() => ev.filter(e => e.t === 'open').length === 2);
+  assert.equal(ev.filter(e => e.t === 'open')[1].resumed, true);
+  assert.equal(fake.sessions.length, 2, 'the session config sent again');
+  s.respond({ audio: true });
+  await until(() => ev.some(e => e.t === 'transcript' && e.text === 'back'));
+  s.close();
+  await fake.close();
+});
+
+test('one response at a time: an ask while one runs waits for it; cut-off arguments still give the order', async () => {
+  const { readVoiceCall } = await import('../src/client/commander/voice/voice-tools.js');
+  const { fake, s, ev } = await open(async (api) => { await api.speak('one', 200); });
+  s.respond({ audio: true });
+  s.respond({ audio: true });
+  await until(() => ev.filter(e => e.t === 'turnEnd').length === 2);
+  assert.equal(sent(fake, 'response.create').length, 2);
+  assert.ok(!ev.some(e => e.t === 'error'));
+  const c = readVoiceCall({ name: 'dispatch_order', args: { _malformed: '{"order":"Build a Barracks by the east mine.","urg' } });
+  assert.deepEqual([c.kind, c.order, c.salvaged], ['dispatch', 'Build a Barracks by the east mine.', true]);
+  assert.match(realtimeSession(CONFIG).max_output_tokens.toString(), /^1000$/);
+  s.close();
+  await fake.close();
+});

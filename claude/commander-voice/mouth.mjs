@@ -32,6 +32,25 @@ export class Mouth {
     this.current = null;
     this.sent = 0;
     this.seq = 0;
+    this.bg = [];
+  }
+
+  /** Sound in the room that is not the player (game speech from the speakers): mixed into the mic from now, with no
+   *  hint, so only a provider's own ears can tell it apart. */
+  background(pcm, gain = 0.3) {
+    this.bg.push({ pcm, gain, i: 0 });
+    this.onPlay?.({ at: this.now(), pcm: Int16Array.from(pcm, x => x * gain), rate: this.rate, who: 'background' });
+  }
+
+  /** A frame with the background mixed in. */
+  mixed(frame) {
+    if (!this.bg.length) return frame;
+    const out = Int16Array.from(frame);
+    for (const b of this.bg) {
+      for (let j = 0; j < out.length && b.i < b.pcm.length; j++, b.i++) out[j] = Math.max(-32768, Math.min(32767, out[j] + b.pcm[b.i] * b.gain));
+    }
+    this.bg = this.bg.filter(b => b.i < b.pcm.length);
+    return out;
   }
 
   /** Queue a clip ({text, pcm} at this rate): it starts after the one speaking. */
@@ -59,10 +78,10 @@ export class Mouth {
         this.onPlay?.({ at: this.now(), pcm: this.current.pcm, rate: this.rate });
       }
       const c = this.current;
-      if (!c) { this.session.sendAudio(this.silence); continue; }
+      if (!c) { this.session.sendAudio(this.mixed(this.silence)); continue; }
       const last = c.i === c.frames.length - 1;
       const hint = c.i === 0 ? { utteranceStart: true } : last ? { utteranceEnd: true, transcript: c.text } : undefined;
-      this.session.sendAudio(c.frames[c.i++], hint);
+      this.session.sendAudio(this.mixed(c.frames[c.i++]), hint);
       if (last) {
         this.current = null;
         this.onEnd?.({ id: c.id, text: c.text, ms: c.frames.length * FRAME_MS });

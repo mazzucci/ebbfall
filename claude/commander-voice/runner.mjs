@@ -110,6 +110,7 @@ export class VoiceRun {
     this.gate = new CommandGate({ ctx: () => { this.lab.fresh(); return this.lab.ctx(); }, apply: (w) => this.lab.apply(w, this.turn) });
     this.brain = o.brain ?? new MockBrain({ order: mockOrder, turn: mockTurn, people: this.file.settings.people,
       size: this.file.settings.size, latencyMs: o.brainMs });
+    if (o.wrapBrain) this.brain = o.wrapBrain(this.brain, this);
     this.policy = new SpeechPolicy({ duck: (on) => this.log('duck', { on }) });
     const names = new Set(Object.values(data.buildings).map(b => b.name));
     this.trim = createTrimmer({ buildingNames: names });
@@ -189,6 +190,15 @@ export class VoiceRun {
     });
     s.on('error', (e) => this.log('error', e));
     s.on('close', (e) => this.log('close', e));
+    s.on('open', (e) => {
+      if (!e.resumed) return;
+      // a new session after a drop: the voice gets a short summary (the plan and the game live in the sim, untouched)
+      const h = this.lab.fresh(), st = this.status();
+      const text = `Game ${clock(this.lab.tick)}. The connection dropped and is back. You are the voice of the ${h.people}'s commander; `
+        + `the plan has ${st.items?.length ?? 0} items${st.paused ? ' and is paused' : ''}.`;
+      this.session.sendContext(text);
+      this.log('resumed', { text });
+    });
   }
 
   /** The player began talking (the provider's voice detection, or push-to-talk): older work is superseded. */
@@ -206,6 +216,8 @@ export class VoiceRun {
     if (!this.hearing) return;
     this.hearing = false;
     this.policy.talking({ player: false });
+    // the player's words first: a response still running (news, a warning) is cut off, and this one follows it
+    if (this.session.busy) { this.log('preempt', {}); this.session.interrupt(); }
     this.cause = 'utterance';
     this.session.respond({ audio: true });
     this.log('respond', { epoch: this.gate.epoch });
@@ -304,7 +316,8 @@ export class VoiceRun {
     const decide = () => {
       if (req.orders.length && req.orders.every(o => o.acked)) this.policy.ackedBy(req.key);
       const summary = (res.says ?? [])[0] ?? null;
-      const line = this.policy.afterBatch({ key: req.key, fromOrder, status: r.status, results: r.results, summary }, this.now());
+      const line = this.policy.afterBatch({ key: req.key, fromOrder, status: r.status, results: r.results, summary,
+        items: r.results.filter(x => / ok$/.test(x)).length }, this.now());
       if (line) this.say(line.text, line.why);
     };
     const open = req.orders.find(o => o.turn && o.turn === this.voiceTurn);
@@ -350,19 +363,7 @@ export class VoiceRun {
     this.tickWall[tick] = this.now();
     if (tick % 3 === 0) {
       const lines = JSON.parse(this.lab.g.commanderStream());
-      if (lines.length) {
-        this.pending.lines.push(...lines);
-        for (const l of lines) this.log('stream', { line: l.line, rank: l.rank });
-        const kept = lines.map(this.trim).filter(Boolean);
-        this.news.push(...kept.map(k => `Game ${clock(k.tick)}. ${k.text}`));
-        const urgent = kept.filter(k => k.urgent);
-        if (urgent.length) {
-          this.voicePump.push(urgent, this.now());
-          const warn = this.policy.warn(urgent.map(k => warningOf(k.text)).filter(Boolean), this.now());
-          if (warn) this.say(warn.text, 'warning');
-          if (!this.hearing) this.think('news');
-        }
-      }
+      if (lines.length) this.streamIn(lines);
       this.lab.scan();
       this.time();
       this.voicePump.tick(this.now(), { busy: this.session.busy || this.sayQueue.length > 0, speaking: this.hearing || this.speaking });
@@ -371,6 +372,23 @@ export class VoiceRun {
     }
     this.o.onTick?.(this);
   }
+
+  /** Stream lines in: kept for the lab's measures, trimmed for the brain; urgent ones to the voice, a warning (the
+   *  policy's) and a brain wake. `inject` puts made-up lines through the same path (the harness's scenarios). */
+  streamIn(lines) {
+    this.pending.lines.push(...lines);
+    for (const l of lines) this.log('stream', { line: l.line, rank: l.rank });
+    const kept = lines.map(this.trim).filter(Boolean);
+    this.news.push(...kept.map(k => `Game ${clock(k.tick)}. ${k.text}`));
+    const urgent = kept.filter(k => k.urgent);
+    if (!urgent.length) return;
+    this.voicePump.push(urgent, this.now());
+    const warn = this.policy.warn(urgent.map(k => warningOf(k.text)).filter(Boolean), this.now());
+    if (warn) this.say(warn.text, 'warning');
+    if (!this.hearing) this.think('news');
+  }
+
+  inject(lines) { this.log('inject', { lines: lines.map(l => l.line) }); this.streamIn(lines); }
 
   time() {
     for (const u of this.utterances.values()) {

@@ -66,7 +66,7 @@ export async function runGame(o) {
   const provider = o.provider ?? 'mock';
   const capTicks = Math.round(Number(o.minutes ?? 30) * 60 * 30);
   const people = o.people ?? 'kingdom';
-  const orders = JSON.parse(readFileSync(o.orders ?? new URL(`${people}.json`, ORDERS), 'utf8')).orders
+  const orders = (o.orderList ?? JSON.parse(readFileSync(o.orders ?? new URL(`${people}.json`, ORDERS), 'utf8')).orders)
     .map(x => ({ ...x, tick: secondsOf(x.at) * 30 })).filter(x => x.tick < capTicks).sort((a, b) => a.tick - b.tick);
   const tts = !o['no-tts'];
   // the player's clips, at the provider's input rate (16 kHz for both the mock and Gemini), kept with their transcripts
@@ -74,6 +74,10 @@ export async function runGame(o) {
   const { clips, kind } = await renderClips(orders.map(x => x.text), { dir: 'target/voice/clips', rate });
   if (tts && kind === 'noise') console.error('voice: no local TTS (claude/commander-voice/setup-tts.sh): noise stand-ins');
   if (!tts && kind !== 'noise') { /* (clips were rendered with the TTS; --no-tts only silences the commander) */ }
+  // scenario hooks: [{at, fn, name}] at game times; background speech in the room: [{at, text, gain}]
+  const hooks = (o.hooks ?? []).map(h => ({ ...h, tick: secondsOf(h.at) * 30 })).sort((a, b) => a.tick - b.tick);
+  const bg = (o.background ?? []).map(b => ({ ...b, tick: secondsOf(b.at) * 30 })).sort((a, b) => a.tick - b.tick);
+  const bgClips = bg.length ? (await renderClips(bg.map(b => b.text), { dir: 'target/voice/clips', rate, voice: VOICES.commander })).clips : [];
   const cmdVoice = tts && provider === 'mock' && Tts.available(VOICES.commander) ? new Tts(VOICES.commander) : null;
   if (cmdVoice) await cmdVoice.ready;
 
@@ -105,7 +109,7 @@ export async function runGame(o) {
 
   const track = new Track();
   const end = new Promise((resolve) => {
-    let mouth, next = 0, modelText = false;
+    let mouth, next = 0, bgNext = 0, modelText = false;
     const speaker = new Speaker(track, () => run.now());
     const frameHud = (r) => {
       const h = r.lab.header;
@@ -114,7 +118,7 @@ export async function runGame(o) {
     };
     run = new VoiceRun({
       seed: Number(o.seed ?? 1), vs: o.vs ?? 'easy', people, map: o.map === undefined ? undefined : Number(o.map), provider,
-      brainMs: o['brain-ms'] === undefined ? 800 : Number(o['brain-ms']), spend,
+      brainMs: o['brain-ms'] === undefined ? 800 : Number(o['brain-ms']), spend, wrapBrain: o.wrapBrain,
       providerOpts, capTicks, speak: cmdVoice ? (text) => cmdVoice.say(text, 24000) : null, model: o.model, voice: o.voice,
       onAudio: (e) => { speaker.play(e.pcm, e.rate); viewer?.audio('model', e.pcm, e.rate); },
       onTurnEnd: (e) => { if (e.interrupted) { speaker.stop(); viewer?.send({ t: 'stop' }); } },
@@ -130,6 +134,8 @@ export async function runGame(o) {
       },
       onTick: (r) => {
         const tick = r.lab.tick;
+        while (hooks.length && hooks[0].tick <= tick) { const h = hooks.shift(); h.fn({ run: r, fake, mouth }); r.log('hook', { name: h.name ?? 'hook' }); }
+        while (mouth && bgNext < bg.length && bg[bgNext].tick <= tick) { mouth.background(bgClips[bgNext].pcm, bg[bgNext].gain ?? 0.3); r.log('background', { text: bg[bgNext].text }); bgNext++; }
         while (mouth && next < orders.length && orders[next].tick <= tick) { mouth.say({ ...clips[next], id: `u${next + 1}` }); next++; }
         if (viewer && tick % 3 === 0) {
           if (tick % 30 === 0) r.lab.fresh();
@@ -179,6 +185,7 @@ export async function runGame(o) {
   writeFileSync(files.soundtrack, wavBytes(mix(track.segments, { rate: 48000, to: run.now() }), 48000));
   const epoch = { t0: run.epoch0 };
   const sound = { segments: track.segments, end: run.now() };
+  o.inspect?.(run);
   run.close();
   cmdVoice?.close();
   await fake?.close();

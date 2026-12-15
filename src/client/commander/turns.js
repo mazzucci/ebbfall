@@ -5,7 +5,7 @@
 // `done`. Pure: the game, the transport and the clock come in (`game`: the WASM Game's commander methods, parsed), so
 // the unit tests drive it with fakes.
 import { adapt as adaptLine, DRIVE_OP } from './adapter.js';
-import { PROTO, FINAL } from './transport.js';
+import { PROTO, FINAL, refused } from './transport.js';
 
 export const TICK_RATE = 30;
 /** A turn at least this often (ticks) while nothing wakes the model. */
@@ -14,6 +14,16 @@ export const MINUTE = 60 * TICK_RATE;
 export const MAX_TYPED = 300;
 /** Reconnects after a socket that closed by itself (not after a final error), and the wait before each (ms). */
 export const RECONNECTS = 2, RECONNECT_MS = 3000;
+/** The relay's limits (site/commander/session.js LIMITS): stream lines a turn and characters a line, results a turn. */
+export const RELAY = { lines: 400, lineChars: 1000, results: 64 };
+
+/** A turn's results within the relay's limit: every refusal first kept (the model learns from them), then the rest, in
+ *  their order. */
+export function capResults(list, max = RELAY.results) {
+  if (list.length <= max) return list;
+  const keep = new Set([...list.filter(r => !r.ok), ...list.filter(r => r.ok)].slice(0, max));
+  return list.filter(r => keep.has(r));
+}
 
 /** A tick as the game clock, "m:ss". */
 export const clock = (tick) => { const s = Math.floor(Math.max(0, tick) / TICK_RATE); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -43,6 +53,7 @@ export class TurnLoop {
     this.n = 0; this.ready = false; this.stopped = false; this.started = false;
     this.lines = []; this.woke = false; this.lastTurn = 0; this.lastWake = -Infinity;
     this.headers = new Map(); this.results = new Map(); this.reconnects = 0; this.transport = null;
+    this.typedOpen = new Set(); // typed turns not yet done (the relay may answer several turns as one, numbered the last)
   }
 
   /** Open the link: hello on open, then the start turn once the relay is ready. */
@@ -90,7 +101,10 @@ export class TurnLoop {
 
   drain() {
     const got = this.game.stream();
-    if (got.length) this.lines.push(...got);
+    if (got.length) {
+      for (const l of got) this.lines.push(typeof l.line === 'string' && l.line.length > RELAY.lineChars ? { ...l, line: l.line.slice(0, RELAY.lineChars) } : l);
+      if (this.lines.length > RELAY.lines) this.lines.splice(0, this.lines.length - RELAY.lines); // (the newest kept)
+    }
     if (got.length && this.game.wake()) { this.woke = true; this.lastWake = this.game.tick(); }
   }
 
@@ -100,6 +114,7 @@ export class TurnLoop {
     for (const k of this.headers.keys()) if (k < n - 8) this.headers.delete(k);
     const msg = { t: 'turn', n, at: clock(tick), lines: this.lines, header, why, ...(typed ? { typed } : {}) };
     this.lines = []; this.woke = false; this.lastTurn = tick;
+    if (typed) this.typedOpen.add(n);
     this.transport.send(msg);
   }
 
@@ -113,23 +128,36 @@ export class TurnLoop {
         this.ready = true; this.reconnects = 0;
         this.onReady(m);
         this.drain();
-        this.turn(this.started ? 'wake' : 'start'); this.started = true;
+        // (after a reconnect, a wake the next frame sends: never while the tab is hidden)
+        if (this.started) this.woke = true; else this.turn('start');
+        this.started = true;
         break;
       case 'line': this.apply(m.n, m.line); break;
       case 'done':
-        this.transport.send({ t: 'results', n: m.n, results: this.results.get(m.n) ?? [] });
+        this.transport.send({ t: 'results', n: m.n, results: capResults(this.results.get(m.n) ?? []) });
         this.results.delete(m.n);
+        this.typedOpen.delete(m.n);
         break;
       case 'error':
-        this.onError(m.code, m.message);
-        if (FINAL.has(m.code)) this.stop();
+        // (a refusal before the relay was ever ready, at hello: final, as the relay closes the socket after it)
+        this.onError(m.code, m.message, this.started);
+        if (FINAL.has(m.code) || !this.started) this.stop();
         break;
       case 'closed':
         this.ready = false;
+        if (refused(m.code)) { this.stop(); break; } // (the relay's own refusal, told in its error frame before)
         if (this.reconnects < RECONNECTS) { this.reconnects++; this.later(() => this.open(), RECONNECT_MS * this.reconnects); }
-        else { this.onError('closed', ''); this.stop(); }
+        else { this.onError('closed', '', this.started); this.stop(); }
         break;
     }
+  }
+
+  /** Why an edit is not the model's to make ('' when it is): turning the commander on or off is the player's (OPTIONS);
+   *  taking control back is the player's too, unless the line answers their own typed order ("your turn"). */
+  withheld(wire, n) {
+    if (wire[0] === 0 || wire[0] === 1) return 'the player turns the commander on and off';
+    if (wire[0] === DRIVE_OP && wire[1] === 1 && ![...this.typedOpen].some(k => k <= n)) return 'the player drives: wait for "your turn"';
+    return '';
   }
 
   /** One of the relay's lines for turn `n`, applied now: its result kept for the turn's results. */
@@ -137,8 +165,10 @@ export class TurnLoop {
     const ctx = contextOf(this.vocab, this.headers.get(n) ?? this.headers.get(this.n), this.game.status());
     const r = this.adapt(line, ctx);
     let result;
+    const why = r.wire ? this.withheld(r.wire, n) : '';
     if (r.say !== undefined) { this.onSay(r.say); result = { line, ok: true }; }
     else if (r.error) result = { line, ok: false, reason: r.error };
+    else if (why) result = { line, ok: false, reason: why };
     else {
       const why = this.game.edit(r.wire);
       result = why ? { line, ok: false, reason: why } : { line, ok: true };

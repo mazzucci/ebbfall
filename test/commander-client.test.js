@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { TurnLoop, MINUTE, clock, gameId, contextOf, RECONNECTS } from '../src/client/commander/turns.js';
+import { TurnLoop, MINUTE, clock, gameId, contextOf, RECONNECTS, RELAY, capResults } from '../src/client/commander/turns.js';
 import { parseFrame, socketTransport, ERRORS, PROTO } from '../src/client/commander/transport.js';
 import { chipState, selectionTakes, TAKE } from '../src/client/commander/driver.js';
 import { signinBody, relayBase, socketUrl, available, accountApi, mockAsked, debugAsked } from '../src/client/commander/api.js';
@@ -41,7 +41,7 @@ function ready(opts = {}) {
   const adapt = opts.adapt ?? ((line) => (line.say ? { say: line.say } : line.bad ? { error: 'bad line' } : { wire: Float64Array.from([2, 255, line.id, 0]) }));
   const loop = new TurnLoop({ game, connect: link.make, id: 'abcdef0123456789', vocab: {}, adapt,
     hello: { build: 'b1', people: 'kingdom', level: 'easy', map: 8, size: 128 },
-    onSay: (t) => said.push(t), onError: (c, m) => errors.push([c, m]), later: (fn, ms) => later.push([fn, ms]) });
+    onSay: (t) => said.push(t), onError: (c, m, started) => errors.push([c, m, started]), later: (fn, ms) => later.push([fn, ms]) });
   loop.open();
   link.deliver({ t: 'open' });
   if (opts.ready !== false) link.deliver({ t: 'ready', mock: true, today: { games: 1, limit: 5 } });
@@ -152,7 +152,7 @@ test('turn loop: a final error stops it (toast once, no more turns); a model err
   game.t = MINUTE; loop.frame();
   assert.equal(link.turns().length, 2, 'still going after a model error');
   link.deliver({ t: 'error', code: 'limit', message: 'daily' });
-  assert.deepEqual(errors, [['model', 'overloaded'], ['limit', 'daily']]);
+  assert.deepEqual(errors, [['model', 'overloaded', true], ['limit', 'daily', true]]);
   assert.ok(link.closed);
   game.t = 3 * MINUTE; loop.frame();
   assert.equal(loop.typed('hi'), false);
@@ -172,9 +172,70 @@ test('turn loop: a dropped socket reconnects (hello again, the same game id), th
   const hellos = link.sent.filter(m => m.t === 'hello');
   assert.equal(hellos.length, 2); assert.equal(hellos[1].game, hellos[0].game);
   link.deliver({ t: 'ready', mock: true });
-  assert.equal(link.turns().at(-1).why, 'wake', 'after a reconnect: a wake, not a second start');
+  assert.equal(link.turns().length, 1, 'after a reconnect: nothing at once (the tab may be hidden)');
+  loop.frame(true); assert.equal(link.turns().length, 1, 'hidden: still nothing');
+  loop.frame(false);
+  assert.equal(link.turns().at(-1).why, 'wake', 'then a wake, not a second start');
   for (let i = 0; i <= RECONNECTS; i++) link.deliver({ t: 'closed', clean: false });
-  assert.deepEqual(errors.at(-1), ['closed', '']);
+  assert.deepEqual(errors.at(-1), ['closed', '', true], 'given up, after the game had started');
+});
+
+test("turn loop: a refusal at hello (before the relay was ever ready) is final: no reconnect, no turn", () => {
+  const { link, loop, errors, later } = ready({ ready: false });
+  link.deliver({ t: 'error', code: 'busy', message: 'The commander is playing in another tab.' });
+  assert.deepEqual(errors, [['busy', 'The commander is playing in another tab.', false]]);
+  assert.ok(link.closed); assert.equal(loop.stopped, true);
+  link.deliver({ t: 'closed', clean: true });
+  assert.equal(later.length, 0, 'no reconnect'); assert.equal(link.turns().length, 0);
+});
+
+test("turn loop: the relay's own close (4000-4099) is final; a busy without a close is survived", () => {
+  const { link, loop, later, errors } = ready();
+  link.deliver({ t: 'error', code: 'busy', message: 'try again soon' });
+  assert.equal(loop.stopped, false, 'a busy turn: survived');
+  link.deliver({ t: 'error', code: 'busy', message: 'The commander is playing in another tab.' });
+  link.deliver({ t: 'closed', clean: true, code: 4005 });
+  assert.equal(loop.stopped, true); assert.equal(later.length, 0, 'no reconnect to take the game back');
+  assert.equal(errors.length, 2);
+});
+
+test('turn loop: the model may not turn the plan on or off, nor take control back unless asked in a typed order', () => {
+  const adapt = (line) => ({ wire: Float64Array.from(line.w) });
+  const { game, link, loop } = ready({ adapt });
+  link.deliver({ t: 'line', n: 1, line: { w: [1] } });
+  link.deliver({ t: 'line', n: 1, line: { w: [0] } });
+  link.deliver({ t: 'line', n: 1, line: { w: [10, 1] } });
+  link.deliver({ t: 'line', n: 1, line: { w: [10, 0] } });
+  link.deliver({ t: 'line', n: 1, line: { w: [7] } });
+  assert.deepEqual(game.edits, [[10, 0], [7]], 'only the drive to the player and a pause reached the sim');
+  link.deliver({ t: 'done', n: 1 });
+  assert.deepEqual(link.sent.at(-1).results.map(r => r.ok), [false, false, false, true, true]);
+  loop.typed('your turn');
+  const n = link.turns().at(-1).n;
+  link.deliver({ t: 'line', n, line: { w: [10, 1] } });
+  assert.deepEqual(game.edits.at(-1), [10, 1], 'answering the typed order');
+  link.deliver({ t: 'done', n });
+  game.t = MINUTE; loop.frame();
+  link.deliver({ t: 'line', n: n + 1, line: { w: [10, 1] } });
+  assert.deepEqual(game.edits.at(-1), [10, 1], 'nothing new reached the sim');
+  assert.equal(game.edits.length, 3);
+});
+
+test("turn loop: within the relay's limits: 400 stream lines a turn (the newest), 1000 characters a line, 64 results", () => {
+  const { game, link, loop } = ready();
+  for (let i = 0; i < RELAY.lines + 50; i++) game.push('.', `line ${i}`);
+  game.push('!', 'x'.repeat(5000));
+  loop.frame();
+  game.t = MINUTE; loop.frame();
+  const t = link.turns().at(-1);
+  assert.equal(t.lines.length, RELAY.lines); assert.equal(t.lines.at(-1).line.length, RELAY.lineChars);
+  assert.equal(t.lines[0].line, `line ${50 + 1}`, 'the oldest dropped');
+  const many = Array.from({ length: 100 }, (_, i) => ({ line: { id: i }, ok: i % 10 !== 3, ...(i % 10 === 3 ? { reason: 'no' } : {}) }));
+  const kept = capResults(many);
+  assert.equal(kept.length, RELAY.results);
+  assert.equal(kept.filter(r => !r.ok).length, 10, 'every refusal kept');
+  assert.deepEqual(kept.map(r => r.line.id), [...kept.map(r => r.line.id)].sort((a, b) => a - b), 'in their order');
+  assert.equal(capResults(many.slice(0, 5)).length, 5);
 });
 
 test('turn loop: the end is told to the relay and closes the link', () => {
@@ -220,7 +281,7 @@ test('transport: a socket sends JSON text, holds frames until open, parses what 
   ws.onmessage({ data: '{"t":"done","n":1}' }); ws.onmessage({ data: 'garbage' }); ws.onmessage({ data: new ArrayBuffer(2) });
   assert.deepEqual(got.at(-1), { t: 'done', n: 1 }); assert.equal(got.length, 2);
   ws.onclose({ wasClean: false }); ws.onclose({ wasClean: false });
-  assert.deepEqual(got.at(-1), { t: 'closed', clean: false }); assert.equal(got.length, 3);
+  assert.deepEqual(got.at(-1), { t: 'closed', clean: false, code: 0 }); assert.equal(got.length, 3);
   t.send({ t: 'turn', n: 2 }); assert.equal(ws.out.length, 2, 'nothing after the close');
 });
 

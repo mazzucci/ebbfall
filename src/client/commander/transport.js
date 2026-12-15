@@ -9,13 +9,18 @@ export const ERRORS = {
   limit: 'Daily limit reached: the commander is back tomorrow.',
   cap: 'The commander is not available right now.',
   off: 'The commander is not available right now.',
-  busy: 'Claude is still on your last order. Try again in a moment.',
+  busy: 'The commander is busy just now: try again soon.',
   proto: 'A newer version of Ebbfall is out: reload the page to use the commander.',
   model: 'Claude could not answer just now. Your plan carries on.',
   closed: 'The commander lost its connection. Your plan carries on.',
 };
-/** The codes after which this game's commander stops asking (reconnecting would get the same answer). */
-export const FINAL = new Set(['auth', 'limit', 'cap', 'off', 'proto']);
+/** The codes after which this game's commander stops asking (reconnecting would get the same answer). Any refusal at
+ *  hello is final too (turns.js), and so is a socket the relay closed with a code of its own (4000-4099: a refusal, or
+ *  another tab taking the game over, which taking it back would only close); a `busy` without a close ("try again
+ *  soon") and a later `proto` (one bad frame) are told and survived. */
+export const FINAL = new Set(['auth', 'limit', 'cap', 'off']);
+/** Whether a close code is the relay's own refusal (site/commander/session.js: 4000 + the refusal). */
+export const refused = (code) => Number.isInteger(code) && code >= 4000 && code < 4100;
 
 const whole = (v) => Number.isInteger(v) && v >= 0;
 
@@ -45,7 +50,7 @@ export function socketTransport(url, WS = WebSocket) {
   try { ws = new WS(url); } catch { queueMicrotask(() => tell({ t: 'closed', clean: false })); return { send() {}, close() {}, listen: (fn) => fns.push(fn) }; }
   ws.onopen = () => { for (const t of early.splice(0)) ws.send(t); tell({ t: 'open' }); };
   ws.onmessage = (e) => { const m = typeof e.data === 'string' ? parseFrame(e.data) : null; if (m) tell(m); };
-  ws.onclose = (e) => { if (!done) { done = true; tell({ t: 'closed', clean: !!e?.wasClean }); } };
+  ws.onclose = (e) => { if (!done) { done = true; tell({ t: 'closed', clean: !!e?.wasClean, code: e?.code ?? 0 }); } };
   ws.onerror = () => {}; // (a close follows)
   return {
     send(msg) {

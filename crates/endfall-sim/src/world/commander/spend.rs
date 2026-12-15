@@ -16,6 +16,11 @@ impl World {
             } => self.run_build(seat, c, run, (kind, tx, ty), builder),
             Body::Train { kind, count, at } => self.run_train(seat, c, run, kind, count, at),
             Body::Research { up } => self.run_research(seat, c, run, up),
+            Body::BuildAt {
+                kind,
+                mine,
+                builder,
+            } => self.run_build_at(seat, c, run, (kind, mine), builder),
             _ => State::Active,
         }
     }
@@ -103,6 +108,52 @@ impl World {
         }
     }
 
+    /// A headquarters by a mine: its spot found now (the site scorer's, explored ground only), then as a build; on
+    /// ground not yet explored it waits "needs scouting", and sends one idle unit to look.
+    fn run_build_at(
+        &mut self,
+        seat: u8,
+        c: &mut Commander,
+        run: &mut Run,
+        (kind, mine): (BldgKind, Id),
+        builder: Option<Id>,
+    ) -> State {
+        if let Some(site) = run.site.and_then(|s| self.bldg(s)) {
+            let (tx, ty) = (site.tx, site.ty);
+            return self.run_build(seat, c, run, (kind, tx, ty), builder);
+        }
+        if self.seen_empty(seat, mine, &c.empty_mines) {
+            return State::Failed(Why::MineEmpty);
+        }
+        match self.site_by_mine(seat, kind, mine) {
+            Ok((tx, ty)) => self.run_build(seat, c, run, (kind, tx, ty), builder),
+            Err(Why::NeedsScouting) => {
+                if run.given.is_empty()
+                    && let Some(n) = self.map.node(mine)
+                {
+                    let (mx, my) = (n.x, n.y);
+                    let scout = self
+                        .units
+                        .iter()
+                        .filter(|u| u.team == seat && u.task == Task::Idle && !u.kind.def().worker)
+                        .map(|u| (dist(u.x, u.y, mx, my), u.id))
+                        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                        .map(|s| s.1);
+                    if let Some(u) = scout {
+                        let go = vec![Command::Move {
+                            unit: u,
+                            x: mx,
+                            y: my,
+                        }];
+                        self.announce(seat, c, run.item.id, go, Outcome::Given(vec![u]));
+                    }
+                }
+                State::Waiting(Why::NeedsScouting)
+            }
+            Err(why) => State::Failed(why),
+        }
+    }
+
     /// Workers idle by a finished site go back to mining (one action, announced for item `item`): whether it was.
     fn back_to_work(&mut self, seat: u8, c: &mut Commander, item: u16, crew: &[Id]) -> bool {
         let orders: Vec<Command> = crew
@@ -122,7 +173,7 @@ impl World {
     }
 
     /// Why an item waits for building `k`: it, and what it needs in turn if that is missing too.
-    fn needs(&self, seat: u8, k: BldgKind) -> Why {
+    pub(super) fn needs(&self, seat: u8, k: BldgKind) -> Why {
         match k.def().req.filter(|&r| !self.has_bldg(seat, r)) {
             Some(r) => Why::NeedsChain(k, r),
             None => Why::Needs(k),

@@ -9,7 +9,7 @@ use super::checkin::as_seen;
 use super::groups::clusters;
 use super::stream::{Stream, clock, coarse, kinds_of, middle, unit_words};
 use super::{Summary, landmarks};
-use crate::data::{Obj, array, *};
+use crate::data::{Obj, array, quote, *};
 use crate::map::Id;
 use crate::world::{Task, World};
 
@@ -56,6 +56,7 @@ impl Stream {
                     Obj::new()
                         .num("seat", s)
                         .str("who", who)
+                        .str("people", w.factions[s].name)
                         .num("tx", tx)
                         .num("ty", ty)
                         .done()
@@ -63,6 +64,10 @@ impl Stream {
         );
         // every mine (positions are public), its gold as last seen (null: not seen since the stream began); one seen
         // empty left out
+        let table = self
+            .mine_table
+            .get_or_insert_with(|| super::mines::MineTable::new(w, me))
+            .clone();
         let mines = array(
             w.map
                 .nodes
@@ -70,14 +75,37 @@ impl Stream {
                 .filter(|n| self.memory.gold(n).is_none_or(|g| g > 0))
                 .map(|n| {
                     let gold = self.memory.gold(n).map_or("null".into(), |g| g.to_string());
-                    Obj::new()
-                        .num("id", n.id)
+                    let (role, walk) = table.of(n.id).map_or((None, -1), |(r, d)| (r.clone(), d));
+                    let workers = w
+                        .units
+                        .iter()
+                        .filter(|u| {
+                            u.team == me
+                                && matches!(u.task, Task::Gather { node, .. } if node == n.id)
+                        })
+                        .count();
+                    let mut o = Obj::new().num("id", n.id);
+                    if let Some(role) = role {
+                        o = o.str("role", &role);
+                    }
+                    o = o
                         .str("at", &place(n.x, n.y))
                         .num("tx", n.tx)
                         .num("ty", n.ty)
-                        .raw("gold", gold)
-                        .done()
+                        .num("walk", walk)
+                        .raw("gold", gold);
+                    if workers > 0 {
+                        o = o.num("workers", workers);
+                    }
+                    o.done()
                 }),
+        );
+        let research = array(
+            UPGRADES
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| w.upgrades[seat][*i] > 0)
+                .map(|(i, up)| quote(&up.level_name(w.upgrades[seat][i]))),
         );
         let buildings = array(w.bldgs.iter().filter(|b| b.team == me).map(|b| {
             let o = Obj::new()
@@ -133,8 +161,18 @@ impl Stream {
         }));
         // groups: the army clustered by distance, labels kept while a group lives
         self.labels.prune(w);
-        let groups = clusters(w, &army);
-        let labels = self.labels.assign(&groups);
+        let home = w.home_army(me);
+        let away: Vec<Id> = army
+            .iter()
+            .copied()
+            .filter(|id| home.binary_search(id).is_err())
+            .collect();
+        let mut groups = clusters(w, &away);
+        let mut labels = self.labels.assign(&groups);
+        if !home.is_empty() {
+            labels.insert(0, super::stream::HOME.to_string());
+            groups.insert(0, home);
+        }
         let mut named = Obj::new();
         for (name, ids) in labels.iter().zip(&groups) {
             let idle = ids
@@ -190,12 +228,14 @@ impl Stream {
             .str("people", f.name)
             .str("money", f.money)
             .num("gold", w.res[seat][0])
+            .num("income", self.income())
             .str(
                 "places",
                 &format!("{}/{}", w.supply[seat][0], w.supply[seat][1]),
             )
             .num("workers", workers)
             .num("army", army.len())
+            .raw("research", research)
             .raw("map", Obj::new().num("w", w.map.w).num("h", w.map.h).done())
             .raw("starts", starts)
             .raw("landmarks", marks)

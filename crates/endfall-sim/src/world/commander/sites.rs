@@ -9,6 +9,49 @@ use super::*;
 const HARD: usize = 2;
 
 impl World {
+    /// The best legal spot (top-left tile) for seat `seat`'s headquarters `kind` by mine `mine`: the site scorer's (Hard's
+    /// numbers, a full mine assumed: its gold is not read through the fog), on explored ground only. Err "needs scouting"
+    /// while ground round the mine is unexplored and no spot fits, else "no spot by the mine".
+    pub(super) fn site_by_mine(
+        &self,
+        seat: u8,
+        kind: BldgKind,
+        mine: Id,
+    ) -> Result<(i32, i32), Why> {
+        let n = self.map.node(mine).ok_or(Why::NoSite)?;
+        let f = self.factions[seat as usize];
+        let (mx, my) = (n.x / TILE, n.y / TILE);
+        let main = self
+            .main_base(seat)
+            .map_or((mx, my), |(x, y)| (x / TILE, y / TILE));
+        let d = kind.def();
+        let fits = |tx: i32, ty: i32| {
+            self.can_place(kind, tx, ty, seat)
+                && self.walkway_for(seat, tx, ty, d.w, d.h)
+                && self.map.nodes.iter().all(|o| {
+                    jsmath::hypot(
+                        o.x / TILE - (tx as f64 + d.w as f64 / 2.0),
+                        o.y / TILE - (ty as f64 + d.h as f64 / 2.0),
+                    ) >= 3.5 + (o.s - 1) as f64 / 2.0
+                })
+        };
+        let sp = DIFF[HARD].for_people(f.hq).spend;
+        if let Some(spot) = self.best_site_by(sp, seat, main, &[(mx, my, 6000)], &fits) {
+            return Ok(spot);
+        }
+        let (cx, cy) = (n.tx + n.s / 2, n.ty + n.s / 2);
+        let open = (cy - 12..=cy + 12).all(|y| {
+            (cx - 12..=cx + 12).all(|x| {
+                !self.map.in_map(x, y) || self.explored[seat as usize][self.map.idx(x, y)] != 0
+            })
+        });
+        Err(if open {
+            Why::NoSite
+        } else {
+            Why::NeedsScouting
+        })
+    }
+
     /// Up to `n` spots (top-left tiles) for seat `seat`'s next `kind`, best first: none without a finished
     /// headquarters, or for a kind it cannot raise now (its requirement, its limits).
     /// `gold`: each mine's gold as the seat last saw it (the header's memory: nothing read through the fog). `avoid`:

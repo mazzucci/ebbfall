@@ -18,12 +18,15 @@ mod edits;
 mod hands;
 mod hash;
 mod items;
+mod known;
 mod pending;
+mod produce;
 mod runner;
 mod sites;
 mod spend;
 mod status;
 mod units;
+mod waves;
 
 use super::wire::MAX_UNITS;
 use super::*;
@@ -39,6 +42,12 @@ pub const RUN_EVERY: u32 = 5;
 pub const LEAD: u32 = 12;
 /// An item done or failed stays in the queue this long (ticks) to be reported, then leaves it.
 pub const KEEP_ENDED: u32 = 2 * crate::TICK_RATE;
+/// A produce item yields to a spend item that has waited for gold this long (ticks, 20 s).
+pub const SAVING_TICKS: u32 = 20 * crate::TICK_RATE;
+/// The home pool: idle army within this many tiles of the main base's headquarters.
+pub const HOME_RADIUS: f64 = 16.0;
+/// The most a wave may wait for, and kinds a produce mix may weigh.
+pub const WAVE_MAX: u16 = 200;
 /// The items ended and gone that `planStatus` still shows.
 pub const RECENT_KEPT: usize = 8;
 /// The items ended that a `When::Done` may still name (the most recent).
@@ -70,6 +79,30 @@ pub struct Commander {
     /// The last `RECENT_KEPT` items that ended and left the queue, oldest first: (id, in words, how it ended). Read by
     /// `planStatus` only: not hashed.
     pub recent: Vec<(u16, String, State)>,
+    /// The enemy buildings this seat knows of (seen now, or remembered until it sees their spot empty), by id: what a
+    /// raze goes at. Hashed.
+    pub known: Vec<Known>,
+}
+
+/// An enemy building as the seat last saw it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Known {
+    pub id: Id,
+    pub kind: BldgKind,
+    pub team: u8,
+    pub tx: i32,
+    pub ty: i32,
+}
+
+impl Known {
+    /// Its middle, world px.
+    pub fn centre(&self) -> (f64, f64) {
+        let d = self.kind.def();
+        (
+            (self.tx as f64 + d.w as f64 / 2.0) * TILE,
+            (self.ty as f64 + d.h as f64 / 2.0) * TILE,
+        )
+    }
 }
 
 impl Commander {

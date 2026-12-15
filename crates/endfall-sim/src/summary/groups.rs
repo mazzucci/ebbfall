@@ -105,18 +105,23 @@ impl Labels {
         out
     }
 
-    /// The label of `ids` (an idle line's): one holding them all, else a new one; and whether it is new.
-    pub fn of(&mut self, ids: &[Id]) -> (String, bool) {
-        if let Some((n, _)) = self
+    /// The label of cluster `ids` (an idle line's): the label sharing most of its units (ties: the older), its units
+    /// now these (a unit joining a group folds into its label), else a new one.
+    pub fn of(&mut self, ids: &[Id]) -> String {
+        let best = self
             .named
             .iter()
-            .find(|(_, g)| ids.iter().all(|id| g.contains(id)))
-        {
-            return (label(*n), false);
+            .enumerate()
+            .map(|(i, (n, g))| (ids.iter().filter(|id| g.contains(id)).count(), *n, i))
+            .filter(|b| b.0 > 0)
+            .max_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+        if let Some((_, n, i)) = best {
+            self.named[i].1 = ids.to_vec();
+            return label(n);
         }
         let n = self.next;
         self.next += 1;
         self.named.push((n, ids.to_vec()));
-        (label(n), true)
+        label(n)
     }
 }

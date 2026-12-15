@@ -25,10 +25,16 @@ fn point(x: f64, y: f64) -> String {
 impl Item {
     /// The item in a few words: "build Barracks 34,52", "train 6 Knights", "move 8 units to 40,12" (tiles).
     pub fn words(&self) -> String {
-        let group = |g: &Group| match g {
-            Group::Units(ids) => counted("unit", ids.len()),
-            Group::Pick { count: 0, .. } => "units".into(),
-            Group::Pick { count, .. } => counted("unit", *count as usize),
+        self.words_with(None)
+    }
+
+    /// `words`, its group counted as `units` living members once resolved (a group's size now, not at its start).
+    pub fn words_with(&self, units: Option<usize>) -> String {
+        let group = |g: &Group| match (units, g) {
+            (Some(n), _) => counted("unit", n),
+            (None, Group::Units(ids)) => counted("unit", ids.len()),
+            (None, Group::Pick { count: 0, .. }) => "units".into(),
+            (None, Group::Pick { count, .. }) => counted("unit", *count as usize),
         };
         match &self.body {
             Body::Build { kind, tx, ty, .. } => format!("build {} {tx},{ty}", kind.def().name),
@@ -47,6 +53,52 @@ impl Item {
             }
             Body::Defend { x, y, .. } => format!("defend {}", point(*x, *y)),
             Body::Rules { .. } => "rules".into(),
+            Body::BuildAt { kind, mine, .. } => format!("build {} by mine {mine}", kind.def().name),
+            Body::Produce { mix, .. } => {
+                let kinds: Vec<&str> = mix
+                    .iter()
+                    .filter(|m| m.1 > 0)
+                    .map(|m| m.0.def().name)
+                    .collect();
+                format!("produce {}", kinds.join(", "))
+            }
+            Body::Wave {
+                n, target, repeat, ..
+            } => {
+                let at = match *target {
+                    Target::Unit(_) => "an enemy".into(),
+                    Target::Area(x, y) => point(x, y),
+                };
+                let every = if *repeat { "waves" } else { "a wave" };
+                format!("{every} of {n} at {at}")
+            }
+            Body::Raze { x, y, r, .. } => format!("raze {} within {r}", point(*x, *y)),
+        }
+    }
+}
+
+impl World {
+    /// An item in words as it stands now: a group's living members, a produce's units queued, a wave's waves sent and
+    /// its pool now.
+    fn run_words(&self, seat: u8, r: &Run) -> String {
+        let alive = r
+            .members
+            .iter()
+            .filter(|&&id| self.unit(id).is_some())
+            .count();
+        let words = r.item.words_with(r.resolved.then_some(alive));
+        match &r.item.body {
+            Body::Produce { .. } => format!("{words}: {} queued so far", r.count),
+            Body::Wave { pool: None, .. } => {
+                format!(
+                    "{words}: {} sent, {} at home",
+                    r.count,
+                    self.home_army(seat).len()
+                )
+            }
+            Body::Wave { .. } => format!("{words}: {} sent", r.count),
+            Body::Raze { .. } if r.resolved => format!("{words} with {}", counted("unit", alive)),
+            _ => words,
         }
     }
 }
@@ -66,7 +118,7 @@ impl World {
             let mut o = Obj::new()
                 .num("id", r.item.id)
                 .str("kind", r.item.body.key())
-                .str("what", &r.item.words())
+                .str("what", &self.run_words(seat, r))
                 .str("state", r.state.key());
             if let State::Waiting(w) | State::Failed(w) = r.state {
                 o = o.str("reason", &w.words());

@@ -9,6 +9,7 @@ mod balance;
 mod bots;
 mod combat;
 mod commander;
+mod commander_items;
 mod common;
 mod construction;
 mod crews;

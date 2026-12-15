@@ -66,6 +66,10 @@ impl World {
             Body::Attack {
                 target: Target::Unit(t),
                 ..
+            }
+            | Body::Wave {
+                target: Target::Unit(t),
+                ..
             } if self.seen_by(seat, t) => self.geo(t).map(|g| g.center()),
             _ => None,
         };

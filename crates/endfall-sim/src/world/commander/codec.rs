@@ -1,0 +1,257 @@
+//! A plan edit as numbers (wire command 21: `[21, owner, op, ...]`, world/wire.rs). Kinds, upgrades and units by their
+//! table index (the snapshot schema's order), ids as whole numbers (0: none), points in world pixels, radii in tiles,
+//! a list with its length first. Decoding is total: anything malformed gives None, never a panic; whatever decodes
+//! encodes back to exactly the numbers read.
+//!
+//! - op: 0 on; 1 off; 2 insert `[at, item]`; 3 replace `[id, item]`; 4 cancel `[id]`; 5 reorder `[id, to]`; 6 clear;
+//!   7 pause; 8 resume; 9 release `[n, ids...]`.
+//! - item: `[id, when, body]`.
+//! - when: `[0]` none; `[1, gold]`; `[2, unit kind, count]` ready; `[3, building kind]` built; `[4, item id]` done;
+//!   `[5, tick]` time.
+//! - body: `[0, building kind, tx, ty, builder|0]` build; `[1, unit kind, count, building|0]` train; `[2, upgrade]`
+//!   research; `[3, group, x, y]` move; `[4, group, target]` attack; `[5, group, mine]` gather; `[6, group, x, y, r]`
+//!   hold; `[7, x, y, r]` defend; `[8, focus, retreat below %, repairers]` rules (focus: 0 none, else unit kind + 1).
+//! - group: `[0, n, ids...]` units; `[1, n, kinds..., x, y, r, count]` pick.
+//! - target: `[0, id]` an enemy; `[1, x, y]` an area.
+
+use super::super::wire::Reader;
+use super::*;
+
+impl PlanEdit {
+    pub(in crate::world) fn encode(&self, out: &mut Vec<f64>) {
+        match self {
+            PlanEdit::On => out.push(0.),
+            PlanEdit::Off => out.push(1.),
+            PlanEdit::Insert { at, item } => {
+                out.extend([2., *at as f64]);
+                encode_item(item, out);
+            }
+            PlanEdit::Replace { id, item } => {
+                out.extend([3., *id as f64]);
+                encode_item(item, out);
+            }
+            PlanEdit::Cancel { id } => out.extend([4., *id as f64]),
+            PlanEdit::Reorder { id, to } => out.extend([5., *id as f64, *to as f64]),
+            PlanEdit::Clear => out.push(6.),
+            PlanEdit::Pause => out.push(7.),
+            PlanEdit::Resume => out.push(8.),
+            PlanEdit::Release { units } => {
+                out.push(9.);
+                out.push(units.len().min(MAX_UNITS) as f64);
+                out.extend(units.iter().take(MAX_UNITS).map(|&u| u as f64));
+            }
+        }
+    }
+}
+
+fn encode_item(item: &Item, out: &mut Vec<f64>) {
+    out.push(item.id as f64);
+    match item.when {
+        None => out.push(0.),
+        Some(When::Gold(n)) => out.extend([1., n as f64]),
+        Some(When::Ready(k, n)) => out.extend([2., k.index() as f64, n as f64]),
+        Some(When::Built(k)) => out.extend([3., k.index() as f64]),
+        Some(When::Done(id)) => out.extend([4., id as f64]),
+        Some(When::Time(t)) => out.extend([5., t as f64]),
+    }
+    let opt = |i: Option<Id>| i.map_or(0., |i| i as f64);
+    match &item.body {
+        Body::Build {
+            kind: k,
+            tx,
+            ty,
+            builder,
+        } => out.extend([0., k.index() as f64, *tx as f64, *ty as f64, opt(*builder)]),
+        Body::Train { kind: k, count, at } => {
+            out.extend([1., k.index() as f64, *count as f64, opt(*at)])
+        }
+        Body::Research { up } => out.extend([2., up.index() as f64]),
+        Body::Move { group, x, y } => {
+            out.push(3.);
+            encode_group(group, out);
+            out.extend([*x, *y]);
+        }
+        Body::Attack { group, target } => {
+            out.push(4.);
+            encode_group(group, out);
+            match *target {
+                Target::Unit(t) => out.extend([0., t as f64]),
+                Target::Area(x, y) => out.extend([1., x, y]),
+            }
+        }
+        Body::Gather { group, mine } => {
+            out.push(5.);
+            encode_group(group, out);
+            out.push(*mine as f64);
+        }
+        Body::Hold { group, x, y, r } => {
+            out.push(6.);
+            encode_group(group, out);
+            out.extend([*x, *y, *r]);
+        }
+        Body::Defend { x, y, r } => out.extend([7., *x, *y, *r]),
+        Body::Rules {
+            focus,
+            retreat_below,
+            repairers,
+        } => out.extend([
+            8.,
+            focus.map_or(0., |k| k.index() as f64 + 1.),
+            *retreat_below as f64,
+            *repairers as f64,
+        ]),
+    }
+}
+
+fn encode_group(g: &Group, out: &mut Vec<f64>) {
+    match g {
+        Group::Units(ids) => {
+            out.extend([0., ids.len().min(MAX_UNITS) as f64]);
+            out.extend(ids.iter().take(MAX_UNITS).map(|&u| u as f64));
+        }
+        Group::Pick {
+            kinds,
+            x,
+            y,
+            r,
+            count,
+        } => {
+            out.extend([1., kinds.len().min(UNIT_KINDS.len()) as f64]);
+            out.extend(
+                kinds
+                    .iter()
+                    .take(UNIT_KINDS.len())
+                    .map(|k| k.index() as f64),
+            );
+            out.extend([*x, *y, *r, *count as f64]);
+        }
+    }
+}
+
+impl Reader<'_> {
+    fn small_id(&mut self) -> Option<u16> {
+        self.whole(u16::MAX as u64).map(|v| v as u16)
+    }
+    fn unit_kind(&mut self) -> Option<UnitKind> {
+        UNIT_KINDS.get(self.whole(u64::MAX)? as usize).copied()
+    }
+    fn bldg_kind(&mut self) -> Option<BldgKind> {
+        BLDG_KINDS.get(self.whole(u64::MAX)? as usize).copied()
+    }
+
+    pub(in crate::world) fn plan(&mut self) -> Option<PlanEdit> {
+        Some(match self.whole(9)? {
+            0 => PlanEdit::On,
+            1 => PlanEdit::Off,
+            2 => PlanEdit::Insert {
+                at: self.whole(u8::MAX as u64)? as u8,
+                item: self.item()?,
+            },
+            3 => PlanEdit::Replace {
+                id: self.small_id()?,
+                item: self.item()?,
+            },
+            4 => PlanEdit::Cancel {
+                id: self.small_id()?,
+            },
+            5 => PlanEdit::Reorder {
+                id: self.small_id()?,
+                to: self.whole(u8::MAX as u64)? as u8,
+            },
+            6 => PlanEdit::Clear,
+            7 => PlanEdit::Pause,
+            8 => PlanEdit::Resume,
+            _ => PlanEdit::Release { units: self.ids()? },
+        })
+    }
+
+    fn item(&mut self) -> Option<Item> {
+        let id = self.small_id()?;
+        let when = match self.whole(5)? {
+            0 => None,
+            1 => Some(When::Gold(self.whole(i32::MAX as u64)? as i32)),
+            2 => Some(When::Ready(
+                self.unit_kind()?,
+                self.whole(u16::MAX as u64)? as u16,
+            )),
+            3 => Some(When::Built(self.bldg_kind()?)),
+            4 => Some(When::Done(self.small_id()?)),
+            _ => Some(When::Time(self.id()?)),
+        };
+        let body = match self.whole(8)? {
+            0 => Body::Build {
+                kind: self.bldg_kind()?,
+                tx: self.int()?,
+                ty: self.int()?,
+                builder: self.opt_id()?,
+            },
+            1 => Body::Train {
+                kind: self.unit_kind()?,
+                count: self.whole(u16::MAX as u64)? as u16,
+                at: self.opt_id()?,
+            },
+            2 => Body::Research {
+                up: *UPGRADES.get(self.whole(u64::MAX)? as usize)?,
+            },
+            3 => Body::Move {
+                group: self.group()?,
+                x: self.num()?,
+                y: self.num()?,
+            },
+            4 => {
+                let group = self.group()?;
+                let target = match self.whole(1)? {
+                    0 => Target::Unit(self.id()?),
+                    _ => Target::Area(self.num()?, self.num()?),
+                };
+                Body::Attack { group, target }
+            }
+            5 => Body::Gather {
+                group: self.group()?,
+                mine: self.id()?,
+            },
+            6 => Body::Hold {
+                group: self.group()?,
+                x: self.num()?,
+                y: self.num()?,
+                r: self.num()?,
+            },
+            7 => Body::Defend {
+                x: self.num()?,
+                y: self.num()?,
+                r: self.num()?,
+            },
+            _ => {
+                let focus = match self.whole(UNIT_KINDS.len() as u64)? {
+                    0 => None,
+                    k => Some(UNIT_KINDS[k as usize - 1]),
+                };
+                Body::Rules {
+                    focus,
+                    retreat_below: self.whole(u8::MAX as u64)? as u8,
+                    repairers: self.whole(u8::MAX as u64)? as u8,
+                }
+            }
+        };
+        Some(Item { id, when, body })
+    }
+
+    fn group(&mut self) -> Option<Group> {
+        Some(match self.whole(1)? {
+            0 => Group::Units(self.ids()?),
+            _ => {
+                let n = self.whole(UNIT_KINDS.len() as u64)?;
+                let kinds = (0..n)
+                    .map(|_| self.unit_kind())
+                    .collect::<Option<Vec<_>>>()?;
+                Group::Pick {
+                    kinds,
+                    x: self.num()?,
+                    y: self.num()?,
+                    r: self.num()?,
+                    count: self.whole(u16::MAX as u64)? as u16,
+                }
+            }
+        })
+    }
+}

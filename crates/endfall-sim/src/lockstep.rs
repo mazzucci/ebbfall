@@ -29,9 +29,13 @@ impl Game {
     /// arrive as it was given (a point that is not a number: JSON makes it 0 on every client) is refused. None
     /// outside lockstep.
     pub(crate) fn send(&mut self, cmd: &Command) -> Option<Result<(), String>> {
+        let plans = self.may_carry_plans();
         let l = self.lock.as_mut()?;
         if matches!(cmd, Command::Duty { .. }) {
             return Some(Err("Duties are single player only".into()));
+        }
+        if matches!(cmd, Command::Plan { .. }) && !plans {
+            return Some(Err("The commander is single player only".into()));
         }
         let w = cmd.encode();
         if Command::decode(&w) != Some((cmd.clone(), w.len())) {
@@ -45,11 +49,14 @@ impl Game {
     /// command on.
     fn schedule(&mut self, tick: u32, seat: u8, words: &[f64]) {
         let seat = self.valid_team(seat);
+        let plans = self.may_carry_plans();
         let (Some(l), Some(seat)) = (&mut self.lock, seat) else {
             return;
         };
         for cmd in Command::decode_all(words) {
-            if matches!(cmd, Command::Duty { .. }) {
+            if matches!(cmd, Command::Duty { .. })
+                || (matches!(cmd, Command::Plan { .. }) && !plans)
+            {
                 continue;
             }
             l.arrivals += 1;
@@ -109,6 +116,9 @@ impl Game {
         self.deltas.clear();
         self.watching = false;
         self.lock = Some(Lockstep::default());
+        if !self.may_carry_plans() {
+            self.w.commander.fill(None);
+        }
     }
 
     /// Whether this game is played in lockstep.

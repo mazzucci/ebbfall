@@ -48,7 +48,7 @@ pub(super) struct CheckIns {
 }
 
 /// Place words as seat `me` reads them: "your main base", "the enemy's expansion" (with one enemy seat; else "seat 2's").
-fn as_seen(words: &str, me: u8, w: &World) -> String {
+pub(super) fn as_seen(words: &str, me: u8, w: &World) -> String {
     let mut out = words.replace(&format!("seat {me}'s "), "your ");
     let foes: Vec<usize> = (0..w.seats()).filter(|&e| w.enemies(me, e as u8)).collect();
     if let [foe] = foes[..] {
@@ -443,7 +443,7 @@ impl CheckIns {
 }
 
 /// The reasons as told: each once, with how many times it happened ("your Cottage fell at your main base (x3)").
-fn gather(reasons: Vec<String>) -> Vec<String> {
+pub(super) fn gather(reasons: Vec<String>) -> Vec<String> {
     let mut out: Vec<(String, usize)> = Vec::new();
     for r in reasons {
         match out.iter_mut().find(|o| o.0 == r) {

@@ -7,6 +7,7 @@
 
 mod ai;
 mod bot_game;
+mod commander_game;
 pub mod data;
 mod duty_game;
 pub mod jsmath;
@@ -107,7 +108,7 @@ impl Game {
             while let Some((tick, seat, cmd)) = r.log.get(r.next)
                 && *tick == self.w.tick
             {
-                if *tick != r.end || !matches!(cmd, Command::Duty { .. }) {
+                if *tick != r.end || !cmd.edits_a_plan() {
                     let _ = self.w.apply(*seat, cmd);
                 }
                 r.next += 1;
@@ -127,7 +128,7 @@ impl Game {
             && r.end == self.w.tick
         {
             for (_, seat, cmd) in &r.log[r.next..] {
-                if matches!(cmd, Command::Duty { .. }) {
+                if cmd.edits_a_plan() {
                     let _ = self.w.apply(*seat, cmd);
                 }
             }

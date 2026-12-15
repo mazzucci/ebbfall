@@ -9,6 +9,7 @@ mod abilities;
 pub mod bot;
 mod combat;
 mod command;
+pub mod commander;
 mod construction;
 mod duties;
 mod duty_economy;
@@ -37,6 +38,7 @@ use crate::rng::Mulberry32;
 pub(crate) use combat::settled_armor;
 pub use combat::{absorb, hull_loss};
 pub use command::{Command, Logged};
+pub use commander::{Commander, PlanEdit};
 pub use economy::MINE_LOW;
 pub use paths::{LONG_SEARCH, LONG_SEARCHES, PathWork};
 pub use radio::RadioSrc;
@@ -67,6 +69,9 @@ pub struct World {
     /// Applied commands with their tick and seat, while recording (see `record`).
     pub log: Option<Vec<Logged>>,
     pub duties: Vec<[Option<Duty>; 2]>,
+    /// Each seat's commander (commander/: a plan a model writes, carried out as ordinary orders), None while off (the
+    /// default). Single player only; hashed only for a seat with it on.
+    pub commander: Vec<Option<Commander>>,
     pub diff: usize,
     /// Each AI seat's difficulty, when they differ (`set_diffs`; empty: every AI plays `diff`). Read through `diff_of`.
     pub diffs: Vec<usize>,
@@ -255,6 +260,7 @@ impl World {
             out_why: Vec::new(),
             log: None,
             duties: Vec::new(),
+            commander: Vec::new(),
             time: 0.0,
             tick: 0,
             units: Vec::new(),
@@ -774,6 +780,7 @@ impl World {
         self.update_fog();
         self.ai_tick();
         self.tick_duties();
+        self.tick_commander();
         if self.tick.is_multiple_of(ARMY_LOG_EVERY) {
             self.log_armies();
         }
@@ -894,6 +901,7 @@ impl World {
             }
         }
         self.hash_duties(&mut mix);
+        self.hash_commander(&mut mix);
         // The seats' plans, once any is set (a game without one hashes as before): every replay must play the same plans.
         if self.seat_plans.iter().any(|p| p.is_some()) {
             for p in &self.seat_plans {

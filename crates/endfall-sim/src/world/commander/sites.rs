@@ -1,0 +1,49 @@
+//! Candidate sites for the commander's header: where the AI's own placement would put a building for this seat (ai/build.rs:
+//! `spot_for` round its main, rings out from it; a headquarters by `expansion_for`, the mine it would take), several
+//! apart from each other. Read-only: no randomness drawn, nothing changed.
+
+use super::*;
+
+impl World {
+    /// Up to `n` spots (top-left tiles) for seat `seat`'s next `kind`, best first: none without a finished
+    /// headquarters, or for a kind it cannot raise now (its requirement, its limits).
+    pub fn plan_sites(&self, seat: u8, kind: BldgKind, n: usize) -> Vec<(i32, i32)> {
+        let f = self.factions[seat as usize];
+        if !f.builds(kind)
+            || !self.has_req(seat, kind)
+            || !self.hq_room(seat, kind)
+            || !self.single_room(seat, kind)
+        {
+            return Vec::new();
+        }
+        let main = self.map.bases.get(seat as usize).copied();
+        let Some(hq) = self
+            .bldgs
+            .iter()
+            .filter(|b| b.team == seat && b.done && b.kind.def().hq)
+            .min_by_key(|b| (Some((b.tx, b.ty)) != main, b.id))
+        else {
+            return Vec::new();
+        };
+        let centre = (hq.x / TILE, hq.y / TILE);
+        let d = kind.def();
+        let gap = if d.hq { 12 } else { d.w.max(d.h) + 2 };
+        let mut out: Vec<(i32, i32)> = Vec::new();
+        while out.len() < n {
+            let apart = |tx: i32, ty: i32| {
+                out.iter()
+                    .all(|&(x, y)| (tx - x).abs().max((ty - y).abs()) > gap)
+            };
+            let spot = if d.hq {
+                self.expansion_for(seat, centre.0, centre.1, &apart)
+            } else {
+                self.spot_for(seat, kind, centre, 3.5..26.0, 0.0, &|_, x, y| apart(x, y))
+            };
+            match spot {
+                Some(p) => out.push(p),
+                None => break,
+            }
+        }
+        out
+    }
+}

@@ -58,6 +58,10 @@ impl Command {
             }
             Command::Concede => {}
             Command::SetRetreat { on } => out.push(*on as u8 as f64),
+            Command::Plan { owner, edit } => {
+                out.push(*owner as f64);
+                edit.encode(&mut out);
+            }
         }
         out
     }
@@ -144,6 +148,10 @@ impl Command {
                 owner: r.whole(MAX_SEATS as u64 - 1)? as u8,
                 order: r.duty()?,
             },
+            21 => Command::Plan {
+                owner: r.whole(MAX_SEATS as u64 - 1)? as u8,
+                edit: r.plan()?,
+            },
             _ => return None,
         };
         Some((cmd, r.at))
@@ -164,41 +172,41 @@ impl Command {
     }
 }
 
-/// Reads numbers off the front of a slice, each check failing with None.
-struct Reader<'a> {
+/// Reads numbers off the front of a slice, each check failing with None (also the plan's codec, commander/codec.rs).
+pub(super) struct Reader<'a> {
     w: &'a [f64],
     at: usize,
 }
 
 impl Reader<'_> {
-    fn next(&mut self) -> Option<f64> {
+    pub(super) fn next(&mut self) -> Option<f64> {
         let v = *self.w.get(self.at)?;
         self.at += 1;
         v.is_finite().then_some(v)
     }
     /// A finite number (a point).
-    fn num(&mut self) -> Option<f64> {
+    pub(super) fn num(&mut self) -> Option<f64> {
         self.next()
     }
     /// A whole number from 0 to `max`.
-    fn whole(&mut self, max: u64) -> Option<u64> {
+    pub(super) fn whole(&mut self, max: u64) -> Option<u64> {
         let v = self.next()?;
         (v >= 0.0 && v.fract() == 0.0 && v <= max as f64 && v <= u32::MAX as f64)
             .then_some(v as u64)
     }
     /// A whole number that fits an i32 (tile coordinates may be negative: `World::apply` checks the rest).
-    fn int(&mut self) -> Option<i32> {
+    pub(super) fn int(&mut self) -> Option<i32> {
         let v = self.next()?;
         (v.fract() == 0.0 && v >= i32::MIN as f64 && v <= i32::MAX as f64).then_some(v as i32)
     }
-    fn id(&mut self) -> Option<Id> {
+    pub(super) fn id(&mut self) -> Option<Id> {
         self.whole(u32::MAX as u64).map(|v| v as Id)
     }
     /// 0 for none.
-    fn opt_id(&mut self) -> Option<Option<Id>> {
+    pub(super) fn opt_id(&mut self) -> Option<Option<Id>> {
         self.id().map(|i| (i != 0).then_some(i))
     }
-    fn ids(&mut self) -> Option<Vec<Id>> {
+    pub(super) fn ids(&mut self) -> Option<Vec<Id>> {
         let n = self.whole(MAX_UNITS as u64)? as usize;
         (0..n).map(|_| self.id()).collect()
     }
@@ -408,6 +416,140 @@ mod tests {
             Command::SetRetreat { on: true },
             Command::SetRetreat { on: false },
         ]
+        .into_iter()
+        .chain(plan_samples())
+        .collect()
+    }
+
+    /// Every plan edit, item body, condition, group and target (commander/codec.rs).
+    fn plan_samples() -> Vec<Command> {
+        use commander::*;
+        let pick = Group::Pick {
+            kinds: vec![UNIT_KINDS[0], UNIT_KINDS[UNIT_KINDS.len() - 1]],
+            x: 10.5,
+            y: -2.0,
+            r: 6.0,
+            count: 3,
+        };
+        let units = Group::Units(vec![4, u32::MAX]);
+        let bodies = [
+            Body::Build {
+                kind: BLDG_KINDS[BLDG_KINDS.len() - 1],
+                tx: -3,
+                ty: 40,
+                builder: Some(9),
+            },
+            Body::Build {
+                kind: BLDG_KINDS[0],
+                tx: 1,
+                ty: 2,
+                builder: None,
+            },
+            Body::Train {
+                kind: UNIT_KINDS[UNIT_KINDS.len() - 1],
+                count: 6,
+                at: Some(7),
+            },
+            Body::Train {
+                kind: UNIT_KINDS[0],
+                count: 1,
+                at: None,
+            },
+            Body::Research {
+                up: UPGRADES[UPGRADES.len() - 1],
+            },
+            Body::Move {
+                group: units.clone(),
+                x: 1.25,
+                y: 2.5,
+            },
+            Body::Attack {
+                group: pick.clone(),
+                target: Target::Unit(77),
+            },
+            Body::Attack {
+                group: Group::Pick {
+                    kinds: vec![],
+                    x: 0.0,
+                    y: 0.0,
+                    r: 0.0,
+                    count: 0,
+                },
+                target: Target::Area(300.0, 400.0),
+            },
+            Body::Gather {
+                group: units.clone(),
+                mine: 3,
+            },
+            Body::Hold {
+                group: pick,
+                x: 5.0,
+                y: 6.0,
+                r: 4.5,
+            },
+            Body::Defend {
+                x: 7.0,
+                y: 8.0,
+                r: 9.0,
+            },
+            Body::Rules {
+                focus: Some(UNIT_KINDS[UNIT_KINDS.len() - 1]),
+                retreat_below: 30,
+                repairers: 2,
+            },
+            Body::Rules {
+                focus: None,
+                retreat_below: 0,
+                repairers: 0,
+            },
+        ];
+        let whens = [
+            None,
+            Some(When::Gold(150)),
+            Some(When::Ready(UNIT_KINDS[1], 4)),
+            Some(When::Built(BLDG_KINDS[2])),
+            Some(When::Done(2)),
+            Some(When::Time(u32::MAX)),
+        ];
+        let mut edits: Vec<PlanEdit> = bodies
+            .iter()
+            .enumerate()
+            .map(|(i, body)| PlanEdit::Insert {
+                at: i as u8,
+                item: Item {
+                    id: i as u16 + 1,
+                    when: whens[i % whens.len()],
+                    body: body.clone(),
+                },
+            })
+            .collect();
+        edits.extend([
+            PlanEdit::On,
+            PlanEdit::Off,
+            PlanEdit::Replace {
+                id: 65535,
+                item: Item {
+                    id: 9,
+                    when: Some(When::Time(30)),
+                    body: bodies[0].clone(),
+                },
+            },
+            PlanEdit::Cancel { id: 3 },
+            PlanEdit::Reorder { id: 3, to: 0 },
+            PlanEdit::Clear,
+            PlanEdit::Pause,
+            PlanEdit::Resume,
+            PlanEdit::Release { units: vec![1, 2] },
+            PlanEdit::Release { units: vec![] },
+        ]);
+        edits
+            .into_iter()
+            .enumerate()
+            .map(|(i, edit)| Command::Plan {
+                owner: (i % MAX_SEATS) as u8,
+                edit,
+            })
+            .collect()
     }
 
     #[test]
@@ -455,11 +597,11 @@ mod tests {
         // encodes back to exactly what was read.
         let mut r = Mulberry32::new(7);
         for i in 0..20000 {
-            let n = 1 + r.below(12) as usize;
+            let n = 1 + r.below(16) as usize;
             let w: Vec<f64> = (0..n)
                 .map(|_| {
                     if i % 2 == 0 {
-                        r.below(20) as f64
+                        r.below(24) as f64 // (every code, the plan edit too)
                     } else {
                         (r.next_u32() as f64 / u32::MAX as f64 - 0.3) * 1e5
                     }

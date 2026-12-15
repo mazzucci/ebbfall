@@ -81,24 +81,28 @@ impl World {
         run
     }
 
-    /// Pause: the plan's units carrying out its orders stop where they are (not charged: the player's "stop"); unit
-    /// items wait, and give their orders again on resume.
+    /// Pause (the player's "stop"): the plan's own units on the move or on the attack stop where they are (not
+    /// charged); unit items wait, and give their orders again on resume. The player's units are left as they are.
     fn halt_plan(&mut self, seat: u8, c: &mut Commander) {
+        let moving: Vec<Id> = self
+            .units
+            .iter()
+            .filter(|u| {
+                u.team == seat
+                    && c.owns(u.id)
+                    && matches!(
+                        u.task,
+                        Task::Move { .. } | Task::AMove { .. } | Task::Attack { .. }
+                    )
+            })
+            .map(|u| u.id)
+            .collect();
+        for unit in moving {
+            let _ = self.execute(seat, &Command::Stop { unit });
+        }
         for run in &mut c.items {
-            if run.item.body.group().is_none() && !matches!(run.item.body, Body::Defend { .. }) {
+            if run.item.body.group().is_none() {
                 continue;
-            }
-            for &id in &run.given {
-                let moving = self.unit(id).is_some_and(|u| {
-                    u.team == seat
-                        && matches!(
-                            u.task,
-                            Task::Move { .. } | Task::AMove { .. } | Task::Attack { .. }
-                        )
-                });
-                if moving && c.claims.binary_search_by_key(&id, |cl| cl.id).is_err() {
-                    let _ = self.execute(seat, &Command::Stop { unit: id });
-                }
             }
             run.given.clear();
             if run.state == State::Active {

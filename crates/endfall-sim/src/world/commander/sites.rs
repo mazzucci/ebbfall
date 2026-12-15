@@ -1,8 +1,12 @@
-//! Candidate sites for the commander's header: where the AI's own placement would put a building for this seat (ai/build.rs:
-//! `spot_for` round its main, rings out from it; a headquarters by `expansion_for`, the mine it would take), several
-//! apart from each other. Read-only: no randomness drawn, nothing changed.
+//! Candidate sites for the commander's header: where the AI's own placement would put a building for this seat (ai/build.rs
+//! `spot_for` round its main, rings out from it; a headquarters by the site scorer, ai/sites.rs, with Hard's numbers,
+//! among the mines this seat has explored and the bases it has seen), several apart from each other. Read-only: no
+//! randomness drawn, nothing changed. A suggestion for the model, not an AI decision.
 
 use super::*;
+
+/// The level whose site scorer weighs the header's headquarters candidates.
+const HARD: usize = 2;
 
 impl World {
     /// Up to `n` spots (top-left tiles) for seat `seat`'s next `kind`, best first: none without a finished
@@ -35,7 +39,8 @@ impl World {
                     .all(|&(x, y)| (tx - x).abs().max((ty - y).abs()) > gap)
             };
             let spot = if d.hq {
-                self.expansion_for(seat, centre.0, centre.1, &apart)
+                let sp = DIFF[HARD].for_people(f.hq).spend;
+                self.expansion_scored(seat, centre.0, centre.1, &apart, Some(sp))
             } else {
                 self.spot_for(seat, kind, centre, 3.5..26.0, 0.0, &|_, x, y| apart(x, y))
             };

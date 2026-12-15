@@ -51,7 +51,7 @@ export function realtimeSession(config, o = {}) {
     },
     tools: (config.tools ?? []).map(t => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters })),
     tool_choice: 'auto',
-    max_output_tokens: o.maxOutputTokens ?? 150,
+    max_output_tokens: o.maxOutputTokens ?? 1000,
   };
 }
 
@@ -67,6 +67,8 @@ export class OpenAIRealtimeSession extends VoiceSession {
    * @param {string} [o.host] the server (a local fake in tests)
    * @param {Function} [o.WebSocket] a WebSocket class taking {headers} (the `ws` package)
    * @param {boolean} [o.pushToTalk] no voice detection: pushToTalk(down) marks each utterance
+   * @param {number} [o.reconnects] how often a dropped WebSocket session is opened again (3); the new session starts
+   *   empty (Realtime has no resumption handle): the app sends a summary on the `open` event's `resumed`
    */
   constructor(o = {}) {
     super({ provider: 'openai-realtime', inputRate: OPENAI_REALTIME.rate, outputRate: OPENAI_REALTIME.rate });
@@ -79,6 +81,8 @@ export class OpenAIRealtimeSession extends VoiceSession {
     this.response = null;
     this.audioItem = null;
     this.seq = 0;
+    this.resumes = 0;
+    this.closing = false;
   }
 
   /** Open the session; resolves once the session config is applied (session.updated). */
@@ -91,7 +95,7 @@ export class OpenAIRealtimeSession extends VoiceSession {
     await updated;
     this.ready = true;
     for (const m of this.outbox.splice(0)) this.raw(m);
-    this.emit('open', {});
+    this.emit('open', { resumed: this.resumes > 0 });
   }
 
   openWebSocket() {
@@ -106,7 +110,20 @@ export class OpenAIRealtimeSession extends VoiceSession {
       this.receive(m);
     };
     ws.onerror = (ev) => { this.emit('error', { message: ev?.message ?? 'socket error' }); this.onFail?.(Error(ev?.message ?? 'socket error')); };
-    ws.onclose = (ev) => { this.ready = false; this.turnEnded(true); this.emit('close', { code: ev.code, reason: ev.reason ?? '' }); this.onFail?.(Error('closed')); };
+    ws.onclose = (ev) => {
+      if (ws !== this.ws) return;
+      this.ready = false;
+      this.response = null;
+      this.turnEnded(true);
+      this.emit('close', { code: ev.code, reason: ev.reason ?? '' });
+      this.onFail?.(Error(`closed: ${ev.code} ${String(ev.reason ?? '').slice(0, 120)}`));
+      // a dropped session (not ours to close, not refused): open a new one, the context sent again by the app
+      // (1008: refused, 1013: out of quota: opening again would not help)
+      if (!this.closing && ev.code !== 1008 && ev.code !== 1013 && this.resumes < (this.o.reconnects ?? 3)) {
+        this.resumes++;
+        setTimeout(() => this.connect(this.config).catch(e => this.emit('error', { message: 'reconnect failed: ' + e.message })), 500);
+      }
+    };
     this.sendNow = (m) => ws.send(m);
   }
 
@@ -152,6 +169,7 @@ export class OpenAIRealtimeSession extends VoiceSession {
         if (m.usage) this.emit('usage', { transcription: m.usage });
         break;
       case 'response.created':
+        this.creating = false;
         this.response = m.response?.id ?? null;
         this.modelOutput();
         break;
@@ -176,11 +194,14 @@ export class OpenAIRealtimeSession extends VoiceSession {
         if (r.usage) this.emit('usage', r.usage);
         this.response = null;
         this.turnEnded(r.status === 'cancelled');
+        // a response asked for while this one ran goes now (only one runs at a time)
+        if (this.queued) { const q = this.queued; this.queued = null; this.send(q); }
         break;
       }
       case 'output_audio_buffer.started': this.emit('playback', { playing: true }); break;
       case 'output_audio_buffer.stopped': case 'output_audio_buffer.cleared': this.emit('playback', { playing: false }); break;
       case 'error':
+        this.creating = false;
         // (a cancel racing the server's own cut-off at a barge-in: nothing to cancel, nothing wrong)
         if (m.error?.code === 'response_cancel_not_active') break;
         this.emit('error', { message: m.error?.message ?? 'error', code: m.error?.code });
@@ -202,7 +223,11 @@ export class OpenAIRealtimeSession extends VoiceSession {
   respond({ audio = true, instructions, tools = 'auto' } = {}) {
     const response = { output_modalities: [audio ? 'audio' : 'text'], tool_choice: tools };
     if (instructions) response.instructions = instructions;
-    this.send({ type: 'response.create', response });
+    const ev = { type: 'response.create', response };
+    // one response at a time: a second waits for the first's response.done (the newest ask wins the slot)
+    if (this.response || this.creating) { this.queued = ev; return; }
+    this.creating = true;
+    this.send(ev);
   }
 
   speak(text) {
@@ -233,6 +258,7 @@ export class OpenAIRealtimeSession extends VoiceSession {
   }
 
   close() {
+    this.closing = true;
     this.ready = false;
     try { this.ws?.close(1000, 'done'); } catch { /* closed */ }
     try { this.dc?.close(); this.pc?.close(); } catch { /* closed */ }

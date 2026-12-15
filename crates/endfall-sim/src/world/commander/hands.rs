@@ -26,3 +26,27 @@ impl Commander {
         true
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hands_give_three_orders_a_second_and_150_a_rolling_minute() {
+        let mut c = Commander::default();
+        assert!((0..3).all(|_| c.charge(0)));
+        assert!(!c.charge(0) && !c.charge(29), "a fourth in the same second");
+        assert!(c.charge(30));
+        // Three every second: the minute's 150 are spent within the first 50 s, then nothing until the oldest age out.
+        let mut charged = 4;
+        for t in 31..MINUTE_TICKS {
+            charged += c.charge(t) as usize;
+        }
+        assert_eq!(charged, HANDS.apm);
+        assert!(!c.charge(MINUTE_TICKS - 1));
+        // (the first second's three aged out: three more, back at the cap)
+        assert!((0..3).all(|_| c.charge(MINUTE_TICKS)));
+        assert!(!c.charge(MINUTE_TICKS));
+        assert_eq!(c.recent_actions(MINUTE_TICKS).0, HANDS.apm);
+    }
+}

@@ -8,6 +8,7 @@ mod answers;
 mod balance;
 mod bots;
 mod combat;
+mod commander;
 mod common;
 mod construction;
 mod crews;

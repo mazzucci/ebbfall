@@ -69,6 +69,7 @@ export async function runGame(o) {
   const viewer = o.viewer ? await (await import('./viewer.mjs')).startViewer({ port: Number(o.viewer) }) : null;
   if (viewer) {
     console.error(`voice: viewer at ${viewer.url}`);
+    if (o.onViewer) await o.onViewer(viewer.url);
     if (o['wait-viewer']) while (!viewer.clients) await new Promise(r => setTimeout(r, 100));
   }
   if (o.ready) await o.ready();
@@ -153,11 +154,12 @@ export async function runGame(o) {
   writeFileSync(files.measures, JSON.stringify(m, null, 1) + '\n');
   writeFileSync(files.soundtrack, wavBytes(mix(track.segments, { rate: 48000, to: run.now() }), 48000));
   const epoch = { t0: run.epoch0 };
+  const sound = { segments: track.segments, end: run.now() };
   run.close();
   cmdVoice?.close();
   await fake?.close();
   viewer?.close();
-  return { run, measures: m, files, epoch };
+  return { run, measures: m, files, epoch, track: sound };
 }
 
 /** The plan as a few lines for the viewer. */

@@ -8,6 +8,8 @@
 // The real brain is the relay's text commander (site/commander/, the relay agent's): `RelayBrain` documents the call.
 // `MockBrain` stands in for key-free runs: the lab's phrase matcher on each order and its scripted play on news.
 
+import { heard } from './mock.js';
+
 export class MockBrain {
   /**
    * @param {object} o
@@ -33,7 +35,7 @@ export class MockBrain {
     const view = { turn: ++this.turns, tick: req.tick, lines: [], header: req.header, status: req.status, people: this.people,
       size: this.size };
     const lines = [];
-    if (req.orders.length) for (const o of req.orders) lines.push(...this.orderFn(o.text, { ...view, turn: ++this.turns }));
+    if (req.orders.length) for (const o of req.orders) lines.push(...this.orderFn(heard(o.text).toLowerCase(), { ...view, turn: ++this.turns }));
     else lines.push(...this.turnFn(view));
     return { lines: lines.filter(l => !l.includes('"say"')), says: lines.filter(l => l.includes('"say"')).map(l => JSON.parse(l).say) };
   }

@@ -157,7 +157,7 @@ export class VoiceRun {
       this.log('transcript', e);
     });
     s.on('turnStart', () => {
-      this.voiceTurn = { cause: this.cause ?? 'none', at: this.now(), audio: false, words: false, orders: [] };
+      this.voiceTurn = { cause: this.cause ?? 'none', at: this.now(), audio: false, words: false, orders: [], after: [] };
       this.cause = null;
       this.policy.talking({ model: true });
       this.log('turnStart', { cause: this.voiceTurn.cause });
@@ -166,7 +166,8 @@ export class VoiceRun {
       const t = this.voiceTurn;
       if (t) {
         // the words said with a dispatch are its acknowledgment (one per order batch)
-        if (t.words) for (const o of this.orders) if (t.orders.includes(o.id)) o.acked = true;
+        if (t.words) for (const o of t.orderObjs ?? []) o.acked = true;
+        for (const fn of t.after) fn();
         this.log('turnEnd', { ...e, cause: t.cause, audio: t.audio });
       } else this.log('turnEnd', e);
       this.voiceTurn = null;
@@ -238,7 +239,7 @@ export class VoiceRun {
     } else {
       const order = { id: `o${++this.orderSeq}`, text: c.order, urgency: c.urgency, utterance: u?.id ?? null, at: this.now(), acked: false };
       this.orders.push(order);
-      if (this.voiceTurn) this.voiceTurn.orders.push(order.id);
+      if (this.voiceTurn) { this.voiceTurn.orders.push(order.id); (this.voiceTurn.orderObjs ??= []).push(order); order.turn = this.voiceTurn; }
       this.think('order');
       result = { status: 'dispatched' };
     }
@@ -297,10 +298,16 @@ export class VoiceRun {
       this.think('retry', refused, req);
       return;
     }
-    if (req.orders.length && req.orders.every(o => o.acked)) this.policy.ackedBy(req.key);
-    const summary = (res.says ?? [])[0] ?? null;
-    const line = this.policy.afterBatch({ key: req.key, fromOrder, status: r.status, results: r.results, summary }, this.now());
-    if (line) this.say(line.text, line.why);
+    // one acknowledgment per batch: decided once the voice's own turn that dispatched the order has ended (its words
+    // count as the acknowledgment)
+    const decide = () => {
+      if (req.orders.length && req.orders.every(o => o.acked)) this.policy.ackedBy(req.key);
+      const summary = (res.says ?? [])[0] ?? null;
+      const line = this.policy.afterBatch({ key: req.key, fromOrder, status: r.status, results: r.results, summary }, this.now());
+      if (line) this.say(line.text, line.why);
+    };
+    const open = req.orders.find(o => o.turn && o.turn === this.voiceTurn);
+    if (open) open.turn.after.push(decide); else decide();
     if (r.items.length || res.says?.length) this.session.sendContext(`Commander: ${(res.says ?? []).join(' ') || r.results.join('; ')}`);
   }
 

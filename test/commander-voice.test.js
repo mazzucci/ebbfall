@@ -203,7 +203,9 @@ test('the speech policy: one acknowledgment per batch, none for autonomous work,
   assert.equal(p.warn([w('Under attack at your main base by 6 Knights.')], 0).text, 'Under attack at your main base.');
   assert.equal(p.warn([w('Lost 3 Guards at your main base.')], 10000), null, 'same place within the cooldown');
   assert.equal(p.warn([w('Under attack at your natural by 2 Drones.'), w('Under attack at your expansion by 1 Buggy.')], 11000).text,
-    'Attacks at your natural and your expansion.');
+    'Attacks at your natural and at your expansion.');
+  assert.equal(w('Lost 1 Guard at the enemy\'s main base.'), null, 'our own attack is no warning');
+  assert.equal(p.warn([w('Lost 1 Guard at ~115 tiles southeast of your main base.')], 12000).text, 'Under attack near your main base.');
   assert.equal(p.warn([w('Under attack at your main base by 1 Knight.')], 40000).text, 'Under attack at your main base.');
   p.talking({ player: true });
   p.talking({ model: true });

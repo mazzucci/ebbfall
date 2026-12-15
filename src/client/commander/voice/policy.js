@@ -50,8 +50,9 @@ export class SpeechPolicy {
     }
     if (!fresh.length) return null;
     const places = [...new Set(fresh.map(f => f.place).filter(Boolean))];
-    return this.say(places.length > 1 ? `Attacks at ${places.slice(0, 2).join(' and ')}.`
-      : places.length ? `Under attack at ${places[0]}.` : fresh[0].text, now, 'warning');
+    const at = (p) => p.startsWith('near ') ? p : `at ${p}`;
+    return this.say(places.length > 1 ? `Attacks ${places.slice(0, 2).map(at).join(' and ')}.`
+      : places.length ? `Under attack ${at(places[0])}.` : fresh[0].text, now, 'warning');
   }
 
   say(text, now, why) {
@@ -76,8 +77,10 @@ export function spoken(text) {
     .replace(/\s+([.,])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }
 
-/** The places an urgent headline is about ("Under attack at your main base." -> "your main base"). */
+/** The place an urgent headline warns about ("Under attack at your main base." -> "your main base"), only ours:
+ *  losses in the enemy's base are our own attack, not a warning. */
 export function warningOf(text) {
-  const m = /Under attack at (.+?)(?: by |\.$|,)/.exec(text) ?? /^Lost .+? at (.+?)(?:[;.]|$)/.exec(text);
-  return m ? { text, place: m[1].replace(/^~\d+ tiles \w+ of /, 'near ') } : null;
+  const m = /Under attack at (.+?)(?: by |\.$|,| and )/.exec(text) ?? /^Lost .+? at (.+?)(?:[;.]|$)/.exec(text);
+  if (!m || /\b(the enemy's|their)\b/.test(m[1])) return null;
+  return { text, place: m[1].replace(/^~\d+ tiles \w+ of /, 'near ') };
 }

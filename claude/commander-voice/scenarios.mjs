@@ -83,7 +83,7 @@ export const SCENARIOS = {
     check(run) {
       const warnings = ev(run, 'say').filter(e => e.why === 'warning').map(e => e.text);
       const wakes = ev(run, 'brainRequest').filter(e => e.why === 'news').length;
-      return { ok: warnings.length === 1 && wakes === 1, warnings, newsWakes: wakes, spokenRepliesToRoutine: run.measures().bakeoff.spokenRepliesToRoutine };
+      return { ok: warnings.length === 1 && /your main base/.test(warnings[0]) && wakes === 1, warnings, newsWakes: wakes, spokenRepliesToRoutine: run.measures().bakeoff.spokenRepliesToRoutine };
     },
   },
   /** The voice's connection drops while a wave gathers; the session comes back, the plan is untouched, orders flow. */

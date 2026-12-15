@@ -116,7 +116,8 @@ export class VoiceRun {
     this.trim = createTrimmer({ buildingNames: names });
     // the voice hears only urgent news, and never over speech (a response under way can't take another)
     this.voicePump = new HeadlinePump({ gapMs: 0, pulse: null, trim: (t) => t,
-      send: (text) => { this.cause = 'news'; this.session.sendContext(text, { respond: true }); this.log('voiceContext', { text, respond: true }); } });
+      // (a cause already waiting, a warning or the player's words, keeps its turn: news asks for text only)
+      send: (text) => { this.cause ??= 'news'; this.session.sendContext(text, { respond: true }); this.log('voiceContext', { text, respond: true }); } });
     if (o.spend?.over) throw Error(`spend cap reached ($${o.spend.total} of $${o.spend.cap})`);
     const opts = o.provider === 'mock' ? { speak: o.speak ?? null, ...o.providerOpts } : { ...o.providerOpts };
     this.session = createVoiceSession(o.provider, opts);

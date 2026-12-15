@@ -5,7 +5,7 @@ import { TICK_RATE } from '../../src/client/commander/adapter.js';
 
 export const PATCH_KINDS = ['insert', 'replace', 'cancel', 'reorder', 'clear', 'pause', 'resume', 'drive', 'on', 'off'];
 export const ITEM_TYPES = ['build', 'build-by-mine', 'train', 'research', 'move', 'attack', 'gather', 'hold', 'defend', 'rules',
-  'produce', 'wave', 'raze'];
+  'produce', 'wave', 'raze', 'scout'];
 /** Items that stand until cancelled; the others end. */
 export const STANDING = ['produce', 'wave', 'defend', 'hold', 'rules'];
 const ITEM_KEYS = ITEM_TYPES.filter(t => t !== 'build-by-mine');

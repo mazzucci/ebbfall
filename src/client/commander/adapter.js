@@ -20,7 +20,9 @@
 //            {"rules":{"retreat":0..99,"repairers":0..16,"focus":kind}}  {"build":"Castle","mine":mineIdOrRole}
 //            {"produce":{"from":"Barracks"|id|[ids]?,"mix":{"Guard":2,"Archer":1},"supply":true,"cap":60,"rally":P?}}
 //            {"wave":{"n":16,"to":P|"target":enemyId,"repeat":true,"pool":{"select":{...}}?}}
-//            {"raze":{"at":P,"r":12,"group":G?}}
+//            {"raze":{"at":P,"r":12,"group":G?}}  {"defend":P,"r":14,"min":6}
+//            {"scout":{"places":"unexplored"|[P,...],"group":G?}}  {"wave":{...,"vs":1.5,"stay":true}}
+//   any spend item (build, train, research) may carry "background":true (it holds nothing and buys last)
 //   points P: a tile [tx,ty] or a mine's role ("their natural"), wherever a point or a mine goes
 //   groups:  {"units":[ids]}  {"select":{"kinds":[...],"near":[tx,ty],"r":tiles,"count":n}}  "g1" or {"group":"g1"}
 //   when:    {"gold":n}  {"ready":{"kind":k,"n":n}}  {"built":k}  {"done":itemId}  {"at":"m:ss"}
@@ -32,16 +34,19 @@ export const TILE = 32;
 export const TICK_RATE = 30;
 /** The sim's limits (world/commander/mod.rs, checks.rs). */
 export const LIMITS = { id: 65535, train: 50, units: 255, radius: 128, gold: 100000, retreat: 99, repairers: 16, pos: 255,
-  weight: 255, cap: 400, wave: 200 };
+  weight: 255, cap: 400, wave: 200, defendMin: 50, scoutPlaces: 32, vs: 10 };
 
 const OPS = { on: 0, off: 1, insert: 2, replace: 3, cancel: 4, reorder: 5, clear: 6, pause: 7, resume: 8 };
 /** The `drive` edit: `[10, 1]` the commander drives, `[10, 0]` the player. Op 9 is reserved (the old release). */
 export const DRIVE_OP = 10;
-const ITEM_KINDS = ['build', 'train', 'research', 'move', 'attack', 'gather', 'hold', 'defend', 'rules', 'produce', 'wave', 'raze'];
+const ITEM_KINDS = ['build', 'train', 'research', 'move', 'attack', 'gather', 'hold', 'defend', 'rules', 'produce', 'wave', 'raze',
+  'scout'];
+/** Items that spend gold: only they may go in the background. */
+const SPENDS = ['build', 'train', 'research'];
 /** Keys each item kind may carry besides its own, `id`, `when` and (for an insert) `pos`/`before`. */
 const ITEM_KEYS = {
   build: ['at', 'mine', 'builder'], train: ['n', 'from'], research: [], move: ['to'], attack: ['to', 'target'],
-  gather: ['mine'], hold: ['to', 'r'], defend: ['r'], rules: [], produce: [], wave: [], raze: [],
+  gather: ['mine'], hold: ['to', 'r'], defend: ['r', 'min'], rules: [], produce: [], wave: [], raze: [], scout: [],
 };
 const PEOPLE = { kingdom: 'humans', humans: 'humans', expedition: 'vael', vael: 'vael' };
 
@@ -238,7 +243,21 @@ function body(ctx, o, k) {
     }
     case 'defend': {
       const [x, y] = point(ctx, v, 'defend');
-      return [7, x, y, num(o.r ?? 10, 'defend.r', 0, LIMITS.radius)];
+      const r = num(o.r ?? 10, 'defend.r', 0, LIMITS.radius);
+      // (with `min`, body 13; plain defend is body 7, whose group goes in from 4)
+      return o.min === undefined ? [7, x, y, r] : [13, x, y, r, whole(o.min, 'defend.min', 1, LIMITS.defendMin)];
+    }
+    case 'scout': {
+      const sc = v === 'unexplored' ? {} : v;
+      if (!isObj(sc)) bad('scout: {"places":"unexplored" or [[tx,ty],...],"group":G}');
+      only(sc, ['group', 'places'], 'scout');
+      const p = sc.places ?? 'unexplored';
+      let places;
+      if (p === 'unexplored') places = [0];
+      else if (Array.isArray(p) && p.length && p.length <= LIMITS.scoutPlaces) {
+        places = [1, p.length, ...p.flatMap((q, i) => point(ctx, q, `scout.places[${i}]`))];
+      } else bad(`scout.places: "unexplored" (the mines not seen yet) or 1 to ${LIMITS.scoutPlaces} tiles or mine roles`);
+      return [14, ...pool(ctx, sc.group, 'scout.group', false), ...places];
     }
     case 'rules': {
       if (!isObj(v)) bad('rules: {"retreat":0..99,"repairers":0..16,"focus":kind}');
@@ -251,10 +270,14 @@ function body(ctx, o, k) {
     case 'produce': return produce(ctx, v);
     case 'wave': {
       if (!isObj(v)) bad('wave: {"n":16,"to":[tx,ty] or "their main","repeat":true}');
-      only(v, ['n', 'to', 'target', 'repeat', 'pool'], 'wave');
+      only(v, ['n', 'to', 'target', 'repeat', 'pool', 'vs', 'stay'], 'wave');
       if (v.n === undefined) bad('wave: needs "n" (how many idle units go together)');
-      return [11, ...pool(ctx, v.pool, 'wave.pool', true), whole(v.n, 'wave.n', 1, LIMITS.wave), ...target(ctx, v, 'wave'),
+      const head = [...pool(ctx, v.pool, 'wave.pool', true), whole(v.n, 'wave.n', 1, LIMITS.wave), ...target(ctx, v, 'wave'),
         flag(v.repeat ?? false, 'wave.repeat')];
+      if (v.vs === undefined && v.stay === undefined) return [11, ...head];
+      // (a strength check or a stay: body 15; `vs` a ratio of the enemy army's value, sent as a percent, 0 none)
+      const vs = v.vs === undefined ? 0 : Math.round(num(v.vs, 'wave.vs', 0, LIMITS.vs) * 100);
+      return [15, ...head, vs, flag(v.stay ?? false, 'wave.stay')];
     }
     case 'raze': {
       if (!isObj(v)) bad('raze: {"at":[tx,ty] or "their main","r":12}');
@@ -322,8 +345,11 @@ function item(ctx, o, extra, id = o.id) {
   const kinds = ITEM_KINDS.filter(k => k in o);
   if (kinds.length !== 1) bad(kinds.length ? `one item kind per line, got ${kinds.join(' and ')}` : `an item needs one of ${ITEM_KINDS.join(', ')}`);
   const k = kinds[0];
-  only(o, [k, 'id', 'when', ...ITEM_KEYS[k], ...extra], k);
-  return [whole(id, 'id', 1, LIMITS.id), ...when(ctx, o.when), ...body(ctx, o, k)];
+  only(o, [k, 'id', 'when', 'background', ...ITEM_KEYS[k], ...extra], k);
+  // (in the background, `[6, when]`: a spend item that holds nothing and buys last)
+  const background = o.background === undefined ? 0 : flag(o.background, 'background');
+  if (background && !SPENDS.includes(k)) bad(`background: only on ${SPENDS.join(', ')} items`);
+  return [whole(id, 'id', 1, LIMITS.id), ...(background ? [6] : []), ...when(ctx, o.when), ...body(ctx, o, k)];
 }
 
 /** A queue position from `pos` (0 first) or `before` (an item's id), else the end: the sim reads a place past the end

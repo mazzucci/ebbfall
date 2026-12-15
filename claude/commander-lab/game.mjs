@@ -15,10 +15,13 @@ export const CAP = { turns: 40, gap: 60 * TICK_RATE, ticks: 30 * 60 * TICK_RATE 
 export const LEAD = 12;
 /** An item's body type by its wire code (codec.rs), and the numbers each `when` code takes (code included). */
 export const BODY_TYPES = ['build', 'train', 'research', 'move', 'attack', 'gather', 'hold', 'defend', 'rules', 'build-by-mine',
-  'produce', 'wave', 'raze'];
+  'produce', 'wave', 'raze', 'defend', 'scout', 'wave'];
 const WHEN_LEN = [1, 2, 3, 2, 2, 2];
 /** The body type of an insert's or replace's wire (`[op, at|id, item id, when..., body...]`). */
-export const wireType = (w) => BODY_TYPES[w[3 + WHEN_LEN[w[3]]]] ?? 'unknown';
+export function wireType(w) {
+  const at = w[3] === 6 ? 4 : 3; // (a background item: `[6, when]`)
+  return BODY_TYPES[w[at + WHEN_LEN[w[at]]]] ?? 'unknown';
+}
 
 /** Events are read this often while stepping (they pile up in the Game until drained). */
 const SCAN_EVERY = 15;

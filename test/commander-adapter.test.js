@@ -281,3 +281,47 @@ test('train.from takes a building kind (the nearest finished one), a say may car
   assert.match(error({ id: 3, gather: { select: {} }, mine: 99 }, seen), /no mine #99 on the header's list/);
   assert.deepEqual(wire({ id: 3, build: 'Castle', mine: 84 }, seen).slice(4), [9, B('core'), 84, 0]);
 });
+
+test('batch 3: defend min, scout, wave vs and stay, background spend items', { skip }, () => {
+  const c = withMines();
+  assert.deepEqual(wire({ id: 3, defend: [42, 117], r: 14 }, c).slice(4), [7, px(42), px(117), 14]);
+  assert.deepEqual(wire({ id: 3, defend: 'your main', r: 14, min: 6 }, c).slice(4), [13, mid(114), mid(34), 14, 6]);
+  assert.deepEqual(wire({ id: 3, scout: { places: 'unexplored' } }, c).slice(4), [14, 0, 0]);
+  assert.deepEqual(wire({ id: 3, scout: 'unexplored' }, c).slice(4), [14, 0, 0]);
+  assert.deepEqual(wire({ id: 3, scout: {} }, c).slice(4), [14, 0, 0]);
+  assert.deepEqual(wire({ id: 3, scout: { group: 'g1', places: [[10, 20], 'their natural'] } }, c).slice(4),
+    [14, 1, 0, 2, 7, 8, 1, 2, px(10), px(20), mid(20), mid(80)]);
+  assert.deepEqual(wire({ id: 3, wave: { n: 20, to: 'their main', repeat: true } }, c).slice(4), [11, 0, 20, 1, mid(8), mid(82), 1]);
+  assert.deepEqual(wire({ id: 3, wave: { n: 20, to: 'their main', repeat: true, vs: 1.5 } }, c).slice(4),
+    [15, 0, 20, 1, mid(8), mid(82), 1, 150, 0]);
+  assert.deepEqual(wire({ id: 3, wave: { n: 12, target: 9, stay: true } }, c).slice(4), [15, 0, 12, 0, 9, 0, 0, 1]);
+  assert.deepEqual(wire({ id: 3, research: 'Weapons', background: true }, c).slice(2, 5), [3, 6, 0]);
+  assert.deepEqual(wire({ id: 3, train: 'Guard', n: 2, background: true, when: { gold: 300 } }, c).slice(2, 6), [3, 6, 1, 300]);
+  assert.deepEqual(wire({ id: 3, build: 'Castle', mine: 84, background: false }, c).slice(2, 5), [3, 0, 9]);
+  for (const [line, re] of [
+    [{ id: 3, defend: [1, 1], min: 0 }, /defend.min/], [{ id: 3, defend: [1, 1], min: 51 }, /defend.min/],
+    [{ id: 3, scout: { places: [] } }, /scout.places/], [{ id: 3, scout: { where: 'x' } }, /unknown key "where"/],
+    [{ id: 3, wave: { n: 5, to: [1, 1], vs: 11 } }, /wave.vs/], [{ id: 3, wave: { n: 5, to: [1, 1], stay: 'yes' } }, /true or false/],
+    [{ id: 3, produce: { mix: 'Guard' }, background: true }, /background: only on build, train, research/],
+    [{ id: 3, wave: { n: 5, to: [1, 1] }, background: true }, /background: only/],
+  ]) assert.match(error(line, c), re, JSON.stringify(line));
+});
+
+test('the sim takes batch 3 forms the adapter makes', { skip }, () => {
+  const g = sim.Game.withSeats(1, 0, 0, 0, [0, 1], [], [0, 1], 0, 128);
+  g.planEdit(new Float64Array([0]));
+  const h = JSON.parse(g.commanderHeader());
+  const c = { vocab: A.vocabulary(data, 'kingdom'), mines: h.mines, groups: {} };
+  const lines = [
+    { id: 1, defend: 'your main', r: 14, min: 6 }, { id: 2, scout: { places: 'unexplored' } },
+    { id: 3, scout: { places: ['their natural', [60, 60]] } }, { id: 4, wave: { n: 20, to: 'their main', repeat: true, vs: 1.5, stay: true } },
+    { id: 5, research: 'Weapons', background: true }, { id: 6, train: 'Villager', n: 2, background: true, when: { gold: 100 } },
+  ];
+  for (const l of lines) {
+    const r = A.adapt(JSON.stringify(l), c);
+    assert.ok(r.wire, JSON.stringify(l) + ': ' + r.error);
+    assert.equal(g.planEdit(r.wire), '', JSON.stringify(l));
+  }
+  assert.deepEqual(JSON.parse(g.planStatus()).items.map(it => it.kind), ['defend', 'scout', 'scout', 'wave', 'research', 'train']);
+  g.free();
+});

@@ -12,9 +12,10 @@ import { $, ui, toast, selectWatch } from '../ui.js';
 import { input, drag } from '../input.js';
 import { marker } from '../fx.js';
 import { commanderOn } from '../options.js';
+import { accountLapsed } from './account.js';
 import { vocabulary } from './adapter.js';
 import { relayBase, socketUrl, mockAsked, debugAsked } from './api.js';
-import { socketTransport, ERRORS, FINAL } from './transport.js';
+import { socketTransport, ERRORS } from './transport.js';
 import { TurnLoop, TICK_RATE } from './turns.js';
 import { chipState, selectionTakes, TAKE } from './driver.js';
 import { CameraDirector } from './camera.js';
@@ -45,7 +46,7 @@ export const commanderShown = () => ({ active, drives, turns: loop?.n ?? 0, read
 /** A new game (or none: `ok` false): solo, not the guided game, not a watched or planned one (main.js decides).
  *  `about`: `{map, size}` for the relay's hello. */
 export function resetCommander(ok, about = {}) {
-  if (active) { loop.end('left'); stopUi(); }
+  if (active) { loop?.end('left'); stopUi(); }
   eligible = ok; info = about;
   syncCommander();
 }
@@ -54,39 +55,50 @@ export function resetCommander(ok, about = {}) {
 export function syncCommander() {
   const want = eligible && commanderOn() && !G.over;
   if (want && !active) start();
-  else if (!want && active) { engine.planEdit([1]); loop.end('left'); stopUi(); }
+  else if (!want && active) { engine.planEdit([1]); loop?.end('left'); stopUi(); }
 }
 
 /** The game is over (`result`: won, lost or conceded) or left. */
 export function endCommander(result) {
   if (!active) return;
-  loop.end(result === 'conceded' ? 'left' : result);
+  loop?.end(result === 'conceded' ? 'left' : result);
   stopUi();
 }
 
 function start() {
   const why = engine.planEdit([0]);
   if (why) { toast(`The commander could not start: ${why}`, true, true); return; }
-  active = true; drives = null;
+  active = true; drives = null; loop = null;
   const token = ++starts, me = G.factions[G.me];
   const levels = foes().map(s => engine.diffOf(s)).filter(d => d >= 0);
   const level = String(DIFF_NAMES[Math.max(0, ...levels)] ?? 'Easy').toLowerCase();
   const hello = { build: typeof __SIM_BUILD__ === 'string' ? __SIM_BUILD__ : 'dev', people: PEOPLE[me] ?? me, level, map: info.map ?? null, size: info.size ?? engine.MW };
   const make = (connect) => {
     if (token !== starts || !active) return;
-    loop = new TurnLoop({
+    const l = loop = new TurnLoop({
       game, connect, hello, vocab: vocabulary(data, me),
       onSay: (text) => toast(String(text).slice(0, 220), false, true, 'claude', 4500),
-      onError: (code) => {
-        toast(ERRORS[code] ?? 'The commander had a problem. Your plan carries on.', true, true, '', 5000);
+      onError: (code, message, started) => {
+        if (l !== loop) return; // (an earlier game's)
+        // (a malformed frame once the game runs is this client's fault, not the player's: nothing to tell them)
+        if (code === 'proto' && started) { console.warn('commander relay:', message); return; }
+        // (the relay's own words for a refusal, written for players: a day's games used, a game's turns used, another
+        // tab; ours for a failed answer or a lost link)
+        const theirs = !['model', 'proto', 'closed'].includes(code) && typeof message === 'string' && message.length > 0 && message.length <= 160;
+        toast(theirs ? message : ERRORS[code] ?? 'The commander had a problem. Your plan carries on.', true, true, '', 5000);
         // (never heard back: nothing in the plan, so the player gets the seat back at once)
-        if (!loop.started && (FINAL.has(code) || code === 'closed')) { engine.planEdit([1]); stopUi(); }
+        if (!started) { engine.planEdit([1]); stopUi(); }
+        // (signed out elsewhere, the sign-in lapsed or the terms changed: off, so turning it on in OPTIONS asks again)
+        if (code === 'auth') accountLapsed(theirs ? message : undefined);
       },
-      onReady: () => { if (!loop.started) toast('Claude drives your side. Type an order, or select a unit to take over.', false, true, '', 4500); },
+      onReady: () => { if (l === loop && !l.started) toast('Claude drives your side. Type an order, or select a unit to take over.', false, true, '', 4500); },
     });
     loop.open();
   };
-  if (mockModule) mockModule.then(m => make(() => m.mockTransport()), () => toast('The practice commander could not load.', true, true));
+  if (mockModule) mockModule.then(m => make(() => m.mockTransport()), () => {
+    if (token !== starts || !active) return;
+    toast('The practice commander could not load.', true, true); engine.planEdit([1]); stopUi();
+  });
   else make(() => socketTransport(socketUrl(relayBase())));
   play ??= new VisiblePlay({ root: $('stage'), cam, view, mark: marker });
   director = new CameraDirector({ cam, view, clamp: clampCam, ping: (x, y) => ping(x, y, 'notice') });
@@ -158,7 +170,7 @@ function takeOrGive() {
   const st = chipState(engine.planStatus());
   if (!st) return;
   if (st.drives === 'player') { const why = loop?.handback(); if (why) toast(why, true, true); }
-  else { engine.planEdit(TAKE); play.clear(); }
+  else { engine.planEdit(TAKE); play.clear(); if (director) director.target = null; }
   updateCommander();
 }
 
@@ -191,6 +203,6 @@ export function initCommander() {
   });
   selectWatch.fn = () => {
     if (!active || drives === 'player' || !selectionTakes(engine.planStatus(), ui.sel, G.me)) return;
-    engine.planEdit(TAKE); play.clear(); updateCommander();
+    engine.planEdit(TAKE); play.clear(); if (director) director.target = null; updateCommander();
   };
 }

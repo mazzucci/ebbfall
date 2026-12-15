@@ -20,31 +20,52 @@ export const commanderOn = () => on === 'on';
 let changed = () => {}, redraw = () => {};
 function setOn(value) { if (on === value) return; on = value; store.set('commander', value); changed(); }
 
-/** The config, once a page (it says whether the commander can be offered at all). */
-async function config() {
-  if (account.config || (account.asked && !account.offline)) return account.config; // (asked again after a failed connection)
-  account.asked = true;
-  const r = await api.config();
-  account.failed = !r.ok; account.offline = r.status === 0;
-  account.config = r.ok && r.data ? r.data : null;
-  return account.config;
+/** The config, once a page when read (a failed read is asked again next time; calls at once share the one in flight).
+ *  It says whether the commander can be offered at all. */
+let asking = null;
+function config() {
+  if (account.config) return Promise.resolve(account.config);
+  return asking ??= api.config().then((r) => {
+    asking = null;
+    account.asked = true; account.failed = !r.ok; account.offline = r.status === 0;
+    account.config = r.ok && r.data ? r.data : null;
+    return account.config;
+  });
 }
+/** The config was read and says the commander is not to be offered (off, or no client id): not a failed read. */
+const refusedByConfig = () => account.asked && !account.failed && !available(account.config);
 
 /** Whether this device signed in to the commander (so OPTIONS asks who is signed in when it opens; a device that never
  *  did asks nothing until the commander is turned on). */
 const known = () => store.get('commanderAccount') === '1';
 const remember = (yes) => store.set('commanderAccount', yes ? '1' : '0');
 
+/** The sign-in lapsed or the terms changed (OPTIONS found it, or the relay refused the game's socket): signed out
+ *  here, the commander off, so turning it on asks again. */
+export function accountLapsed(note = 'Signed out: turn the commander on to sign in again.') {
+  account.player = null; remember(false); account.note = note;
+  setOn('off'); redraw();
+}
+
+/** Who is signed in, asked anew (never trusted from earlier in this page): the player, null when nobody is, or
+ *  undefined when it could not be asked. */
+async function whoIs() {
+  const me = await api.me();
+  if (me.ok && me.data?.player) return me.data.player;
+  return me.status === 401 ? null : undefined;
+}
+
 /** OPTIONS opened: the config, and who is signed in (only where the commander was used: on, or signed in before). */
 async function look() {
   if (mockAsked() || !(known() || on === 'on')) return;
-  const before = account.asked;
   const c = await config();
-  if (!available(c)) { if (on === 'on') setOn('off'); if (!before) redraw(); return; }
-  if (account.player) return;
-  const me = await api.me();
-  if (me.ok && me.data?.player) { account.player = me.data.player; redraw(); }
-  else if (me.status === 401) remember(false);
+  if (!available(c)) { if (refusedByConfig() && on === 'on') setOn('off'); redraw(); return; } // (a failed read changes nothing)
+  const player = await whoIs();
+  if (player === undefined) return;
+  if (player === null) { if (on === 'on' || account.player) accountLapsed(); else { account.player = null; remember(false); redraw(); } return; }
+  account.player = player;
+  if (player.termsCurrent === false && on === 'on') accountLapsed('The commander terms changed: turn it on to read and accept them.');
+  else redraw();
 }
 
 async function turnOn() {
@@ -54,8 +75,8 @@ async function turnOn() {
   try {
     const c = await config();
     if (!available(c)) return;
-    let player = account.player;
-    if (!player) { const me = await api.me(); player = me.ok ? me.data?.player ?? null : null; }
+    let player = await whoIs();
+    if (player === undefined) { account.note = "Couldn't reach the commander: check your connection and try again."; return; }
     if (player && player.termsCurrent === false) player = await openSignin('terms', c, api).then(p => p && { ...player, ...p, termsCurrent: true });
     else if (!player) player = await openSignin('signin', c, api);
     if (player) { account.player = player; remember(true); setOn('on'); }

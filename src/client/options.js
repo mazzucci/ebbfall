@@ -47,8 +47,9 @@ function render(settings, focus = '') {
 let opener = null;
 export const optionsOpen = () => !$('options').hidden;
 function openOptions(settings) {
-  opener = document.activeElement; render(settings);
-  for (const o of settings) o.open?.();
+  opener = document.activeElement;
+  for (const o of settings) o.open?.(); // (before the first draw: a note or a confirmation from last time is gone)
+  render(settings);
   $('options').hidden = false;
   ($('optionsList').querySelector('[aria-checked="true"]') || $('btnOptionsClose')).focus();
 }

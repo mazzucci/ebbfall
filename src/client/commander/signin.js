@@ -20,6 +20,20 @@ function loadGis() {
   });
 }
 
+/** A stand-in for Google's button against the local server: the same callback, a made-up credential. */
+function fakeGis() {
+  let callback = null;
+  return {
+    initialize: (o) => { callback = o.callback; },
+    renderButton: (el) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'ib'; b.id = 'cmdFakeGoogle';
+      b.textContent = 'Sign in (local test account)';
+      b.addEventListener('click', () => callback?.({ credential: 'fake:' + JSON.stringify({ sub: 'local', email: 'player@example.com', name: 'Local player' }) }));
+      el.appendChild(b);
+    },
+  };
+}
+
 const SIGNIN_ERRORS = {
   0: 'Could not reach Ebbfall. Check your connection and try again.',
   400: 'The commander terms changed. Close this, reload the page and try again.',
@@ -64,6 +78,8 @@ export function openSignin(mode, config, api) {
       ? 'The commander terms or privacy notice changed. Read them, then tick the box to carry on.'
       : 'Claude plays your side in solo games while you give orders. Sign in with Google to use it.';
     $('cmdUpdatesRow').hidden = mode === 'terms';
+    // (the terms the relay asks players to accept: its own address for them, on this site)
+    if (typeof config.termsUrl === 'string' && /^\/[\w\-/]*$/.test(config.termsUrl)) $('cmdAdult').closest('label').querySelector('a').href = '.' + config.termsUrl;
     $('cmdGoogle').hidden = mode === 'terms'; $('cmdAccept').hidden = mode !== 'terms';
     $('cmdGoogle').replaceChildren();
     lock(); show(true);
@@ -75,7 +91,10 @@ export function openSignin(mode, config, api) {
       else say(SIGNIN_ERRORS[r.status] ?? 'That did not work. Try again later.');
     };
     if (mode === 'terms') return;
-    loadGis().then((id) => {
+    // The relay's local server (tools/commander-server.mjs --fake-google) takes a made-up credential: on this machine
+    // only, a plain button gives one and Google's script is never loaded.
+    const fake = config.fakeGoogle === true && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+    (fake ? Promise.resolve(fakeGis()) : loadGis()).then((id) => {
       if (session !== s) return;
       id.initialize({
         client_id: config.clientId, ux_mode: 'popup', context: 'signin', auto_select: false, itp_support: true,

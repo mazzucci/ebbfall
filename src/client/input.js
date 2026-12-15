@@ -6,7 +6,7 @@ import { shownBldgs } from './memory.js';
 import { G, map, idx, TILE, WW, WH, BUILDINGS, inLockstep, liveGame, dist, visibleEnt, enemies, moveTo, attackMove, attackMoveGroup, attackEnt, startGather, startBuild, canRepair, repair, placeBuilding, formation, setRally, canHit } from '../engine/index.js';
 import { doCommand, cardItems, invalidateCard, updateHud, myFaction } from './hud.js';
 import { helpOpen, closeHelp } from './help.js';
-import { $, ui, ARMED, playerSel, toast, setHint, setBox, clearMode, setSelection } from './ui.js';
+import { $, ui, ARMED, playerSel, toast, setHint, setBox, clearMode, setSelection, playerSelected } from './ui.js';
 import { sfx } from './audio.js';
 import { marker } from './fx.js';
 import { askLeave } from './screen.js';
@@ -154,6 +154,7 @@ function select(list, add) {
   if (ui.sel.length > 1 && ui.sel.some(e => e.kind === 'unit')) ui.sel = ui.sel.filter(e => e.kind === 'unit');
   clearMode(); if (list.length) sfx('select', voice(list));
   updateHud(); // the command card must match the selection right away, not on the next HUD tick
+  playerSelected();
 }
 
 /** A box that takes nothing keeps what is ours in the selection (a finger's hesitant pan that became a box costs

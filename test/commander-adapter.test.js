@@ -1,0 +1,137 @@
+// The commander's model-facing JSON adapter (src/client/commander/adapter.js): every op, item and `when` to the wire
+// numbers of world/commander/codec.rs, bad shapes refused with a reason, and every wire it makes decoded by the real
+// sim (never "Malformed plan edit"). Skipped when src/engine/pkg/ has not been built (run `npm run build:wasm`); CI
+// sets ENDFALL_REQUIRE_WASM=1 so a missing build fails instead.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+
+const pkg = new URL('../src/engine/pkg/', import.meta.url);
+const built = existsSync(new URL('endfall_sim_bg.wasm', pkg));
+if (!built && process.env.ENDFALL_REQUIRE_WASM) throw new Error('src/engine/pkg/ is missing: run npm run build:wasm');
+const skip = !built && 'WASM not built';
+
+let A, data, sim;
+if (built) {
+  A = await import('../src/client/commander/adapter.js');
+  data = (await import(new URL('data.js', pkg))).default;
+  sim = await import(new URL('endfall_sim.js', pkg));
+  sim.initSync({ module: readFileSync(new URL('endfall_sim_bg.wasm', pkg)) });
+}
+const ctx = () => ({ vocab: A.vocabulary(data, 'kingdom'), plan: { items: [{ id: 1 }, { id: 2 }] }, groups: { g1: [7, 8] } });
+const U = (k) => data.schema.unitKinds.indexOf(k), B = (k) => data.schema.bldgKinds.indexOf(k);
+const wire = (o, c = ctx()) => {
+  const r = A.adapt(typeof o === 'string' ? o : JSON.stringify(o), c);
+  assert.ok(r.wire, `expected a wire for ${JSON.stringify(o)}, got ${JSON.stringify(r)}`);
+  return Array.from(r.wire);
+};
+const error = (o, c = ctx()) => {
+  const r = A.adapt(typeof o === 'string' ? o : JSON.stringify(o), c);
+  assert.ok(r.error, `expected an error for ${JSON.stringify(o)}, got ${JSON.stringify(r)}`);
+  return r.error;
+};
+const px = (t) => (t + 0.5) * 32;
+
+test('every item kind becomes its wire body, inserted last by default', { skip }, () => {
+  assert.deepEqual(wire({ id: 3, build: 'barracks', at: [40, 52] }), [2, 2, 3, 0, 0, B('barracks'), 40, 52, 0]);
+  assert.deepEqual(wire({ id: 3, build: 'barracks', at: [40, 52], builder: 9 }), [2, 2, 3, 0, 0, B('barracks'), 40, 52, 9]);
+  assert.deepEqual(wire({ id: 3, train: 'trooper', n: 5 }), [2, 2, 3, 0, 1, U('trooper'), 5, 0]);
+  assert.deepEqual(wire({ id: 3, train: 'trooper', from: 40 }), [2, 2, 3, 0, 1, U('trooper'), 1, 40]);
+  assert.deepEqual(wire({ id: 3, research: 'weapons' }), [2, 2, 3, 0, 2, data.schema.upgrades.indexOf('weapons')]);
+  assert.deepEqual(wire({ id: 3, move: { units: [7, 9] }, to: [10, 20] }), [2, 2, 3, 0, 3, 0, 2, 7, 9, px(10), px(20)]);
+  assert.deepEqual(wire({ id: 3, attack: 'g1', to: [90, 30] }), [2, 2, 3, 0, 4, 0, 2, 7, 8, 1, px(90), px(30)]);
+  assert.deepEqual(wire({ id: 3, attack: { group: 'g1' }, target: 77 }), [2, 2, 3, 0, 4, 0, 2, 7, 8, 0, 77]);
+  assert.deepEqual(wire({ id: 3, gather: { select: {} }, mine: 43 }), [2, 2, 3, 0, 5, 1, 0, 0, 0, 0, 0, 43]);
+  assert.deepEqual(wire({ id: 3, hold: 'g1', to: [5, 6], r: 3 }), [2, 2, 3, 0, 6, 0, 2, 7, 8, px(5), px(6), 3]);
+  assert.deepEqual(wire({ id: 3, defend: [42, 117], r: 14 }), [2, 2, 3, 0, 7, px(42), px(117), 14]);
+  assert.deepEqual(wire({ id: 3, rules: { retreat: 30, repairers: 2, focus: 'knight' } }), [2, 2, 3, 0, 8, U('knight') + 1, 30, 2]);
+  assert.deepEqual(wire({ id: 3, rules: {} }), [2, 2, 3, 0, 8, 0, 0, 0]);
+});
+
+test('selectors carry kinds, a center in px, a radius in tiles and a count', { skip }, () => {
+  assert.deepEqual(wire({ id: 3, attack: { select: { kinds: ['trooper', 'lancer'], near: [10, 10], r: 6, count: 8 } }, to: [1, 1] }),
+    [2, 2, 3, 0, 4, 1, 2, U('trooper'), U('lancer'), px(10), px(10), 6, 8, 1, px(1), px(1)]);
+  // near without r: 8 tiles
+  assert.deepEqual(wire({ id: 3, move: { select: { near: [0, 0] } }, to: [1, 1] }).slice(5, 11), [1, 0, px(0), px(0), 8, 0]);
+});
+
+test('every when, and player names and plurals as kind aliases', { skip }, () => {
+  const w = (when) => wire({ id: 3, train: 'trooper', when }).slice(3, -4);
+  assert.deepEqual(w({ gold: 200 }), [1, 200]);
+  assert.deepEqual(w({ ready: { kind: 'knight', n: 4 } }), [2, U('knight'), 4]);
+  assert.deepEqual(w({ ready: { kind: 'knight' } }), [2, U('knight'), 1]);
+  assert.deepEqual(w({ built: 'airfield' }), [3, B('airfield')]);
+  assert.deepEqual(w({ built: 'Stables' }), [3, B('airfield')]);
+  assert.deepEqual(w({ done: 2 }), [4, 2]);
+  assert.deepEqual(w({ at: '4:30' }), [5, 270 * 30]);
+  assert.deepEqual(w(undefined), [0]);
+  assert.equal(wire({ id: 3, train: 'Guards' })[5], U('trooper'));
+  assert.equal(wire({ id: 3, train: 'siege tank' })[5], U('siegeTank'));
+  // "factory" is the Kingdom's Workshop by key and the Expedition's Factory (kiln) by name: each people's own wins
+  assert.equal(wire({ id: 3, build: 'factory', at: [1, 1] })[5], B('factory'));
+  const exp = { ...ctx(), vocab: A.vocabulary(data, 'expedition') };
+  assert.equal(wire({ id: 3, build: 'factory', at: [1, 1] }, exp)[5], B('kiln'));
+  assert.equal(wire({ id: 3, train: 'sellsword' }, exp)[5], U('prism'));
+});
+
+test('every edit op', { skip }, () => {
+  assert.deepEqual(wire({ op: 'insert', id: 3, train: 'trooper', pos: 0 }).slice(0, 3), [2, 0, 3]);
+  assert.deepEqual(wire({ id: 3, train: 'trooper', before: 2 }).slice(0, 3), [2, 1, 3]);
+  assert.deepEqual(wire({ op: 'replace', id: 2, train: 'lancer', n: 6 }), [3, 2, 2, 0, 1, U('lancer'), 6, 0]);
+  assert.deepEqual(wire({ op: 'replace', id: 2, newId: 9, train: 'lancer' }).slice(0, 3), [3, 2, 9]);
+  assert.deepEqual(wire({ op: 'cancel', id: 2 }), [4, 2]);
+  assert.deepEqual(wire({ op: 'reorder', id: 2, pos: 0 }), [5, 2, 0]);
+  assert.deepEqual(wire({ op: 'reorder', id: 2, before: 1 }), [5, 2, 0]);
+  for (const [op, code] of [['clear', 6], ['pause', 7], ['resume', 8], ['on', 0], ['off', 1]]) assert.deepEqual(wire({ op }), [code]);
+  assert.deepEqual(A.adapt('{"say":"On it."}', ctx()), { say: 'On it.' });
+});
+
+test('bad shapes are refused with a reason', { skip }, () => {
+  const cases = [
+    ['not json', /not JSON/], ['[1,2]', /one JSON object/], [{}, /an item .* an "op" or a "say"/],
+    [{ id: 3, train: 'knigt' }, /not one of the Kingdom's/], [{ id: 3, train: 'sellsword' }, /not one of the Kingdom's/],
+    [{ id: 0, train: 'trooper' }, /id: a whole number 1 to 65535/], [{ id: 3.5, train: 'trooper' }, /id/],
+    [{ train: 'trooper' }, /id/], [{ id: 3, train: 'trooper', n: 51 }, /train.n/], [{ id: 3, train: 'trooper', count: 5 }, /unknown key "count"/],
+    [{ id: 3, train: 'trooper', build: 'depot', at: [1, 1] }, /one item kind per line/],
+    [{ id: 3, build: 'depot' }, /needs "at"/], [{ id: 3, build: 'depot', at: [1.5, 2] }, /whole tiles/],
+    [{ id: 3, build: 'depot', at: 'here' }, /a tile/], [{ id: 3, research: 'warp' }, /research/],
+    [{ id: 3, move: 'g9', to: [1, 1] }, /no group "g9"/], [{ id: 3, move: { units: [] }, to: [1, 1] }, /1 to 255 unit ids/],
+    [{ id: 3, move: { units: [1], select: {} }, to: [1, 1] }, /either "units" or "select"/],
+    [{ id: 3, move: { select: { r: 4 } }, to: [1, 1] }, /give "near"/], [{ id: 3, move: 'g1' }, /needs "to"/],
+    [{ id: 3, move: { select: { kinds: ['trooper', 'Guard'] } }, to: [1, 1] }, /a kind twice/],
+    [{ id: 3, attack: 'g1' }, /either "to"/], [{ id: 3, attack: 'g1', to: [1, 1], target: 4 }, /either "to"/],
+    [{ id: 3, gather: 'g1' }, /needs "mine"/], [{ id: 3, hold: 'g1', to: [1, 1], r: 200 }, /hold.r/],
+    [{ id: 3, rules: { retreat: 100 } }, /rules.retreat/], [{ id: 3, rules: { flee: 1 } }, /unknown key "flee"/],
+    [{ id: 3, train: 'trooper', when: { gold: 1, done: 2 } }, /when: one of/], [{ id: 3, train: 'trooper', when: { soon: 1 } }, /unknown condition/],
+    [{ id: 3, train: 'trooper', when: { at: '4m' } }, /m:ss/], [{ id: 3, train: 'trooper', when: { gold: -1 } }, /when.gold/],
+    [{ id: 3, train: 'trooper', pos: 1, before: 2 }, /not both/], [{ id: 3, train: 'trooper', before: 9 }, /no item #9/],
+    [{ op: 'reorder', id: 2 }, /needs "pos"/], [{ op: 'cancel' }, /cancel.id/], [{ op: 'clear', id: 3 }, /unknown key "id"/],
+    [{ op: 'release' }, /release: gone/], [{ op: 'jump' }, /unknown "jump"/], [{ say: 3 }, /say: text/],
+  ];
+  for (const [line, re] of cases) assert.match(error(line), re, JSON.stringify(line));
+  // an insert with no place needs the plan
+  assert.match(error({ id: 3, train: 'trooper' }, { vocab: A.vocabulary(data, 'kingdom') }), /needs "pos"/);
+  assert.equal(A.adapt(null, ctx()).error, 'a line is one JSON object');
+});
+
+test('the sim decodes every wire the adapter makes (never "Malformed plan edit")', { skip }, () => {
+  const g = sim.Game.withSeats(1, 0, 0, 0, [0, 1], [], [0, 1], 0, 128);
+  assert.equal(g.planEdit(new Float64Array([0])), '');
+  const c = { vocab: A.vocabulary(data, 'kingdom'), plan: { items: [] }, groups: { g1: [1] } };
+  const lines = [
+    { id: 1, train: 'harvester', n: 2 }, { id: 2, build: 'depot', at: [40, 52], when: { gold: 100 } },
+    { id: 3, research: 'weapons', when: { built: 'forge' } }, { id: 4, move: { select: {} }, to: [10, 10], when: { done: 1 } },
+    { id: 5, attack: { select: { kinds: ['trooper'], near: [10, 10], r: 6, count: 3 } }, to: [90, 30], when: { at: '8:00' } },
+    { id: 6, gather: { select: {} }, mine: 1 }, { id: 7, hold: { select: {} }, to: [5, 5], r: 3, when: { ready: { kind: 'trooper', n: 2 } } },
+    { id: 8, defend: [42, 117], r: 14 }, { id: 9, rules: { retreat: 30, repairers: 2, focus: 'knight' } },
+    { id: 10, attack: { units: [1] }, target: 2 }, { op: 'replace', id: 1, train: 'harvester', n: 3 }, { op: 'reorder', id: 2, pos: 0 },
+    { op: 'cancel', id: 2 }, { op: 'pause' }, { op: 'resume' }, { op: 'clear' }, { op: 'off' }, { op: 'on' },
+  ];
+  for (const l of lines) {
+    c.plan = JSON.parse(g.planStatus());
+    const r = A.adapt(JSON.stringify(l), c);
+    assert.ok(r.wire, JSON.stringify(l) + ': ' + r.error);
+    assert.notEqual(g.planEdit(r.wire), 'Malformed plan edit', JSON.stringify(l));
+  }
+  g.free();
+});

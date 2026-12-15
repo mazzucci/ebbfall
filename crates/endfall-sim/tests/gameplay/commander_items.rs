@@ -962,3 +962,128 @@ fn a_raze_with_no_units_waits_for_them_and_starts_when_some_come() {
         state(&w, 1)
     );
 }
+
+// ---------------- a raze's group: once, never the wave's home pool, never a trickle ----------------
+
+/// A known enemy Cottage out from the player's base (seen by a Balloon, then remembered), and the spot.
+fn known_target(w: &mut World, tiles: f64) -> (Id, (f64, f64)) {
+    let at = ground(w, BldgKind::Depot);
+    let spot = inward(w, at, tiles * 32.0, 0.0);
+    let (tx, ty) = spot_near(w, ENEMY, BldgKind::Depot, spot, &[]);
+    let target = w.make_building(BldgKind::Depot, ENEMY, tx, ty, true);
+    let eye = w.make_unit(UnitKind::Observer, ME, spot.0, spot.1 + 64.0);
+    ticks(w, 2 * RUN_EVERY);
+    w.damage(eye, 1e9, None);
+    (target, spot)
+}
+
+#[test]
+fn a_raze_never_takes_the_home_pool_a_repeating_wave_draws_on() {
+    let mut w = world(110);
+    let (_, spot) = known_target(&mut w, 20.0);
+    let at = ground(&w, BldgKind::Depot);
+    let far = inward(&w, at, 34.0 * 32.0, 6.0 * 32.0);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Wave {
+            pool: None,
+            n: 3,
+            target: Target::Area(far.0, far.1),
+            repeat: true,
+        },
+    );
+    add(
+        &mut w,
+        2,
+        None,
+        Body::Raze {
+            group: None,
+            x: spot.0,
+            y: spot.1,
+            r: 8.0,
+        },
+    );
+    for round in 0..3 {
+        troopers(&mut w, 3, at);
+        for _ in 0..30 * 4 {
+            w.step();
+            let home = w.home_army(ME);
+            let raze = run_of(&w, 2).unwrap();
+            assert!(
+                raze.members.iter().all(|m| home.binary_search(m).is_err()),
+                "round {round}: a home unit taken"
+            );
+        }
+        assert_eq!(
+            run_of(&w, 1).unwrap().count,
+            round + 1,
+            "the wave fires at its n"
+        );
+    }
+}
+
+#[test]
+fn a_default_raze_never_sends_a_lone_unit_and_after_losing_its_group_waits_for_enough() {
+    let mut w = world(111);
+    let (target, spot) = known_target(&mut w, 20.0);
+    let at = ground(&w, BldgKind::Depot);
+    let first = w.make_unit(UnitKind::Trooper, ME, at.0, at.1);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Raze {
+            group: None,
+            x: spot.0,
+            y: spot.1,
+            r: 8.0,
+        },
+    );
+    run(&mut w, 3);
+    assert_eq!(
+        state(&w, 1),
+        Some(State::Waiting(Why::NoUnits)),
+        "no lone unit"
+    );
+    assert_eq!(w.unit(first).unwrap().task, Task::Idle);
+    let mut army = vec![first];
+    army.extend(troopers(&mut w, 7, at));
+    assert!(
+        run_until(&mut w, 3, |w| run_of(w, 1)
+            .is_some_and(|r| r.members.len() == 8)),
+        "one group of 8"
+    );
+    // Its group falls: it waits for max(6, 8 / 2) units free, then goes as one group.
+    for &u in &army {
+        w.damage(u, 1e9, None);
+    }
+    run(&mut w, 1);
+    let mut fresh = Vec::new();
+    for n in 1..=5 {
+        fresh.push(w.make_unit(UnitKind::Trooper, ME, at.0 + n as f64 * 12.0, at.1));
+        run(&mut w, 2);
+        assert_eq!(
+            state(&w, 1),
+            Some(State::Waiting(Why::NoUnits)),
+            "{n} free: it waits"
+        );
+        assert!(
+            fresh.iter().all(|&u| w.unit(u).unwrap().task == Task::Idle),
+            "no trickle"
+        );
+    }
+    fresh.push(w.make_unit(UnitKind::Trooper, ME, at.0 + 80.0, at.1));
+    assert!(run_until(&mut w, 3, |w| run_of(w, 1)
+        .is_some_and(|r| r.members.len() == 6)));
+    assert!(
+        run_until(&mut w, 2, |w| fresh.iter().all(|&u| w
+            .unit(u)
+            .unwrap()
+            .task
+            != Task::Idle)),
+        "all six go"
+    );
+    assert!(w.bldg(target).is_some() || done(&w, 1));
+}

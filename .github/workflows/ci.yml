@@ -304,7 +304,6 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       RELAY_URL: ${{ vars.RELAY_URL }} # (the relay the build baked in; unset: no multiplayer, nothing to check)
       WRANGLER: wrangler@4.156.0 # (the relay job's)
-      COMMANDER_SECRET: ${{ secrets.COMMANDER_SECRET }} # (the commander's HMAC key, site/commander/token.js; unset: the commander stays off)
     steps:
       - uses: actions/checkout@v7
       # The site never outruns the relay: a client of another protocol than the live relay's could open no room ("Ebbfall
@@ -355,15 +354,17 @@ jobs:
           CF_ANALYTICS_TOKEN: ${{ vars.CF_ANALYTICS_TOKEN }} # (for site/build.mjs: the beacon written into dist/index.html; unset: none)
         run: npx --yes "$WRANGLER" deploy # (its [build] step, site/build.mjs, writes dist/_headers and the beacon first)
       # The commander's key, the GitHub secret COMMANDER_SECRET, pushed to the Worker as its secret of that name (through
-      # wrangler's stdin: never on a command line or in the log). Without the GitHub secret nothing is pushed and the
-      # commander answers as off. (ANTHROPIC_API_KEY is set on the Worker by hand, when there is one.)
-      - name: The commander's secret to the Worker
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' && env.COMMANDER_SECRET != ''
+      # wrangler's stdin: never on a command line or in the log; in this step's environment only). Without the GitHub
+      # secret nothing is pushed and the commander answers as off. Never rotate it: the player keys derive from it, and
+      # every player's row would be orphaned (site/commander/token.js). (ANTHROPIC_API_KEY is set on the Worker by hand.)
+      - name: The commander's secret to the Worker (when the GitHub secret is set)
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         working-directory: site
-        run: printf '%s' "$COMMANDER_SECRET" | npx --yes "$WRANGLER" secret put COMMANDER_SECRET
-      - name: No COMMANDER_SECRET, no commander
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' && env.COMMANDER_SECRET == ''
-        run: echo "::notice::No COMMANDER_SECRET secret, so the commander's secret is not pushed (the commander stays off until it is)"
+        env:
+          COMMANDER_SECRET: ${{ secrets.COMMANDER_SECRET }}
+        run: |
+          if [ -z "$COMMANDER_SECRET" ]; then echo "::notice::No COMMANDER_SECRET secret: not pushed (the commander stays off until it is)"; exit 0; fi
+          printf '%s' "$COMMANDER_SECRET" | npx --yes "$WRANGLER" secret put COMMANDER_SECRET
       - name: The hostnames through Cloudflare, so to the Worker (GitHub Pages' records proxied; once)
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: node site/dns.mjs proxy

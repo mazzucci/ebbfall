@@ -421,8 +421,8 @@ must carry this origin's Origin):
 | `GET me` | `{player}` or 401. `player` = `{name, email, updates, termsVersion, termsCurrent, today: {games, limit}}`. |
 | `POST terms {terms, adult: true}` | `{player}`: the new version accepted. |
 | `POST updates {updates}` | `{player}`. |
-| `POST signout` | Clears the cookie; the player's sign-in generation moves on, so no copy of it signs in again. |
-| `POST delete` | Deletes the player's row and counters, clears the cookie. |
+| `POST signout` | Clears the cookie; the player's sign-in generation moves on, so no copy of it signs in again; a live game's socket is closed (`auth`) and its conversation deleted. |
+| `POST delete` | Deletes the player's row and counters and a live game's conversation, clears the cookie. A later signup starts a random generation: no cookie from before signs in. |
 
 Off (the kill switch or no secret), everything but `config` answers 503 `{error: "off"}`; signing out and deleting
 still work under the kill switch. A Durable Object out of reach answers 503 `busy`.
@@ -435,18 +435,25 @@ results: [{line, ok, reason?}]}` (told to the model with its next turn: "#3 ok",
 result: won|lost|left, at}`. Relay to client: `{t: "ready", mock, today}`; `{t: "line", n, line}` (one JSON object as
 the model wrote it); `{t: "done", n, usage?: {input, cached, output}}`; `{t: "error", code: auth|limit|cap|off|busy|
 proto|model, message}`. One turn is in flight per game: everything that arrives meanwhile goes as one turn once it
-ends (its stream lines in order, the latest header, every typed order in order: typed orders are never dropped), its
-lines under the latest `n`, a `done` for every `n` it covered (the usage on the last). A line the model wrote that is
-not one JSON object is not sent; the model is told so with its next turn.
+ends (its stream lines in order, the latest header, every typed order in order: typed orders are never dropped, a
+turn whose model call fails carries them to the next, and more than 20 waiting at once are refused as `proto`), its
+lines under the latest `n`, a `done` for every `n` it covered whatever happens (the usage on the last). A line the
+model wrote that is not one JSON object is not sent; the model is told so with its next turn. An `end`, or a hello for
+another game, drops the game: a turn still running tells and stores nothing more (its cost is counted), those waiting
+never run. A game id used again after its end is a new game, counted again.
 
 - **session.js** (pure; the Durable Object's and the Node server's): the protocol, the queue, the limits on what a
-  client sends (400 lines, 500 typed characters, 64 KB of header, 200 turns a game), the turn as the model reads it
+  client sends (400 lines, 500 typed characters, 64 KB of header, 120 turns a game, a turn's text at most 16 KB: the
+  stream's oldest lines left out first), the patch reports saved as they come (the object may sleep before the next
+  turn), the turn as the model reads it
   (render.js: the lab's own rendering of the stream, header and plan, so the model reads what it was tuned on; the
   first turn names the people, the computer's level and the map; typed orders as `player: "..."` lines).
 - **do.js** `CommanderGame`: one Durable Object per player's live game (named by the player's key; a new game id starts
   afresh, the same one carries on after a reconnect; a second socket closes the first with `busy`), its socket through
-  the WebSocket Hibernation API, the conversation in its storage (one key per message, appended), deleted when the game
-  ends and two hours after its last turn.
+  the WebSocket Hibernation API (the player's key in the socket's attachment), one session whatever the socket (a
+  reconnect mid-turn gets the rest of the turn; nothing is stored twice), the conversation in its storage (one key per
+  message, appended), deleted when the game ends, at sign-out or delete (`POST https://do/close`), and two hours after
+  its last change.
 - **players.js** `CommanderPlayer`: one Durable Object per player, named by its key, hex HMAC-SHA-256(COMMANDER_SECRET,
   "sub:" + Google's sub). Its row: name, email, Google sub, signup time, terms version and time, adult, updates, the
   sign-in generation, today's games (the game ids counted this UTC day) and usage (turns, input, cache reads and writes,
@@ -456,9 +463,10 @@ not one JSON object is not sent; the model is told so with its next turn.
   and before every model call; each reply's cost added after it.
 - **google.js**: Google's ID token checked with WebCrypto: RS256 against Google's JWKS (kept for its Cache-Control
   max-age; an unknown key id fetches again at most once a minute), `aud` the client id, `iss` Google's, `exp` and `iat`
-  within a minute's skew, `email_verified` not false. Only `sub`, `email` and `name` are kept. **token.js**: the player
-  key and the signed cookie. **routes.js**: the endpoints (the Worker's objects by `workerDeps`); `COMMANDER_LIMIT`
-  (10 a minute an address) on sign-ins and sockets.
+  within a minute's skew, `email_verified` not false; stale keys serve while Google's cannot be fetched. Only `sub`,
+  `email` and `name` are kept. **token.js**: the player key and the signed cookie. `COMMANDER_SECRET` must never
+  rotate: every player's object is named by a key derived from it. **routes.js**: the endpoints (the Worker's objects
+  by `workerDeps`); `COMMANDER_LIMIT` (10 a minute an address) on sign-ins.
 - **model.js**: the Messages API over fetch, streamed, `COMMANDER_MODEL` (`claude-sonnet-5-5`) at `output_config.effort`
   `COMMANDER_EFFORT` (`low`), adaptive thinking, the API's default refusal fallback. The system prompt (**prompt.js**:
   claude/commander-lab/PROMPT.md's text, its "Lab play" section replaced by a short "Live play"; written by
@@ -466,7 +474,10 @@ not one JSON object is not sent; the model is told so with its next turn.
   carries a cache breakpoint, and the request's automatic one caches the conversation, which only ever grows by
   appending (each reply's content blocks kept whole, thinking signatures included), so every turn reads the history
   from the cache. Usage at the published prices: Sonnet 5.5 $2 / $10 a million tokens, cache reads $0.10, writes
-  1.25x input; Opus 5.5 $4 / $20, reads $0.20; another model at Opus's. A failed call adds nothing to the history.
+  1.25x input; Opus 5.5 $4 / $20, reads $0.20; another model, or a reply a fallback served (every attempt's usage
+  summed), at Opus's. A failed call adds nothing to the history and counts what it used; an empty reply adds no
+  assistant message (whitespace-only text blocks are left out); after a fallback, the declined attempt's thinking is
+  left out of the echo, as the API asks.
 - **mock.js**: the scripted mock, shared with the lab (claude/commander-lab/mock.mjs looks typed buildings up in the
   data tables; the relay by the header's names). **scrub.js**: email addresses and phone numbers out of typed text, and
   a game record's shape (no name, email or Google id); nothing is recorded yet (the PRD's "Not now").

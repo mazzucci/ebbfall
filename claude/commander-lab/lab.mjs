@@ -5,13 +5,14 @@
 //   lab.mjs step <dir> [--patches <file>|-]
 //   lab.mjs auto <dir> --mock [--turns N] [--orders "turn:text;..."] [new's options when <dir> is new]
 //   lab.mjs report [--json] <dir>...
+//   lab.mjs samples [--n 5] <dir>...
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adapt } from '../../src/client/commander/adapter.js';
 import { CAP, LabGame, newFile, readFile } from './game.mjs';
 import { renderEnd, renderResult, renderTurn } from './render.mjs';
 import { mockOrder, mockTurn } from './mock.mjs';
-import { report } from './report.mjs';
+import { report, samples } from './report.mjs';
 
 const paths = (dir) => ({ game: join(dir, 'game.json'), turns: join(dir, 'turns.jsonl'), result: join(dir, 'result.json') });
 const save = (dir, file) => writeFileSync(paths(dir).game, JSON.stringify(file) + '\n');
@@ -70,7 +71,7 @@ export function step(dir, text = '', live = null) {
     patches.push(row);
   }
   const n = file.turns.length;
-  const timed = lab.timing.length;
+  const timed = lab.timing.length, acted = lab.actions.length;
   if (n >= file.cap.turns) lab.playOut(file.cap.ticks);
   else lab.advance(file.cap.gap, file.cap.ticks);
   let output, done = null;
@@ -84,7 +85,7 @@ export function step(dir, text = '', live = null) {
     output = renderTurn({ turn: n + 1, cap: file.cap.turns, told: live.told, patches });
   }
   save(dir, file);
-  log(dir, { turn: n + 1, tick: lab.tick, patches, output, timing: lab.timing.slice(timed) });
+  log(dir, { turn: n + 1, tick: lab.tick, patches, output, timing: lab.timing.slice(timed), actions: lab.actions.slice(acted) });
   return { output, live, done, file };
 }
 
@@ -132,6 +133,7 @@ const USAGE = `usage:
   lab.mjs step <dir> [--patches <file>|-]
   lab.mjs auto <dir> --mock [--turns N] [--orders "turn:text;..."] [--seed N ...]
   lab.mjs report [--json] <dir>...
+  lab.mjs samples [--n 5] <dir>...
 `;
 
 async function main() {
@@ -152,6 +154,8 @@ async function main() {
     auto(o._[0], { turns: o.turns === undefined ? Infinity : Number(o.turns), orders: ordersOf(o.orders), ...newOpts(o) });
   } else if (cmd === 'report') {
     process.stdout.write(report(o._, { json: o.json }));
+  } else if (cmd === 'samples') {
+    process.stdout.write(samples(o._, o.n === undefined ? 5 : Number(o.n)));
   } else {
     process.stdout.write(USAGE);
     process.exitCode = cmd ? 1 : 0;

@@ -13,6 +13,13 @@ export const CAP = { turns: 40, gap: 60 * TICK_RATE, ticks: 30 * 60 * TICK_RATE 
 /** The ticks between a runner's action being announced and carried out (world/commander/mod.rs `LEAD`): an announcement
  *  event's `at` less this is the tick it was announced, so events can be read in chunks. */
 export const LEAD = 12;
+/** An item's body type by its wire code (codec.rs), and the numbers each `when` code takes (code included). */
+export const BODY_TYPES = ['build', 'train', 'research', 'move', 'attack', 'gather', 'hold', 'defend', 'rules', 'build-by-mine',
+  'produce', 'wave', 'raze'];
+const WHEN_LEN = [1, 2, 3, 2, 2, 2];
+/** The body type of an insert's or replace's wire (`[op, at|id, item id, when..., body...]`). */
+export const wireType = (w) => BODY_TYPES[w[3 + WHEN_LEN[w[3]]]] ?? 'unknown';
+
 /** Events are read this often while stepping (they pile up in the Game until drained). */
 const SCAN_EVERY = 15;
 export const LEVELS = ['easy', 'medium', 'hard'];
@@ -50,6 +57,9 @@ export class LabGame {
     this.waiting = new Map();
     this.timing = [];
     this.timed = new Set();
+    // every announced action: [its announcement tick, its item's type]; the items' types by id
+    this.actions = [];
+    this.types = new Map();
   }
 
   /** One tick, the events read every `SCAN_EVERY`. */
@@ -69,6 +79,7 @@ export class LabGame {
   scan() {
     for (const e of JSON.parse(this.g.drainEvents())) {
       if (e.t !== 'commander') continue;
+      this.actions.push([e.at - LEAD, this.types.get(e.item) ?? e.kind]);
       const w = this.waiting.get(e.item);
       if (!w || this.timed.has(w.turn)) continue;
       this.timed.add(w.turn);
@@ -107,7 +118,10 @@ export class LabGame {
    *  it). An item it inserts or replaces waits for its first announcement (timing). */
   apply(wire, turn) {
     const why = this.g.planEdit(wire);
-    if (!why && (wire[0] === 2 || wire[0] === 3)) this.waiting.set(wire[2], { turn, tick: this.tick });
+    if (!why && (wire[0] === 2 || wire[0] === 3)) {
+      this.waiting.set(wire[2], { turn, tick: this.tick });
+      this.types.set(wire[2], wireType(wire));
+    }
     return why;
   }
 

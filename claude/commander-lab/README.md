@@ -19,7 +19,9 @@ node claude/commander-lab/lab.mjs step target/commander-lab/g1 --patches answer.
 ```
 
 `new` sets up a duel on a 128 map (a random one for the seed unless `--map` names one): seat 0 is the commander's,
-seat 1 the computer at the level `--vs` names, the other people. It turns the commander on at 0:00 and prints turn 1.
+seat 1 the computer at the level `--vs` names (easy, medium, hard: the menu's levels), the other people. Fixed 128 maps
+for duels: 8 Iron Compass, 9 Sunken Court, 14 Stone Rings (11 is the random 128). The game seed (`--seed`) also seeds
+the computer's draws, as a game link's seed does, so games on one fixed map differ by seed. It turns the commander on at 0:00 and prints turn 1.
 
 `step` rebuilds the game from game.json, applies the patch lines at the current tick (each reported ok, refused with
 the sim's reason, or an adapter error), advances to the next wake (a `!!` stream line, or 60 game-seconds) and prints
@@ -43,6 +45,15 @@ a repeating `wave` of 18 at their main, an expansion by its natural at 7:00, a `
 keeping the game live between turns. `--orders` types a
 player's order at a turn; the mock's phrase matcher (`mockOrder`) knows "barracks by the east mine", "train 5 knights",
 "keep making knights", "attack their natural", "burn their base", "stop" and "your turn".
+
+`report` also measures how the game was played (measures.mjs): accepted edits by kind and items by type; the runner's
+announced actions per minute (and the busiest minute), and the share from standing items (produce, wave, defend, hold,
+rules); `!!` wakes and the share whose reply changed the plan; per place, game seconds from the first attack on it to
+the first accepted change after; plan changes per minute and the longest run of turns with none.
+
+`samples [--n 5] <dir>...` prints a few turns per game, each with its wake lines, its plan and the reply as sent with how
+each line went: the first turn, the turn after the first enemy attack, the turn after the first lost fight (losses
+outside our bases, or 5 or more at once), one mid-game and the last.
 
 `report` gives per game the result, the game time, turns used, patches accepted and refused (reasons tallied) and the
 bytes of turn text (median, max, total; tokens are about bytes / 4), and the sim's share of order to action: per turn

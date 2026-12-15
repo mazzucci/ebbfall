@@ -47,3 +47,19 @@ test('mock turns are deterministic, and a rebuilt game tells what the live one d
     for (const d of dirs) rmSync(d, { recursive: true, force: true });
   }
 });
+
+test('a rebuild that diverges into an early end throws, never spins', { skip }, async () => {
+  const lab = await import('../claude/commander-lab/lab.mjs');
+  const { LabGame, readFile } = await import('../claude/commander-lab/game.mjs');
+  const dir = `${root}test-${process.pid}-end`;
+  try {
+    const r = lab.auto(dir, { seed: 5, people: 'kingdom', vs: 'easy', size: 128, out: () => {} });
+    assert.ok(r.done, 'the mock game ends');
+    // a turn logged past the game's end, as a diverged log would have
+    const file = readFile(dir + '/game.json');
+    file.turns.push({ tick: r.done.tick + 600, edits: [] });
+    assert.throws(() => LabGame.rebuild(file), /Rebuild diverged before turn \d+: the game ended/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

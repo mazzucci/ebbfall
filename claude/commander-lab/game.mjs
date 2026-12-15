@@ -108,12 +108,16 @@ export class LabGame {
     let told;
     for (const [i, t] of turns.entries()) {
       if (i > 0) {
-        while (lab.tick < t.tick) {
+        // (advanceBot does nothing once the game is over: a rebuild that diverged into an early end stops here)
+        while (lab.tick < t.tick && lab.winner === null) {
           lab.g.advanceBot(t.tick);
           lab.g.commanderStream();
         }
       }
-      if (lab.tick !== t.tick) throw Error(`Rebuild missed turn ${i + 1}'s tick ${t.tick} (at ${lab.tick})`);
+      if (lab.tick !== t.tick) {
+        throw Error(`Rebuild diverged before turn ${i + 1}: the game ${lab.winner ? 'ended (' + lab.winner + ')' : 'stopped'}`
+          + ` at tick ${lab.tick}, logged turn tick ${t.tick}`);
+      }
       lab.lines = [];
       told = lab.tell();
       const hash = lab.g.stateHash();

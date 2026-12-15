@@ -11,13 +11,14 @@ const SPELLED = /\b[\p{L}\p{N}._%+-]+\s*(?:\(|\[)?\s*at\s*(?:\)|\])?\s*[\p{L}\p{
 const PHONE_RUN = /\+?\(?\d[\d\s().\/-]{5,}\d/g;
 
 const digits = (s) => s.replace(/\D/g, '').length;
+const DATE = /^\d{4}-\d\d-\d\d$/; // (a date, not a phone)
 
 /** `text` with email addresses and phone numbers replaced. */
 export function scrub(text) {
   return String(text)
     .replace(EMAIL, '[email]')
     .replace(SPELLED, '[email]')
-    .replace(PHONE_RUN, (m) => (digits(m) >= 7 && digits(m) <= 15 ? '[phone]' : m));
+    .replace(PHONE_RUN, (m) => (digits(m) >= 7 && digits(m) <= 15 && !DATE.test(m.trim()) ? '[phone]' : m));
 }
 
 /**

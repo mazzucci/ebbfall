@@ -22,7 +22,7 @@ export class SpeechPolicy {
   ackedBy(key) { this.acked.add(key); }
 
   /** A brain batch landed: the line to speak, or null. `fromOrder`: it answers the player (else autonomous). */
-  afterBatch({ key, fromOrder, status, results, summary }, now) {
+  afterBatch({ key, fromOrder, status, results, summary, items = null }, now) {
     if (!fromOrder) return null;
     if (status === 'superseded') return null;
     const failed = status === 'refused' || status === 'error' || status === 'stale';
@@ -30,6 +30,9 @@ export class SpeechPolicy {
       const why = (results.find(r => / (refused|error)/.test(r)) ?? results[0] ?? '').replace(/^line \d+ (refused|error): /, '');
       return this.say(`Can't: ${why.split(/[.(:]/)[0].trim().toLowerCase()}.`, now, 'failure');
     }
+    // an order the commander answered without changing anything (a question, or not understood): the answer is
+    // news to the player, not an acknowledgment, so it is said
+    if (items === 0 && summary) return this.say(spoken(summary), now, 'answer');
     if (this.acked.has(key)) return null;
     this.acked.add(key);
     return summary ? this.say(spoken(summary), now, 'ack') : null;

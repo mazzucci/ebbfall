@@ -47,9 +47,11 @@ to you while they play. You do not plan: a separate commander does. Your job:
 export function readVoiceCall({ name, args }) {
   if (name === 'stop' || name === 'cancel_last') return { kind: name };
   if (name === 'dispatch_order') {
-    const order = typeof args?.order === 'string' ? args.order.trim() : '';
+    // (arguments cut short: the order's words are still there)
+    const cut = typeof args?._malformed === 'string' ? /"order"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(args._malformed)?.[1] : null;
+    const order = typeof args?.order === 'string' ? args.order.trim() : cut ? cut.trim() : '';
     if (!order) return { error: 'dispatch_order: needs "order", the player\'s words' };
-    return { kind: 'dispatch', order, urgency: args.urgency === 'now' ? 'now' : 'normal' };
+    return { kind: 'dispatch', order, urgency: args?.urgency === 'now' ? 'now' : 'normal', salvaged: !!cut && !args?.order };
   }
   return { error: `no tool "${name}" (stop, cancel_last, dispatch_order)` };
 }

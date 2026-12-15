@@ -35,14 +35,18 @@ function clusters(units) {
 /** The header as lines (its plan is told by `planLines`). */
 export function headerLines(h) {
   const out = [];
-  out.push(`you: ${h.people}, ${h.money} ${h.gold}, places ${h.places}, workers ${h.workers}, army ${h.army},`
-    + ` map ${h.map.w}x${h.map.h} tiles`);
-  out.push('starts: ' + h.starts.map(s => `${s.who === 'you' ? 'you' : `${s.who} (seat ${s.seat})`} ${s.tx},${s.ty}`).join('; '));
+  out.push(`you: ${h.people}, ${h.money} ${h.gold} (+${h.income} last minute), places ${h.places}, workers ${h.workers},`
+    + ` army ${h.army}, map ${h.map.w}x${h.map.h} tiles`);
+  if (h.research?.length) out.push('research: ' + h.research.join(', '));
+  out.push('starts: ' + h.starts.map(s => `${s.who === 'you' ? 'you' : `${s.who} seat ${s.seat}`} ${s.people} ${s.tx},${s.ty}`).join('; '));
   if (h.landmarks.length) out.push('landmarks: ' + h.landmarks.map(l => `${l.name} ${l.tx},${l.ty}`).join('; '));
   out.push('buildings: ' + h.buildings.map(b => `#${b.id} ${b.name} ${b.tx},${b.ty}`
     + (b.done ? (b.queue ? ` (queue ${b.queue})` : '') : ` (building${b.progress !== undefined ? ' ' + Math.round(b.progress * 100) + '%' : ''})`)).join('; '));
-  // mines: the gold as last seen and the place where known, else the tile only
-  out.push('mines: ' + h.mines.map(m => `#${m.id} ${m.tx},${m.ty}` + (m.gold === null ? '' : ` ${m.at} (${m.gold})`)).join('; '));
+  // mines, nearest by walk first: role, tile, walk from your start, gold as last seen, your workers there
+  const mines = [...h.mines].sort((a, b) => a.walk - b.walk || a.id - b.id);
+  out.push('mines (walk from you): ' + mines.map(m => `#${m.id}${m.role ? ' ' + m.role : ''} ${m.tx},${m.ty} w${m.walk}`
+    + (m.gold === null && !m.workers ? '' : ` (${[m.gold === null ? null : m.gold + ' gold', m.workers ? m.workers + ' workers' : null]
+      .filter(Boolean).join(', ')})`)).join('; '));
   const eu = h.enemy.units, eb = h.enemy.buildings;
   if (eu.length) out.push('enemy units in sight: ' + clusters(eu).join('; '));
   if (eb.length) {
@@ -60,7 +64,8 @@ export function headerLines(h) {
 /** The stream's lines: every ranked line, and of the `.` state lines only the last (the header says the same). */
 export function streamLines(lines) {
   const lastState = lines.findLastIndex(l => l.rank === '.');
-  return lines.filter((l, i) => l.rank !== '.' || i === lastState).map(l => l.line);
+  return lines.filter((l, i) => l.rank !== '.' || i === lastState)
+    .map(l => l.line + (l.enemies?.length ? ` [enemy ids ${l.enemies.join(',')}]` : ''));
 }
 
 /** One patch's report: "#3 ok", "cancel #2 refused: No item #2", "line 4 error: ...". */

@@ -63,13 +63,14 @@ export function step(dir, text = '', live = null) {
     if (r.say !== undefined) row.say = r.say;
     else if (r.error) row.error = r.error;
     else {
-      const why = lab.apply(r.wire);
+      const why = lab.apply(r.wire, file.turns.length);
       turn.edits.push(Array.from(r.wire));
       if (why) row.refused = why;
     }
     patches.push(row);
   }
   const n = file.turns.length;
+  const timed = lab.timing.length;
   if (n >= file.cap.turns) lab.playOut(file.cap.ticks);
   else lab.advance(file.cap.gap, file.cap.ticks);
   let output, done = null;
@@ -83,7 +84,7 @@ export function step(dir, text = '', live = null) {
     output = renderTurn({ turn: n + 1, cap: file.cap.turns, told: live.told, patches });
   }
   save(dir, file);
-  log(dir, { turn: n + 1, tick: lab.tick, patches, output });
+  log(dir, { turn: n + 1, tick: lab.tick, patches, output, timing: lab.timing.slice(timed) });
   return { output, live, done, file };
 }
 

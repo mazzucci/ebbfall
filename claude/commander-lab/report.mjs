@@ -9,6 +9,14 @@ const median = (xs) => {
   const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
   return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
 };
+/** The p-th quantile (0..1) of numbers, nearest rank. */
+const quantile = (xs, p) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))];
+};
+const secs = (ticks) => ticks === null ? null : Math.round(ticks / 3) / 10;
+
 /** A reason without its particulars (ids, quoted words, numbers), so like refusals tally together. */
 const reasonOf = (s) => s.replace(/"[^"]*"/g, '"…"').replace(/\(.*\)/g, '(…)').replace(/#?\d+/g, 'N').slice(0, 90);
 
@@ -25,12 +33,18 @@ export function summarize(dir) {
     reasons[k] = (reasons[k] ?? 0) + 1;
   }
   const bytes = rows.map(r => Buffer.byteLength(r.output));
+  // the sim's share of order to action: a turn's patches applied, its first item's action announced, then carried out
+  const samples = rows.flatMap(r => r.timing ?? []);
+  const toAnnounce = samples.map(t => t.announced - t.applied), toAction = samples.map(t => t.at - t.announced);
+  const timing = { samples: samples.length,
+    announce: { median: secs(quantile(toAnnounce, 0.5)), p90: secs(quantile(toAnnounce, 0.9)) },
+    action: { median: secs(quantile(toAction, 0.5)), p90: secs(quantile(toAction, 0.9)) } };
   const tick = result?.tick ?? rows.at(-1)?.tick ?? 0;
   return { dir, settings: file.settings, result: result?.result ?? 'playing', how: result?.how ?? null, tick,
     at: clock(tick), turns: file.turns.length, accepted: patches.filter(p => !p.refused && !p.error && p.say === undefined).length,
     refused: refused.length, said: patches.filter(p => p.say !== undefined).length,
     reasons: Object.fromEntries(Object.entries(reasons).sort((a, b) => b[1] - a[1])),
-    bytes: { median: median(bytes), max: Math.max(0, ...bytes), total: bytes.reduce((a, b) => a + b, 0) } };
+    bytes: { median: median(bytes), max: Math.max(0, ...bytes), total: bytes.reduce((a, b) => a + b, 0) }, timing };
 }
 
 export function report(dirs, { json = false } = {}) {
@@ -46,6 +60,11 @@ export function report(dirs, { json = false } = {}) {
       + ` | ${s.people} vs ${s.vs}, seed ${s.seed}, ${s.mapName}`);
     out.push(`  patches ${g.accepted} ok, ${g.refused} refused, ${g.said} said | bytes/turn median ${g.bytes.median},`
       + ` max ${g.bytes.max}, total ${g.bytes.total} (~${Math.round(g.bytes.total / 4)} tokens)`);
+    const t = g.timing;
+    if (t.samples) {
+      out.push(`  order to announced action (s): median ${t.announce.median}, p90 ${t.announce.p90}; announced to carried out:`
+        + ` median ${t.action.median}, p90 ${t.action.p90} (${t.samples} turns)`);
+    }
     for (const [k, n] of Object.entries(g.reasons)) out.push(`  ${n}x ${k}`);
   }
   out.push(`${all.wins}/${all.decided} won of ${games.length} games`);

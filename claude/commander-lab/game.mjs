@@ -10,6 +10,11 @@ import data from '../../src/engine/pkg/data.js';
 import { vocabulary, TICK_RATE } from '../../src/client/commander/adapter.js';
 
 export const CAP = { turns: 40, gap: 60 * TICK_RATE, ticks: 30 * 60 * TICK_RATE };
+/** The ticks between a runner's action being announced and carried out (world/commander/mod.rs `LEAD`): an announcement
+ *  event's `at` less this is the tick it was announced, so events can be read in chunks. */
+export const LEAD = 12;
+/** Events are read this often while stepping (they pile up in the Game until drained). */
+const SCAN_EVERY = 15;
 export const LEVELS = ['easy', 'medium', 'hard'];
 
 /** A new game file: the player's seat 0 (the commander's) against one computer seat on a 128 map. */
@@ -41,6 +46,34 @@ export class LabGame {
     if (on) throw Error('The commander would not turn on: ' + on);
     this.lines = [];
     this.header = null;
+    // order-to-action timing: each turn's new items until one is announced, and a sample per turn
+    this.waiting = new Map();
+    this.timing = [];
+    this.timed = new Set();
+  }
+
+  /** One tick, the events read every `SCAN_EVERY`. */
+  stepOne() {
+    this.g.step();
+    if (this.tick % SCAN_EVERY === 0) this.scan();
+  }
+
+  /** Step to `target` (or the game's end), reading the events at the end. */
+  stepTo(target) {
+    while (this.tick < target && this.winner === null) this.stepOne();
+    this.scan();
+  }
+
+  /** The runner's announcements since the last scan: the first for an item of a turn not yet timed gives that turn's
+   *  sample (applied: the turn's tick; announced: the event's tick; at: when the action is carried out). */
+  scan() {
+    for (const e of JSON.parse(this.g.drainEvents())) {
+      if (e.t !== 'commander') continue;
+      const w = this.waiting.get(e.item);
+      if (!w || this.timed.has(w.turn)) continue;
+      this.timed.add(w.turn);
+      this.timing.push({ turn: w.turn, applied: w.tick, announced: e.at - LEAD, at: e.at });
+    }
   }
 
   get tick() { return this.g.tick(); }
@@ -64,30 +97,34 @@ export class LabGame {
     return { tick: this.tick, lines, header: this.header, status: JSON.parse(this.g.planStatus()) };
   }
 
-  /** The adapter's context now: the vocabulary, the plan as it stands and the header's group names. */
+  /** The adapter's context now: the vocabulary, the plan as it stands, the header's group labels and its mines. */
   ctx() {
     const groups = Object.fromEntries(Object.entries(this.header?.groups ?? {}).map(([k, v]) => [k, v.units]));
-    return { vocab: this.vocab, plan: JSON.parse(this.g.planStatus()), groups };
+    return { vocab: this.vocab, plan: JSON.parse(this.g.planStatus()), groups, mines: this.header?.mines ?? [] };
   }
 
-  /** Apply a wire edit: "" or the sim's reason (the patch report tells it; the stream does not repeat it). */
-  apply(wire) {
-    return this.g.planEdit(wire);
+  /** Apply a wire edit at turn `turn`: "" or the sim's reason (the patch report tells it; the stream does not repeat
+   *  it). An item it inserts or replaces waits for its first announcement (timing). */
+  apply(wire, turn) {
+    const why = this.g.planEdit(wire);
+    if (!why && (wire[0] === 2 || wire[0] === 3)) this.waiting.set(wire[2], { turn, tick: this.tick });
+    return why;
   }
 
   /** Advance to the next wake: a `!!` line, `gap` ticks since the turn, the game's end or the cap. */
   advance(gap = CAP.gap, cap = CAP.ticks) {
     const from = this.tick;
     while (this.winner === null && this.tick < cap) {
-      this.g.advanceBot(this.tick + 1);
+      this.stepOne();
       if (this.drain() || this.tick - from >= gap) break;
     }
+    this.scan();
   }
 
   /** Play out with the queue as it stands, to the end or the cap. */
   playOut(cap = CAP.ticks) {
     while (this.winner === null && this.tick < cap) {
-      this.g.advanceBot(Math.min(cap, this.tick + 300));
+      this.stepTo(Math.min(cap, this.tick + 300));
       this.g.commanderStream();
     }
   }
@@ -104,11 +141,9 @@ export class LabGame {
     let told;
     for (const [i, t] of turns.entries()) {
       if (i > 0) {
-        // (advanceBot does nothing once the game is over: a rebuild that diverged into an early end stops here)
-        while (lab.tick < t.tick && lab.winner === null) {
-          lab.g.advanceBot(t.tick);
-          lab.g.commanderStream();
-        }
+        // (stepping stops at the game's end: a rebuild that diverged into an early end stops here)
+        lab.stepTo(t.tick);
+        lab.g.commanderStream();
       }
       if (lab.tick !== t.tick) {
         throw Error(`Rebuild diverged before turn ${i + 1}: the game ${lab.winner ? 'ended (' + lab.winner + ')' : 'stopped'}`
@@ -118,7 +153,7 @@ export class LabGame {
       told = lab.tell();
       const hash = lab.g.stateHash();
       if (t.hash !== undefined && hash !== t.hash) throw Error(`Rebuild diverged at turn ${i + 1}: hash ${hash}, logged ${t.hash}`);
-      if (i < turns.length - 1) for (const e of t.edits) lab.apply(Float64Array.from(e));
+      if (i < turns.length - 1) for (const e of t.edits) lab.apply(Float64Array.from(e), i + 1);
     }
     lab.lines = [];
     return { lab, told };

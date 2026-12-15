@@ -43,6 +43,10 @@ test('mock turns are deterministic, and a rebuilt game tells what the live one d
     assert.deepEqual(c, a);
     assert.match(a[1], /patches: said: Opening.* \| #100 ok/);
     assert.deepEqual(readFile(dirs[0] + '/game.json').turns, readFile(dirs[2] + '/game.json').turns);
+    // the order-to-action timing too: the rebuilt game times its turns as the live one did
+    const timing = (dir) => readFileSync(dir + '/turns.jsonl', 'utf8').trim().split('\n').flatMap(l => JSON.parse(l).timing ?? []);
+    assert.ok(timing(dirs[0]).length > 0, 'some turn was timed');
+    assert.deepEqual(timing(dirs[2]), timing(dirs[0]));
   } finally {
     for (const d of dirs) rmSync(d, { recursive: true, force: true });
   }

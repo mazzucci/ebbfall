@@ -1,0 +1,19 @@
+/* The commander in OPTIONS (account.js, signin.js): the sign-in sheet, in the card in place of its list, and the
+   account's controls. Loaded with the menu (OPTIONS opens before the game has loaded). */
+#cmdSignin { margin: 8px 0 4px; }
+#cmdSignin h3 { margin: 0 0 6px; font: 600 15px var(--display); color: var(--fg); }
+#cmdSignin .line { font: 12px/1.4 var(--mono); color: var(--muted); margin: 0 0 8px; }
+.cmd-check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 4px 0; font-size: 13px; line-height: 1.35; cursor: pointer; }
+.cmd-check input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ally); }
+.cmd-check a { color: var(--ally2); }
+#cmdGoogle { min-height: 44px; margin: 8px 0; display: flex; align-items: center; }
+#cmdGoogle[hidden] { display: none; }
+#cmdGoogle.locked > * { opacity: .45; pointer-events: none; }
+#cmdAccept { min-height: 44px; margin: 6px 0; padding: 0 16px; }
+#cmdAccept:disabled { opacity: .45; cursor: default; }
+#cmdSigninError { margin: 4px 0; font: 12px var(--mono); color: #ffb3b3; }
+.cmd-account { margin-top: 6px; }
+.cmd-account .line { font: 11px var(--mono); color: var(--muted); margin: 4px 0; }
+.cmd-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cmd-buttons .ib { min-height: 40px; padding: 0 12px; }
+.cmd-buttons .ib.danger { border-color: var(--bad); color: #ffb3b3; }

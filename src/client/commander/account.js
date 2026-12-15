@@ -1,0 +1,124 @@
+// The commander in OPTIONS: its toggle ("Commander (experimental)", off by default, next to the Lieutenant's), and once
+// signed in the account's controls: the updates choice, Sign out and Delete my data (asked twice). Turning it on is the
+// only way to the sign-in (signin.js); every other mode stays loginless. With `?commanderMock=1` the in-page mock
+// answers and nobody signs in. No engine and no renderer here: OPTIONS is part of the menu's small graph.
+import { $ } from '../ui.js';
+import { chipRow } from '../seats.js';
+import { store } from '../store.js';
+import { accountApi, available, mockAsked } from './api.js';
+import { openSignin, closeSignin, initSignin } from './signin.js';
+import './account.css';
+
+const api = accountApi();
+/** What OPTIONS knows: the relay's config (null until asked; `failed` if it could not be read), the signed-in player
+ *  (null: none known), a note to show once (signed out, deleted), a delete waiting for its confirmation, a call out. */
+export const account = { config: null, asked: false, failed: false, offline: false, player: null, note: '', confirm: false, busy: false };
+
+let on = store.get('commander') === 'on' ? 'on' : 'off';
+/** Whether the player has the commander on (it plays in solo games only: main.js and commander.js decide where). */
+export const commanderOn = () => on === 'on';
+let changed = () => {}, redraw = () => {};
+function setOn(value) { if (on === value) return; on = value; store.set('commander', value); changed(); }
+
+/** The config, once a page (it says whether the commander can be offered at all). */
+async function config() {
+  if (account.config || (account.asked && !account.offline)) return account.config; // (asked again after a failed connection)
+  account.asked = true;
+  const r = await api.config();
+  account.failed = !r.ok; account.offline = r.status === 0;
+  account.config = r.ok && r.data ? r.data : null;
+  return account.config;
+}
+
+/** Whether this device signed in to the commander (so OPTIONS asks who is signed in when it opens; a device that never
+ *  did asks nothing until the commander is turned on). */
+const known = () => store.get('commanderAccount') === '1';
+const remember = (yes) => store.set('commanderAccount', yes ? '1' : '0');
+
+/** OPTIONS opened: the config, and who is signed in (only where the commander was used: on, or signed in before). */
+async function look() {
+  if (mockAsked() || !(known() || on === 'on')) return;
+  const before = account.asked;
+  const c = await config();
+  if (!available(c)) { if (on === 'on') setOn('off'); if (!before) redraw(); return; }
+  if (account.player) return;
+  const me = await api.me();
+  if (me.ok && me.data?.player) { account.player = me.data.player; redraw(); }
+  else if (me.status === 401) remember(false);
+}
+
+async function turnOn() {
+  account.note = '';
+  if (mockAsked()) { setOn('on'); redraw(); return; }
+  account.busy = true; redraw();
+  try {
+    const c = await config();
+    if (!available(c)) return;
+    let player = account.player;
+    if (!player) { const me = await api.me(); player = me.ok ? me.data?.player ?? null : null; }
+    if (player && player.termsCurrent === false) player = await openSignin('terms', c, api).then(p => p && { ...player, ...p, termsCurrent: true });
+    else if (!player) player = await openSignin('signin', c, api);
+    if (player) { account.player = player; remember(true); setOn('on'); }
+  } finally { account.busy = false; redraw(); }
+}
+
+function lineText() {
+  if (mockAsked()) return on === 'on' ? 'On for solo games, answered by a practice stand-in in this page: no sign-in.' : 'Practice mode: a stand-in answers in this page, no sign-in.';
+  if (account.asked && !available(account.config)) {
+    return account.offline ? "The commander isn't available right now: check your connection." : "The commander isn't available yet.";
+  }
+  if (account.note) return account.note;
+  if (account.busy) return 'Checking…';
+  const who = account.player ? ` Signed in as ${account.player.name || account.player.email || 'you'}.` : '';
+  if (on === 'on') return `On in solo games: Claude plays your side while you type orders; select a unit to take over.${who}`;
+  return `Claude plays your side in solo games while you type orders. Needs a Google sign-in; 18 or older.${who}`;
+}
+
+/** The account's controls once signed in: UPDATES, SIGN OUT and DELETE MY DATA (a second press confirms). */
+function controls() {
+  const p = account.player;
+  if (!p || mockAsked()) return null;
+  const box = document.createElement('div'); box.className = 'cmd-account';
+  const upd = document.createElement('div'); upd.className = 'opt';
+  const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = 'UPDATES';
+  upd.append(lbl, chipRow([['on', 'ON'], ['off', 'OFF']], p.updates ? 'on' : 'off', 'Commander updates', async (k) => {
+    const r = await api.updates(k === 'on');
+    if (r.ok) p.updates = k === 'on'; else account.note = 'That did not save. Try again later.';
+    redraw('commanderUpdates');
+  }, { name: 'commanderUpdates' }));
+  const row = document.createElement('div'); row.className = 'cmd-buttons';
+  const button = (id, text, fn, cls = 'ib') => { const b = document.createElement('button'); b.className = cls; b.id = id; b.textContent = text; b.addEventListener('click', fn); return b; };
+  if (account.confirm) {
+    const line = document.createElement('div'); line.className = 'line'; line.textContent = 'Delete your commander account and its counters for good? Your games stay on this device.';
+    row.append(button('btnCmdDeleteYes', 'DELETE EVERYTHING', async () => {
+      const r = await api.remove();
+      account.confirm = false;
+      if (r.ok) { account.player = null; remember(false); account.note = 'Your commander data is deleted.'; setOn('off'); }
+      else account.note = 'That did not work. Try again later.';
+      redraw('commander');
+    }, 'ib danger'), button('btnCmdDeleteNo', 'KEEP', () => { account.confirm = false; redraw('commander'); }));
+    box.append(upd, line, row);
+    return box;
+  }
+  row.append(button('btnCmdSignOut', 'SIGN OUT', async () => {
+    await api.signout();
+    account.player = null; remember(false); account.note = 'Signed out.'; setOn('off'); redraw('commander');
+  }), button('btnCmdDelete', 'DELETE MY DATA', () => { account.confirm = true; redraw(); }));
+  box.append(upd, row);
+  return box;
+}
+
+/** The commander's OPTIONS setting (options.js draws it): `rerender(focus)` draws the card again, `onChange` tells the
+ *  game (the Lieutenant hides while it is on). */
+export function commanderSetting(rerender, onChange) {
+  redraw = rerender; changed = onChange;
+  initSignin();
+  return {
+    name: 'commander', label: 'COMMANDER (EXPERIMENTAL)', choices: () => [['on', 'ON'], ['off', 'OFF']], value: () => on,
+    pick(value) { if (value === 'on') turnOn(); else { closeSignin(); account.note = ''; setOn('off'); } },
+    line: lineText,
+    extra: controls,
+    open: () => { account.note = ''; account.confirm = false; look(); },
+    close: closeSignin,
+  };
+}

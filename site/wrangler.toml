@@ -103,3 +103,42 @@ class_name = "TrainingBudget"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["TrainingBudget"]
+
+# The commander (site/commander/, ARCHITECTURE.md "Commander"): Google sign-in and the model relay under /api/commander/.
+# One object per player (its row: name, email, Google sub, terms, updates, daily and usage counters; named by
+# HMAC(COMMANDER_SECRET, sub)), one global budget (the month's spend against COMMANDER_MONTHLY_USD), one game object per
+# player's live game (its socket, hibernating, and the conversation until the game ends or two hours pass).
+[[durable_objects.bindings]]
+name = "COMMANDER_PLAYER"
+class_name = "CommanderPlayer"
+
+[[durable_objects.bindings]]
+name = "COMMANDER_BUDGET"
+class_name = "CommanderBudget"
+
+[[durable_objects.bindings]]
+name = "COMMANDER_GAME"
+class_name = "CommanderGame"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["CommanderPlayer", "CommanderBudget", "CommanderGame"]
+
+# Sign-ins per address a minute (before Google's keys or any object is touched).
+[[ratelimits]]
+name = "COMMANDER_LIMIT"
+namespace_id = "1105"
+simple = { limit = 10, period = 60 }
+
+# Secrets, set outside this file (never in it, never logged): COMMANDER_SECRET (the player keys' and the cookie's HMAC
+# key; CI's deploy pushes the GitHub secret of that name when it is set; without it the commander is off; never rotate
+# it: every player's object is named by a key derived from it, so a new one orphans every row) and, later,
+# ANTHROPIC_API_KEY (without it the relay answers from the mock and never calls out).
+[vars]
+COMMANDER_CLIENT_ID = "" # Google Identity Services' OAuth client id (public); empty: sign-in answers 503
+COMMANDER_TERMS_VERSION = "draft-2026-12-15" # (site/commander/terms.js TERMS_VERSION: a test keeps them equal)
+COMMANDER_DAILY_GAMES = "5" # commander games per player a UTC day
+COMMANDER_MONTHLY_USD = "0" # the month's model spend cap; 0: every model call refused (the mock still answers)
+COMMANDER_MODEL = "claude-sonnet-5-5"
+COMMANDER_EFFORT = "low"
+# COMMANDER_OFF = "1"  # the kill switch: the whole commander off

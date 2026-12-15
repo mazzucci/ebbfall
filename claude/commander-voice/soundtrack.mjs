@@ -45,6 +45,12 @@ export class Speaker {
   }
 
   get busy() { return this.endAt > this.now(); }
+
+  /** How much of the answer playing now has been heard (ms), for truncating the model's context at a barge-in. */
+  playedMs() {
+    const first = this.playing[0];
+    return first ? Math.max(0, this.now() - first.at) : undefined;
+  }
 }
 
 /** Every segment mixed at `rate` from `from` ms to `to` ms (PCM16, clipped). */

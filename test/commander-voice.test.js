@@ -1,5 +1,6 @@
 // The voice commander's shared parts (src/client/commander/voice/): the headline trimmer and pump, the details tool,
-// the tools against a live lab game, the PCM helpers, the voice prompt and the mock provider end to end on a game.
+// the PCM helpers, the voice prompt, the command gate, the speech policy, and the voice layer over the mock brain end
+// to end on a game (claude/commander-voice/runner.mjs).
 // The game parts are skipped without the WASM build, like the engine tests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,6 +10,9 @@ import { details, placeOf } from '../src/client/commander/voice/details.js';
 import { base64ToPcm, frames, pcmToBase64, resample } from '../src/client/commander/voice/pcm.js';
 import { voicePrompt } from '../src/client/commander/voice/prompt.js';
 import { TOOLS } from '../src/client/commander/voice/tools.js';
+import { CommandGate } from '../src/client/commander/voice/gate.js';
+import { SpeechPolicy, warningOf } from '../src/client/commander/voice/policy.js';
+import { vocabulary } from '../src/client/commander/adapter.js';
 
 const pkg = new URL('../src/engine/pkg/', import.meta.url);
 const built = existsSync(new URL('endfall_sim_bg.wasm', pkg));
@@ -129,27 +133,116 @@ test('the voice prompt keeps the rules, swaps the turn reading for the session a
   assert.deepEqual(TOOLS.map(t => t.name), ['plan_edit', 'details']);
 });
 
-test('the mock provider answers spoken orders through plan_edit on a live game', { skip }, async () => {
+/** A fake game handle for the gate: inserts and cancels against a list, refusals on demand. */
+function fakeGame(refuse = () => '') {
+  const items = [];
+  return {
+    items,
+    ctx: () => ({ vocab: VOCAB, plan: { items: items.map(id => ({ id })) } }),
+    apply(w) {
+      const why = refuse(w);
+      if (why) return why;
+      if (w[0] === 2) { if (items.includes(w[2])) return `Item #${w[2]} is in the plan already`; items.push(w[2]); }
+      if (w[0] === 4) { const i = items.indexOf(w[1]); if (i < 0) return `No item #${w[1]}`; items.splice(i, 1); }
+      return '';
+    },
+  };
+}
+const VOCAB = built ? vocabulary((await import('../src/engine/pkg/data.js')).default, 'kingdom') : null;
+const line = (o) => JSON.stringify(o);
+
+test('the gate: older work is superseded, a key applies once, a stale version is refused', { skip }, () => {
+  const g = fakeGame(), gate = new CommandGate(g);
+  const e0 = gate.epoch;
+  let r = gate.editQueue({ lines: [line({ id: 1, train: 'Guard', n: 2 })], epoch: e0, key: 'b1', order: true });
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(r.items, [1]);
+  r = gate.editQueue({ lines: [line({ id: 1, train: 'Guard', n: 2 })], epoch: e0, key: 'b1' });
+  assert.match(r.results[0], /duplicate/);
+  assert.equal(gate.stats.duplicates, 1);
+  gate.bump('speech');
+  r = gate.editQueue({ lines: [line({ id: 2, train: 'Archer' })], epoch: e0, key: 'b2' });
+  assert.equal(r.status, 'superseded');
+  assert.deepEqual(g.items, [1]);
+  r = gate.editQueue({ lines: [line({ id: 2, train: 'Archer' })], epoch: gate.epoch, key: 'b3', version: 0 });
+  assert.equal(r.status, 'stale');
+  r = gate.editQueue({ lines: [line({ id: 2, train: 'Archer' })], epoch: gate.epoch, key: 'b4', version: gate.version });
+  assert.equal(r.status, 'ok');
+});
+
+test('the gate: all-or-nothing takes its inserts back out; cancel_last and stop', { skip }, () => {
+  const g = fakeGame((w) => w[0] === 2 && w[2] === 12 ? 'Not enough room' : ''), gate = new CommandGate(g);
+  let r = gate.editQueue({ lines: [line({ id: 11, train: 'Guard' }), line({ id: 12, train: 'Guard' })], epoch: 0, key: 'a', mode: 'all' });
+  assert.equal(r.status, 'refused');
+  assert.deepEqual(g.items, [], 'the first insert was rolled back');
+  r = gate.editQueue({ lines: [line({ id: 13, train: 'Guard' }), 'not json'], epoch: 0, key: 'b', mode: 'all' });
+  assert.equal(r.status, 'error');
+  assert.deepEqual(g.items, [], 'a malformed line applies nothing');
+  gate.editQueue({ lines: [line({ id: 21, train: 'Guard' }), line({ id: 22, train: 'Archer' })], epoch: 0, key: 'c', order: true });
+  assert.deepEqual(g.items, [21, 22]);
+  r = gate.cancelLast(5);
+  assert.deepEqual(r.results, ['#21 cancelled', '#22 cancelled']);
+  assert.deepEqual(g.items, []);
+  assert.equal(gate.epoch, 1);
+  assert.equal(gate.cancelLast().status, 'refused');
+  assert.equal(gate.stop().status, 'ok');
+  assert.equal(gate.epoch, 3);
+});
+
+test('the speech policy: one acknowledgment per batch, none for autonomous work, warnings once per place', () => {
+  const ducks = [];
+  const p = new SpeechPolicy({ cooldownMs: 30000, duck: (d) => ducks.push(d) });
+  assert.equal(p.afterBatch({ key: 'b1', fromOrder: false, status: 'ok', results: [], summary: 'Opening.' }, 0), null);
+  p.ackedBy('b2');
+  assert.equal(p.afterBatch({ key: 'b2', fromOrder: true, status: 'ok', results: [], summary: 'Training.' }, 0), null);
+  assert.equal(p.afterBatch({ key: 'b3', fromOrder: true, status: 'ok', results: [], summary: 'Knights coming.' }, 0).text, 'Knights coming.');
+  assert.equal(p.afterBatch({ key: 'b3', fromOrder: true, status: 'ok', results: [], summary: 'Knights coming.' }, 0), null);
+  assert.equal(p.afterBatch({ key: 'b4', fromOrder: true, status: 'refused', results: ['line 1 refused: Needs a Stables (which needs a Blacksmith)'] }, 0).text,
+    "Can't: needs a stables.");
+  const w = (text) => warningOf(text);
+  assert.equal(p.warn([w('Under attack at your main base by 6 Knights.')], 0).text, 'Under attack at your main base.');
+  assert.equal(p.warn([w('Lost 3 Guards at your main base.')], 10000), null, 'same place within the cooldown');
+  assert.equal(p.warn([w('Under attack at your natural by 2 Drones.'), w('Under attack at your expansion by 1 Buggy.')], 11000).text,
+    'Attacks at your natural and your expansion.');
+  assert.equal(p.warn([w('Under attack at your main base by 1 Knight.')], 40000).text, 'Under attack at your main base.');
+  p.talking({ player: true });
+  p.talking({ model: true });
+  p.talking({ player: false });
+  p.talking({ model: false });
+  assert.deepEqual(ducks, [true, false]);
+});
+
+test('the voice layer routes, the brain plans: an order lands; a stop during a slow brain commits nothing after it', { skip }, async () => {
   const { VoiceRun } = await import('../claude/commander-voice/runner.mjs');
-  const run = new VoiceRun({ seed: 11, vs: 'easy', provider: 'mock', speed: 0, quiet: true });
+  const run = new VoiceRun({ seed: 11, vs: 'easy', provider: 'mock', speed: 0, brainMs: 0 });
   await run.start();
-  run.stepTicks(30 * 30);
-  // a spoken order (the mouth's hint: the transcript at the clip's end)
-  const said = 'train 2 villagers';
-  run.session.sendAudio(new Int16Array(320), { utteranceStart: true });
-  run.markSpeechEnd({ id: 'u1', text: said });
-  run.session.sendAudio(new Int16Array(320), { utteranceEnd: true, transcript: said });
   await run.settle();
+  run.stepTicks(30 * 30);
+  const speak = async (id, text) => {
+    run.session.sendAudio(new Int16Array(320), { utteranceStart: true });
+    run.markSpeechStart({ id, text });
+    run.session.sendAudio(new Int16Array(320), { utteranceEnd: true, transcript: text });
+    run.markSpeechEnd({ id, text, ms: 1000 });
+    await run.settle(60);
+  };
+  await speak('u1', 'Train 2 villagers.');
   run.stepTicks(30 * 60);
-  const u = run.utterances.get('u1');
-  assert.ok(u.toolAt !== null, 'a tool call came');
-  assert.ok(u.editAt !== null, 'an edit was applied');
-  assert.ok(u.items.length >= 1);
-  assert.ok(u.announcedAt !== null, 'an announced action followed');
-  const spoken = run.events.filter(e => e.type === 'transcript' && e.role === 'model').map(e => e.text);
-  assert.ok(spoken.some(s => /Training 2 villagers/i.test(s)), spoken.join(' | '));
+  const u1 = run.utterances.get('u1');
+  assert.equal(u1.firstTool, 'dispatch');
+  assert.ok(u1.acceptedAt !== null && u1.items.length, 'the brain\'s edit was accepted');
+  assert.ok(u1.announcedAt !== null, 'and announced');
+  // a slow brain: the order is in flight when the player says stop
+  run.brain.latencyMs = 300;
+  await speak('u2', 'Keep making guards.');
+  assert.ok(run.inFlight, 'the brain is thinking');
+  await speak('u3', 'Stop!');
+  await new Promise(r => setTimeout(r, 400));
   const m = run.measures();
-  assert.ok(m.play.changesPerMinute > 0);
-  assert.equal(m.voice.utterances, 1);
+  assert.equal(run.utterances.get('u3').firstTool, 'stop');
+  assert.equal(m.bakeoff.committedAfterCancel, 0);
+  assert.equal(run.status().paused, true);
+  assert.equal(m.bakeoff.duplicates, 0);
+  assert.equal(m.bakeoff.validFirstToolShare, 1);
+  assert.ok(m.brain.aborted >= 1);
   run.close();
 });

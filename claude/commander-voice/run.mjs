@@ -16,8 +16,10 @@ import { Mouth, secondsOf } from './mouth.mjs';
 import { renderClips, Tts, VOICES, wavBytes } from './tts.mjs';
 import { mix, Speaker, Track } from './soundtrack.mjs';
 import { startFakeGemini } from './fake-gemini.mjs';
-import { mockOrder, mockTurn } from '../commander-lab/mock.mjs';
-import { heard } from '../../src/client/commander/voice/mock.js';
+import { route } from '../../src/client/commander/voice/mock.js';
+import { startFakeOpenAI } from './fake-openai.mjs';
+import { openaiKey } from './key.mjs';
+import { Spend } from './spend.mjs';
 import data from '../../src/engine/pkg/data.js';
 import { clock } from '../commander-lab/game.mjs';
 
@@ -27,24 +29,33 @@ function args(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i].replace(/^--/, '');
-    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet'].includes(k)) o[k] = true;
+    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet', 'push-to-talk'].includes(k)) o[k] = true;
     else o[k] = argv[++i];
   }
   return o;
 }
 
-/** The fake server's "model": it cannot hear, so it reads the utterance the runner just logged (a stand-in for
- *  recognition), answers with the mock's lines as tool calls, and speaks its say lines as a tone. */
-function fakeBrain(run) {
-  let turns = 0;
+/** The fakes' "voice": it cannot hear, so it reads the utterance the runner just logged (a stand-in for recognition)
+ *  and routes it as the voice instructions say (mock.js `route`); the app's own lines ("Say exactly ...") it says. */
+function fakeVoice(run, provider) {
+  const quoted = (s) => /Say exactly this, nothing more: "(.*)"/.exec(s ?? '')?.[1];
+  if (provider === 'openai-realtime') {
+    return async (api, { response }) => {
+      const line = quoted(response.instructions);
+      if (line) { await api.speak(line, Math.min(3000, 60 * line.length)); return; }
+      if (!(response.output_modalities ?? ['audio']).includes('audio') || !run.lastUtterance) return;
+      const [call, words] = route(run.lastUtterance.text);
+      api.call(call.name, call.args);
+      await api.speak(words, Math.min(3000, 60 * words.length));
+    };
+  }
   return async (api, why) => {
-    const view = { tick: run.lab.tick, lines: [], header: run.lab.fresh(), status: run.status(),
-      people: run.file.settings.people, size: run.file.settings.size, turn: ++turns };
-    const text = why.kind === 'speech' && run.lastUtterance ? heard(run.lastUtterance.text) : null;
-    const lines = text ? mockOrder(text, view) : mockTurn(view);
-    const edits = lines.filter(l => !l.includes('"say"')), says = lines.filter(l => l.includes('"say"')).map(l => JSON.parse(l).say);
-    if (edits.length) await api.toolCall('plan_edit', { lines: edits });
-    for (const s of says) await api.speak(s, Math.min(3000, 60 * s.length));
+    const line = why.kind === 'text' ? quoted(why.text) : null;
+    if (line) { await api.speak(line, Math.min(3000, 60 * line.length)); return; }
+    if (why.kind !== 'speech' || !run.lastUtterance) return;
+    const [call, words] = route(run.lastUtterance.text);
+    api.toolCall(call.name, call.args);
+    await api.speak(words, Math.min(3000, 60 * words.length));
   };
 }
 
@@ -74,17 +85,21 @@ export async function runGame(o) {
   }
   if (o.ready) await o.ready();
 
-  let fake = null, providerOpts = {};
+  let fake = null, providerOpts = {}, spend = null;
   let run;
-  if (provider === 'gemini-live') {
+  if (provider === 'gemini-live' || provider === 'openai-realtime') {
     const { WebSocket } = await import('ws');
     if (o.fake) {
-      let brain = null;
-      fake = await startFakeGemini({ respond: (api, why) => (brain ??= fakeBrain(run))(api, why) });
+      fake = provider === 'gemini-live' ? await startFakeGemini({ respond: (api, why) => fakeVoice(run, provider)(api, why) })
+        : await startFakeOpenAI({ respond: (api, why) => fakeVoice(run, provider)(api, why), hear: () => run.lastUtterance?.text ?? '' });
       providerOpts = { apiKey: 'fake', host: fake.host, WebSocket };
-    } else if (o.live && o['key-file']) {
-      providerOpts = { apiKey: readFileSync(o['key-file'], 'utf8').trim(), WebSocket };
-    } else throw Error('gemini-live: --fake, or --live with --key-file <path> (live runs need the owner\'s go-ahead)');
+    } else if (o.live && provider === 'openai-realtime') {
+      // the owner's go-ahead (Dec 15): OpenAI only, the key read in code from its one file, a spend cap per run and in all
+      providerOpts = { apiKey: openaiKey(), WebSocket };
+      spend = new Spend({ runCap: Number(o['run-cap'] ?? 1.5), label: `${out} ${o.vs ?? 'easy'} ${o.minutes ?? 30} min` });
+      if (spend.over) throw Error(`spend cap reached: $${spend.total} of $${spend.cap}`);
+    } else throw Error(`${provider}: --fake, or --live (OpenAI only: live runs need the owner's go-ahead)`);
+    if (o['push-to-talk']) providerOpts.pushToTalk = true;
   }
 
   const track = new Track();
@@ -98,12 +113,14 @@ export async function runGame(o) {
     };
     run = new VoiceRun({
       seed: Number(o.seed ?? 1), vs: o.vs ?? 'easy', people, map: o.map === undefined ? undefined : Number(o.map), provider,
+      brainMs: o['brain-ms'] === undefined ? 800 : Number(o['brain-ms']), spend,
       providerOpts, capTicks, speak: cmdVoice ? (text) => cmdVoice.say(text, 24000) : null, model: o.model, voice: o.voice,
       onAudio: (e) => { speaker.play(e.pcm, e.rate); viewer?.audio('model', e.pcm, e.rate); },
       onTurnEnd: (e) => { if (e.interrupted) { speaker.stop(); viewer?.send({ t: 'stop' }); } },
       onLog: (e) => {
         if (!viewer) return;
-        if (e.type === 'context') viewer.send({ t: 'news', text: e.text });
+        if (e.type === 'stream' && e.rank !== '.') viewer.send({ t: 'news', text: e.line });
+        else if (e.type === 'brainLand' && e.lines?.length && e.status !== 'superseded') viewer.send({ t: 'news', text: `commander: ${e.status}, ${e.lines.length} edits (${e.why})` });
         else if (e.type === 'turnStart') modelText = false;
         else if (e.type === 'transcript' && e.role === 'model') { viewer.send({ t: 'say', who: 'commander', text: (modelText ? ' ' : '') + e.text, append: modelText }); modelText = true; }
         else if (e.type === 'speechStart') viewer.send({ t: 'say', who: 'player', text: e.text });
@@ -127,14 +144,19 @@ export async function runGame(o) {
           // barge-in on the client: the model's words may all have arrived while the speaker still plays them
           if (speaker.busy || run.session.busy) {
             run.log('bargeIn', { id: e.id });
-            run.session.interrupt();
+            run.session.interrupt(speaker.playedMs());
             speaker.stop();
             viewer?.send({ t: 'stop' });
           }
           run.markSpeechStart(e);
+          if (o['push-to-talk']) run.session.pushToTalk(true);
           viewer?.send({ t: 'mic', on: true });
         },
-        onEnd: (e) => { run.markSpeechEnd(e); viewer?.send({ t: 'mic', on: false }); },
+        onEnd: (e) => {
+          run.markSpeechEnd(e);
+          if (o['push-to-talk']) run.session.pushToTalk(false);
+          viewer?.send({ t: 'mic', on: false });
+        },
         onPlay: (e) => { track.add(e.at, e.pcm, e.rate, 'player'); viewer?.audio('player', e.pcm, e.rate); } });
       run.mouth = mouth;
       if (viewer) viewer.map(run.lab.g, data);
@@ -146,6 +168,7 @@ export async function runGame(o) {
   await new Promise(r => setTimeout(r, 1500)); // (the last words finish)
   const m = run.measures();
   m.clips = kind;
+  if (spend) m.spend = { run: spend.run.usd, total: spend.total, cap: spend.cap };
   m.commanderVoice = cmdVoice ? VOICES.commander : null;
   const files = { events: join(out, 'events.jsonl'), turns: join(out, 'turns.jsonl'), measures: join(out, 'measures.json'),
     soundtrack: join(out, 'soundtrack.wav') };
@@ -171,13 +194,19 @@ function planText(s) {
 
 /** A short summary of the measures. */
 export function summary(m) {
-  const v = m.voice, f = (s) => s.n ? `median ${s.median} ms, p90 ${s.p90} (n ${s.n})` : 'none';
+  const v = m.voice, b = m.bakeoff, f = (s) => s.n ? `median ${s.median} ms, p95 ${s.p95} (n ${s.n})` : 'none';
   return [`result: ${m.result.result}${m.result.how === 'timeout' ? ' (cap reached)' : ''} at ${m.result.at} (${m.provider}, clips ${m.clips})`,
-    `voice: ${v.utterances} utterances; end of speech to first audio ${f(v.toFirstAudio)}; to first word ${f(v.toFirstWord)}`,
-    `  to first tool call ${f(v.toFirstTool)}; to first edit ${f(v.toFirstEdit)}; to first announced action ${f(v.toFirstAnnounced)}`,
-    `play: ${m.play.changesPerMinute} plan changes a minute, ${m.play.actions.perMinute} actions a minute (standing share ${m.play.actions.standingShare}),`
-      + ` wakes ${m.play.wakes.total} (changed ${m.play.wakes.changed}), attack response median ${m.play.attackResponse} s`,
-    `session: calls ${JSON.stringify(m.session.calls)}, context ${m.session.context.messages} messages (${m.session.context.urgent} urgent, ${m.session.context.bytes} bytes), model audio ${m.session.modelAudioSeconds} s, interruptions ${m.session.interruptions}, errors ${m.session.errors}`,
+    `voice: ${v.utterances} utterances; end of speech to first audio ${f(v.toFirstAudio)}; to first tool call ${f(v.toFirstTool)}`,
+    `  to the game accepting a command ${f(v.toAccepted)}; to first announced action ${f(v.toFirstAnnounced)}`,
+    `bake-off: valid first tool calls ${b.validFirstToolShare}, duplicates ${b.duplicates}, committed after a cancel ${b.committedAfterCancel},`
+      + ` spoken replies to routine news ${b.spokenRepliesToRoutine}, voice cost $${b.costUsd} ($${b.costPer20MinUsd} per 20 min)`,
+    `brain: ${m.brain.requests} requests (${m.brain.aborted} aborted, ${m.brain.retries} retries), land median ${m.brain.landMs.median} ms;`
+      + ` gate ${JSON.stringify(m.gate)}`,
+    `play: ${m.play.changesPerMinute} plan changes a minute, ${m.play.actions.perMinute} actions a minute, wakes ${m.play.wakes.total},`
+      + ` attack response median ${m.play.attackResponse} s`,
+    `session: calls ${JSON.stringify(m.session.calls)}, spoken by policy ${m.session.spoken} (${m.session.warnings} warnings), voice context`
+      + ` ${m.session.voiceContext}, model audio ${m.session.modelAudioSeconds} s, player audio ${m.session.playerAudioSeconds} s,`
+      + ` barge-ins ${m.session.bargeIns}, errors ${m.session.errors}`,
   ].join('\n') + '\n';
 }
 

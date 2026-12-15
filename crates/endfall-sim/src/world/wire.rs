@@ -174,8 +174,8 @@ impl Command {
 
 /// Reads numbers off the front of a slice, each check failing with None (also the plan's codec, commander/codec.rs).
 pub(super) struct Reader<'a> {
-    w: &'a [f64],
-    at: usize,
+    pub(super) w: &'a [f64],
+    pub(super) at: usize,
 }
 
 impl Reader<'_> {
@@ -491,6 +491,21 @@ mod tests {
                 x: 7.0,
                 y: 8.0,
                 r: 9.0,
+                min: None,
+            },
+            Body::Defend {
+                x: 7.0,
+                y: 8.0,
+                r: 9.0,
+                min: Some(6),
+            },
+            Body::Scout {
+                group: None,
+                places: None,
+            },
+            Body::Scout {
+                group: Some(units.clone()),
+                places: Some(vec![(1.0, 2.0), (300.5, 40.0)]),
             },
             Body::Rules {
                 focus: Some(UNIT_KINDS[UNIT_KINDS.len() - 1]),
@@ -533,12 +548,21 @@ mod tests {
                 n: 8,
                 target: Target::Area(1.0, 2.0),
                 repeat: true,
+                extra: None,
+            },
+            Body::Wave {
+                pool: None,
+                n: 4,
+                target: Target::Area(1.0, 2.0),
+                repeat: true,
+                extra: Some((150, true)),
             },
             Body::Wave {
                 pool: Some(units.clone()),
                 n: 1,
                 target: Target::Unit(5),
                 repeat: false,
+                extra: Some((0, false)),
             },
             Body::Raze {
                 group: None,
@@ -570,6 +594,7 @@ mod tests {
                     id: i as u16 + 1,
                     when: whens[i % whens.len()],
                     body: body.clone(),
+                    background: i % 3 == 0,
                 },
             })
             .collect();
@@ -582,6 +607,7 @@ mod tests {
                     id: 9,
                     when: Some(When::Time(30)),
                     body: bodies[0].clone(),
+                    background: false,
                 },
             },
             PlanEdit::Cancel { id: 3 },

@@ -13,6 +13,10 @@ const RETREAT_HOME: f64 = 24.0;
 const RETREAT_BEHIND: f64 = 4.0;
 /// A holding unit stopped this far (tiles) past its area's edge is in place.
 const HOLD_SLACK: f64 = 2.0;
+/// A defense gathers this many tiles past its area's edge.
+const DEFEND_BACK: f64 = 8.0;
+/// A defense's free units within this many tiles of its gathering point are gathered.
+const DEFEND_GATHER: f64 = 5.0;
 /// Enemies this far (tiles) past a defended area's edge are already in it.
 const DEFEND_MARGIN: f64 = 2.0;
 
@@ -317,8 +321,10 @@ impl World {
         self.announce(seat, c, item, hold, Outcome::Given(idle));
     }
 
-    /// A defense: an armed enemy seen in the area draws the seat's free army near it (in no other item, not retreating)
-    /// at it, with an attack-move to the nearest such enemy.
+    /// A defense: an armed enemy seen in the area draws the seat's free army near it (in no other item, not fighting,
+    /// not hurt below the rules' retreat) together, never one at a time: the free units gather at the area's edge on their
+    /// own side (toward the nearest base), and those gathered go in with an attack-move at the nearest such enemy once
+    /// `min` are there or as many as the enemy in the area; reinforcements follow in batches the same way.
     pub(super) fn run_defend(
         &mut self,
         seat: u8,
@@ -326,9 +332,10 @@ impl World {
         items: &[Run],
         i: usize,
         (x, y, r): (f64, f64, f64),
+        min: u16,
     ) -> State {
         let edge = (r + DEFEND_MARGIN) * TILE;
-        let threat = self
+        let foes: Vec<(f64, Id, f64, f64)> = self
             .units
             .iter()
             .filter(|u| {
@@ -338,8 +345,11 @@ impl World {
                     && dist(u.x, u.y, x, y) <= edge
             })
             .map(|u| (dist(u.x, u.y, x, y), u.id, u.x, u.y))
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let Some((_, _, tx, ty)) = threat else {
+            .collect();
+        let Some(&(_, _, tx, ty)) = foes
+            .iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        else {
             return State::Active;
         };
         let taken = |id: Id| {
@@ -365,13 +375,52 @@ impl World {
             })
             .map(|u| u.id)
             .collect();
-        if !free.is_empty() {
+        if free.is_empty() {
+            return State::Active;
+        }
+        // (the gathering point: past the area's edge toward the nearest base, out of the enemy's reach and of the units'
+        // own look, so they gather rather than wander in one by one; the middle when that base is inside it)
+        let back = edge + DEFEND_BACK * TILE;
+        let (gx, gy) = match self.nearest_base(seat, x, y) {
+            Some((hx, hy)) if dist(hx, hy, x, y) > back => {
+                let d = dist(hx, hy, x, y);
+                (x + (hx - x) / d * back, y + (hy - y) / d * back)
+            }
+            Some(base) if dist(base.0, base.1, x, y) > edge => base,
+            _ => (x, y),
+        };
+        let gathered: Vec<Id> = free
+            .iter()
+            .copied()
+            .filter(|&id| dist(self.u(id).x, self.u(id).y, gx, gy) <= DEFEND_GATHER * TILE)
+            .collect();
+        let id = items[i].item.id;
+        if !gathered.is_empty() && (gathered.len() >= min as usize || foes.len() <= gathered.len())
+        {
             let go = vec![Command::GroupAttackMove {
-                units: free.clone(),
+                units: gathered.clone(),
                 x: tx,
                 y: ty,
             }];
-            self.announce(seat, c, items[i].item.id, go, Outcome::Given(free));
+            self.announce(seat, c, id, go, Outcome::Given(gathered));
+            return State::Active;
+        }
+        let coming: Vec<Id> = free
+            .iter()
+            .copied()
+            .filter(|&id| {
+                let u = self.u(id);
+                dist(u.x, u.y, gx, gy) > DEFEND_GATHER * TILE
+                    && !matches!(u.task, Task::Move { x: mx, y: my } if dist(mx, my, gx, gy) <= DEFEND_GATHER * TILE)
+            })
+            .collect();
+        if !coming.is_empty() {
+            let go = vec![Command::Formation {
+                units: coming.clone(),
+                x: gx,
+                y: gy,
+            }];
+            self.announce(seat, c, id, go, Outcome::Given(coming));
         }
         State::Active
     }

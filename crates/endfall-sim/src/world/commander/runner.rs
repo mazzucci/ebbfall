@@ -35,6 +35,9 @@ impl World {
             if tick.is_multiple_of(RUN_EVERY) {
                 self.note_empty_mines(seat, &mut c);
                 self.note_known(seat, &mut c);
+                if tick.is_multiple_of(crate::TICK_RATE) {
+                    self.note_army(seat, &mut c);
+                }
                 let (gone, kept): (Vec<Run>, Vec<Run>) = std::mem::take(&mut c.items)
                     .into_iter()
                     .partition(|r| r.state.ended() && tick >= r.ended + KEEP_ENDED);
@@ -90,74 +93,105 @@ impl World {
         c.rules = self.standing_rules(seat, c);
         let mut items = std::mem::take(&mut c.items);
         let mut gold_wait: Option<u16> = None;
+        // (background spend items last, with what the foreground leaves: never holding anything)
+        let mut background = Vec::new();
         for i in 0..items.len() {
             if items[i].state.ended() {
                 continue;
             }
-            let id = items[i].item.id;
-            if !items[i].started {
-                match self.condition(seat, c, items[i].item.when) {
-                    Ok(true) => items[i].started = true,
-                    Ok(false) => {
-                        items[i].state = State::Waiting(Why::Condition);
-                        continue;
-                    }
-                    Err(why) => {
-                        end(
-                            &mut c.finished,
-                            &mut items[i],
-                            State::Failed(why),
-                            self.tick,
-                        );
-                        continue;
-                    }
-                }
-            }
-            let body = items[i].item.body.clone();
-            self.refresh_target(seat, &mut items[i]);
-            if c.pending.as_ref().is_some_and(|p| p.item == id) {
-                items[i].state = State::Active; // (its action is on its way)
+            if items[i].item.background && items[i].item.body.spends() {
+                background.push(i);
                 continue;
             }
-            if body.spends() {
-                if let Some(first) = gold_wait {
-                    items[i].state = State::Waiting(Why::After(first));
-                    continue;
-                }
-                let state = self.run_spend(seat, c, &mut items, i);
-                if state == State::Waiting(Why::Gold) {
-                    gold_wait = Some(id);
-                }
-                // (how long it has waited for gold or places, the same wait: a produce item yields to it after a while)
-                if state != items[i].state {
-                    items[i].saving = None;
-                }
-                if matches!(state, State::Waiting(Why::Gold | Why::Places)) {
-                    items[i].saving.get_or_insert(self.tick);
-                } else {
-                    items[i].saving = None;
-                }
-                self.settle(c, &mut items[i], state);
-                continue;
-            }
-            let state = match body {
-                Body::Rules { .. } => {
-                    self.apply_rules(seat, c, id);
-                    State::Active
-                }
-                Body::Defend { x, y, r } => self.run_defend(seat, c, &items, i, (x, y, r)),
-                Body::Produce { .. } => self.run_produce(seat, c, &items, i),
-                Body::Wave { .. } => self.run_wave(seat, c, &mut items, i),
-                Body::Raze { .. } => self.run_raze(seat, c, &mut items, i),
-                _ => self.run_units(seat, c, &mut items, i),
-            };
-            self.settle(c, &mut items[i], state);
+            self.item_turn(seat, c, &mut items, i, &mut gold_wait);
+        }
+        for i in background {
+            let mut own = gold_wait;
+            self.item_turn(seat, c, &mut items, i, &mut own);
         }
         c.items = items;
+        if c.pending.is_none() {
+            self.send_home(seat, c);
+        }
+    }
+
+    /// One item's turn: its condition, then its body. `gold_wait`: the first spend item waiting for gold so far (later
+    /// spend items wait behind it).
+    fn item_turn(
+        &mut self,
+        seat: u8,
+        c: &mut Commander,
+        items: &mut [Run],
+        i: usize,
+        gold_wait: &mut Option<u16>,
+    ) {
+        let id = items[i].item.id;
+        if !items[i].started {
+            match self.condition(seat, c, items[i].item.when) {
+                Ok(true) => items[i].started = true,
+                Ok(false) => {
+                    items[i].state = State::Waiting(Why::Condition);
+                    return;
+                }
+                Err(why) => {
+                    end(
+                        &mut c.finished,
+                        &mut items[i],
+                        State::Failed(why),
+                        self.tick,
+                    );
+                    return;
+                }
+            }
+        }
+        let body = items[i].item.body.clone();
+        self.refresh_target(seat, &mut items[i]);
+        if c.pending.as_ref().is_some_and(|p| p.item == id) {
+            items[i].state = State::Active; // (its action is on its way)
+            return;
+        }
+        if body.spends() {
+            if let Some(first) = *gold_wait {
+                items[i].state = State::Waiting(Why::After(first));
+                return;
+            }
+            let state = self.run_spend(seat, c, items, i);
+            if state == State::Waiting(Why::Gold) {
+                *gold_wait = Some(id);
+            }
+            // (the wait for gold or places is timed from its start until the item buys: a refused or delayed attempt
+            // does not start it again; a produce item yields to it after a while)
+            if matches!(state, State::Waiting(Why::Gold | Why::Places)) {
+                items[i].saving.get_or_insert(self.tick);
+            }
+            self.settle(c, &mut items[i], state);
+            return;
+        }
+        let state = match body {
+            Body::Rules { .. } => {
+                self.apply_rules(seat, c, id);
+                State::Active
+            }
+            Body::Defend { x, y, r, min } => {
+                let min = min.unwrap_or(DEFEND_MIN).max(1);
+                self.run_defend(seat, c, items, i, (x, y, r), min)
+            }
+            Body::Produce { .. } => self.run_produce(seat, c, items, i),
+            Body::Wave { .. } => self.run_wave(seat, c, items, i),
+            Body::Raze { .. } => self.run_raze(seat, c, items, i),
+            Body::Scout { .. } => self.run_scout(seat, c, items, i),
+            _ => self.run_units(seat, c, items, i),
+        };
+        self.settle(c, &mut items[i], state);
     }
 
     /// Whether condition `when` holds for seat `seat` now; Err when it never will (the item it waits on failed).
-    fn condition(&self, seat: u8, c: &Commander, when: Option<When>) -> Result<bool, Why> {
+    pub(super) fn condition(
+        &self,
+        seat: u8,
+        c: &Commander,
+        when: Option<When>,
+    ) -> Result<bool, Why> {
         let s = seat as usize;
         Ok(match when {
             None => true,

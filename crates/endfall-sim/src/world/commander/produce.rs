@@ -2,11 +2,17 @@
 //! training: the runner's turn and `LEAD` leave a gap of about half a second between units, small against a unit's
 //! training), the kind furthest below its weight first; supply raised ahead of need when asked, as the AI's economy
 //! does (a lead that grows with the producers running); an army cap; the buildings' rally point, set last (a rally never
-//! holds up the queue). Outside the spend order: it blocks nothing, and yields to a spend item that has waited
+//! holds up the queue), new units held at their producer while an enemy is seen near it. Outside the spend order: it blocks nothing, and yields to a spend item that has waited
 //! `SAVING_TICKS`: for gold, it then spends nothing until that one is bought; for places, it queues nothing more but
 //! still raises supply. One action a turn, as every item.
 
 use super::*;
+
+/// Supply is raised while the free places are fewer than this many (Kingdom places), or twice the producers running times
+/// the mix's largest unit's places if more.
+const SUPPLY_LEAD: i32 = 10;
+/// New units are held at their producer while an enemy is seen within this many tiles of the rally point.
+const RALLY_THREAT: f64 = 8.0;
 
 impl World {
     pub(super) fn run_produce(
@@ -29,20 +35,22 @@ impl World {
         let id = items[i].item.id;
         // (a spend item that has waited long enough comes first: for gold, until bought; for places, no new queue)
         let tick = self.tick;
-        let saver = |why: Why| {
-            items
-                .iter()
-                .find(|r| {
-                    r.item.body.spends()
-                        && r.state == State::Waiting(why)
-                        && r.saving.is_some_and(|t| tick >= t + SAVING_TICKS)
-                })
-                .map(|r| r.item.id)
-        };
-        if let Some(g) = saver(Why::Gold) {
+        // (a foreground spend item whose wait has lasted `SAVING_TICKS`, whatever its state flickers through: a refused
+        // or delayed attempt does not end its wait; one waiting on places only stops the queue)
+        let saver = items
+            .iter()
+            .find(|r| {
+                r.item.body.spends()
+                    && !r.item.background
+                    && !r.state.ended()
+                    && !matches!(r.state, State::Waiting(Why::After(_) | Why::Condition))
+                    && r.saving.is_some_and(|t| tick >= t + SAVING_TICKS)
+            })
+            .map(|r| (r.item.id, r.state == State::Waiting(Why::Places)));
+        if let Some((g, false)) = saver {
             return State::Waiting(Why::Saving(g));
         }
-        let for_places = saver(Why::Places);
+        let for_places = saver.map(|s| s.0);
         let wanted = |k: UnitKind| mix.iter().any(|m| m.0 == k && m.1 > 0);
         let chosen = |b: &Bldg| match at {
             Producers::Every => true,
@@ -82,14 +90,26 @@ impl World {
         if !self.announced_for(c, id)
             && let Some((x, y)) = rally
         {
+            // (an enemy seen by the rally point: new units held at their producer, a rally on the building itself)
+            let threat = self.units.iter().any(|e| {
+                self.enemies(seat, e.team)
+                    && e.kind.def().threat()
+                    && self.sees_unit(seat, e)
+                    && dist(e.x, e.y, x, y) <= RALLY_THREAT * TILE
+            });
             let off: Vec<Command> = producers
                 .iter()
-                .filter(|&&b| !self.rally_set(b, x, y))
-                .map(|&bldg| Command::Rally {
-                    bldg,
-                    x,
-                    y,
-                    node: None,
+                .filter_map(|&bldg| {
+                    let (px, py) = match self.bldg(bldg) {
+                        Some(b) if threat => (b.x, b.y),
+                        _ => (x, y),
+                    };
+                    (!self.rally_set(bldg, px, py)).then_some(Command::Rally {
+                        bldg,
+                        x: px,
+                        y: py,
+                        node: None,
+                    })
                 })
                 .collect();
             if !off.is_empty() {
@@ -133,7 +153,9 @@ impl World {
         producers: usize,
     ) -> Option<State> {
         let f = self.factions[seat as usize];
-        let lead = most * (1 + producers as i32);
+        let lead = self
+            .places(seat, SUPPLY_LEAD)
+            .max(2 * producers as i32 * most);
         let [used, cap_now] = self.sup(seat);
         let rising: Vec<(Id, f64, f64, i32, bool)> = self
             .bldgs

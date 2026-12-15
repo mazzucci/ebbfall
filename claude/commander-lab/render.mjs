@@ -1,7 +1,8 @@
 // A turn as the compact text the model reads: the patch report, the stream's new lines, the header and the plan.
 import { clock } from './game.mjs';
 
-/** Mines listed besides the role mines and those your workers gather at: the nearest by walk. */
+/** Mines listed besides the role mines, those your workers gather at and every one on the enemy's half: our nearest by
+ *  walk. */
 const NEAR_MINES = 4;
 /** The kinds whose sites are all listed (the others list one): headquarters, supply, main production; supply buildings
  *  are told as a count. */
@@ -44,12 +45,16 @@ export function headerLines(h) {
   // mines, nearest by walk first: the role mines and the nearest others (role, tile, walk from your start, gold as
   // last seen, your workers there), and how many more lie farther
   const byWalk = [...h.mines].sort((a, b) => a.walk - b.walk || a.id - b.id);
-  const near = byWalk.filter(m => !m.role).slice(0, NEAR_MINES);
-  const mines = byWalk.filter(m => m.role || near.includes(m) || m.workers);
+  // every mine on the enemy's half (nearer an enemy start than ours), and our nearest others
+  const me = h.starts.find(x => x.who === 'you'), foes = h.starts.filter(x => x.who === 'enemy');
+  const d2 = (m, x) => (m.tx - x.tx) ** 2 + (m.ty - x.ty) ** 2;
+  const theirs = (m) => me && foes.some(f => d2(m, f) < d2(m, me));
+  const near = byWalk.filter(m => !m.role && !theirs(m)).slice(0, NEAR_MINES);
+  const mines = byWalk.filter(m => m.role || near.includes(m) || m.workers || theirs(m));
   const more = h.mines.length - mines.length;
   out.push('mines (walk from you): ' + mines.map(m => `#${m.id}${m.role ? ' ' + m.role : ''} ${m.tx},${m.ty} w${m.walk}`
     + (m.gold === null && !m.workers ? '' : ` (${[m.gold === null ? null : m.gold + ' gold', m.workers ? m.workers + ' workers' : null]
-      .filter(Boolean).join(', ')})`)).join('; ') + (more ? `; +${more} more far mines` : ''));
+      .filter(Boolean).join(', ')})`)).join('; ') + (more ? `; +${more} more on our side` : ''));
   const eu = h.enemy.units, eb = h.enemy.buildings;
   if (eu.length) out.push('enemy units in sight: ' + clusters(eu).join('; '));
   if (eb.length) {
@@ -82,11 +87,12 @@ export function patchLine(p, i) {
 }
 
 /** The whole turn's text. */
-export function renderTurn({ turn, cap, told, patches = [], first = false, dir }) {
+export function renderTurn({ turn, cap, told, patches = [], first = false, dir, opponent }) {
   const out = [];
   out.push(`== turn ${turn}/${cap} (${cap - turn} left) at ${clock(told.tick)}`);
   if (first) {
     out.push('rules: claude/commander-lab/PROMPT.md (read it first)');
+    if (opponent) out.push('opponent: ' + opponent);
     out.push(`answer: write JSON lines, then: node claude/commander-lab/lab.mjs step ${dir} --patches <file>|-`);
   }
   if (patches.length) out.push('patches: ' + patches.map(patchLine).join(' | '));

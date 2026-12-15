@@ -136,3 +136,18 @@ test('a mock game reports its play measures and samples', { skip }, async () => 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('turn 1 names the opponent at the level and people the game was set up with', { skip }, async () => {
+  const lab = await import('../claude/commander-lab/lab.mjs');
+  const { OPPONENTS } = await import('../claude/commander-lab/opponents.mjs');
+  for (const vs of ['easy', 'medium', 'hard']) for (const people of ['Kingdom', 'Expedition']) assert.ok(OPPONENTS[vs][people], vs + people);
+  const dir = `${root}test-${process.pid}-opponent`;
+  try {
+    const r = lab.create(dir, { seed: 21, map: 8, vs: 'hard', people: 'expedition', size: 128 });
+    r.live.lab.free();
+    assert.match(r.output, /^opponent: Hard Kingdom: /m);
+    assert.doesNotMatch(r.output, /Easy/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

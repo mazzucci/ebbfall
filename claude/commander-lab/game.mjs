@@ -111,7 +111,8 @@ export class LabGame {
   /** The adapter's context now: the vocabulary, the plan as it stands, the header's group labels and its mines. */
   ctx() {
     const groups = Object.fromEntries(Object.entries(this.header?.groups ?? {}).map(([k, v]) => [k, v.units]));
-    return { vocab: this.vocab, plan: JSON.parse(this.g.planStatus()), groups, mines: this.header?.mines ?? [] };
+    return { vocab: this.vocab, plan: JSON.parse(this.g.planStatus()), groups, mines: this.header?.mines ?? [],
+      buildings: this.header?.buildings ?? [], home: this.header?.starts.find(s => s.who === 'you') };
   }
 
   /** Apply a wire edit at turn `turn`: "" or the sim's reason (the patch report tells it; the stream does not repeat

@@ -13,6 +13,7 @@ import { CAP, LabGame, newFile, readFile } from './game.mjs';
 import { renderEnd, renderResult, renderTurn } from './render.mjs';
 import { mockOrder, mockTurn } from './mock.mjs';
 import { report, samples } from './report.mjs';
+import { opponentLine } from './opponents.mjs';
 
 const paths = (dir) => ({ game: join(dir, 'game.json'), turns: join(dir, 'turns.jsonl'), result: join(dir, 'result.json') });
 const save = (dir, file) => writeFileSync(paths(dir).game, JSON.stringify(file) + '\n');
@@ -26,7 +27,8 @@ export function create(dir, opts) {
   const lab = new LabGame(file);
   const told = lab.tell();
   file.turns.push({ tick: told.tick, hash: lab.g.stateHash(), edits: [] });
-  const output = renderTurn({ turn: 1, cap: file.cap.turns, told, first: true, dir });
+  const opponent = opponentLine(file.settings, file.setup.factions[1]);
+  const output = renderTurn({ turn: 1, cap: file.cap.turns, told, first: true, dir, opponent });
   save(dir, file);
   log(dir, { turn: 1, tick: told.tick, patches: [], output });
   return { output, live: { lab, told }, file };

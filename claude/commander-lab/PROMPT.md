@@ -11,16 +11,17 @@ lines that edit the plan.
   `line 2 error: <why>` (the line was malformed).
 - **stream**: one line per event, `m:ss rank text`. `!!` needs a decision (a fight, an item failed, control handed
   back, the game over); `!` is news (a building or research done, an item done, idle army, production idle while
-  saving); `.` is the state every 30 s. Fight lines end with the attackers' ids.
+  saving). Fight lines end with the attackers' ids.
 - **header**:
   - **you**: people, gold (+ mined over the last minute), places used/max, workers, army, the map's size.
   - **research** done; **starts**: every seat's start and people.
-  - **buildings**: yours, `#id Name tx,ty (queue n)` or `(building 40%)`.
-  - **mines**, nearest first by walk from your start: `#id role tx,ty w14 (gold, workers)`. Roles: `your main`,
-    `your natural`, `their main`, `their natural`. Gold shows once you have seen the mine.
+  - **buildings**: yours, `#id Name tx,ty (queue n)` or `(building 40%)`; supply buildings as a count.
+  - **mines**: the four with roles (`your main`, `your natural`, `their main`, `their natural`), those you mine and the
+    nearest others, by walk from your start: `#id role tx,ty w14 (gold, workers)`; gold once seen.
   - **enemy units in sight** `3 Guards ~40,50 [ids]`, **enemy buildings** you remember `#id Name tx,ty (seen m:ss)`.
-  - **groups** of your army: `home` (idle army near your main base), `g1 6 Guards at <place>, idle [ids]`.
-  - **sites**: up to three good spots (top-left tile) for every building kind you can raise now.
+  - **groups** of your army by label: `home` (idle army near your main base), `g1 6 Guards at <place>, idle`.
+  - **sites**: good spots (top-left tile) for every building kind you can raise now; three for the headquarters,
+    supply and main production building, one for the others.
 - **plan**: each item and its state (waiting with the reason, active, done, failed with the reason), who drives, and
   **hands**: your actions in the last minute against 150 (3 a second at most).
 

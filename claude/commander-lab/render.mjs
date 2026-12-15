@@ -1,15 +1,12 @@
 // A turn as the compact text the model reads: the patch report, the stream's new lines, the header and the plan.
 import { clock } from './game.mjs';
 
-/** "42,120 36,117 (your main base) 50,90 (your natural)": tiles, each place said once after its run. */
-function spots(list) {
-  const out = [];
-  for (const [i, s] of list.entries()) {
-    const last = i === list.length - 1 || list[i + 1].at !== s.at;
-    out.push(`${s.tx},${s.ty}` + (last ? ` (${s.at})` : ''));
-  }
-  return out.join(' ');
-}
+/** Mines listed besides the role mines and those your workers gather at: the nearest by walk. */
+const NEAR_MINES = 4;
+/** The kinds whose sites are all listed (the others list one): headquarters, supply, main production; supply buildings
+ *  are told as a count. */
+const KEY_SITES = { Kingdom: ['Castle', 'Cottage', 'Barracks'], Expedition: ['Data center', 'Substation', 'Recruiting post'] };
+const SUPPLY = { Kingdom: 'Cottage', Expedition: 'Substation' };
 
 /** The plan in one line per item: "#3 train 5 Guards: waiting, needs gold". Ended items are told by the stream. */
 export function planLines(status) {
@@ -40,13 +37,19 @@ export function headerLines(h) {
   if (h.research?.length) out.push('research: ' + h.research.join(', '));
   out.push('starts: ' + h.starts.map(s => `${s.who === 'you' ? 'you' : `${s.who} seat ${s.seat}`} ${s.people} ${s.tx},${s.ty}`).join('; '));
   if (h.landmarks.length) out.push('landmarks: ' + h.landmarks.map(l => `${l.name} ${l.tx},${l.ty}`).join('; '));
-  out.push('buildings: ' + h.buildings.map(b => `#${b.id} ${b.name} ${b.tx},${b.ty}`
-    + (b.done ? (b.queue ? ` (queue ${b.queue})` : '') : ` (building${b.progress !== undefined ? ' ' + Math.round(b.progress * 100) + '%' : ''})`)).join('; '));
-  // mines, nearest by walk first: role, tile, walk from your start, gold as last seen, your workers there
-  const mines = [...h.mines].sort((a, b) => a.walk - b.walk || a.id - b.id);
+  const supply = h.buildings.filter(b => b.name === SUPPLY[h.people] && b.done);
+  out.push('buildings: ' + h.buildings.filter(b => !supply.includes(b)).map(b => `#${b.id} ${b.name} ${b.tx},${b.ty}`
+    + (b.done ? (b.queue ? ` (queue ${b.queue})` : '') : ` (building${b.progress !== undefined ? ' ' + Math.round(b.progress * 100) + '%' : ''})`))
+    .concat(supply.length ? [`${supply.length} ${SUPPLY[h.people]}${supply.length > 1 ? 's' : ''}`] : []).join('; '));
+  // mines, nearest by walk first: the role mines and the nearest others (role, tile, walk from your start, gold as
+  // last seen, your workers there), and how many more lie farther
+  const byWalk = [...h.mines].sort((a, b) => a.walk - b.walk || a.id - b.id);
+  const near = byWalk.filter(m => !m.role).slice(0, NEAR_MINES);
+  const mines = byWalk.filter(m => m.role || near.includes(m) || m.workers);
+  const more = h.mines.length - mines.length;
   out.push('mines (walk from you): ' + mines.map(m => `#${m.id}${m.role ? ' ' + m.role : ''} ${m.tx},${m.ty} w${m.walk}`
     + (m.gold === null && !m.workers ? '' : ` (${[m.gold === null ? null : m.gold + ' gold', m.workers ? m.workers + ' workers' : null]
-      .filter(Boolean).join(', ')})`)).join('; '));
+      .filter(Boolean).join(', ')})`)).join('; ') + (more ? `; +${more} more far mines` : ''));
   const eu = h.enemy.units, eb = h.enemy.buildings;
   if (eu.length) out.push('enemy units in sight: ' + clusters(eu).join('; '));
   if (eb.length) {
@@ -54,17 +57,19 @@ export function headerLines(h) {
       + (b.done ? '' : ' (unfinished)') + (b.seen === 'now' ? '' : ` (seen ${b.seen})`)).join('; '));
   }
   const groups = Object.entries(h.groups);
+  // (labels, not ids: edits take "home" and "g1")
   out.push('groups: ' + (groups.length ? groups.map(([n, g]) => `${n} ${g.what} at ${g.at}`
-    + (g.idle === g.units.length ? ', idle' : g.idle ? `, ${g.idle} idle` : '') + ` [${g.units.join(',')}]`).join('; ') : 'none'));
-  const sites = Object.entries(h.sites);
-  if (sites.length) out.push('sites: ' + sites.map(([k, l]) => `${k} ${spots(l)}`).join(' | '));
+    + (g.idle === g.units.length ? ', idle' : g.idle ? `, ${g.idle} idle` : '')).join('; ') : 'none'));
+  // sites: one per kind, three for the headquarters, the supply building and the main production building
+  const three = KEY_SITES[h.people] ?? [];
+  const sites = Object.entries(h.sites).map(([k, l]) => [k, three.includes(k) ? l : l.slice(0, 1)]);
+  if (sites.length) out.push('sites: ' + sites.map(([k, l]) => `${k} ${l.map(x => `${x.tx},${x.ty}`).join(' ')}`).join(' | '));
   return out;
 }
 
-/** The stream's lines: every ranked line, and of the `.` state lines only the last (the header says the same). */
+/** The stream's ranked lines (not the `.` state lines: the header says the same). */
 export function streamLines(lines) {
-  const lastState = lines.findLastIndex(l => l.rank === '.');
-  return lines.filter((l, i) => l.rank !== '.' || i === lastState)
+  return lines.filter(l => l.rank !== '.')
     .map(l => l.line + (l.enemies?.length ? ` [enemy ids ${l.enemies.join(',')}]` : ''));
 }
 

@@ -294,9 +294,11 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   one) and `raze {group?, x, y, r}` (every enemy building the plan knows of within r tiles, seen now or remembered
   until its spot is seen empty (`Commander::known`, hashed), nearest the group first: an attack-move to it, an attack on
   it once within 10 tiles and in sight; a target it got nowhere with three times running (its group idle again, no
-  damage done) skipped for 60 s, and with only such targets left it waits "can't reach"; the group by default the idle
-  army and the army within r + 8 tiles; done when none is known there; with no units, none yet or its group fallen, it
-  waits "no units" and starts with the next it finds, explicit units that all fell failing it). Points are world pixels, radii tiles, building spots tiles. A
+  damage done) skipped for 60 s, and with only such targets left it waits "can't reach"; the group, by default the idle
+  army and the army within r + 8 tiles, taken once when it starts, never from the home pool while a wave draws on it
+  and never a lone unit (but explicit ids); done when none is known there; with too few units it waits "no units": at
+  the start fewer than 2, after its group fell fewer than 6 or half the group it last started with, whichever is more
+  (a selector's count caps that), then goes again as one group; explicit units that all fell fail it). Points are world pixels, radii tiles, building spots tiles. A
   group is explicit ids (the seat's own; dead members dropped; unknown or foreign ids refuse the edit) or a selector
   `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector never takes a unit another item under way
   holds. The newest word wins: units an item takes leave earlier items for good, and an item left with none fails
@@ -668,7 +670,8 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       holds, seen deaths, mines as last seen, refusals, the hands' cap, duties, off, pause, the stream
                       (fights gathered, stable labels) and header (sites apart), lockstep and replays
   tests/gameplay/commander_items.rs the home group, mine roles and a headquarters by a mine, the header's additions,
-                      battle news, falling back behind a group, the end line, produce, wave, raze and their refusals
+                      battle news, falling back behind a group, the end line, produce, wave, raze (its group once, never
+                      the wave's home pool, never a trickle) and their refusals
   src/data/           the only source of game numbers: mod.rs (constants, kinds declared once by `kinds!`, the shape
                       of definitions and factions), humans.rs and vael.rs (each race's units, buildings and faction: the
                       Kingdom and the Expedition since the re-theme, their sim keys `humans` and `vael`), abilities.rs,

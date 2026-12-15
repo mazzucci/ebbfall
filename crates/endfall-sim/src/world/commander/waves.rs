@@ -2,8 +2,10 @@
 //! pool, idle army by the main base, or a selector), they group attack-move at its target, and it waits for the next
 //! `n`. A raze: every enemy building the seat knows of (`Commander::known`, seen or remembered) within its area,
 //! nearest first, its group attack-moving between them (an attack on the building once near and in sight), fighting
-//! what it meets; done once none is known there. With no units (none yet, or its group fell) it waits "no units" and
-//! starts with the next it finds (explicit units that all fell: it fails). A target it gets nowhere with three times running (its group idle
+//! what it meets; done once none is known there. Its group is taken once, when it starts (never from the home pool while
+//! a wave draws on it, never a lone unit but from explicit ids); with too few units (none yet, or its group fell: then
+//! at least 6, or half the group it last started with) it waits "no units" and starts again as one group (explicit
+//! units that all fell: it fails). A target it gets nowhere with three times running (its group idle
 //! again, no damage done: out of reach) is skipped for a minute; with only such targets left it waits "can't reach".
 
 use super::*;
@@ -14,6 +16,8 @@ const RAZE_CLOSE: f64 = 10.0;
 /// `RAZE_SKIP` ticks (60 s).
 const RAZE_TRIES: u16 = 3;
 const RAZE_SKIP: u32 = 60 * crate::TICK_RATE;
+/// A raze whose group fell starts again only with at least this many units free, or half its last group if more.
+const RAZE_AGAIN: usize = 6;
 /// The default raze group takes the army within this many tiles of its area's edge, idle or not.
 const RAZE_NEAR: f64 = 8.0;
 
@@ -147,7 +151,16 @@ impl World {
             return State::Active;
         };
         if !items[i].resolved {
-            let members: Vec<Id> = match &group {
+            // (a wave drawing on the home pool keeps it: the raze never takes from it)
+            let home_drawn = items.iter().enumerate().any(|(j, o)| {
+                j != i && !o.state.ended() && matches!(o.item.body, Body::Wave { pool: None, .. })
+            });
+            let home = if home_drawn {
+                self.home_army(seat)
+            } else {
+                Vec::new()
+            };
+            let mut members: Vec<Id> = match &group {
                 Some(g) => {
                     let body = items[i].item.body.clone();
                     self.resolve(seat, g, &body, items, i)
@@ -166,12 +179,33 @@ impl World {
                     .map(|u| u.id)
                     .collect(),
             };
-            if members.is_empty() {
+            if !matches!(group, Some(Group::Units(_))) {
+                members.retain(|id| home.binary_search(id).is_err());
+            }
+            // (never a lone unit but from explicit ids; after its group fell, at least `RAZE_AGAIN` or half the group it
+            // last started with, whichever is more, so it never trickles in unit by unit)
+            let least = match &group {
+                Some(Group::Units(_)) => 1,
+                _ => {
+                    let started = items[i].started_with as usize;
+                    let least = if started == 0 {
+                        2
+                    } else {
+                        RAZE_AGAIN.max(started / 2)
+                    };
+                    match group {
+                        Some(Group::Pick { count, .. }) if count > 0 => least.min(count as usize),
+                        _ => least,
+                    }
+                }
+            };
+            if members.is_empty() || members.len() < least {
                 return match &group {
                     Some(Group::Units(_)) => State::Failed(Why::Lost),
                     _ => State::Waiting(Why::NoUnits),
                 };
             }
+            items[i].started_with = members.len() as u16;
             self.take_members(c, items, i, members);
         }
         let run = &mut items[i];

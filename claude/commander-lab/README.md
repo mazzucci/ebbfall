@@ -42,7 +42,8 @@ node claude/commander-lab/lab.mjs auto target/commander-lab/m1 --mock --seed 1 [
 node claude/commander-lab/lab.mjs report [--json] target/commander-lab/*/
 ```
 
-`auto` plays a whole game with mock.mjs (workers, supply, two production buildings, a standing `produce` with supply on,
+`auto` plays a whole game with mock.mjs (the mock in site/commander/mock.js, which the relay answers from while no
+model key is set; the turn text's stream, header and plan come from site/commander/render.js, as the relay's do) (workers, supply, two production buildings, a standing `produce` with supply on,
 a repeating `wave` of 18 at their main, an expansion by its natural at 7:00, a `raze` of the enemy buildings it knows),
 keeping the game live between turns. `--orders` types a
 player's order at a turn; the mock's phrase matcher (`mockOrder`) knows "barracks by the east mine", "train 5 knights",

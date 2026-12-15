@@ -1,7 +1,8 @@
 // The site's Content-Security-Policy (site/cache.js CSP) against real journeys: the harness serves every file with the
 // site's headers (harness.mjs TEST_CSP), and these walk the menu, the service worker and a reload under it, a
 // single-player game for a few minutes of game time with the help sheet, a room opened on the relay, the bench's report
-// to it, the challenge's embedded plan link, the device check and the voice lab, and every docs page with the home's
+// to it, the challenge's embedded plan link, the device check and the voice lab, the commander's sign-in (Google's
+// script stood in for at its own addresses), and every docs page with the home's
 // clip playing. Every violation the browser reports (a securitypolicyviolation event in any frame, or the console's
 // CSP message) is collected, and there must be none: the policy is enforced, so a violation is something of the site
 // the browser refused (the rest of the suite runs under it too: a refused file or script also breaks its scenario).
@@ -94,6 +95,44 @@ test('the CSP: no violation in a single-player game of a few minutes, the help s
   await p.waitForTimeout(500);
   await p.keyboard.press('Escape');
   assert.ok(await p.evaluate(() => endfall.G.tick) >= 180 * 30, 'three minutes played');
+}));
+
+// Google Identity Services, stood in for at its real addresses (the policy names exactly these: site/cache.js GIS): the
+// script, which puts its button in a frame from /gsi/, loads a stylesheet from /gsi/ and calls /gsi/, as Google's does.
+const FAKE_GIS = `window.google = { accounts: { id: {
+  initialize(o) { this.o = o; },
+  renderButton(el) {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://accounts.google.com/gsi/style'; document.head.appendChild(css);
+    const f = document.createElement('iframe'); f.src = 'https://accounts.google.com/gsi/button?theme=outline'; f.title = 'Sign in with Google'; el.appendChild(f);
+    fetch('https://accounts.google.com/gsi/status?client_id=x', { credentials: 'include' }).then(r => r.text()).then(() => { window.gisCalled = true; });
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'fakeGoogle'; b.textContent = 'Sign in with Google';
+    b.addEventListener('click', () => this.o.callback({ credential: 'fake' })); el.appendChild(b);
+  },
+} } };`;
+
+test("the CSP: no violation in the commander's sign-in, Google's script, frame, styles and calls at /gsi/", { engines: true, timeout: 180000 }, () => journey(async (ctx) => {
+  await ctx.route('https://accounts.google.com/gsi/**', (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path === '/gsi/client') return r.fulfill({ contentType: 'text/javascript', body: FAKE_GIS });
+    if (path === '/gsi/style') return r.fulfill({ contentType: 'text/css', body: '.g{color:#000}' });
+    if (path === '/gsi/button') return r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>button</title><p>Sign in</p>' });
+    return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': new URL(baseUrl()).origin, 'access-control-allow-credentials': 'true' }, body: '{}' });
+  });
+  await ctx.route(/\/api\/commander\/(config|me|signin)$/, (r) => {
+    const path = new URL(r.request().url()).pathname.split('/').pop();
+    const body = path === 'config' ? { clientId: 'test.apps.googleusercontent.com', termsVersion: 1, termsUrl: '/docs/terms/commander/', mock: true, enabled: true }
+      : path === 'me' ? { error: 'auth' } : { player: { name: 'T', email: 't@example.com', updates: false, termsVersion: 1, termsCurrent: true, today: { games: 0, limit: 5 } } };
+    return r.fulfill({ status: path === 'me' ? 401 : 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  const { p } = await underWorker(ctx);
+  step('commander sign-in');
+  await p.locator('#btnOptions').click();
+  await p.locator('[data-k="commander:on"]').click();
+  await p.locator('#cmdGoogle iframe').waitFor({ state: 'attached' });
+  await p.waitForFunction(() => window.gisCalled === true);
+  await p.locator('#cmdAdult').check();
+  await p.locator('#fakeGoogle').click();
+  await p.locator('[data-setting="commander"]').getByText('Signed in as T').waitFor();
 }));
 
 test('the CSP: no violation opening a room on the relay', { engines: true, timeout: 180000 }, () => journey(async (ctx) => {

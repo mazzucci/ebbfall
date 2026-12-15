@@ -81,6 +81,12 @@ export function buildDocs(outDir, version = '') {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'index.html'), layout({ ...p, crumb: p.path === '/docs/' ? null : p.crumb, ld: p.path === '/docs/' ? [videoGame(), clipLd(ORIGIN)] : p.path === '/docs/how-to-play/' ? [controlsLd(ORIGIN, 'controls-loop', CONTROLS_LOOP), controlsLd(ORIGIN, 'desktop-loop', DESKTOP_LOOP)] : [] }));
   }
+  // the drafts (pages.mjs DRAFTS): at their addresses, kept out of search engines, listed nowhere
+  for (const p of pages(version, { drafts: true })) {
+    const dir = join(outDir, p.path);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'index.html'), layout(p).replace('<meta name="viewport"', '<meta name="robots" content="noindex">\n<meta name="viewport"'));
+  }
   writeFileSync(join(outDir, 'docs', 'docs.css'), docsCss()); // (after the pages: their `styled` classes)
   copyFileSync(new URL('docs.js', import.meta.url), join(outDir, 'docs', 'docs.js'));
   const fonts = join(outDir, 'docs', 'fonts');

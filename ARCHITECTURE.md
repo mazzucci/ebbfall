@@ -274,8 +274,24 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   else "target lost"; units given the order later go where it was last seen), `gather {group, mine}` (done once its
   workers got there; refused at a mine the seat saw empty, failed "mine empty" once one that ran out unseen is seen),
   `hold {group, x, y, r}` (an area at least `1 + sqrt(n)` tiles for n units; a unit already sent that stopped within 2
-  tiles of it is in place, one never sent walks in) and `defend {x, y, r}` (standing), `rules {focus?, retreat_below %, repairers}` (standing, computed before
-  the items run; `focus` is recorded, not yet acted on). Points are world pixels, radii tiles, building spots tiles. A
+  tiles of it is in place, one never sent walks in) and `defend {x, y, r}` (standing), `rules {focus?, retreat_below %,
+  repairers}` (standing, computed before the items run; a hurt unit in a fight falls back behind its own group, the
+  seat's healthy army within 16 tiles, 4 tiles past its middle away from the nearest enemy it sees; to the main base
+  only within 24 tiles of it or with no group about it; `focus` is recorded, not yet acted on), `build_at {kind, mine,
+  builder?}` (a headquarters by a mine: the site scorer's spot by it at run time, Hard's numbers and a full mine assumed,
+  explored ground only; "needs scouting" while the ground round it is unexplored, one idle army unit sent to look;
+  "no spot by the mine" if explored and nothing fits; a spend item), `produce {at, mix, supply, cap, rally?}`
+  (standing: its buildings, every able one, every one of a kind, finished later too, or these ids, kept busy with one
+  unit in training each, the mix kind furthest below its weight first; `supply`: a supply building raised at the
+  header's sites when free places fall under the largest mix unit's places times one more than the producers running,
+  one at a time; `cap`: no more once the army takes that many places (Kingdom places; the grid's scaled); `rally`: the
+  buildings' gather point; outside the spend order, it yields only to a spend item that has saved for gold 20 s,
+  until bought), `wave {pool?, n, target, repeat}` (when n idle army units are in its pool, the home pool by default or
+  a selector, the whole pool group attack-moves at the target; again for the next n while `repeat`, else done after
+  one) and `raze {group?, x, y, r}` (every enemy building the plan knows of within r tiles, seen now or remembered
+  until its spot is seen empty (`Commander::known`, hashed), nearest the group first: an attack-move to it, an attack on
+  it once within 10 tiles and in sight; the group by default the idle army and the army within r + 8 tiles; done when
+  none is known there, "no units" when the group is gone). Points are world pixels, radii tiles, building spots tiles. A
   group is explicit ids (the seat's own; dead members dropped; unknown or foreign ids refuse the edit) or a selector
   `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector never takes a unit another item under way
   holds. The newest word wins: units an item takes leave earlier items for good, and an item left with none fails
@@ -298,21 +314,34 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   when, body]`; when `[0]` none, `[1, gold]`, `[2, unit kind, n]`, `[3, building kind]`, `[4, item id]`, `[5, tick]`; body
   `[0, kind, tx, ty, builder]` build, `[1, kind, count, at]` train, `[2, upgrade]` research, `[3, group, x, y]` move, `[4,
   group, target]` attack, `[5, group, mine]` gather, `[6, group, x, y, r]` hold, `[7, x, y, r]` defend, `[8, focus (0
-  none, else kind + 1), retreat %, repairers]` rules; group `[0, n, ids]` or `[1, n, kinds, x, y, r, count]`; target `[0,
-  id]` or `[1, x, y]`.
+  none, else kind + 1), retreat %, repairers]` rules, `[9, headquarters kind, mine, builder]` build by a mine, `[10,
+  producers, mix, supply 0|1, cap, rally]` produce (producers `[0]` every able one, `[1, building kind]`, `[2, n, ids]`;
+  mix `[n, (unit kind, weight 0..255)...]`; cap 0 none; rally `[0]` none or `[1, x, y]`), `[11, pool, n, target, repeat
+  0|1]` wave, `[12, group, x, y, r]` raze (pool and group `[0]` the default or `[1, group]`); group `[0, n, ids]` or `[1,
+  n, kinds, x, y, r, count]`; target `[0, id]` or `[1, x, y]`.
 - The stream (summary/stream.rs, on the Game with the summary, started by turning the commander on): one line per
   update, "3:42 !! lost: 3 Guards at your main base; attacked: ~25 tiles SE of your main base by 6 Knights", in the
   seat's own coarse place words, its player-facing names and its sight, ranked `!!` (a fight, an item failed, control
   handed back: wake the model), `!` (buildings and research done, an item done, idle army with a group label, the
-  player taking control, an item failed "control taken"), `.` (a state line every 30 s). A fight's first attack or
-  loss wakes at once; after that its news is gathered into one `!!` line at most every 20 s (`FIGHT_GAP`). Idle army is
-  told by cluster (units within 8 tiles, groups.rs) at most every 20 s a group.
+  player taking control, an item failed "control taken", production idle while a spend item saves: "Barracks idle:
+  saving for #3 build Blacksmith ..."), `.` (a state line every 30 s), and a last `!!` when the game ends ("game over: you
+  won (the enemy: every building razed)", lost, conceded, nothing left to fight with). A fight's first attack or loss
+  wakes at once; after that its news (losses, "killed: ..." what of the enemy fell in its sight, attacks) is gathered
+  into one `!!` line at most every 20 s (`FIGHT_GAP`), its attackers' ids in the line's `enemies`. Idle army: the home
+  pool (idle army within 16 tiles of the main base, `World::home_army`) under its standing label `home`, the rest by
+  cluster (units within 8 tiles, groups.rs: a unit joining a group folds into its label); each group told at most every
+  20 s, one line a place, each line's `groups` naming its groups' ids.
 - The header (summary/stream_header.rs), for the model's start and wakes: `{seat, at, tick, people, money, gold, places,
-  workers, army, map: {w, h}, starts: [{seat, who: you|ally|enemy, tx, ty}], landmarks: [{name, tx, ty}], mines: [{id,
-  at, tx, ty, gold}], buildings: [{id, name, tx, ty, done, progress?, queue}], enemy: {units: [{id, name, seat, tx,
-  ty}], buildings: [{id, name, seat, tx, ty, done, seen: "now" | "m:ss"}]}, groups: {g1: {units, what, at, idle}},
-  sites: {Name: [{tx, ty, at}]}, plan}`. Starts and mine positions are public (the bot adapter's static map); a mine's
-  gold is as the seat last saw it (null: not seen since the stream began; one seen empty left out); enemy units are
+  income, workers, army, research: [level names], map: {w, h}, starts: [{seat, who: you|ally|enemy, people, tx, ty}],
+  landmarks: [{name, tx, ty}], mines: [{id, role?, at, tx, ty, walk, gold, workers?}], buildings: [{id, name, tx, ty,
+  done, progress?, queue}], enemy: {units: [{id, name, seat, tx, ty}], buildings: [{id, name, seat, tx, ty, done, seen:
+  "now" | "m:ss"}]}, groups: {home?: ..., g1: {units, what, at, idle}}, sites: {Name: [{tx, ty, at}]}, plan}`. `income`
+  is the gold mined over the last minute. Starts, peoples and mine positions are public (the menu, the bot adapter's
+  static map). Mine roles are fixed (mines.rs): each start's main its nearest mine and its natural the second, by a
+  worker's walk (straight-line where it cannot walk), ties to the lower id: "your main", "your natural", "their main",
+  "their natural" ("seat 2's" with several enemies); `walk` is each mine's walk in tiles from your start, from the first
+  turn; `workers` your workers gathering there. A mine's gold is as the seat last saw it (null: not seen since the
+  stream began; one seen empty left out); enemy units are
   those in sight now, enemy buildings those remembered until their spot is seen empty. Groups cluster the army by
   distance and keep their labels while they live, new groups numbered on. Sites: up to 3 per building kind it can raise
   now, from the AI's own placement (headquarters by its site scorer with Hard's numbers and the gold as last seen; only
@@ -618,13 +647,16 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       codec.rs (wire command 21's body), checks.rs (an item against the world: every id, kind and point),
                       edits.rs (insert, replace, cancel, reorder, clear, pause, resume, drive), pending.rs (announced
                       actions: the event, `LEAD`, the check when due), hands.rs (the Master profile's budget),
-                      runner.rs (the turn, `when`, spend order, the standing rules first),
-                      spend.rs (build, train, research), units.rs (move, attack, gather, hold, defend, rules),
+                      runner.rs (the turn, `when`, spend order, the standing rules first), known.rs (the enemy
+                      buildings the seat knows of), spend.rs (build, build by a mine, train, research), units.rs (move,
+                      attack, gather, hold, defend, rules), produce.rs, waves.rs (wave, raze, the home pool),
                       sites.rs (candidate sites from the AI's placement and site scorer), hash.rs, status.rs
                       (`planStatus`'s JSON)
   tests/gameplay/commander.rs every item kind, `when`, spend order, the driver, announced actions, shared units,
                       holds, seen deaths, mines as last seen, refusals, the hands' cap, duties, off, pause, the stream
                       (fights gathered, stable labels) and header (sites apart), lockstep and replays
+  tests/gameplay/commander_items.rs the home group, mine roles and a headquarters by a mine, the header's additions,
+                      battle news, falling back behind a group, the end line, produce, wave, raze and their refusals
   src/data/           the only source of game numbers: mod.rs (constants, kinds declared once by `kinds!`, the shape
                       of definitions and factions), humans.rs and vael.rs (each race's units, buildings and faction: the
                       Kingdom and the Expedition since the re-theme, their sim keys `humans` and `vael`), abilities.rs,
@@ -908,6 +940,7 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       its own state and what its sight showed); the commander's stream for a seat with it on
                       (stream.rs, started by `planEdit` on: ranked lines; stream_header.rs, the header; groups.rs,
                       distance clusters with stable labels; sight.rs, the seat's memory of mines and enemy buildings;
+                      mines.rs, the mines' fixed roles and walks;
                       "Commander" in Rules in detail);
                       read-only, observed after each tick, no hash moves; no UI shows it
 src/client/           everything that touches the browser

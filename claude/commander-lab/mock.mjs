@@ -73,11 +73,16 @@ export function mockTurn(view) {
     out.push(line({ id: id(), build: book.hq, mine: 'your natural' }));
   }
   // burn what we know of them once we have seen it
+  // (with a selector the raze takes the army once, when it starts: its default group would keep pulling in each unit
+  // that falls idle and send it alone; one left waiting with no units is cancelled for a fresh one)
+  for (const it of st.items) if (it.kind === 'raze' && it.state === 'waiting' && it.reason === 'no units') {
+    out.push(line({ op: 'cancel', id: it.id }));
+  }
   const idle = Object.values(h.groups).reduce((n, g) => n + g.idle, 0);
-  if (h.enemy.buildings.length && idle >= RAZE_IDLE && !open(st, it => it.kind === 'raze')) {
+  if (h.enemy.buildings.length && idle >= RAZE_IDLE && !open(st, it => it.kind === 'raze' && it.reason !== 'no units')) {
     const at = enemyAt(view);
     out.push(line({ say: `Razing their buildings round ${at[0]},${at[1]}.` }));
-    out.push(line({ id: id(), raze: { at, r: 20 } }));
+    out.push(line({ id: id(), raze: { at, r: 20, group: { select: {} } } }));
   }
   return out;
 }

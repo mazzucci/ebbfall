@@ -221,3 +221,152 @@ pub fn random_plan_code(r: &mut Mulberry32, delta: bool) -> String {
     }
     code
 }
+
+/// One random commander plan edit through `Game::plan_edit` (wire numbers, world/commander/codec.rs): mostly well formed,
+/// with ids that may be the seat's, another seat's, a mine, stale or garbage, kinds of either people and points on and
+/// off the map; now and then numbers that do not decode at all. The sim must refuse what it should and never break.
+pub fn random_plan(g: &mut Game, r: &mut Mulberry32) {
+    let w = g.world();
+    let mut ids: Vec<f64> = w
+        .units
+        .iter()
+        .map(|u| u.id as f64)
+        .chain(w.bldgs.iter().map(|b| b.id as f64))
+        .chain(w.map.nodes.iter().map(|n| n.id as f64))
+        .collect();
+    ids.extend([
+        0.,
+        1.,
+        99_999.,
+        w.units.last().map_or(5., |u| u.id as f64 + 1.),
+    ]);
+    let (ww, wh) = (w.map.ww(), w.map.wh());
+    let pick = |r: &mut Mulberry32| ids[r.below(ids.len() as u32) as usize];
+    let point = |r: &mut Mulberry32| {
+        if r.below(10) == 0 {
+            [extreme(r), extreme(r)]
+        } else {
+            [
+                r.below(ww as u32 + 200) as f64 - 100.,
+                r.below(wh as u32 + 200) as f64 - 100.,
+            ]
+        }
+    };
+    if r.below(12) == 0 {
+        let n = 1 + r.below(10);
+        let junk: Vec<f64> = (0..n).map(|_| r.below(40) as f64 - 5.).collect();
+        let _ = g.plan_edit(&junk);
+        return;
+    }
+    let group = |r: &mut Mulberry32, out: &mut Vec<f64>| {
+        if r.below(2) == 0 {
+            let n = r.below(5);
+            out.extend([0., n as f64]);
+            for _ in 0..n {
+                out.push(pick(r));
+            }
+        } else {
+            let n = r.below(3);
+            out.extend([1., n as f64]);
+            for _ in 0..n {
+                out.push(r.below(UNIT_KINDS.len() as u32) as f64);
+            }
+            out.extend(point(r));
+            out.extend([r.below(40) as f64, r.below(8) as f64]);
+        }
+    };
+    let item = |r: &mut Mulberry32, out: &mut Vec<f64>| {
+        out.push(1. + r.below(12) as f64);
+        match r.below(6) {
+            0 => out.push(0.),
+            1 => out.extend([1., r.below(400) as f64]),
+            2 => out.extend([
+                2.,
+                r.below(UNIT_KINDS.len() as u32) as f64,
+                1. + r.below(5) as f64,
+            ]),
+            3 => out.extend([3., r.below(BLDG_KINDS.len() as u32) as f64]),
+            4 => out.extend([4., 1. + r.below(12) as f64]),
+            _ => out.extend([5., r.below(30 * 120) as f64]),
+        }
+        match r.below(9) {
+            0 => {
+                let p = point(r);
+                out.extend([0., r.below(BLDG_KINDS.len() as u32) as f64]);
+                out.extend([(p[0] / 32.).floor(), (p[1] / 32.).floor()]);
+                out.push(if r.below(2) == 0 { 0. } else { pick(r) });
+            }
+            1 => out.extend([
+                1.,
+                r.below(UNIT_KINDS.len() as u32) as f64,
+                r.below(8) as f64,
+                if r.below(2) == 0 { 0. } else { pick(r) },
+            ]),
+            2 => out.extend([2., r.below(UPGRADES.len() as u32) as f64]),
+            3 => {
+                out.push(3.);
+                group(r, out);
+                out.extend(point(r));
+            }
+            4 => {
+                out.push(4.);
+                group(r, out);
+                if r.below(2) == 0 {
+                    out.extend([0., pick(r)]);
+                } else {
+                    out.push(1.);
+                    out.extend(point(r));
+                }
+            }
+            5 => {
+                out.push(5.);
+                group(r, out);
+                out.push(pick(r));
+            }
+            6 => {
+                out.push(6.);
+                group(r, out);
+                out.extend(point(r));
+                out.push(r.below(20) as f64);
+            }
+            7 => {
+                out.push(7.);
+                out.extend(point(r));
+                out.push(r.below(20) as f64);
+            }
+            _ => out.extend([
+                8.,
+                r.below(UNIT_KINDS.len() as u32 + 1) as f64,
+                r.below(120) as f64,
+                r.below(20) as f64,
+            ]),
+        }
+    };
+    let mut e = Vec::new();
+    match r.below(16) {
+        0 => e.push(0.),
+        1 if r.below(4) == 0 => e.push(1.),
+        2..=7 => {
+            e.extend([2., r.below(6) as f64]);
+            item(r, &mut e);
+        }
+        8 => {
+            e.extend([3., 1. + r.below(12) as f64]);
+            item(r, &mut e);
+        }
+        9 => e.extend([4., 1. + r.below(12) as f64]),
+        10 => e.extend([5., 1. + r.below(12) as f64, r.below(6) as f64]),
+        11 if r.below(3) == 0 => e.push(6.),
+        12 => e.push(7.),
+        13 => e.push(8.),
+        14 => {
+            let n = 1 + r.below(4);
+            e.extend([9., n as f64]);
+            for _ in 0..n {
+                e.push(pick(r));
+            }
+        }
+        _ => e.push(0.),
+    }
+    let _ = g.plan_edit(&e);
+}

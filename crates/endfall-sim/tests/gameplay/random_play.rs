@@ -57,11 +57,21 @@ fn random_play(diff: u32) {
                 let code = random_plan_code(&mut r, false);
                 g.set_plan(1, &code).is_empty()
             };
+            // (every other seed, the player's seat runs a commander plan under random and nonsense edits, from its own
+            // RNG so the orders' stream stays the legacy seeds')
+            let mut pr = Mulberry32::new(seed ^ 0xc0aa);
+            let commanded = seed % 2 == 0;
+            if commanded {
+                assert_eq!(g.plan_edit(&[0.]), "", "the commander turns on");
+            }
             for tick in 0..30 * 60 * 6 {
                 if tick % 7 == 0 {
                     for _ in 0..1 + r.below(3) {
                         random_order(&mut g, &mut r);
                     }
+                }
+                if commanded && tick % 11 == 0 {
+                    random_plan(&mut g, &mut pr);
                 }
                 if planned && tick % 450 == 0 {
                     let code = random_plan_code(&mut r, true);
@@ -123,6 +133,16 @@ fn a_recorded_game_replays_to_the_same_state() {
             duty_game.step();
         }
         for (_, _, c) in duty_game.world().log.iter().flatten() {
+            seen[c.code() as usize] = true;
+        }
+        let mut plan_game = Game::new(seed, 1);
+        let mut plan_rng = Mulberry32::new(seed ^ 0xc0aa);
+        plan_game.plan_edit(&[0.]);
+        for _ in 0..120 {
+            random_plan(&mut plan_game, &mut plan_rng);
+            plan_game.step();
+        }
+        for (_, _, c) in plan_game.world().log.iter().flatten() {
             seen[c.code() as usize] = true;
         }
         let missing: Vec<usize> = (0..seen.len()).filter(|&k| !seen[k]).collect();

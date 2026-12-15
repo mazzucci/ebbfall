@@ -135,3 +135,45 @@ test('the sim decodes every wire the adapter makes (never "Malformed plan edit")
   }
   g.free();
 });
+
+test('reorder before an item later in the plan lands just before it (the sim takes the item out first)', { skip }, () => {
+  const c = { ...ctx(), plan: { items: [{ id: 1 }, { id: 2 }, { id: 3 }] } };
+  assert.deepEqual(wire({ op: 'reorder', id: 1, before: 3 }, c), [5, 1, 1]);
+  assert.deepEqual(wire({ op: 'reorder', id: 3, before: 1 }, c), [5, 3, 0]);
+  assert.deepEqual(wire({ op: 'reorder', id: 2, before: 2 }, c), [5, 2, 1]);
+  assert.match(error({ op: 'reorder', id: 9, before: 1 }, c), /no item #9/);
+  // through the sim: [1, 2, 3, 4], 1 before 4 gives [2, 3, 1, 4]; then 4 before 2 gives [4, 2, 3, 1]
+  const g = sim.Game.withSeats(1, 0, 0, 0, [0, 1], [], [0, 1], 0, 128);
+  g.planEdit(new Float64Array([0]));
+  const live = () => ({ ...ctx(), plan: JSON.parse(g.planStatus()) });
+  for (const id of [1, 2, 3, 4]) assert.equal(g.planEdit(A.adapt(JSON.stringify({ id, train: 'harvester' }), live()).wire), '');
+  const order = () => JSON.parse(g.planStatus()).items.map(it => it.id);
+  assert.equal(g.planEdit(A.adapt('{"op":"reorder","id":1,"before":4}', live()).wire), '');
+  assert.deepEqual(order(), [2, 3, 1, 4]);
+  assert.equal(g.planEdit(A.adapt('{"op":"reorder","id":4,"before":2}', live()).wire), '');
+  assert.deepEqual(order(), [4, 2, 3, 1]);
+  g.free();
+});
+
+test("a focus names the seat's own people's kind first, by its player name", { skip }, () => {
+  const focus = (people, f) => wire({ id: 3, rules: { focus: f } }, { ...ctx(), vocab: A.vocabulary(data, people) })[5] - 1;
+  assert.equal(focus('expedition', 'Medic'), U('halo'));
+  assert.equal(focus('expedition', 'medic'), U('halo'));
+  assert.equal(focus('kingdom', 'Healer'), U('medic'));
+  assert.equal(focus('kingdom', 'medic'), U('medic'));
+  assert.equal(focus('kingdom', 'Medic'), U('medic'));
+  // the other people's kinds still resolve, by name or key
+  assert.equal(focus('kingdom', 'Sellswords'), U('prism'));
+  assert.equal(focus('expedition', 'knight'), U('knight'));
+  assert.equal(focus('expedition', 'Healer'), U('medic'));
+});
+
+test('when.at stays within the wire\'s u32 tick', { skip }, () => {
+  const at = (v) => A.adapt(JSON.stringify({ id: 3, train: 'trooper', when: { at: v } }), ctx());
+  const last = Math.floor(A.TICK_MAX / 30 / 60);
+  assert.deepEqual(Array.from(at(`${last}:00`).wire).slice(3, 5), [5, last * 60 * 30]);
+  assert.match(at(`${last + 1}:00`).error, /when.at: at most/);
+  assert.match(at('99999999:00').error, /when.at/);
+  assert.match(at(2 ** 40).error, /when.at: at most/);
+  assert.match(at(-5).error, /m:ss/);
+});

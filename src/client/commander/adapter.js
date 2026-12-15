@@ -51,15 +51,18 @@ export function vocabulary(data, people) {
   const bldgs = [...new Set([...faction.buildBasic, ...faction.buildAdvanced])];
   const units = [...new Set(bldgs.flatMap(b => data.buildings[b].trains))];
   const ups = [...new Set(bldgs.flatMap(b => data.buildings[b].researches ?? []))];
-  // own kinds by key, then by player name; a word matches its plural too ("knights")
-  const table = (keys, defs, index) => {
-    const m = new Map();
-    for (const k of keys) m.set(norm(k), index.indexOf(k));
+  // own kinds by player name, then by key (the name the player and the stream use wins); a word matches its plural
+  // too ("knights"). `m` carries on from an earlier table: its words keep their kinds.
+  const table = (keys, defs, index, m = new Map()) => {
     for (const k of keys) if (!m.has(norm(defs[k].name))) m.set(norm(defs[k].name), index.indexOf(k));
+    for (const k of keys) if (!m.has(norm(k))) m.set(norm(k), index.indexOf(k));
     return m;
   };
-  const allUnits = new Map(unitKinds.map((k, i) => [norm(k), i]));
-  for (const [i, k] of unitKinds.entries()) if (!allUnits.has(norm(data.units[k].name))) allUnits.set(norm(data.units[k].name), i);
+  // any unit (a focus names the enemy's): the seat's own people's words first, so "Medic" is the Expedition's Medic
+  // for an Expedition seat, though `medic` is the Kingdom Healer's key
+  // (its own: the kinds it trains, and those needing one of its buildings: the Kingdom's Healer, the Expedition's Medic)
+  const kin = unitKinds.filter(k => units.includes(k) || bldgs.includes(data.units[k].req));
+  const allUnits = table(unitKinds, data.units, unitKinds, table(kin, data.units, unitKinds));
   return {
     people: faction.name, key: fkey, worker: faction.worker, hq: faction.hq, supply: faction.supply,
     unit: table(units, data.units, unitKinds), bldg: table(bldgs, data.buildings, bldgKinds),
@@ -98,12 +101,20 @@ function kind(table, keys, v, what, people) {
 const unitKind = (ctx, v, what) => kind(ctx.vocab.unit, ctx.vocab.keys.unit, v, what, ctx.vocab.people);
 const bldgKind = (ctx, v, what) => kind(ctx.vocab.bldg, ctx.vocab.keys.bldg, v, what, ctx.vocab.people);
 
-/** "m:ss" (or a number of seconds) as a tick. */
+/** The latest tick the wire carries (a u32). */
+export const TICK_MAX = 2 ** 32 - 1;
+
+/** "m:ss" (or a number of seconds) as a tick, within the wire's u32. */
 export function clockTick(v) {
-  if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return Math.round(v * TICK_RATE);
-  const m = typeof v === 'string' && /^(\d{1,3}):([0-5]\d)$/.exec(v.trim());
-  if (!m) bad(`when.at: a game time "m:ss", got ${JSON.stringify(v)}`);
-  return (Number(m[1]) * 60 + Number(m[2])) * TICK_RATE;
+  let tick;
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 0) tick = Math.round(v * TICK_RATE);
+  else {
+    const m = typeof v === 'string' && /^(\d{1,7}):([0-5]\d)$/.exec(v.trim());
+    if (!m) bad(`when.at: a game time "m:ss", got ${JSON.stringify(v)}`);
+    tick = (Number(m[1]) * 60 + Number(m[2])) * TICK_RATE;
+  }
+  if (tick > TICK_MAX) bad(`when.at: at most ${Math.floor(TICK_MAX / TICK_RATE / 60)}:00, got ${JSON.stringify(v)}`);
+  return tick;
 }
 
 function when(ctx, w) {
@@ -216,7 +227,10 @@ function position(ctx, o, op) {
     const id = whole(o.before, op + '.before', 1, LIMITS.id);
     const i = items?.findIndex(it => it.id === id) ?? -1;
     if (i < 0) bad(`${op}.before: no item #${id} in the plan`);
-    return i;
+    // a reorder takes its item out first: moving it later, the target sits one place nearer the front
+    const from = op === 'reorder' ? items.findIndex(it => it.id === o.id) : -1;
+    if (op === 'reorder' && from < 0) bad(`reorder: no item #${o.id} in the plan`);
+    return from >= 0 && from < i ? i - 1 : i;
   }
   if (op === 'reorder') bad('reorder: needs "pos" (0 first) or "before":id');
   if (!items) bad('insert: needs "pos" (no plan status to put it last)');

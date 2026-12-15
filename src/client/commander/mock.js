@@ -1,7 +1,7 @@
 // The in-page mock relay (`?commanderMock=1`, and the unit tests): the shared mock model answers each turn locally,
 // line by line as a relay streams them, with the same frames as the real relay (transport.js). No network, no sign-in.
-// (claude/commander-lab/mock.mjs: the relay's mock model too, until its logic moves to a shared module.)
-import { mockTurn, mockOrder } from '../../../claude/commander-lab/mock.mjs';
+// (site/commander/mock.js: the relay's own mock model, answering exactly as the relay does with no model key.)
+import { mockTurn, mockOrder } from '../../../site/commander/mock.js';
 
 /** People's keys as the mock's book has them. */
 const PEOPLE = { kingdom: 'kingdom', humans: 'kingdom', expedition: 'expedition', vael: 'expedition' };

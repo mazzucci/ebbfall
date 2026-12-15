@@ -101,9 +101,10 @@ ends the repair. One worker can fully repair a machine in the time it takes to t
   made within half its radius) for 2 s on a move or an attack-move, within two bodies of a waypoint, passes it by if the
   way on is open; for 3 s within two bodies of where it was sent, it has arrived (an attack-move only with nothing in
   its look to fight). Not on an attack, gathering, building, repairing or fleeing; not while packing up. A worker on
-  its gathering round held up for 1 s within two bodies of touching its mine or drop-off is there (`World::reach_work`,
-  tests/gameplay/round.rs): workers stopped in its way, idle units it pushes against the wall, or a line holding along
-  it (its own, an ally's, Cannons set up) make the round slower, never stopped.
+  its gathering round held up on its way for 1 s within two bodies of touching its mine or drop-off is there
+  (`World::reach_work`, tests/gameplay/round.rs): workers stopped in its way, idle units it pushes against the wall, or
+  a line holding along it (its own, an ally's, Cannons set up) make the round slower, never stopped. Only units hold it
+  up so: never with no route, nor across ground it may not walk (a sliver of rock, deep water at high tide).
 
 ## Water and the tide
 

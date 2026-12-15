@@ -232,3 +232,75 @@ fn a_headquarters_ringed_by_buildings_is_reached_through_the_gap() {
         );
     }
 }
+
+/// The seat's Castle walled in by a ring one tile wide flush against it (rock, or with `deep` deep water at high
+/// tide), its workers stopped, and one of them, loaded, set down 10 px outside the ring on the side away from the
+/// mine and sent home: whether it banked its load within 15 s.
+fn banks_through_a_ring(seed: u32, deep: bool) -> bool {
+    let mut w = rich(seed);
+    let (_, (ux, uy), along_x) = facing_side(&w, PLAYER);
+    let node = harvesters(&w, PLAYER)
+        .into_iter()
+        .find_map(|h| gather_node(&w, h))
+        .unwrap();
+    let hs = harvesters(&w, PLAYER);
+    for &h in &hs {
+        w.stop_unit(h);
+    }
+    let (tx, ty) = core(&w, PLAYER);
+    let hq = BldgKind::Core.def();
+    for y in ty - 1..=ty + hq.h {
+        for x in tx - 1..=tx + hq.w {
+            if (tx..tx + hq.w).contains(&x) && (ty..ty + hq.h).contains(&y) {
+                continue;
+            }
+            let i = w.map.idx(x, y);
+            if deep {
+                w.map.height[i] = WATER_HIGH - 2;
+            } else {
+                w.map.rock[i] = 1;
+            }
+        }
+    }
+    assert_eq!(w.water, WATER_HIGH, "high water");
+    let foot = w.foot(UnitKind::Harvester);
+    assert!(!w.map.passable(foot, tx - 1, ty - 1), "the ring is a wall");
+    // 10 px out from the ring's outer edge, in the middle of the side away from the mine
+    let (cx, cy) = (
+        (tx as f64 + hq.w as f64 / 2.0) * TILE,
+        (ty as f64 + hq.h as f64 / 2.0) * TILE,
+    );
+    let (x, y) = if along_x {
+        let half = hq.h as f64 / 2.0 * TILE + TILE + 10.0;
+        (cx, cy - uy.signum() * half)
+    } else {
+        let half = hq.w as f64 / 2.0 * TILE + TILE + 10.0;
+        (cx - ux.signum() * half, cy)
+    };
+    let v = hs[0];
+    {
+        let u = w.units.iter_mut().find(|u| u.id == v).unwrap();
+        (u.x, u.y, u.carry) = (x, y, 7);
+    }
+    assert!(w.start_gather(v, node));
+    let bank = w.res[PLAYER as usize][0];
+    run(&mut w, 15);
+    w.res[PLAYER as usize][0] != bank
+}
+
+#[test]
+fn a_worker_never_banks_through_ground_it_may_not_walk() {
+    // A worker held up near its drop-off delivers from where it stands only when units hold it up: a sliver of rock or
+    // a strip of deep water at high tide between it and the wall is no crowd (the review of Dec 15: on seed 1 a loaded
+    // Villager 10 px outside a one-tile rock ring round its Castle banked its load within 10 s).
+    for seed in [1, 2] {
+        assert!(
+            !banks_through_a_ring(seed, false),
+            "seed {seed}: through a ring of rock"
+        );
+        assert!(
+            !banks_through_a_ring(seed, true),
+            "seed {seed}: through deep water at high tide"
+        );
+    }
+}

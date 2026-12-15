@@ -26,6 +26,14 @@ pub enum Target {
     Area(f64, f64),
 }
 
+/// The buildings a produce item keeps busy: every able one, every one of a kind (those finished later too), or these.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Producers {
+    Every,
+    Kind(BldgKind),
+    Ids(Vec<Id>),
+}
+
 /// When an item may start. Once it has held, the item has started and does not wait on it again.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum When {
@@ -81,6 +89,39 @@ pub enum Body {
         retreat_below: u8,
         repairers: u8,
     },
+    /// Place headquarters `kind` by mine `mine`: the best legal spot the site scorer finds there when the item runs (only
+    /// on explored ground: it waits "needs scouting" else, a unit sent to look). As `Build` otherwise.
+    BuildAt {
+        kind: BldgKind,
+        mine: Id,
+        builder: Option<Id>,
+    },
+    /// Keep buildings busy with a unit mix, standing: one unit queued at a time a building, the kind furthest below its
+    /// weight first; `supply`: raise supply buildings ahead of need; `cap`: stop above this many army places (0: none);
+    /// `rally`: the buildings' gather point. Outside the spend order; it yields to a spend item saving gold for 20 s.
+    Produce {
+        at: Producers,
+        mix: Vec<(UnitKind, u8)>,
+        supply: bool,
+        cap: u16,
+        rally: Option<(f64, f64)>,
+    },
+    /// Whenever `n` idle army units are in the pool (`None`: the home pool, idle army by the main base; or a
+    /// selector), group attack-move them at `target`; again for the next `n` if `repeat`, else done after one.
+    Wave {
+        pool: Option<Group>,
+        n: u16,
+        target: Target,
+        repeat: bool,
+    },
+    /// Destroy every enemy building the seat knows of within `r` tiles of (x, y), nearest first; `group` (`None`: the
+    /// idle army and the army near the area) attack-moves between them. Done once none is known there.
+    Raze {
+        group: Option<Group>,
+        x: f64,
+        y: f64,
+        r: f64,
+    },
 }
 
 impl Body {
@@ -88,14 +129,18 @@ impl Body {
     pub fn spends(&self) -> bool {
         matches!(
             self,
-            Body::Build { .. } | Body::Train { .. } | Body::Research { .. }
+            Body::Build { .. } | Body::BuildAt { .. } | Body::Train { .. } | Body::Research { .. }
         )
     }
     /// Whether it stands until cancelled.
     pub fn standing(&self) -> bool {
         matches!(
             self,
-            Body::Hold { .. } | Body::Defend { .. } | Body::Rules { .. }
+            Body::Hold { .. }
+                | Body::Defend { .. }
+                | Body::Rules { .. }
+                | Body::Produce { .. }
+                | Body::Wave { repeat: true, .. }
         )
     }
     /// The group it moves, if any.
@@ -120,6 +165,10 @@ impl Body {
             Body::Hold { .. } => "hold",
             Body::Defend { .. } => "defend",
             Body::Rules { .. } => "rules",
+            Body::BuildAt { .. } => "build",
+            Body::Produce { .. } => "produce",
+            Body::Wave { .. } => "wave",
+            Body::Raze { .. } => "raze",
         }
     }
 }
@@ -213,6 +262,14 @@ pub enum Why {
     Taken(u16),
     /// Its mine was seen empty.
     MineEmpty,
+    /// Its spot lies on ground the seat has not explored.
+    NeedsScouting,
+    /// No legal spot by its mine.
+    NoSite,
+    /// Its army cap is reached.
+    Capped,
+    /// It yields to spend item `id`, saving gold for long enough.
+    Saving(u16),
 }
 
 impl Why {
@@ -243,6 +300,10 @@ impl Why {
             Why::Taken(id) => 21 + 64 * id as i32,
             Why::MineEmpty => 22,
             Why::NeedsChain(a, b) => 23 + 64 * (a.index() as i32 * 64 + b.index() as i32),
+            Why::NeedsScouting => 24,
+            Why::NoSite => 25,
+            Why::Capped => 26,
+            Why::Saving(id) => 27 + 64 * id as i32,
         }
     }
 
@@ -275,6 +336,10 @@ impl Why {
             Why::Order => "order refused".into(),
             Why::Taken(id) => format!("units taken by #{id}"),
             Why::MineEmpty => "mine empty".into(),
+            Why::NeedsScouting => "needs scouting".into(),
+            Why::NoSite => "no spot by the mine".into(),
+            Why::Capped => "army cap reached".into(),
+            Why::Saving(id) => format!("saving for #{id}"),
         }
     }
 }
@@ -332,6 +397,8 @@ pub struct Run {
     /// An attack's target: the tick it was last seen, and once it is gone, whether the seat saw it fall.
     pub seen: u32,
     pub fell: Option<bool>,
+    /// A spend item: the tick it began waiting for gold (a produce item yields to it after `SAVING_TICKS`).
+    pub saving: Option<u32>,
 }
 
 impl Run {
@@ -349,6 +416,7 @@ impl Run {
             resolved: false,
             seen: 0,
             fell: None,
+            saving: None,
         }
     }
 }
@@ -381,6 +449,10 @@ pub enum Outcome {
     Queued(Id),
     /// Research started at this building, aiming at this level.
     Research(Id, u8),
+    /// A wave sent: these units.
+    Wave(Vec<Id>),
+    /// A raze's group sent at this building.
+    Raze(Id, Vec<Id>),
 }
 
 /// The standing rules in force (`Body::Rules`, the last such item active).

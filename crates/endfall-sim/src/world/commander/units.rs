@@ -6,6 +6,11 @@ use super::*;
 
 /// How far (tiles) from its area a defense draws the seat's free army.
 const DEFEND_REACH: f64 = 40.0;
+/// A hurt unit's group: the seat's army within this many tiles of it; near home (tiles) it walks to the base; it falls
+/// back this many tiles behind its group's middle.
+const RETREAT_GROUP: f64 = 16.0;
+const RETREAT_HOME: f64 = 24.0;
+const RETREAT_BEHIND: f64 = 4.0;
 /// A holding unit stopped this far (tiles) past its area's edge is in place.
 const HOLD_SLACK: f64 = 2.0;
 /// Enemies this far (tiles) past a defended area's edge are already in it.
@@ -31,27 +36,7 @@ impl World {
                     Group::Pick { .. } => State::Waiting(Why::NoUnits),
                 };
             }
-            // (resolved once; a unit it takes leaves an earlier item for good: the newest word wins, and an item left
-            // with none fails so the model hears it)
-            let id = items[i].item.id;
-            for (j, other) in items.iter_mut().enumerate() {
-                if j == i || !other.resolved || other.state.ended() {
-                    continue;
-                }
-                let had = !other.members.is_empty();
-                other.members.retain(|m| !members.contains(m));
-                other.given.retain(|m| !members.contains(m));
-                if had && other.members.is_empty() {
-                    runner::end(
-                        &mut c.finished,
-                        other,
-                        State::Failed(Why::Taken(id)),
-                        self.tick,
-                    );
-                }
-            }
-            items[i].members = members;
-            items[i].resolved = true;
+            self.take_members(c, items, i, members);
         }
         let run = &mut items[i];
         run.members
@@ -141,12 +126,16 @@ impl World {
     /// (units given the order later go there if it is out of sight); the turn it is first found gone, whether the seat
     /// saw it fall (in sight at the turn before, its spot in sight now).
     pub(super) fn refresh_target(&self, seat: u8, run: &mut Run) {
-        let Body::Attack {
-            target: Target::Unit(t),
-            ..
-        } = run.item.body
-        else {
-            return;
+        let t = match run.item.body {
+            Body::Attack {
+                target: Target::Unit(t),
+                ..
+            }
+            | Body::Wave {
+                target: Target::Unit(t),
+                ..
+            } => t,
+            _ => return,
         };
         if self.seen_by(seat, t) {
             run.point = self.geo(t).map(|g| g.center());
@@ -160,9 +149,46 @@ impl World {
         }
     }
 
+    /// Item `i` takes `members` (resolved once): a unit it takes leaves an earlier item for good (the newest word wins),
+    /// and an item left with none fails, so the model hears it.
+    pub(super) fn take_members(
+        &self,
+        c: &mut Commander,
+        items: &mut [Run],
+        i: usize,
+        members: Vec<Id>,
+    ) {
+        let id = items[i].item.id;
+        for (j, other) in items.iter_mut().enumerate() {
+            if j == i || !other.resolved || other.state.ended() {
+                continue;
+            }
+            let had = !other.members.is_empty();
+            other.members.retain(|m| !members.contains(m));
+            other.given.retain(|m| !members.contains(m));
+            if had && other.members.is_empty() {
+                runner::end(
+                    &mut c.finished,
+                    other,
+                    State::Failed(Why::Taken(id)),
+                    self.tick,
+                );
+            }
+        }
+        items[i].members = members;
+        items[i].resolved = true;
+    }
+
     /// The units an item starts with: its ids still alive, or the seat's units its selector picks (never one in another
     /// item under way; the nearest first, ties by id).
-    fn resolve(&self, seat: u8, group: &Group, body: &Body, items: &[Run], i: usize) -> Vec<Id> {
+    pub(super) fn resolve(
+        &self,
+        seat: u8,
+        group: &Group,
+        body: &Body,
+        items: &[Run],
+        i: usize,
+    ) -> Vec<Id> {
         match group {
             Group::Units(ids) => ids
                 .iter()
@@ -211,7 +237,7 @@ impl World {
     }
 
     /// The orders that carry an item out for `units` (given as one action).
-    fn unit_orders(
+    pub(super) fn unit_orders(
         &self,
         seat: u8,
         body: &Body,
@@ -350,17 +376,55 @@ impl World {
         State::Active
     }
 
+    /// Where hurt unit `id` falls back to: behind its group (the seat's healthy army within `RETREAT_GROUP` tiles of
+    /// it, `low` the hurt share), `RETREAT_BEHIND` tiles past the group's middle away from the nearest enemy it sees; its
+    /// main base when it is near home or has no group about it.
+    fn fall_back_to(&self, seat: u8, id: Id, low: f64) -> Option<(f64, f64)> {
+        let u = self.u(id);
+        let home = self.main_base(seat);
+        let near_home = home.is_some_and(|(hx, hy)| dist(u.x, u.y, hx, hy) <= RETREAT_HOME * TILE);
+        let group: Vec<(f64, f64)> = self
+            .units
+            .iter()
+            .filter(|o| {
+                o.team == seat
+                    && o.id != id
+                    && !o.kind.def().worker
+                    && o.hp >= o.maxhp * low
+                    && dist(o.x, o.y, u.x, u.y) <= RETREAT_GROUP * TILE
+            })
+            .map(|o| (o.x, o.y))
+            .collect();
+        if near_home || group.is_empty() {
+            return home;
+        }
+        let n = group.len() as f64;
+        let (gx, gy) = (
+            group.iter().map(|p| p.0).sum::<f64>() / n,
+            group.iter().map(|p| p.1).sum::<f64>() / n,
+        );
+        let foe = self
+            .units
+            .iter()
+            .filter(|e| self.enemies(seat, e.team) && self.sees_unit(seat, e))
+            .map(|e| (dist(e.x, e.y, gx, gy), e.id, e.x, e.y))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let Some((d, _, ex, ey)) = foe.filter(|f| f.0 > 0.0) else {
+            return Some((gx, gy));
+        };
+        let back = RETREAT_BEHIND * TILE / d;
+        Some((
+            self.map.clamp_x(gx + (gx - ex) * back),
+            self.map.clamp_y(gy + (gy - ey) * back),
+        ))
+    }
+
     /// The standing rules in force (item `item`'s): the hurt army in a fight walks home; spare workers repair. (`focus`
     /// is recorded and not yet acted on.)
     pub(super) fn apply_rules(&mut self, seat: u8, c: &mut Commander, item: u16) {
         let rules = c.rules;
         if rules.retreat_below > 0 {
             let low = rules.retreat_below as f64 / 100.0;
-            let home = self
-                .bldgs
-                .iter()
-                .find(|b| b.team == seat && b.done && b.kind.def().hq)
-                .map(|b| (b.x, b.y));
             let hurt: Vec<Id> = self
                 .units
                 .iter()
@@ -372,15 +436,19 @@ impl World {
                 })
                 .map(|u| u.id)
                 .collect();
-            if let Some((hx, hy)) = home
-                && !hurt.is_empty()
+            // (the first of them and the hurt beside it fall back together: behind their group, away from the nearest
+            // enemy; to the base only near home or with no group about them)
+            if let Some(&first) = hurt.first()
+                && let Some((x, y)) = self.fall_back_to(seat, first, low)
             {
-                let home = vec![Command::Formation {
-                    units: hurt,
-                    x: hx,
-                    y: hy,
-                }];
-                if self.announce(seat, c, item, home, Outcome::None) {
+                let (fx, fy) = (self.u(first).x, self.u(first).y);
+                let units: Vec<Id> = hurt
+                    .iter()
+                    .copied()
+                    .filter(|&id| dist(self.u(id).x, self.u(id).y, fx, fy) <= RETREAT_GROUP * TILE)
+                    .collect();
+                let back = vec![Command::Formation { units, x, y }];
+                if self.announce(seat, c, item, back, Outcome::None) {
                     return;
                 }
             }

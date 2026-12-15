@@ -502,6 +502,56 @@ mod tests {
                 retreat_below: 0,
                 repairers: 0,
             },
+            Body::BuildAt {
+                kind: BLDG_KINDS[0],
+                mine: 12,
+                builder: Some(3),
+            },
+            Body::Produce {
+                at: Producers::Every,
+                mix: vec![(UNIT_KINDS[1], 2), (UNIT_KINDS[2], 1)],
+                supply: true,
+                cap: 0,
+                rally: None,
+            },
+            Body::Produce {
+                at: Producers::Kind(BLDG_KINDS[3]),
+                mix: vec![(UNIT_KINDS[0], 255)],
+                supply: false,
+                cap: 60,
+                rally: Some((10.5, 20.25)),
+            },
+            Body::Produce {
+                at: Producers::Ids(vec![7, 8]),
+                mix: vec![],
+                supply: false,
+                cap: 0,
+                rally: None,
+            },
+            Body::Wave {
+                pool: None,
+                n: 8,
+                target: Target::Area(1.0, 2.0),
+                repeat: true,
+            },
+            Body::Wave {
+                pool: Some(units.clone()),
+                n: 1,
+                target: Target::Unit(5),
+                repeat: false,
+            },
+            Body::Raze {
+                group: None,
+                x: 3.0,
+                y: 4.0,
+                r: 8.0,
+            },
+            Body::Raze {
+                group: Some(units.clone()),
+                x: 3.0,
+                y: 4.0,
+                r: 0.0,
+            },
         ];
         let whens = [
             None,

@@ -34,6 +34,7 @@ impl World {
             }
             if tick.is_multiple_of(RUN_EVERY) {
                 self.note_empty_mines(seat, &mut c);
+                self.note_known(seat, &mut c);
                 let (gone, kept): (Vec<Run>, Vec<Run>) = std::mem::take(&mut c.items)
                     .into_iter()
                     .partition(|r| r.state.ended() && tick >= r.ended + KEEP_ENDED);
@@ -126,6 +127,9 @@ impl World {
                 let state = self.run_spend(seat, c, &mut items[i]);
                 if state == State::Waiting(Why::Gold) {
                     gold_wait = Some(id);
+                    items[i].saving.get_or_insert(self.tick);
+                } else {
+                    items[i].saving = None;
                 }
                 self.settle(c, &mut items[i], state);
                 continue;
@@ -136,6 +140,9 @@ impl World {
                     State::Active
                 }
                 Body::Defend { x, y, r } => self.run_defend(seat, c, &items, i, (x, y, r)),
+                Body::Produce { .. } => self.run_produce(seat, c, &items, i),
+                Body::Wave { .. } => self.run_wave(seat, c, &mut items, i),
+                Body::Raze { .. } => self.run_raze(seat, c, &mut items, i),
                 _ => self.run_units(seat, c, &mut items, i),
             };
             self.settle(c, &mut items[i], state);

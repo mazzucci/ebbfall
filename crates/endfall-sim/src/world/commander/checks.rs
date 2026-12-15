@@ -66,17 +66,7 @@ impl World {
                 }
             }
             Body::Attack { group, target } => {
-                match *target {
-                    Target::Unit(t) => {
-                        if !self
-                            .team_of(t)
-                            .is_some_and(|s| self.enemies(seat, s) && self.seen_by(seat, t))
-                        {
-                            return Err("Enemy outside sight".into());
-                        }
-                    }
-                    Target::Area(x, y) => self.check_point(x, y)?,
-                }
+                self.check_target(seat, *target)?;
                 Body::Attack {
                     group: self.checked_group(seat, group)?,
                     target: *target,
@@ -113,6 +103,107 @@ impl World {
                 self.check_point(*x, *y)?;
                 check_radius(*r)?;
                 item.body.clone()
+            }
+            Body::BuildAt {
+                kind,
+                mine,
+                builder,
+            } => {
+                if !f.builds(*kind) || !kind.def().hq {
+                    return Err("Build by a mine: one of your headquarters".into());
+                }
+                // (mine positions are public map knowledge; one it saw empty is refused)
+                if self.map.node(*mine).is_none() {
+                    return Err("Unknown mine".into());
+                }
+                if self.seen_empty(seat, *mine, seen_empty) {
+                    return Err("That mine is empty".into());
+                }
+                if let Some(b) = builder {
+                    self.check_worker(seat, *b)?;
+                }
+                item.body.clone()
+            }
+            Body::Produce {
+                at,
+                mix,
+                cap,
+                rally,
+                ..
+            } => {
+                if mix.is_empty() || mix.iter().all(|m| m.1 == 0) {
+                    return Err("Produce: a mix with a weight".into());
+                }
+                let mut kinds: Vec<usize> = mix.iter().map(|m| m.0.index()).collect();
+                kinds.sort_unstable();
+                if kinds.windows(2).any(|w| w[0] == w[1]) {
+                    return Err("Duplicate kind".into());
+                }
+                if mix.iter().any(|m| !self.trainable(seat, m.0)) {
+                    return Err("Your people do not train that".into());
+                }
+                match at {
+                    Producers::Every => {}
+                    Producers::Kind(k) => {
+                        if !f.builds(*k) || k.def().trains.is_empty() {
+                            return Err("Produce at: one of your buildings that trains".into());
+                        }
+                    }
+                    Producers::Ids(ids) => {
+                        if ids.is_empty()
+                            || ids.iter().any(|&b| {
+                                self.bldg(b).is_none_or(|b| {
+                                    b.team != seat || b.kind.def().trains.is_empty()
+                                })
+                            })
+                        {
+                            return Err("Produce at: buildings of yours that train".into());
+                        }
+                    }
+                }
+                if *cap > 400 {
+                    return Err("Cap 0 to 400 places".into());
+                }
+                if let Some((x, y)) = rally {
+                    self.check_point(*x, *y)?;
+                }
+                item.body.clone()
+            }
+            Body::Wave {
+                pool,
+                n,
+                target,
+                repeat,
+            } => {
+                if *n == 0 || *n > WAVE_MAX {
+                    return Err("A wave of 1 to 200".into());
+                }
+                self.check_target(seat, *target)?;
+                let pool = match pool {
+                    None => None,
+                    Some(Group::Units(_)) => return Err("A wave's pool: home or a selector".into()),
+                    Some(g) => Some(self.checked_group(seat, g)?),
+                };
+                Body::Wave {
+                    pool,
+                    n: *n,
+                    target: *target,
+                    repeat: *repeat,
+                }
+            }
+            Body::Raze { group, x, y, r } => {
+                self.check_point(*x, *y)?;
+                check_radius(*r)?;
+                let group = match group {
+                    None => None,
+                    Some(g) => Some(self.checked_group(seat, g)?),
+                };
+                Body::Raze {
+                    group,
+                    x: *x,
+                    y: *y,
+                    r: *r,
+                }
             }
             Body::Rules {
                 retreat_below,
@@ -169,6 +260,22 @@ impl World {
     pub(super) fn trainable(&self, seat: u8, k: UnitKind) -> bool {
         let f = self.factions[seat as usize];
         f.trains(k) || f.hq.def().trains.contains(&k)
+    }
+
+    /// An enemy it sees, or a point on the map.
+    fn check_target(&self, seat: u8, target: Target) -> Checked<()> {
+        match target {
+            Target::Unit(t) => {
+                if !self
+                    .team_of(t)
+                    .is_some_and(|s| self.enemies(seat, s) && self.seen_by(seat, t))
+                {
+                    return Err("Enemy outside sight".into());
+                }
+                Ok(())
+            }
+            Target::Area(x, y) => self.check_point(x, y),
+        }
     }
 
     fn check_point(&self, x: f64, y: f64) -> Checked<()> {

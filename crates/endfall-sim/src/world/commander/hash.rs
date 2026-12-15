@@ -6,125 +6,13 @@ fn mix_f(mix: &mut impl FnMut(i32), v: f64) {
     mix(jsmath::to_i32(v * 16.0));
 }
 
-fn mix_group(mix: &mut impl FnMut(i32), g: &Group) {
-    match g {
-        Group::Units(ids) => {
-            mix(0);
-            mix(ids.len() as i32);
-            ids.iter().for_each(|&id| mix(id as i32));
-        }
-        Group::Pick {
-            kinds,
-            x,
-            y,
-            r,
-            count,
-        } => {
-            mix(1);
-            mix(kinds.len() as i32);
-            kinds.iter().for_each(|k| mix(k.index() as i32));
-            mix_f(mix, *x);
-            mix_f(mix, *y);
-            mix_f(mix, *r);
-            mix(*count as i32);
-        }
-    }
-}
-
+/// An item: its exact wire numbers (codec.rs).
 fn mix_item(mix: &mut impl FnMut(i32), item: &Item) {
-    mix(item.id as i32);
-    match item.when {
-        None => mix(0),
-        Some(When::Gold(n)) => {
-            mix(1);
-            mix(n);
-        }
-        Some(When::Ready(k, n)) => {
-            mix(2);
-            mix(k.index() as i32);
-            mix(n as i32);
-        }
-        Some(When::Built(k)) => {
-            mix(3);
-            mix(k.index() as i32);
-        }
-        Some(When::Done(id)) => {
-            mix(4);
-            mix(id as i32);
-        }
-        Some(When::Time(t)) => {
-            mix(5);
-            mix(t as i32);
-        }
-    }
-    match &item.body {
-        Body::Build {
-            kind,
-            tx,
-            ty,
-            builder,
-        } => {
-            mix(10);
-            mix(kind.index() as i32);
-            mix(*tx);
-            mix(*ty);
-            mix(builder.unwrap_or(0) as i32);
-        }
-        Body::Train { kind, count, at } => {
-            mix(11);
-            mix(kind.index() as i32);
-            mix(*count as i32);
-            mix(at.unwrap_or(0) as i32);
-        }
-        Body::Research { up } => {
-            mix(12);
-            mix(up.index() as i32);
-        }
-        Body::Move { group, x, y } => {
-            mix(13);
-            mix_group(mix, group);
-            mix_f(mix, *x);
-            mix_f(mix, *y);
-        }
-        Body::Attack { group, target } => {
-            mix(14);
-            mix_group(mix, group);
-            match *target {
-                Target::Unit(t) => mix(t as i32),
-                Target::Area(x, y) => {
-                    mix_f(mix, x);
-                    mix_f(mix, y);
-                }
-            }
-        }
-        Body::Gather { group, mine } => {
-            mix(15);
-            mix_group(mix, group);
-            mix(*mine as i32);
-        }
-        Body::Hold { group, x, y, r } => {
-            mix(16);
-            mix_group(mix, group);
-            mix_f(mix, *x);
-            mix_f(mix, *y);
-            mix_f(mix, *r);
-        }
-        Body::Defend { x, y, r } => {
-            mix(17);
-            mix_f(mix, *x);
-            mix_f(mix, *y);
-            mix_f(mix, *r);
-        }
-        Body::Rules {
-            focus,
-            retreat_below,
-            repairers,
-        } => {
-            mix(18);
-            mix(focus.map_or(0, |k| k.index() as i32 + 1));
-            mix(*retreat_below as i32);
-            mix(*repairers as i32);
-        }
+    let mut words = Vec::new();
+    super::codec::encode_item(item, &mut words);
+    mix(words.len() as i32);
+    for v in words {
+        mix_f(mix, v);
     }
 }
 
@@ -154,8 +42,17 @@ impl World {
                 mix(run.resolved as i32);
                 mix(run.seen as i32);
                 mix(run.fell.map_or(0, |f| 1 + f as i32));
+                mix(run.saving.map_or(-1, |t| t as i32));
             }
             mix(c.player_drives as i32);
+            mix(c.known.len() as i32);
+            for k in &c.known {
+                mix(k.id as i32);
+                mix(k.kind.index() as i32);
+                mix(k.team as i32);
+                mix(k.tx);
+                mix(k.ty);
+            }
             mix(c.empty_mines.len() as i32);
             c.empty_mines.iter().for_each(|&id| mix(id as i32));
             if let Some(p) = &c.pending {
@@ -193,6 +90,15 @@ impl World {
                         mix(4);
                         mix(*b as i32);
                         mix(*level as i32);
+                    }
+                    Outcome::Wave(ids) => {
+                        mix(5);
+                        ids.iter().for_each(|&id| mix(id as i32));
+                    }
+                    Outcome::Raze(b, ids) => {
+                        mix(6);
+                        mix(*b as i32);
+                        ids.iter().for_each(|&id| mix(id as i32));
                     }
                 }
             }

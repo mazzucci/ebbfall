@@ -148,6 +148,22 @@ impl World {
                     run.site = Some(b);
                 }
             }
+            Outcome::Wave(ref units) => {
+                for cmd in &p.cmds {
+                    let _ = self.execute(seat, cmd);
+                }
+                let run = &mut c.items[i];
+                run.count += 1;
+                run.given = alive(self, units);
+            }
+            Outcome::Raze(target, ref units) => {
+                for cmd in &p.cmds {
+                    let _ = self.execute(seat, cmd);
+                }
+                let run = &mut c.items[i];
+                run.site = Some(target);
+                run.given = alive(self, units);
+            }
             Outcome::Research(b, level) => {
                 if self.execute(seat, &p.cmds[0]).is_ok() {
                     let run = &mut c.items[i];

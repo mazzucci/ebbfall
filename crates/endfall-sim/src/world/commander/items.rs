@@ -433,6 +433,18 @@ pub struct Run {
     pub started_with: u16,
     /// A wave: since when no enemy has been seen near its units out (it brings them home after `CALM_TICKS`).
     pub calm: Option<u32>,
+    /// Its place in the order of edits (`Commander::next_seq`), and whether any action of its has been announced: a
+    /// one-off item's first action goes before any other (pending.rs `settle_bids`).
+    pub seq: u32,
+    pub acted: bool,
+}
+
+/// An action an item bids for on the runner's turn (pending.rs `settle_bids`: the best is announced).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bid {
+    pub item: u16,
+    pub cmds: Vec<Command>,
+    pub effect: Outcome,
 }
 
 impl Run {
@@ -455,6 +467,8 @@ impl Run {
             skipped: Vec::new(),
             started_with: 0,
             calm: None,
+            seq: 0,
+            acted: false,
         }
     }
 }

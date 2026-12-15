@@ -8,6 +8,9 @@
 
 use super::*;
 
+/// A background spend item waiting this long (ticks, 90 s) is yielded to as a foreground one is after `SAVING_TICKS`: a
+/// floor, so a busy produce never starves it for good.
+const BACKGROUND_FLOOR: u32 = 90 * crate::TICK_RATE;
 /// Supply is raised while the free places are fewer than this many (Kingdom places), or twice the producers running times
 /// the mix's largest unit's places if more.
 const SUPPLY_LEAD: i32 = 10;
@@ -35,16 +38,24 @@ impl World {
         let id = items[i].item.id;
         // (a spend item that has waited long enough comes first: for gold, until bought; for places, no new queue)
         let tick = self.tick;
-        // (a foreground spend item whose wait has lasted `SAVING_TICKS`, whatever its state flickers through: a refused
-        // or delayed attempt does not end its wait; one waiting on places only stops the queue)
+        // (a spend item whose wait for gold or places has lasted `SAVING_TICKS` (a background one `BACKGROUND_FLOOR`),
+        // while it still waits so, or flickers through acting: a refused or delayed attempt does not end its wait; one
+        // waiting on places only stops the queue)
         let saver = items
             .iter()
             .find(|r| {
+                let waited = if r.item.background {
+                    BACKGROUND_FLOOR
+                } else {
+                    SAVING_TICKS
+                };
                 r.item.body.spends()
-                    && !r.item.background
                     && !r.state.ended()
-                    && !matches!(r.state, State::Waiting(Why::After(_) | Why::Condition))
-                    && r.saving.is_some_and(|t| tick >= t + SAVING_TICKS)
+                    && matches!(
+                        r.state,
+                        State::Waiting(Why::Gold | Why::Places | Why::Hands) | State::Active
+                    )
+                    && r.saving.is_some_and(|t| tick >= t + waited)
             })
             .map(|r| (r.item.id, r.state == State::Waiting(Why::Places)));
         if let Some((g, false)) = saver {
@@ -113,17 +124,15 @@ impl World {
                 })
                 .collect();
             if !off.is_empty() {
-                self.announce(seat, c, id, off, Outcome::None);
+                self.announce(c, id, off, Outcome::None);
             }
         }
         queued
     }
 
-    /// Whether item `id` announced an action this very turn.
+    /// Whether item `id` bid for an action this very turn.
     fn announced_for(&self, c: &Commander, id: u16) -> bool {
-        c.pending
-            .as_ref()
-            .is_some_and(|p| p.item == id && p.at == self.tick + LEAD)
+        c.bids.iter().any(|b| b.item == id)
     }
 
     /// Whether building `b`'s rally is what a rally at (x, y) would leave it (`World::set_rally`: the point kept on the
@@ -175,7 +184,7 @@ impl World {
                 bldg: site,
             }];
             return self
-                .announce(seat, c, id, build, Outcome::None)
+                .announce(c, id, build, Outcome::None)
                 .then_some(State::Active);
         }
         if future - used >= lead || cap_now >= self.sup_max(seat) || !rising.is_empty() {
@@ -200,7 +209,7 @@ impl World {
             ty,
             builder: Some(w),
         }];
-        Some(if self.announce(seat, c, id, place, Outcome::None) {
+        Some(if self.announce(c, id, place, Outcome::None) {
             State::Active
         } else {
             State::Waiting(Why::Hands)
@@ -272,7 +281,7 @@ impl World {
             return State::Waiting(Why::Gold);
         }
         let queue = vec![Command::Queue { bldg: b, kind }];
-        if self.announce(seat, c, id, queue, Outcome::Queued(b)) {
+        if self.announce(c, id, queue, Outcome::Queued(b)) {
             State::Active
         } else {
             State::Waiting(Why::Hands)

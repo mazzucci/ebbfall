@@ -113,6 +113,7 @@ impl World {
         if c.pending.is_none() {
             self.send_home(seat, c);
         }
+        self.settle_bids(seat, c);
     }
 
     /// One item's turn: its condition, then its body. `gold_wait`: the first spend item waiting for gold so far (later
@@ -161,8 +162,13 @@ impl World {
             }
             // (the wait for gold or places is timed from its start until the item buys: a refused or delayed attempt
             // does not start it again; a produce item yields to it after a while)
-            if matches!(state, State::Waiting(Why::Gold | Why::Places)) {
-                items[i].saving.get_or_insert(self.tick);
+            // (a wait for anything else, a producer or a worker, ends it: nothing for produce to yield to)
+            match state {
+                State::Waiting(Why::Gold | Why::Places) => {
+                    items[i].saving.get_or_insert(self.tick);
+                }
+                State::Waiting(Why::Hands) | State::Active => {}
+                _ => items[i].saving = None,
             }
             self.settle(c, &mut items[i], state);
             return;

@@ -96,6 +96,10 @@ pub struct Commander {
     pub sent: Vec<(Id, u32)>,
     /// The enemy army this seat has seen (`army.rs`). Hashed: a wave's strength check reads it.
     pub army: ArmySeen,
+    /// The next item's place in the order of edits (hashed).
+    pub next_seq: u32,
+    /// The turn's bids (pending.rs): empty between turns; not hashed.
+    pub bids: Vec<Bid>,
 }
 
 /// The enemy army a seat has seen: its count each second over the last `ARMY_WINDOW` (only seconds with some in sight),
@@ -145,6 +149,7 @@ impl Commander {
     pub fn player_takes(&mut self, tick: u32) {
         self.player_drives = true;
         self.pending = None;
+        self.sent.clear(); // (the player places units as they like: none marched home on the hand-back)
         for run in &mut self.items {
             if run.state == State::Active && !matches!(run.item.body, Body::Rules { .. }) {
                 runner::end(

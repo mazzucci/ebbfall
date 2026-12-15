@@ -139,7 +139,7 @@ impl World {
         };
         let orders = self.unit_orders(seat, &order, point, &ready);
         let id = items[i].item.id;
-        if self.announce(seat, c, id, orders, Outcome::Wave(ready)) {
+        if self.announce(c, id, orders, Outcome::Wave(ready)) {
             State::Active
         } else {
             State::Waiting(Why::Hands)
@@ -203,7 +203,7 @@ impl World {
             x: hx,
             y: hy,
         }];
-        self.announce(seat, c, id, go, Outcome::None)
+        self.announce(c, id, go, Outcome::None)
             .then_some(State::Active)
     }
 
@@ -374,7 +374,7 @@ impl World {
             }]
         };
         let id = run.item.id;
-        if self.announce(seat, c, id, orders, Outcome::Raze(target.id, units)) {
+        if self.announce(c, id, orders, Outcome::Raze(target.id, units)) {
             State::Active
         } else {
             State::Waiting(Why::Hands)

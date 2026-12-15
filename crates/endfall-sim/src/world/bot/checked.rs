@@ -178,6 +178,7 @@ impl View {
             }
             Cast { units, .. } => group(units)?,
             Duty { .. } => return Err("Player duty required"),
+            Plan { .. } => return Err("Bots cannot edit a commander plan"),
             Concede | SetRetreat { .. } => {}
         }
         Ok(cmd)

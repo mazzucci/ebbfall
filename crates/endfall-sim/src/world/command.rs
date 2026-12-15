@@ -96,11 +96,21 @@ pub enum Command {
     SetRetreat {
         on: bool,
     },
+    /// An edit of the seat's commander plan (commander/; single player only, refused in lockstep).
+    Plan {
+        owner: u8,
+        edit: PlanEdit,
+    },
 }
 
 impl Command {
+    /// Whether it edits a seat's standing orders or plan (a duty, the commander's plan) rather than ordering units.
+    pub fn edits_a_plan(&self) -> bool {
+        matches!(self, Command::Duty { .. } | Command::Plan { .. })
+    }
+
     /// How many kinds of order there are (codes 0..KINDS).
-    pub const KINDS: u8 = 21;
+    pub const KINDS: u8 = 22;
     /// A small stable number for the kind of order (logs, the network, test coverage). Append only.
     pub fn code(&self) -> u8 {
         match self {
@@ -125,6 +135,7 @@ impl Command {
             Command::GroupAttackMove { .. } => 17,
             Command::Concede => 18,
             Command::SetRetreat { .. } => 19,
+            Command::Plan { .. } => 21,
         }
     }
 }
@@ -138,7 +149,7 @@ impl World {
     /// placing, training, research).
     pub fn apply(&mut self, seat: u8, cmd: &Command) -> Result<(), String> {
         if seat as usize >= self.seats() {
-            if matches!(cmd, Command::Duty { .. }) {
+            if cmd.edits_a_plan() {
                 return Err("Unknown seat".into());
             }
             return Ok(()); // not a seat (from outside: validated, never trusted)
@@ -149,10 +160,18 @@ impl World {
         if self.out[seat as usize] {
             // A seat that is out (beaten or conceded) gives no more orders: in a team game it cannot play on for its
             // ally (its leftover units are inert: `World::inert`).
-            if matches!(cmd, Command::Duty { .. }) {
+            if cmd.edits_a_plan() {
                 return Err("Seat is out".into());
             }
             return Err(String::new());
+        }
+        // Any ordinary order of the seat's player, carried out or refused, takes control from its commander (one driver
+        // at a time: commander/); not conceding, nor the tide's retreat setting. Runner orders use execute directly.
+        if !cmd.edits_a_plan()
+            && !matches!(cmd, Command::Concede | Command::SetRetreat { .. })
+            && let Some(c) = self.commander[seat as usize].as_mut()
+        {
+            c.player_takes(self.tick);
         }
         self.execute(seat, cmd)?;
         // Only explicit player orders get this grace period. Duty work uses execute directly.
@@ -193,6 +212,7 @@ impl World {
         let finite = |x: f64, y: f64| x.is_finite() && y.is_finite();
         match *cmd {
             Command::Duty { owner, ref order } => return self.change_duty(seat, owner, order),
+            Command::Plan { owner, ref edit } => return self.change_plan(seat, owner, edit),
             Command::Move { unit: u, x, y } if unit(self, u) && finite(x, y) => {
                 self.move_to(u, x, y)
             }

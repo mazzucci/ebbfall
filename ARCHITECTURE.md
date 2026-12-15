@@ -233,6 +233,99 @@ wrappers. WASM mutations return an empty string on success. `Game.dutyStatus(kin
 return JSON text. Wire command 20 carries owner and edit. Local replay records each edit. Lockstep refuses outgoing
 duties, discards incoming ones and clears any configured before joining.
 
+### Commander
+
+Experimental, off by default, single player only (step 1a: the sim and its bindings; no client UI, relay or model
+yet). A player talks to a model like a general; the model answers with a queue of typed plan items for the player's own
+seat and edits it with small patches; a runner in the rules turns items into ordinary orders. The player never sees
+the plan (the debug view reads `planStatus`). Code: crates/endfall-sim/src/world/commander/, summary/stream.rs,
+stream_header.rs, groups.rs, sight.rs, commander_game.rs.
+
+- Edits only enter the log, as wire command 21 (`Command::Plan {owner, edit}`), like the duties' 20. The runner gives
+  its orders through the ordinary checked `execute` path, never `apply`. Nothing runs, draws randomness or enters the
+  state hash unless a seat has the commander on (`hash_commander` hashes only those): the goldens are untouched.
+- On and off: an edit turns it on or off for the issuing seat, a seat no AI plays, never during a replay or online.
+  Turning it on clears the seat's duties; duties are refused while it is on. Lockstep refuses outgoing plan edits, drops
+  incoming ones and clears every plan when the game goes online, all through one predicate, `Game::may_carry_plans`
+  (a later step allows a referee-hosted lockstep seat there).
+- One driver at a time: the commander or the player, one hashed value per commander seat. Turning it on, the commander
+  drives. Any ordinary command `World::apply` takes for the seat (every one but a plan edit, a duty edit, Concede and the tide's retreat setting;
+  carried out or refused) takes control for the player at once, as does the drive edit `[10, 0]` (the client sends it
+  when the player merely selects something; selection is client-only; camera moves never take control). Taking control
+  drops the announced action and fails every item under way ("control taken"; standing rules and waiting items stay);
+  units keep their orders, nothing is stopped. While the player drives the runner gives no orders; edits are still
+  taken and the stream flows. The hand-back is `[10, 1]` (a "Claude drives" chip, "your turn"): the stream's `!!`
+  "your turn: Claude drives" wakes the model to replan from where things stand (a hand-back while the commander drives
+  already changes nothing and says nothing).
+- Visible play: on its turn (every `RUN_EVERY`, 5 ticks) the runner announces an action, `Event::CommanderAction {team,
+  item, kind, key, units, x, y, tile, at}` (drained by `drainEvents` as `{t: "commander", ...}`: what a client needs for
+  a cursor gliding there, a selection box, a right-click ripple or a building ghost), charges it to the hands, and
+  carries it out `LEAD` (12) ticks later, checked again then: an action whose item is gone or ended, whose units all
+  fell, or that the world refuses (no gold, the spot taken) drops, changing nothing, and its item tries again. One action
+  in flight per seat: with the turn's cadence about two a second at most (some 120 a minute), each watchable. The
+  pending action is commander state, hashed while on.
+- Hands: actions are charged when announced to the Master profile (`PROFILES[3]`: 150 a rolling minute, 3 a second); an
+  order to a group is one action. (The AI's hands scheduler lives in an AI seat's brain with its delay, attention and
+  lapses: the commander keeps only the budget.)
+- Items (at most 32; each `{id 1..65535, when?, body}`): `build {kind, tx, ty, builder?}` (the nearest free worker
+  without one; the same `place_refusal` as the player; done once its crew went back to mining), `train {kind, count
+  1..50, at?}` (two deep at a building, never cancelling the player's entries; done once all are queued), `research
+  {upgrade}`, `move {group, x, y}`, `attack {group, enemy id | area}` (an enemy's death counts only if the seat saw it,
+  else "target lost"; units given the order later go where it was last seen), `gather {group, mine}` (done once its
+  workers got there; refused at a mine the seat saw empty, failed "mine empty" once one that ran out unseen is seen),
+  `hold {group, x, y, r}` (an area at least `1 + sqrt(n)` tiles for n units; a unit already sent that stopped within 2
+  tiles of it is in place, one never sent walks in) and `defend {x, y, r}` (standing), `rules {focus?, retreat_below %, repairers}` (standing, computed before
+  the items run; `focus` is recorded, not yet acted on). Points are world pixels, radii tiles, building spots tiles. A
+  group is explicit ids (the seat's own; dead members dropped; unknown or foreign ids refuse the edit) or a selector
+  `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector never takes a unit another item under way
+  holds. The newest word wins: units an item takes leave earlier items for good, and an item left with none fails
+  "units taken by #n".
+- `when` (optional): gold ≥ n, n of a unit kind, a building kind finished, item n done (its failing fails this one), the
+  game at tick n. Items start in queue order once their condition holds; a waiting item never blocks the others, except
+  that once a spend item (build, train, research) waits for gold no later spend item spends ("after #n"). There is no
+  barrier item. A wait for a building names the missing producer first, and what it needs in turn ("needs a Stables,
+  which needs a Blacksmith").
+- States: waiting (with a reason), active, done, failed (with a reason). An ended item stays `KEEP_ENDED` (2 s) to be
+  reported, then leaves; the last 64 ended are kept for `when done` (hashed) and the last 8 for `planStatus` (`recent`,
+  not hashed).
+- Edits (each one logged command; a refused edit changes nothing and returns its reason, which the stream does not
+  repeat): on, off, insert `{at, item}` (`at` past the end: last), replace `{id, item}`, cancel, reorder `{id, to}` (`to`
+  past the end: last), clear, pause (the announced action dropped; units on the plan's items' orders stop; unit items
+  give their orders again on resume), resume, drive.
+- Wire (codec.rs; kinds and upgrades by the snapshot schema's index, ids whole, 0 none): `[21, owner, op, ...]`; op 0
+  on, 1 off, 2 insert `[at, item]`, 3 replace `[id, item]`, 4 cancel `[id]`, 5 reorder `[id, to]`, 6 clear, 7 pause, 8
+  resume, 9 reserved (refused: it was the per-unit release), 10 drive `[0 the player | 1 the commander]`; item `[id,
+  when, body]`; when `[0]` none, `[1, gold]`, `[2, unit kind, n]`, `[3, building kind]`, `[4, item id]`, `[5, tick]`; body
+  `[0, kind, tx, ty, builder]` build, `[1, kind, count, at]` train, `[2, upgrade]` research, `[3, group, x, y]` move, `[4,
+  group, target]` attack, `[5, group, mine]` gather, `[6, group, x, y, r]` hold, `[7, x, y, r]` defend, `[8, focus (0
+  none, else kind + 1), retreat %, repairers]` rules; group `[0, n, ids]` or `[1, n, kinds, x, y, r, count]`; target `[0,
+  id]` or `[1, x, y]`.
+- The stream (summary/stream.rs, on the Game with the summary, started by turning the commander on): one line per
+  update, "3:42 !! lost: 3 Guards at your main base; attacked: ~25 tiles SE of your main base by 6 Knights", in the
+  seat's own coarse place words, its player-facing names and its sight, ranked `!!` (a fight, an item failed, control
+  handed back: wake the model), `!` (buildings and research done, an item done, idle army with a group label, the
+  player taking control, an item failed "control taken"), `.` (a state line every 30 s). A fight's first attack or
+  loss wakes at once; after that its news is gathered into one `!!` line at most every 20 s (`FIGHT_GAP`). Idle army is
+  told by cluster (units within 8 tiles, groups.rs) at most every 20 s a group.
+- The header (summary/stream_header.rs), for the model's start and wakes: `{seat, at, tick, people, money, gold, places,
+  workers, army, map: {w, h}, starts: [{seat, who: you|ally|enemy, tx, ty}], landmarks: [{name, tx, ty}], mines: [{id,
+  at, tx, ty, gold}], buildings: [{id, name, tx, ty, done, progress?, queue}], enemy: {units: [{id, name, seat, tx,
+  ty}], buildings: [{id, name, seat, tx, ty, done, seen: "now" | "m:ss"}]}, groups: {g1: {units, what, at, idle}},
+  sites: {Name: [{tx, ty, at}]}, plan}`. Starts and mine positions are public (the bot adapter's static map); a mine's
+  gold is as the seat last saw it (null: not seen since the stream began; one seen empty left out); enemy units are
+  those in sight now, enemy buildings those remembered until their spot is seen empty. Groups cluster the army by
+  distance and keep their labels while they live, new groups numbered on. Sites: up to 3 per building kind it can raise
+  now, from the AI's own placement (headquarters by its site scorer with Hard's numbers and the gold as last seen; only
+  on explored ground, where a person's seat may build), apart from each other and from the builds planned.
+
+| WASM method | Contract |
+| --- | --- |
+| `planEdit(edit)` | `edit` is a Float64Array of the edit's numbers without code and owner (`[op, ...]`). Returns "" or why not. |
+| `planStatus()` | `{on, driver: commander|player, paused, items: [{id, kind, what, state, reason?, members, given, site, count}], pending: {item, at, orders} or null, recent: [{id, what, state, reason?}], actions: {minute, second, perMinute}, focus}` or `{on: false}`. |
+| `commanderStream()` | The lines since the last call: `[{tick, rank, line, groups?}]`. |
+| `commanderWake()` | Whether the lines last drained held a `!!`. |
+| `commanderHeader()` | The header above; null while never on. |
+
 ### The gameplay tests' rules in detail
 
 - `crates/endfall-sim/tests/golden.rs`: whole games pinned to literal state hashes (native, and two of them in WASM in
@@ -298,7 +391,8 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   and from 25:00 with three seats in goes for the weakest enemy it knows; a duel and a team game read none of it;
   the endgame's massing, push, reinforcements and sweep are unit tests in ai/ffa.rs),
   `paths`, `water`, `tide`, `peoples`, `radio`,
-  `expedition`, `summary`, `plans`, `random_play`, ...): the game summary (`summary`: the same seed and orders give the same
+  `expedition`, `summary`, `plans`, `commander`, `random_play`, ...): the commander (`commander`: "Commander" in Rules
+  in detail; random play runs a plan under random and nonsense edits on every other seed), the game summary (`summary`: the same seed and orders give the same
   summary byte for byte, it moves no state hash, a seat's view of its foe holds only what its sight showed (an enemy
   Factory and expansion out of sight left out until a Guard walks up), a person's units come near enemy buildings make
   an attack, a fifteen-minute game under 10 KB with every trainable unit type counted), plans for an AI seat (`plans`:
@@ -517,6 +611,20 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
   src/world/duty_economy.rs worker target, safe mining, supply and expansion
   src/world/duty_production.rs building targets, prerequisite order and weighted unit mix
   tests/gameplay/duties.rs standing order gameplay, validation, replay and lockstep scenarios
+  src/commander_game.rs the commander's WASM methods for this Game's seat (`planEdit`, `planStatus`, `commanderStream`,
+                      `commanderWake`, `commanderHeader`) and `Game::may_carry_plans`, the one lockstep predicate
+  src/world/commander/ the commander (experimental, off by default; "Commander" in Rules in detail): mod.rs (the
+                      seat's `Commander`, edits on and off), items.rs (items, edits, states and reasons as values),
+                      codec.rs (wire command 21's body), checks.rs (an item against the world: every id, kind and point),
+                      edits.rs (insert, replace, cancel, reorder, clear, pause, resume, drive), pending.rs (announced
+                      actions: the event, `LEAD`, the check when due), hands.rs (the Master profile's budget),
+                      runner.rs (the turn, `when`, spend order, the standing rules first),
+                      spend.rs (build, train, research), units.rs (move, attack, gather, hold, defend, rules),
+                      sites.rs (candidate sites from the AI's placement and site scorer), hash.rs, status.rs
+                      (`planStatus`'s JSON)
+  tests/gameplay/commander.rs every item kind, `when`, spend order, the driver, announced actions, shared units,
+                      holds, seen deaths, mines as last seen, refusals, the hands' cap, duties, off, pause, the stream
+                      (fights gathered, stable labels) and header (sites apart), lockstep and replays
   src/data/           the only source of game numbers: mod.rs (constants, kinds declared once by `kinds!`, the shape
                       of definitions and factions), humans.rs and vael.rs (each race's units, buildings and faction: the
                       Kingdom and the Expedition since the re-theme, their sim keys `humans` and `vael`), abilities.rs,
@@ -764,7 +872,8 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       `Spend::site_mine`, the AI branch of `expansion_for`; a player's duty keeps the nearest mine it
                       has seen): by the gold one headquarters reaches, two free mines within `site_reach` of one spot
                       counting double (one base mining both), less the walk from its main, the ground nearer the foe's
-                      known bases than half the way, and how open the spot lies (`best_site`)
+                      known bases than half the way, and how open the spot lies (`best_site_by`: with its tuning's
+                      numbers; the commander's header weighs a person's seat's candidates with Hard's)
                       Taking control (control.rs, Hard and up, `Wits`, off with an ally still in; phase 4, Dec 9): a
                       wave that pulled back merges into the next, which leaves once the army has gathered at its rally
                       (`regroup_wait`); once an attack at its buildings worth `recover_min` has broken, its next wave
@@ -796,8 +905,11 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       "plan vs what happened" (plan.rs: each step's planned time against when it happened, with the AI's
                       own reasons for the wait); check-ins for a planned seat during play (checkin.rs, opt-in,
                       `Game::recordCheckIns`, `takeCheckIn`: every 2 game-minutes and on key events, a short digest of
-                      its own state and what its sight showed); read-only, observed after each tick, no hash moves; no UI
-                      shows it
+                      its own state and what its sight showed); the commander's stream for a seat with it on
+                      (stream.rs, started by `planEdit` on: ranked lines; stream_header.rs, the header; groups.rs,
+                      distance clusters with stable labels; sight.rs, the seat's memory of mines and enemy buildings;
+                      "Commander" in Rules in detail);
+                      read-only, observed after each tick, no hash moves; no UI shows it
 src/client/           everything that touches the browser
   gl/render.js        PixiJS renderer: camera + zoom (a phone starts at 1, a desktop with 1050 px of the map across its window (never closer than ZOOM_MAX, 2.5), both on the map: nothing past its edges at the sides or the top; all the way out a window shows at most 1800 x 1012.5 world px² of the map in its own shape, `zoomLimit`, so a bigger monitor shows bigger units, not more map: a phone's limit stays ZOOM_MIN, 0.75; and never wider or taller than the map; a desktop's and a tablet's map edge to edge, `bleed`: the camera keeps to the map at the sides and past the top and the foot only as far as the floating top bar and panels cover (the foot's room up to the minimap's top, or SELECT's over it on a touch screen, read on each resize), where the apron, rock drawn APRON tiles past the map with its edge's fog, shows instead of the dark; a phone's box keeps its room past every edge), dual-grid terrain,
                       sprites (buildings, gold mines and walking units in one layer sorted by ground y: a mine by what

@@ -13,6 +13,9 @@ impl World {
         if owner != seat || self.is_ai(seat) || self.over {
             return Err("Duties require your own playing seat".into());
         }
+        if self.commander_on(seat) {
+            return Err("The commander plans for this seat: no duties while it is on".into());
+        }
         let slots = &mut self.duties[seat as usize];
         match order {
             DutyOrder::Set {

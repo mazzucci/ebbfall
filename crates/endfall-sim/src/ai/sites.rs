@@ -15,18 +15,18 @@ const SITE_MINES: usize = 8;
 const FULL_MINE: f64 = 6000.0;
 
 impl World {
-    /// The best spot for seat `seat`'s next headquarters (`Spend::site_mine` and the rest), among the placeable ones
-    /// (`fits`) round each of the free `mines` (their middles in tiles, nearest its main first, and their gold) and round
-    /// the middle of each two of them within reach of one spot. Its main's middle is `main` (tiles). Ties: the lower
-    /// spot, then the leftmost.
-    pub(crate) fn best_site(
+    /// The best spot for seat `seat`'s next headquarters (`Spend::site_mine` and the rest, `sp`: its tuning's, or Hard's for
+    /// the commander's header), among the placeable ones (`fits`) round each of the free `mines` (their middles in tiles,
+    /// nearest its main first, and their gold) and round the middle of each two of them within reach of one spot. Its
+    /// main's middle is `main` (tiles). Ties: the lower spot, then the leftmost.
+    pub(crate) fn best_site_by(
         &self,
+        sp: Spend,
         seat: u8,
         main: (f64, f64),
         mines: &[(f64, f64, i32)],
         fits: &dyn Fn(i32, i32) -> bool,
     ) -> Option<(i32, i32)> {
-        let sp = self.tuning(seat).spend;
         let mines: Vec<(f64, f64, i32)> = mines.iter().copied().take(SITE_MINES).collect();
         let mut centres: Vec<(f64, f64, std::ops::Range<i32>)> =
             mines.iter().map(|&(x, y, _)| (x, y, 5..10)).collect();
@@ -158,7 +158,9 @@ mod tests {
             let (x, y) = (tx as f64 + 2.0, ty as f64 + 2.0);
             mines.iter().all(|m| (m.0 - x).hypot(m.1 - y) >= 4.0)
         };
-        let (tx, ty) = w.best_site(ENEMY, (mx, my), &mines, &fits).unwrap();
+        let (tx, ty) = w
+            .best_site_by(w.tuning(ENEMY).spend, ENEMY, (mx, my), &mines, &fits)
+            .unwrap();
         let (sx, sy) = (tx as f64 + 2.0, ty as f64 + 2.0);
         let near = |m: (f64, f64)| (m.0 - sx).hypot(m.1 - sy);
         let reach = w.tuning(ENEMY).spend.site_reach;
@@ -168,7 +170,9 @@ mod tests {
         );
         // (with only the lone mine and one other far off, the lone one)
         let mines = [(lone.0, lone.1, 10000), (a.0, a.1, 10000)];
-        let (tx, ty) = w.best_site(ENEMY, (mx, my), &mines, &fits).unwrap();
+        let (tx, ty) = w
+            .best_site_by(w.tuning(ENEMY).spend, ENEMY, (mx, my), &mines, &fits)
+            .unwrap();
         let (sx, sy) = (tx as f64 + 2.0, ty as f64 + 2.0);
         assert!(
             (lone.0 - sx).hypot(lone.1 - sy) <= reach,
@@ -194,7 +198,9 @@ mod tests {
             let (x, y) = (tx as f64 + 2.0, ty as f64 + 2.0);
             w.map.in_map(tx, ty) && mines.iter().all(|m| (m.0 - x).hypot(m.1 - y) >= 4.0)
         };
-        let (tx, ty) = w.best_site(ENEMY, (mx, my), &mines, &fits).unwrap();
+        let (tx, ty) = w
+            .best_site_by(w.tuning(ENEMY).spend, ENEMY, (mx, my), &mines, &fits)
+            .unwrap();
         let (sx, sy) = (tx as f64 + 2.0, ty as f64 + 2.0);
         assert!(
             (safe.0 - sx).hypot(safe.1 - sy) < (risky.0 - sx).hypot(risky.1 - sy),

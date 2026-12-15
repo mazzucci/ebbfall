@@ -310,6 +310,24 @@ impl World {
         cy: f64,
         reachable: &dyn Fn(i32, i32) -> bool,
     ) -> Option<(i32, i32)> {
+        let sp = self.tuning(seat).spend;
+        let scored = (self.is_ai(seat) && sp.site_mine > 0.0).then_some(sp);
+        self.expansion_scored(seat, cx, cy, reachable, scored, &|n| n.amount)
+    }
+
+    /// `expansion_for`, its spot weighed by the site scorer with `scored`'s numbers (sites.rs `best_site_by`), else the
+    /// nearest mine's first spot that fits (a player's duty's rule). The commander's header weighs a person's seat's
+    /// candidates with Hard's numbers (world/commander/sites.rs), and each mine's gold as its seat last saw it (`gold`;
+    /// the rules' own read the mines as they are).
+    pub(crate) fn expansion_scored(
+        &self,
+        seat: u8,
+        cx: f64,
+        cy: f64,
+        reachable: &dyn Fn(i32, i32) -> bool,
+        scored: Option<Spend>,
+        gold: &dyn Fn(&crate::map::Node) -> i32,
+    ) -> Option<(i32, i32)> {
         let me = seat as usize;
         let start = |s: usize| {
             let (x, y) = self.map.bases[s];
@@ -326,7 +344,7 @@ impl World {
             .nodes
             .iter()
             .filter(|n| {
-                n.amount > 300
+                gold(n) > 300
                     && (self.is_ai(seat) || self.explored[me][self.map.idx(n.tx, n.ty)] != 0)
             })
             .filter(|n| {
@@ -380,7 +398,7 @@ impl World {
         };
         // (the AI's own rule on a level that weighs its sites, `Spend::site_mine`: by the gold one headquarters reaches and
         // its safety; sites.rs. A player's duty keeps the nearest mine it has seen.)
-        if self.is_ai(seat) && self.tuning(seat).spend.site_mine > 0.0 {
+        if let Some(sp) = scored {
             let mines: Vec<(f64, f64, i32)> = fields
                 .iter()
                 .filter_map(|&(_, nx, ny)| {
@@ -388,10 +406,10 @@ impl World {
                         .nodes
                         .iter()
                         .find(|n| n.tx == nx && n.ty == ny)
-                        .map(|n| (n.x / TILE, n.y / TILE, n.amount))
+                        .map(|n| (n.x / TILE, n.y / TILE, gold(n)))
                 })
                 .collect();
-            return self.best_site(seat, (cx, cy), &mines, &fits);
+            return self.best_site_by(sp, seat, (cx, cy), &mines, &fits);
         }
         // (rings from 6 tiles out: a headquarters keeps `HQ_MINE_GAP` of ground from the mine, so nearer ones are refused)
         for &(_, nx, ny) in fields.iter().take(6) {

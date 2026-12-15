@@ -335,6 +335,21 @@ pub struct Proj {
 /// Events are for one seat (`team`: whose player sees or hears it) or, with no team, for whoever can see the spot;
 /// `Game::drain_events` passes on those of its own seat.
 pub enum Event {
+    /// The commander's runner announces an action for its seat (world/commander/pending.rs), carried out at tick `at`:
+    /// its kind ("move", "attack", "gather", "hold", "build", "repair", "train", "research"), the data key of what it
+    /// builds, trains or researches ("" otherwise), its units, the spot (world px) and a building's top-left tile. For the
+    /// client's cursor, selection box, right-click ripple or ghost.
+    CommanderAction {
+        team: u8,
+        item: u16,
+        kind: &'static str,
+        key: &'static str,
+        units: Vec<Id>,
+        x: f64,
+        y: f64,
+        tile: Option<(i32, i32)>,
+        at: u32,
+    },
     Placement {
         team: u8,
         tx: i32,

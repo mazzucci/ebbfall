@@ -118,8 +118,8 @@ impl Game {
             return Err("Wrong replay seat or mode".into());
         }
         let c = decode(wire)?;
-        if matches!(c, Command::Duty { .. }) {
-            return Err("Bots cannot assign duties".into());
+        if c.edits_a_plan() {
+            return Err("Bots cannot assign duties or plans".into());
         }
         let _ = self.w.apply(seat, &c);
         Ok(())

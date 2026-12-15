@@ -11,9 +11,13 @@
 mod attacks;
 mod checkin;
 mod contact;
+mod groups;
 mod json;
 mod landmarks;
 mod plan;
+mod sight;
+mod stream;
+mod stream_header;
 
 use crate::TICK_RATE;
 use crate::data::*;
@@ -21,6 +25,7 @@ use crate::map::Id;
 use crate::world::{Slip, World};
 use attacks::Attacks;
 use checkin::CheckIns;
+use stream::Stream;
 
 /// Ticks between two samples of each seat's economy and army: a minute of game time (the per-minute digests).
 pub const SAMPLE_EVERY: u32 = 60 * TICK_RATE;
@@ -172,6 +177,8 @@ pub struct Summary {
     lost_to: Vec<Vec<u32>>,
     /// Check-ins for a planned seat (`check_in_for`), if asked for.
     check_ins: Option<CheckIns>,
+    /// The commander's stream for a seat (`stream_for`), if asked for.
+    stream: Option<Stream>,
     // (scratch, kept to spare an allocation a tick)
     units_now: Vec<Was>,
     bldgs_now: Vec<Was>,
@@ -238,6 +245,7 @@ impl Summary {
             over_at: None,
             lost_to: w.lost_to.clone(),
             check_ins: None,
+            stream: None,
             units_now: Vec::new(),
             bldgs_now: Vec::new(),
         }
@@ -248,8 +256,10 @@ impl Summary {
     pub fn observe(&mut self, w: &World) {
         if w.tick != self.tick + 1 || w.seats() != self.seats.len() {
             let seat = self.check_in_seat();
+            let stream = self.stream_seat();
             *self = Summary::new(w);
             self.check_in_for(seat);
+            self.stream_for(w, stream);
             return;
         }
         self.tick = w.tick;
@@ -267,6 +277,10 @@ impl Summary {
         if let Some(mut c) = self.check_ins.take() {
             c.observe(self, w, &deaths, &news, &first_top);
             self.check_ins = Some(c);
+        }
+        if let Some(mut st) = self.stream.take() {
+            st.observe(self, w, &deaths);
+            self.stream = Some(st);
         }
         self.deaths.extend(deaths);
         for s in 0..w.seats() {
@@ -571,6 +585,43 @@ impl Summary {
     /// The next check-in due, oldest first: `{kind, tick, digest}` as JSON.
     pub fn take_check_in(&mut self) -> Option<String> {
         self.check_ins.as_mut()?.take()
+    }
+
+    /// The commander's stream for seat `seat` from now on (None: none; kept when it is for that seat already).
+    pub fn stream_for(&mut self, w: &World, seat: Option<u8>) {
+        if self.stream_seat() != seat {
+            self.stream = seat.map(|s| Stream::new(s, w));
+        }
+    }
+
+    /// The seat the commander's stream is for, if any.
+    pub fn stream_seat(&self) -> Option<u8> {
+        self.stream.as_ref().map(|s| s.seat)
+    }
+
+    /// The stream's lines not yet drained, as JSON (`[]` without a stream).
+    pub fn take_stream(&mut self) -> String {
+        self.stream.as_mut().map_or("[]".into(), |s| s.take())
+    }
+
+    /// Whether the lines last drained held a `!!`.
+    pub fn stream_woke(&self) -> bool {
+        self.stream.as_ref().is_some_and(|s| s.wake)
+    }
+
+    /// The player handed control back to the commander: the stream's wake line.
+    pub fn stream_handed_back(&mut self, tick: u32) {
+        if let Some(s) = &mut self.stream {
+            s.handed_back(tick);
+        }
+    }
+
+    /// The commander's header (stream.rs), as JSON; None without a stream.
+    pub fn stream_header(&mut self, w: &World) -> Option<String> {
+        let mut st = self.stream.take()?;
+        let header = st.header(self, w);
+        self.stream = Some(st);
+        Some(header)
     }
 
     /// The check-ins made so far (sizes for the lab: how many, how long).

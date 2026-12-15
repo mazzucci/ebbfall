@@ -7,6 +7,7 @@
 
 mod ai;
 mod bot_game;
+mod commander_game;
 pub mod data;
 mod duty_game;
 pub mod jsmath;
@@ -107,7 +108,7 @@ impl Game {
             while let Some((tick, seat, cmd)) = r.log.get(r.next)
                 && *tick == self.w.tick
             {
-                if *tick != r.end || !matches!(cmd, Command::Duty { .. }) {
+                if *tick != r.end || !cmd.edits_a_plan() {
                     let _ = self.w.apply(*seat, cmd);
                 }
                 r.next += 1;
@@ -127,7 +128,7 @@ impl Game {
             && r.end == self.w.tick
         {
             for (_, seat, cmd) in &r.log[r.next..] {
-                if matches!(cmd, Command::Duty { .. }) {
+                if cmd.edits_a_plan() {
                     let _ = self.w.apply(*seat, cmd);
                 }
             }
@@ -986,6 +987,7 @@ impl Game {
                 | Event::Toast { team, .. }
                 | Event::Ping { team, .. }
                 | Event::Attacked { team, .. }
+                | Event::CommanderAction { team, .. }
                     if team != me =>
                 {
                     None
@@ -1009,6 +1011,28 @@ fn event_json(e: &Event) -> String {
     let o = |t: &str| Obj::new().str("t", t);
     match e {
         Event::Sfx { name, .. } => o("sfx").str("name", name),
+        Event::CommanderAction {
+            item,
+            kind,
+            key,
+            units,
+            x,
+            y,
+            tile,
+            at,
+            ..
+        } => o("commander")
+            .num("item", item)
+            .str("kind", kind)
+            .str("key", key)
+            .raw("units", data::array(units.iter()))
+            .num("x", x)
+            .num("y", y)
+            .raw(
+                "tile",
+                tile.map_or("null".into(), |(tx, ty)| format!("[{tx},{ty}]")),
+            )
+            .num("at", at),
         Event::Toast { msg, bad, .. } => o("toast").str("msg", msg).num("bad", bad),
         Event::Placement {
             tx, ty, accepted, ..

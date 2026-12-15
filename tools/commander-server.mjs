@@ -1,0 +1,147 @@
+// The commander's server on this machine (local dev and the e2e tests): the site Worker's /api/commander/* endpoints
+// (site/commander/routes.js) and its game socket with the same session (site/commander/session.js), the players and the
+// budget held in memory (the Durable Objects' own classes over a storage in memory), nothing kept after it stops. The
+// dev server proxies /api/commander here (vite.config.js); the e2e harness starts one per run.
+//
+//   node tools/commander-server.mjs [--port 8790] [--fake-google] [--client-id ID] [--daily N] [--monthly-usd N] [--off]
+//                                   [--real-model]
+//   npm run commander-server   (with --fake-google)
+//
+// --fake-google: sign-in takes a made-up credential, `fake:{"sub":"1","email":"a@example.com","name":"A"}`, instead of
+// a Google ID token (config says `fakeGoogle: true` and, with no --client-id, the client id "fake"). Only here, only
+// with this flag; the Worker always checks Google's signature. The mock answers unless --real-model is given with
+// ANTHROPIC_API_KEY in the environment (and --monthly-usd above 0: the cap refuses every call at 0). The cookie's key is
+// random per run (COMMANDER_SECRET from the environment otherwise), so a restart signs everyone out.
+import { createServer } from 'node:http';
+import { Readable } from 'node:stream';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { commander, socketAuth, PREFIX } from '../site/commander/routes.js';
+import { settings } from '../site/commander/config.js';
+import { CommanderPlayer } from '../site/commander/players.js';
+import { CommanderBudget } from '../site/commander/budget.js';
+import { memoryStorage } from '../site/commander/rpc.js';
+import { sessionPorts } from '../site/commander/ports.js';
+import { Session, LIMITS } from '../site/commander/session.js';
+import { TokenError, googleVerifier } from '../site/commander/google.js';
+
+export const PORT = 8790;
+
+/** The fake Google: `fake:` and the claims as JSON. */
+export function fakeVerify(token) {
+  if (typeof token !== 'string' || !token.startsWith('fake:')) throw new TokenError('not a fake credential');
+  let c;
+  try { c = JSON.parse(token.slice(5)); } catch { throw new TokenError('malformed fake credential'); }
+  if (typeof c?.sub !== 'string' || !c.sub) throw new TokenError('no subject');
+  return { sub: c.sub, email: String(c.email ?? ''), name: String(c.name ?? '') };
+}
+
+/**
+ * Start the server on `port` (0: any free one). `env`: the Worker's vars and secrets (merged over the defaults below).
+ * `fetch`: the model's (tests). Returns `{port, ready, close, players, budget}`.
+ */
+export function startCommanderServer({ port = PORT, fakeGoogle = false, env: given = {}, fetch } = {}) {
+  const env = {
+    COMMANDER_SECRET: randomBytes(32).toString('hex'), COMMANDER_DAILY_GAMES: '5', COMMANDER_MONTHLY_USD: '0',
+    ...given,
+  };
+  if (fakeGoogle && !env.COMMANDER_CLIENT_ID) env.COMMANDER_CLIENT_ID = 'fake';
+  const s = () => settings(env);
+  const players = new Map(), budget = new CommanderBudget({ storage: memoryStorage() }, env);
+  const player = (key) => {
+    if (!players.has(key)) players.set(key, new CommanderPlayer({ storage: memoryStorage() }));
+    return players.get(key);
+  };
+  const google = googleVerifier({ clientId: env.COMMANDER_CLIENT_ID });
+  const deps = {
+    players: player, budget: () => budget,
+    verify: fakeGoogle ? fakeVerify : google,
+    extraConfig: fakeGoogle ? { fakeGoogle: true } : {},
+  };
+
+  const http = createServer(async (req, res) => {
+    const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Readable.toWeb(req);
+    const headers = Object.entries(req.headers).filter(([, v]) => typeof v === 'string');
+    try {
+      const r = new Request(`http://${req.headers.host || 'localhost'}${req.url}`, { method: req.method, headers, body, duplex: 'half' });
+      const out = new URL(r.url).pathname.startsWith(PREFIX) ? await commander(r, env, deps) : new Response('Not found\n', { status: 404 });
+      const h = {};
+      for (const [k, v] of out.headers) h[k] = v;
+      res.writeHead(out.status, h);
+      res.end(Buffer.from(await out.arrayBuffer()));
+    } catch {
+      res.writeHead(500); res.end();
+    }
+  });
+
+  // the game sockets: one live game per player (a second socket closes the first, "busy"), its session kept here
+  // between reconnects until the game ends
+  const live = new Map(), kept = new Map();
+  const wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.message });
+  http.on('upgrade', async (req, sock, head) => {
+    if (new URL(req.url, 'http://x').pathname !== PREFIX + 'ws') { sock.destroy(); return; }
+    const headers = Object.entries(req.headers).filter(([, v]) => typeof v === 'string');
+    let auth;
+    try { auth = await socketAuth(new Request(`http://${req.headers.host || 'localhost'}${req.url}`, { headers }), env, s(), deps); } catch { sock.destroy(); return; }
+    wss.handleUpgrade(req, sock, head, (ws) => {
+      ws.on('error', () => {});
+      const send = (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
+      if (auth.code) { send({ t: 'error', code: auth.code, message: auth.message }); ws.close(4001, auth.code); return; }
+      const key = auth.key, old = live.get(key);
+      if (old) { old.send(JSON.stringify({ t: 'error', code: 'busy', message: 'The commander is playing in another tab.' })); old.close(4005, 'busy'); }
+      live.set(key, ws);
+      const ports = sessionPorts({
+        s: s(), player: player(key), budget, fetch,
+        save: async (meta, added) => {
+          const k = kept.get(key) ?? { meta, history: [] };
+          kept.set(key, { meta: structuredClone(meta), history: [...k.history, ...structuredClone(added)] });
+        },
+        clear: async () => { kept.delete(key); },
+      });
+      const session = new Session({ send, close: (code, reason) => ws.close(code, reason), ports, state: kept.get(key) ?? null });
+      ws.session = session;
+      ws.on('message', (data, binary) => { if (!binary) session.receive(data.toString()); });
+      ws.on('close', () => { if (live.get(key) === ws) live.delete(key); });
+    });
+  });
+
+  http.on('error', () => {});
+  const ready = new Promise((resolve, reject) => {
+    http.once('error', reject);
+    http.listen(port, '127.0.0.1', () => resolve(http.address().port)); // (this machine only: the fake sign-in lets anyone in)
+  });
+  return {
+    ready, players, budget, env,
+    get port() { return http.address()?.port; },
+    close: () => new Promise(r => { for (const ws of wss.clients) ws.terminate(); wss.close(); http.close(() => r()); }),
+  };
+}
+
+function args(argv) {
+  const o = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (['--fake-google', '--off', '--real-model'].includes(a)) o[a.slice(2)] = true;
+    else if (a.startsWith('--')) o[a.slice(2)] = argv[++i];
+    else throw new Error('unknown argument ' + a);
+  }
+  return o;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const o = args(process.argv.slice(2));
+  const env = {};
+  if (process.env.COMMANDER_SECRET) env.COMMANDER_SECRET = process.env.COMMANDER_SECRET;
+  if (o['client-id'] ?? process.env.COMMANDER_CLIENT_ID) env.COMMANDER_CLIENT_ID = o['client-id'] ?? process.env.COMMANDER_CLIENT_ID;
+  if (o.daily !== undefined) env.COMMANDER_DAILY_GAMES = o.daily;
+  if (o['monthly-usd'] !== undefined) env.COMMANDER_MONTHLY_USD = o['monthly-usd'];
+  if (o.off) env.COMMANDER_OFF = '1';
+  if (o['real-model'] && process.env.ANTHROPIC_API_KEY) env.ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
+  if (process.env.COMMANDER_MODEL) env.COMMANDER_MODEL = process.env.COMMANDER_MODEL;
+  const server = startCommanderServer({ port: o.port === undefined ? PORT : Number(o.port), fakeGoogle: !!o['fake-google'], env });
+  server.ready.then((port) => {
+    const st = settings(server.env);
+    console.log(`commander server on http://127.0.0.1:${port}${PREFIX} (${st.mock ? 'the mock' : st.model}${o['fake-google'] ? ', fake Google sign-in' : ''}${st.enabled ? '' : ', off'})`);
+  }, (e) => { console.error('commander server: ' + e.message); process.exit(1); });
+}

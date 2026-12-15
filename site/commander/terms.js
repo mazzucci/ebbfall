@@ -1,0 +1,5 @@
+// The commander's terms: the version a player accepts (wrangler.toml's COMMANDER_TERMS_VERSION says the same; a test
+// keeps them equal) and the page that carries it (tools/docs: /docs/terms/commander/, built from
+// tools/docs/copy/terms-commander.html). A new version asks every player to accept again (POST /api/commander/terms).
+export const TERMS_VERSION = 'draft-2026-12-15';
+export const TERMS_URL = '/docs/terms/commander/';

@@ -314,7 +314,9 @@ test('security headers: nosniff, the referrer policy, the device powers and the 
 });
 
 test("the Worker's module exports its handler and its Durable Object classes only (the Workers runtime refuses anything else)", async () => {
-  assert.deepEqual(Object.keys(await import('../site/worker.js')).sort(), ['FeedbackBudget', 'TrainingBudget', 'default'], 'the Durable Object classes named in wrangler.toml');
+  const named = [...readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8').matchAll(/^class_name = "(\w+)"/gm)].map(m => m[1]);
+  assert.deepEqual(Object.keys(await import('../site/worker.js')).sort(), [...named, 'default'].sort(), 'the Durable Object classes named in wrangler.toml');
+  assert.deepEqual(named.sort(), ['CommanderBudget', 'CommanderGame', 'CommanderPlayer', 'FeedbackBudget', 'TrainingBudget']);
 });
 
 test('the _headers file: the cache table at the addresses the pages are served at', () => {

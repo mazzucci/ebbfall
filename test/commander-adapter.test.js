@@ -190,3 +190,76 @@ test('when.at stays within the wire\'s u32 tick', { skip }, () => {
   assert.match(at(2 ** 40).error, /when.at: at most/);
   assert.match(at(-5).error, /m:ss/);
 });
+
+const MINES = [{ id: 22, role: 'your main', tx: 114, ty: 34 }, { id: 84, role: 'your natural', tx: 104, ty: 56 },
+  { id: 1, role: 'their main', tx: 8, ty: 82 }, { id: 2, role: 'their natural', tx: 20, ty: 80 }, { id: 3, tx: 60, ty: 60 }];
+const withMines = () => ({ ...ctx(), mines: MINES });
+const mid = (t) => (t + 1) * 32;
+
+test('produce, wave, raze and build by a mine become bodies 10, 11, 12 and 9', { skip }, () => {
+  const c = withMines();
+  assert.deepEqual(wire({ id: 7, produce: { from: 'Barracks', mix: { Guard: 2, Archer: 1 }, supply: true, cap: 60, rally: [40, 60] } }, c).slice(4),
+    [10, 1, B('barracks'), 2, U('trooper'), 2, U('lancer'), 1, 1, 60, 1, px(40), px(60)]);
+  // defaults: every able building, supply on, no cap, no rally; a name alone weighs 1
+  assert.deepEqual(wire({ id: 7, produce: { mix: 'Knight' } }, c).slice(4), [10, 0, 1, U('knight'), 1, 1, 0, 0]);
+  assert.deepEqual(wire({ id: 7, produce: { from: [40, 41], mix: ['Guard', 'Archer'], supply: false } }, c).slice(4),
+    [10, 2, 2, 40, 41, 2, U('trooper'), 1, U('lancer'), 1, 0, 0, 0]);
+  assert.deepEqual(wire({ id: 7, produce: { from: 40, mix: { Guard: 1 }, rally: 'your natural' } }, c).slice(4),
+    [10, 2, 1, 40, 1, U('trooper'), 1, 1, 0, 1, mid(104), mid(56)]);
+  assert.deepEqual(wire({ id: 8, wave: { n: 16, to: 'their main', repeat: true } }, c).slice(4), [11, 0, 16, 1, mid(8), mid(82), 1]);
+  assert.deepEqual(wire({ id: 8, wave: { n: 5, target: 99, pool: { select: { kinds: ['Knight'] } } } }, c).slice(4),
+    [11, 1, 1, 1, U('knight'), 0, 0, 0, 0, 5, 0, 99, 0]);
+  assert.deepEqual(wire({ id: 8, wave: { n: 5, to: [10, 10], pool: 'home' } }, c).slice(4), [11, 0, 5, 1, px(10), px(10), 0]);
+  assert.deepEqual(wire({ id: 9, raze: { at: 'their natural', r: 12 } }, c).slice(4), [12, 0, mid(20), mid(80), 12]);
+  assert.deepEqual(wire({ id: 9, raze: { at: [5, 5], group: 'g1' } }, c).slice(4), [12, 1, 0, 2, 7, 8, px(5), px(5), 12]);
+  assert.deepEqual(wire({ id: 10, build: 'Castle', mine: 'your natural' }, c).slice(4), [9, B('core'), 84, 0]);
+  assert.deepEqual(wire({ id: 10, build: 'Castle', mine: 3, builder: 9 }, c).slice(4), [9, B('core'), 3, 9]);
+});
+
+test('mine roles work wherever a point or a mine goes', { skip }, () => {
+  const c = withMines();
+  assert.deepEqual(wire({ id: 3, move: 'g1', to: 'Your Natural' }, c).slice(-2), [mid(104), mid(56)]);
+  assert.deepEqual(wire({ id: 3, attack: 'g1', to: 'their main' }, c).slice(-3), [1, mid(8), mid(82)]);
+  assert.deepEqual(wire({ id: 3, defend: 'your main', r: 10 }, c).slice(4), [7, mid(114), mid(34), 10]);
+  assert.deepEqual(wire({ id: 3, gather: { select: {} }, mine: 'your natural' }, c).slice(-1), [84]);
+  assert.deepEqual(wire({ id: 3, move: { select: { near: 'your main', r: 6 } }, to: [1, 1] }, c).slice(7, 10), [mid(114), mid(34), 6]);
+});
+
+test('bad produce, wave, raze and mine lines are refused with a reason', { skip }, () => {
+  const c = withMines();
+  const cases = [
+    [{ id: 3, produce: { mix: {} } }, /at least one unit/], [{ id: 3, produce: { mix: { Guard: 0 } } }, /weight above 0/],
+    [{ id: 3, produce: { mix: { Guard: 1, trooper: 2 } } }, /a kind twice/], [{ id: 3, produce: { mix: { Guard: 256 } } }, /produce.mix.Guard/],
+    [{ id: 3, produce: { mix: { Bot: 1 } } }, /not one of the Kingdom's/], [{ id: 3, produce: { mix: 'Guard', cap: 401 } }, /produce.cap/],
+    [{ id: 3, produce: { mix: 'Guard', from: [] } }, /produce.from/], [{ id: 3, produce: { mix: 'Guard', supply: 'yes' } }, /true or false/],
+    [{ id: 3, produce: { units: 'Guard' } }, /unknown key "units"/], [{ id: 3, produce: 'Guard' }, /produce: \{/],
+    [{ id: 3, wave: { to: [1, 1] } }, /needs "n"/], [{ id: 3, wave: { n: 201, to: [1, 1] } }, /wave.n/],
+    [{ id: 3, wave: { n: 5 } }, /either "to"/], [{ id: 3, wave: { n: 5, to: [1, 1], target: 3 } }, /either "to"/],
+    [{ id: 3, wave: { n: 5, to: [1, 1], pool: 'g1' } }, /"home" or \{"select"/], [{ id: 3, wave: { n: 5, to: 'the middle' } }, /no mine "the middle"/],
+    [{ id: 3, raze: { r: 4 } }, /needs "at"/], [{ id: 3, raze: { at: [1, 1], r: 200 } }, /raze.r/],
+    [{ id: 3, build: 'Castle', mine: 'your third' }, /no mine "your third"/], [{ id: 3, build: 'Castle', at: [1, 1], mine: 3 }, /not both/],
+    [{ id: 3, build: 'Castle', at: 'your natural' }, /use "mine"/], [{ id: 3, build: 'Castle' }, /or "mine"/],
+  ];
+  for (const [line, re] of cases) assert.match(error(line, c), re, JSON.stringify(line));
+  // without the header's mines, a role cannot be found
+  assert.match(error({ id: 3, move: 'g1', to: 'their main' }), /no mine roles known/);
+});
+
+test('the sim takes the new bodies the adapter makes', { skip }, () => {
+  const g = sim.Game.withSeats(1, 0, 0, 0, [0, 1], [], [0, 1], 0, 128);
+  g.planEdit(new Float64Array([0]));
+  const h = JSON.parse(g.commanderHeader());
+  const c = { vocab: A.vocabulary(data, 'kingdom'), mines: h.mines, groups: {} };
+  const lines = [
+    { id: 1, produce: { from: 'Barracks', mix: { Guard: 2, Archer: 1 }, cap: 60, rally: 'your main' } },
+    { id: 2, wave: { n: 16, to: 'their main', repeat: true } }, { id: 3, raze: { at: 'their natural', r: 12 } },
+    { id: 4, build: 'Castle', mine: 'your natural' }, { id: 5, wave: { n: 4, to: [10, 10], pool: { select: { kinds: ['Guard'] } } } },
+  ];
+  for (const l of lines) {
+    const r = A.adapt(JSON.stringify(l), c);
+    assert.ok(r.wire, JSON.stringify(l) + ': ' + r.error);
+    assert.equal(g.planEdit(r.wire), '', JSON.stringify(l));
+  }
+  assert.deepEqual(JSON.parse(g.planStatus()).items.map(it => it.kind), ['produce', 'wave', 'raze', 'build', 'wave']);
+  g.free();
+});

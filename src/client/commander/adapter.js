@@ -6,16 +6,21 @@
 //   adapt(line, ctx) -> { wire: Float64Array } | { say: string } | { error: string }
 //
 // `wire` is what `Game.planEdit` takes: the edit's numbers without the command code and owner (`[op, ...]`).
-// `ctx` is `{ vocab, plan?, groups? }`: `vocab` from `vocabulary(data, people)` (data: src/engine/pkg/data.js's default
-// export); `plan` the current `planStatus()`, refreshed after each applied edit (only `before` needs it); `groups` the
-// header's group labels (`{g1: [ids]}`, stable across header calls). An insert with no `pos` or `before` goes last.
+// `ctx` is `{ vocab, plan?, groups?, mines? }`: `vocab` from `vocabulary(data, people)` (data: src/engine/pkg/data.js's
+// default export); `plan` the current `planStatus()`, refreshed after each applied edit (only `before` needs it);
+// `groups` the header's group labels (`{g1: [ids]}`, stable across header calls); `mines` the header's mines (their
+// roles: "your main", "your natural", "their main", "their natural"). An insert with no `pos` or `before` goes last.
 //
 // The format (claude/commander-lab/PROMPT.md teaches it):
 //   a line with an item is an insert:   {"id":3,"train":"trooper","n":5,"when":{"gold":200},"pos":0}
 //   items:   {"build":"barracks","at":[tx,ty],"builder":id?}  {"train":kind,"n":1..50,"from":buildingId?}
 //            {"research":upgrade}  {"move":G,"to":[tx,ty]}  {"attack":G,"to":[tx,ty]} or {"attack":G,"target":enemyId}
 //            {"gather":G,"mine":mineId}  {"hold":G,"to":[tx,ty],"r":tiles}  {"defend":[tx,ty],"r":tiles}
-//            {"rules":{"retreat":0..99,"repairers":0..16,"focus":kind}}
+//            {"rules":{"retreat":0..99,"repairers":0..16,"focus":kind}}  {"build":"Castle","mine":mineIdOrRole}
+//            {"produce":{"from":"Barracks"|id|[ids]?,"mix":{"Guard":2,"Archer":1},"supply":true,"cap":60,"rally":P?}}
+//            {"wave":{"n":16,"to":P|"target":enemyId,"repeat":true,"pool":{"select":{...}}?}}
+//            {"raze":{"at":P,"r":12,"group":G?}}
+//   points P: a tile [tx,ty] or a mine's role ("their natural"), wherever a point or a mine goes
 //   groups:  {"units":[ids]}  {"select":{"kinds":[...],"near":[tx,ty],"r":tiles,"count":n}}  "g1" or {"group":"g1"}
 //   when:    {"gold":n}  {"ready":{"kind":k,"n":n}}  {"built":k}  {"done":itemId}  {"at":"m:ss"}
 //   edits:   {"op":"replace","id":3,<item>}  {"op":"cancel","id":3}  {"op":"reorder","id":3,"pos":0|"before":id}
@@ -25,16 +30,17 @@
 export const TILE = 32;
 export const TICK_RATE = 30;
 /** The sim's limits (world/commander/mod.rs, checks.rs). */
-export const LIMITS = { id: 65535, train: 50, units: 255, radius: 128, gold: 100000, retreat: 99, repairers: 16, pos: 255 };
+export const LIMITS = { id: 65535, train: 50, units: 255, radius: 128, gold: 100000, retreat: 99, repairers: 16, pos: 255,
+  weight: 255, cap: 400, wave: 200 };
 
 const OPS = { on: 0, off: 1, insert: 2, replace: 3, cancel: 4, reorder: 5, clear: 6, pause: 7, resume: 8 };
 /** The `drive` edit: `[10, 1]` the commander drives, `[10, 0]` the player. Op 9 is reserved (the old release). */
 export const DRIVE_OP = 10;
-const ITEM_KINDS = ['build', 'train', 'research', 'move', 'attack', 'gather', 'hold', 'defend', 'rules'];
+const ITEM_KINDS = ['build', 'train', 'research', 'move', 'attack', 'gather', 'hold', 'defend', 'rules', 'produce', 'wave', 'raze'];
 /** Keys each item kind may carry besides its own, `id`, `when` and (for an insert) `pos`/`before`. */
 const ITEM_KEYS = {
-  build: ['at', 'builder'], train: ['n', 'from'], research: [], move: ['to'], attack: ['to', 'target'],
-  gather: ['mine'], hold: ['to', 'r'], defend: ['r'], rules: [],
+  build: ['at', 'mine', 'builder'], train: ['n', 'from'], research: [], move: ['to'], attack: ['to', 'target'],
+  gather: ['mine'], hold: ['to', 'r'], defend: ['r'], rules: [], produce: [], wave: [], raze: [],
 };
 const PEOPLE = { kingdom: 'humans', humans: 'humans', expedition: 'vael', vael: 'vael' };
 
@@ -87,6 +93,30 @@ const tile = (v, what) => {
   return [num(v[0], what + '[0]', 0, 4096), num(v[1], what + '[1]', 0, 4096)];
 };
 const px = (t) => (t + 0.5) * TILE;
+const ID_MAX = 2 ** 32 - 1;
+
+/** A header mine by its role ("their natural") or its id. */
+function mineOf(ctx, v, what) {
+  if (typeof v === 'string') {
+    const m = ctx.mines?.find(m => m.role && norm(m.role) === norm(v));
+    if (!m) {
+      const roles = (ctx.mines ?? []).filter(m => m.role).map(m => m.role);
+      bad(`${what}: no mine "${v}" (${roles.length ? roles.join(', ') : 'no mine roles known'})`);
+    }
+    return m;
+  }
+  return { id: whole(v, what, 1, ID_MAX) };
+}
+
+/** A point in world px: a tile [tx, ty] (its middle), or a mine's role (the 2x2 mine's middle). */
+function point(ctx, v, what) {
+  if (typeof v === 'string') {
+    const m = mineOf(ctx, v, what);
+    return [(m.tx + 1) * TILE, (m.ty + 1) * TILE];
+  }
+  if (!Array.isArray(v)) bad(`${what}: a tile [tx, ty] or a mine's role ("their natural"), got ${JSON.stringify(v)}`);
+  return tile(v, what).map(px);
+}
 const only = (o, keys, what) => {
   for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`${what}: unknown key "${k}" (allowed: ${keys.join(', ')})`);
 };
@@ -156,7 +186,7 @@ function group(ctx, g, what) {
     const kinds = s.kinds === undefined ? [] : Array.isArray(s.kinds) ? s.kinds : bad(`${what}.select.kinds: a list of kinds`);
     const ks = kinds.map((k, i) => unitKind(ctx, k, `${what}.select.kinds[${i}]`));
     if (new Set(ks).size !== ks.length) bad(`${what}.select.kinds: a kind twice`);
-    const [x, y] = s.near === undefined ? [0, 0] : tile(s.near, what + '.select.near').map(px);
+    const [x, y] = s.near === undefined ? [0, 0] : point(ctx, s.near, what + '.select.near');
     const r = s.near === undefined ? 0 : num(s.r ?? 8, what + '.select.r', 0, LIMITS.radius);
     if (s.near === undefined && s.r !== undefined) bad(`${what}.select.r: give "near" with it`);
     return [1, ks.length, ...ks, x, y, r, whole(s.count ?? 0, what + '.select.count', 0, LIMITS.units)];
@@ -169,9 +199,13 @@ function body(ctx, o, k) {
   const v = o[k];
   switch (k) {
     case 'build': {
-      const [tx, ty] = o.at === undefined ? bad('build: needs "at":[tx,ty] (its top-left tile)') : tile(o.at, 'build.at');
+      const builder = o.builder === undefined ? 0 : whole(o.builder, 'builder', 1, ID_MAX);
+      if (o.at !== undefined && o.mine !== undefined) bad('build: "at" (a tile) or "mine" (a headquarters by a mine), not both');
+      if (o.mine !== undefined) return [9, bldgKind(ctx, v, 'build'), mineOf(ctx, o.mine, 'build.mine').id, builder];
+      if (typeof o.at === 'string') bad('build.at: a tile [tx,ty]; for a headquarters by a mine use "mine":"your natural"');
+      const [tx, ty] = o.at === undefined ? bad('build: needs "at":[tx,ty] (its top-left tile) or "mine"') : tile(o.at, 'build.at');
       if (!Number.isInteger(tx) || !Number.isInteger(ty)) bad('build.at: whole tiles');
-      return [0, bldgKind(ctx, v, 'build'), tx, ty, o.builder === undefined ? 0 : whole(o.builder, 'builder', 1, 2 ** 32 - 1)];
+      return [0, bldgKind(ctx, v, 'build'), tx, ty, builder];
     }
     case 'train':
       return [1, unitKind(ctx, v, 'train'), whole(o.n ?? 1, 'train.n', 1, LIMITS.train),
@@ -179,23 +213,23 @@ function body(ctx, o, k) {
     case 'research':
       return [2, kind(ctx.vocab.upgrade, ctx.vocab.keys.upgrade, v, 'research', ctx.vocab.people)];
     case 'move': {
-      const [x, y] = o.to === undefined ? bad('move: needs "to":[tx,ty]') : tile(o.to, 'move.to').map(px);
+      const [x, y] = o.to === undefined ? bad('move: needs "to":[tx,ty]') : point(ctx, o.to, 'move.to');
       return [3, ...group(ctx, v, 'move'), x, y];
     }
     case 'attack': {
       if ((o.to === undefined) === (o.target === undefined)) bad('attack: either "to":[tx,ty] (attack-move) or "target":enemyId');
-      const target = o.to !== undefined ? [1, ...tile(o.to, 'attack.to').map(px)] : [0, whole(o.target, 'attack.target', 1, 2 ** 32 - 1)];
+      const target = o.to !== undefined ? [1, ...point(ctx, o.to, 'attack.to')] : [0, whole(o.target, 'attack.target', 1, ID_MAX)];
       return [4, ...group(ctx, v, 'attack'), ...target];
     }
     case 'gather':
       if (o.mine === undefined) bad('gather: needs "mine":mineId (from the header\'s mines)');
-      return [5, ...group(ctx, v, 'gather'), whole(o.mine, 'gather.mine', 1, 2 ** 32 - 1)];
+      return [5, ...group(ctx, v, 'gather'), mineOf(ctx, o.mine, 'gather.mine').id];
     case 'hold': {
-      const [x, y] = o.to === undefined ? bad('hold: needs "to":[tx,ty]') : tile(o.to, 'hold.to').map(px);
+      const [x, y] = o.to === undefined ? bad('hold: needs "to":[tx,ty]') : point(ctx, o.to, 'hold.to');
       return [6, ...group(ctx, v, 'hold'), x, y, num(o.r ?? 4, 'hold.r', 0, LIMITS.radius)];
     }
     case 'defend': {
-      const [x, y] = tile(v, 'defend').map(px);
+      const [x, y] = point(ctx, v, 'defend');
       return [7, x, y, num(o.r ?? 10, 'defend.r', 0, LIMITS.radius)];
     }
     case 'rules': {
@@ -206,7 +240,63 @@ function body(ctx, o, k) {
       return [8, focus, whole(v.retreat ?? 0, 'rules.retreat', 0, LIMITS.retreat),
         whole(v.repairers ?? 0, 'rules.repairers', 0, LIMITS.repairers)];
     }
+    case 'produce': return produce(ctx, v);
+    case 'wave': {
+      if (!isObj(v)) bad('wave: {"n":16,"to":[tx,ty] or "their main","repeat":true}');
+      only(v, ['n', 'to', 'target', 'repeat', 'pool'], 'wave');
+      if (v.n === undefined) bad('wave: needs "n" (how many idle units go together)');
+      return [11, ...pool(ctx, v.pool, 'wave.pool', true), whole(v.n, 'wave.n', 1, LIMITS.wave), ...target(ctx, v, 'wave'),
+        flag(v.repeat ?? false, 'wave.repeat')];
+    }
+    case 'raze': {
+      if (!isObj(v)) bad('raze: {"at":[tx,ty] or "their main","r":12}');
+      only(v, ['at', 'r', 'group'], 'raze');
+      if (v.at === undefined) bad('raze: needs "at" (a tile or a mine\'s role)');
+      return [12, ...pool(ctx, v.group, 'raze.group', false), ...point(ctx, v.at, 'raze.at'),
+        num(v.r ?? 12, 'raze.r', 0, LIMITS.radius)];
+    }
   }
+}
+
+const flag = (v, what) => typeof v === 'boolean' ? Number(v) : v === 0 || v === 1 ? v : bad(`${what}: true or false`);
+
+/** A wave's or raze's target: `to` (a point: attack-move) or `target` (an enemy id). */
+function target(ctx, v, what) {
+  if ((v.to === undefined) === (v.target === undefined)) bad(`${what}: either "to" (a tile or "their main") or "target":enemyId`);
+  return v.to !== undefined ? [1, ...point(ctx, v.to, what + '.to')] : [0, whole(v.target, what + '.target', 1, ID_MAX)];
+}
+
+/** A wave's pool or a raze's group: `[0]` the default (home, or the idle army), else `[1, group]`; a wave's pool is a
+ *  selector (or "home"). */
+function pool(ctx, g, what, selectorOnly) {
+  if (g === undefined || g === null || g === 'home') return [0];
+  const out = group(ctx, g, what);
+  if (selectorOnly && out[0] !== 1) bad(`${what}: "home" or {"select":{...}}`);
+  return [1, ...out];
+}
+
+/** `produce`: `[10, producers, mix, supply, cap, rally]`. */
+function produce(ctx, v) {
+  if (!isObj(v)) bad('produce: {"from":"Barracks","mix":{"Guard":2,"Archer":1},"supply":true,"cap":60}');
+  only(v, ['from', 'mix', 'supply', 'cap', 'rally'], 'produce');
+  const f = v.from;
+  let producers;
+  if (f === undefined || f === null || f === 'all') producers = [0];
+  else if (typeof f === 'string') producers = [1, bldgKind(ctx, f, 'produce.from')];
+  else if (typeof f === 'number') producers = [2, 1, whole(f, 'produce.from', 1, ID_MAX)];
+  else if (Array.isArray(f) && f.length && f.length <= LIMITS.units) producers = [2, f.length, ...f.map((b, i) => whole(b, `produce.from[${i}]`, 1, ID_MAX))];
+  else bad('produce.from: a building name, a building id, a list of ids, or "all"');
+  // the mix: {"Guard":2,"Archer":1}, or a name or list of names, each weighted 1
+  const m = v.mix;
+  const entries = typeof m === 'string' ? [[m, 1]] : Array.isArray(m) ? m.map(k => [k, 1]) : isObj(m) ? Object.entries(m)
+    : bad('produce.mix: {"Guard":2,"Archer":1} (unit names with weights)');
+  if (!entries.length) bad('produce.mix: at least one unit');
+  const mix = entries.map(([k, w]) => [unitKind(ctx, k, 'produce.mix'), whole(w, `produce.mix.${k}`, 0, LIMITS.weight)]);
+  if (new Set(mix.map(e => e[0])).size !== mix.length) bad('produce.mix: a kind twice');
+  if (mix.every(e => e[1] === 0)) bad('produce.mix: give a weight above 0');
+  const rally = v.rally === undefined || v.rally === null ? [0] : [1, ...point(ctx, v.rally, 'produce.rally')];
+  return [10, ...producers, mix.length, ...mix.flat(), flag(v.supply ?? true, 'produce.supply'),
+    whole(v.cap ?? 0, 'produce.cap', 0, LIMITS.cap), ...rally];
 }
 
 /** An item (`[id, when..., body...]`) from a line; `extra` are the edit's own keys allowed beside it. */

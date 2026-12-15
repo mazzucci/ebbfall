@@ -550,7 +550,8 @@ claude/bots/league.mjs  the pipe bot league CLI. league-schedule.mjs builds cros
 claude/commander-lab/lab.mjs  the commander's offline lab (README.md there): a model or the scripted mock (mock.mjs) plays
                       the player's seat through plan edits against the computer, a turn per wake; PROMPT.md is the
                       draft system prompt it tunes. Each game directory (target/commander-lab/) holds game.json (setup
-                      and the wire edits by turn: rebuilt exactly, hashes checked), turns.jsonl and result.json.
+                      and the wire edits by turn: rebuilt exactly, hashes checked), turns.jsonl (with each turn's
+                      order-to-action timing from the runner's announcement events) and result.json.
 replay.html           the unlisted /replay page for local agent sparring logs. Under src/client/replay/, log.js reads
                       the JSONL and playback.js applies the seed, opening plan, the AI openings the header names
                       (`openings`, optional: each seat's as recorded, forced through `setAiOpening`; older logs draw
@@ -1117,7 +1118,8 @@ src/client/           everything that touches the browser
                       the same grammar and validates and clamps every value; pure, no free text (test/plan.test.js)
   commander/adapter.js the commander's model-facing JSON lines (an item is an insert; `op` edits; `say`) as plan-edit
                       wire numbers for `Game.planEdit`: player-facing names (data keys too; the seat's own people's
-                      first) to schema indices, tiles to px, "m:ss" to ticks, an insert with no place last (`at` 255),
+                      first) to schema indices, tiles and mine roles ("their natural", from the header's mines) to px,
+                      "m:ss" to ticks, produce/wave/raze and build by a mine, an insert with no place last (`at` 255),
                       drive as op 10, shape and type checks with reasons; pure, shared by the client, the relay
                       and claude/commander-lab/ (test/commander-adapter.test.js)
   claude.js           play against Claude in the game (claude/PROTOCOL.md): the plan applied to the first enemy AI seat

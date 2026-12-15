@@ -8,38 +8,23 @@ import { vocabulary } from '../../src/client/commander/adapter.js';
 
 /** What the mock builds and trains, per people, by the player-facing names the stream and header use. */
 const BOOK = {
-  kingdom: { worker: 'Villager', supply: 'Cottage', prod: 'Barracks', army: ['Guard', 'Archer'], workers: 16, cap: 200 },
-  expedition: { worker: 'Bot', supply: 'Substation', prod: 'Recruiting post', army: ['Sellsword'], workers: 14, cap: 150 },
+  kingdom: { hq: 'Castle', worker: 'Villager', supply: 'Cottage', prod: 'Barracks', mix: { Guard: 2, Archer: 1 }, workers: 16 },
+  expedition: { hq: 'Data center', worker: 'Bot', supply: 'Substation', prod: 'Recruiting post', mix: { Sellsword: 1 }, workers: 14 },
 };
-const FIRST_ATTACK = 20, LATER_ATTACK = 16, PRODS = 2;
+/** Waves of this many idle units, two production buildings, the expansion from 10:00 with an army of 15, a raze only
+ *  with 10 idle units to send (a raze with none fails at once). */
+const WAVE = 20, PRODS = 2, EXPAND_AT = 10 * 60 * 30, EXPAND_ARMY = 15, RAZE_IDLE = 10;
 
 const line = (o) => JSON.stringify(o);
 const open = (status, pred) => (status.items ?? []).some(it => (it.state === 'waiting' || it.state === 'active') && pred(it));
 const nameOf = (key) => (data.units[key] ?? data.buildings[key])?.name ?? key;
 
-/** The seat's counts, from the header. */
-function counts(view) {
-  const [used, cap] = view.header.places.split('/').map(Number);
-  return { workers: view.header.workers, army: view.header.army, used, cap };
-}
-
-/** The army as the header groups it: idle units, and all. */
-function army(view) {
-  const gs = Object.values(view.header.groups);
-  return { idle: gs.reduce((n, g) => n + g.idle, 0), all: gs.reduce((n, g) => n + g.units.length, 0) };
-}
-
 const mainBase = (h) => h.landmarks.find(l => l.name === 'your main base') ?? h.starts.find(s => s.who === 'you');
 const d2 = (a, b) => (a.tx - b.tx) ** 2 + (a.ty - b.ty) ** 2;
 
-/** Where to hit the enemy: for `natural`, the mine second nearest its start; else the enemy building it remembers
- *  nearest to us, else its start. */
-function enemyAt(view, want = 'main') {
+/** Where to raze: the enemy building it remembers nearest to us, else the enemy's start. */
+function enemyAt(view) {
   const h = view.header, foe = h.starts.find(s => s.who === 'enemy');
-  if (want === 'natural' && foe) {
-    const m = [...h.mines].sort((a, b) => d2(a, foe) - d2(b, foe))[1];
-    if (m) return [m.tx, m.ty];
-  }
   const me = mainBase(h);
   const b = [...h.enemy.buildings].sort((x, y) => d2(x, me) - d2(y, me))[0];
   if (b) return [b.tx, b.ty];
@@ -55,45 +40,44 @@ function site(view, key, near, skip = 0) {
   return s ? [s.tx, s.ty] : null;
 }
 
-/** One turn's patch lines. */
+/** One turn's patch lines: the opener sets standing production and repeating waves; later turns add workers, an
+ *  expansion and a raze of what is known of the enemy. */
 export function mockTurn(view) {
-  const book = BOOK[view.people], st = view.status, out = [];
+  const book = BOOK[view.people], st = view.status, h = view.header, out = [];
   let k = 0;
   const id = () => view.turn * 100 + k++;
-  const c = counts(view), a = army(view);
   if (view.turn === 1) {
-    out.push(line({ say: `Opening: workers, supply, two ${book.prod} buildings, then a steady army.` }));
+    out.push(line({ say: `Opening: workers, supply, two ${book.prod} buildings, then a steady army in waves of ${WAVE}.` }));
     out.push(line({ id: id(), train: book.worker, n: 6 }));
-    // candidate lists of different kinds share spots: never two buildings on one
     const depot = site(view, book.supply);
     if (depot) out.push(line({ id: id(), build: book.supply, at: depot }));
-    const prods = (view.header.sites[book.prod] ?? []).map(s => [s.tx, s.ty])
-      .filter(p => !depot || Math.abs(p[0] - depot[0]) > 2 || Math.abs(p[1] - depot[1]) > 2);
-    for (const at of prods.slice(0, PRODS)) out.push(line({ id: id(), build: book.prod, at }));
-    const m = mainBase(view.header);
-    out.push(line({ id: id(), defend: [m.tx, m.ty], r: 14 }));
+    for (let i = 0; i < PRODS; i++) {
+      const at = site(view, book.prod, null, i);
+      if (at) out.push(line({ id: id(), build: book.prod, at }));
+    }
+    out.push(line({ id: id(), produce: { from: book.prod, mix: book.mix, supply: true } }));
+    out.push(line({ id: id(), wave: { n: WAVE, to: 'their main', repeat: true } }));
+    out.push(line({ id: id(), defend: 'your main', r: 14 }));
     return out;
   }
   if (st.paused) return out; // the player said stop: wait for "your turn"
-  // supply ahead of the cap, first in the queue so the army's spending never starves it
-  if (c.cap - c.used < 8 && c.cap < book.cap && !open(st, it => it.kind === 'build' && it.what.includes(book.supply))) {
-    const at = site(view, book.supply);
-    if (at) out.push(line({ id: id(), build: book.supply, at, pos: 0 }));
+  // workers up to the book's count (more once a second base stands)
+  const bases = h.buildings.filter(b => b.name === book.hq).length;
+  const want = book.workers + (bases > 1 ? 8 : 0);
+  if (h.workers < want && !open(st, it => it.kind === 'train' && it.what.includes(book.worker))) {
+    out.push(line({ id: id(), train: book.worker, n: Math.min(4, want - h.workers) }));
   }
-  // workers up to the book's count
-  if (c.workers < book.workers && !open(st, it => it.kind === 'train' && it.what.includes(book.worker))) {
-    out.push(line({ id: id(), train: book.worker, n: Math.min(4, book.workers - c.workers) }));
+  // an expansion by our natural, once the army flows
+  if (view.tick >= EXPAND_AT && h.army >= EXPAND_ARMY && bases < 2 && !open(st, it => it.kind === 'build' && it.what.includes(book.hq))) {
+    out.push(line({ say: 'Expanding to our natural.' }));
+    out.push(line({ id: id(), build: book.hq, mine: 'your natural' }));
   }
-  // a steady army
-  if (!open(st, it => it.kind === 'train' && book.army.some(u => it.what.includes(u)))) {
-    for (const u of book.army) out.push(line({ id: id(), train: u, n: 5 }));
-  }
-  // attack once the army at home is big enough, reinforcing after the first
-  const attacking = open(st, it => it.kind === 'attack');
-  const first = !(view.lines.some(l => / attack /.test(l.line)) || view.turn > 1 && st.items.some(it => it.kind === 'attack'));
-  if (!attacking && a.idle >= (a.all >= FIRST_ATTACK && first ? FIRST_ATTACK : LATER_ATTACK)) {
-    out.push(line({ say: `Attacking with ${a.idle}.` }));
-    out.push(line({ id: id(), attack: { select: {} }, to: enemyAt(view) }));
+  // burn what we know of them once we have seen it
+  const idle = Object.values(h.groups).reduce((n, g) => n + g.idle, 0);
+  if (h.enemy.buildings.length && idle >= RAZE_IDLE && !open(st, it => it.kind === 'raze')) {
+    const at = enemyAt(view);
+    out.push(line({ say: `Razing their buildings round ${at[0]},${at[1]}.` }));
+    out.push(line({ id: id(), raze: { at, r: 20 } }));
   }
   return out;
 }
@@ -132,10 +116,22 @@ export function mockOrder(text, view) {
     out.push(line({ say: `${key} going up by the mine at ${mine.tx},${mine.ty}.` }));
     return out;
   }
+  if ((m = /^keep (?:making|training) (.+?)s?$/.exec(t))) {
+    const word = m[1].trim();
+    out.push(line({ id: id(), produce: { mix: { [word]: 1 } }, pos: 0 }));
+    out.push(line({ say: `Keeping ${word}s coming.` }));
+    return out;
+  }
+  if ((m = /^(?:burn|raze) (?:their|the enemy'?s?) (natural|main|base)/.exec(t))) {
+    const role = m[1] === 'natural' ? 'their natural' : 'their main';
+    out.push(line({ id: id(), raze: { at: role, r: 16 }, pos: 0 }));
+    out.push(line({ say: `Burning ${role}.` }));
+    return out;
+  }
   if ((m = /^attack (?:their|the enemy'?s?|enemy) (natural|main|base)/.exec(t))) {
-    const to = enemyAt(view, m[1] === 'base' ? 'main' : m[1]);
+    const to = m[1] === 'natural' ? 'their natural' : 'their main';
     out.push(line({ id: id(), attack: { select: {} }, to, pos: 0 }));
-    out.push(line({ say: `Attacking ${to[0]},${to[1]} with everything.` }));
+    out.push(line({ say: `Attacking ${to} with everything.` }));
     return out;
   }
   return [line({ say: `Sorry, I did not understand "${text}".` })];

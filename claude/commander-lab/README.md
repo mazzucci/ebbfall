@@ -38,14 +38,16 @@ node claude/commander-lab/lab.mjs auto target/commander-lab/m1 --mock --seed 1 [
 node claude/commander-lab/lab.mjs report [--json] target/commander-lab/*/
 ```
 
-`auto` plays a whole game with mock.mjs (a fixed opener, supply ahead of the cap, a steady army from two production
-buildings, an attack at 20 idle units, then waves of 16), keeping the game live between turns. `--orders` types a
+`auto` plays a whole game with mock.mjs (workers, supply, two production buildings, a standing `produce` with supply on,
+a repeating `wave` of 18 at their main, an expansion by its natural at 7:00, a `raze` of the enemy buildings it knows),
+keeping the game live between turns. `--orders` types a
 player's order at a turn; the mock's phrase matcher (`mockOrder`) knows "barracks by the east mine", "train 5 knights",
-"attack their natural", "stop" and "your turn". The mock writes the player-facing names the header uses. It beat Easy
-in all 11 games of its batch on #515's one-driver header (Kingdom seeds 1-8, Expedition 1-3; 8:48 to 21:21).
+"keep making knights", "attack their natural", "burn their base", "stop" and "your turn".
 
 `report` gives per game the result, the game time, turns used, patches accepted and refused (reasons tallied) and the
-bytes of turn text (median, max, total; tokens are about bytes / 4).
+bytes of turn text (median, max, total; tokens are about bytes / 4), and the sim's share of order to action: per turn
+with new items, game seconds from its patches applied to the first announcement of one of its items (the runner's
+`commander` event), and from there to the action carried out (`LEAD`, 12 ticks); median and p90.
 
 ## Tests
 

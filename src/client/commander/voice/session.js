@@ -61,7 +61,7 @@ export class VoiceSession {
 
   /** A provider calls this when a response ends (or is cut off). */
   turnEnded(interrupted = false) {
-    if (!this.busy && !interrupted) return;
+    if (!this.busy) return;
     this.busy = false;
     this.emit('turnEnd', { interrupted });
   }

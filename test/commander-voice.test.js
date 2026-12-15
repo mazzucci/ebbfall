@@ -1,0 +1,155 @@
+// The voice commander's shared parts (src/client/commander/voice/): the headline trimmer and pump, the details tool,
+// the tools against a live lab game, the PCM helpers, the voice prompt and the mock provider end to end on a game.
+// The game parts are skipped without the WASM build, like the engine tests.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { createTrimmer, HeadlinePump, formatBatch, pulseLine } from '../src/client/commander/voice/headlines.js';
+import { details, placeOf } from '../src/client/commander/voice/details.js';
+import { base64ToPcm, frames, pcmToBase64, resample } from '../src/client/commander/voice/pcm.js';
+import { voicePrompt } from '../src/client/commander/voice/prompt.js';
+import { TOOLS } from '../src/client/commander/voice/tools.js';
+
+const pkg = new URL('../src/engine/pkg/', import.meta.url);
+const built = existsSync(new URL('endfall_sim_bg.wasm', pkg));
+if (!built && process.env.ENDFALL_REQUIRE_WASM) throw new Error('src/engine/pkg/ is missing: run npm run build:wasm');
+const skip = !built && 'WASM not built';
+
+const L = (line, tick = 0) => ({ tick, rank: /^\S+ (!!|!|\.) /.exec(line)[1], line });
+
+test('the trimmer keeps fights, failures and finished buildings as short sentences and drops the noise', () => {
+  const trim = createTrimmer({ buildingNames: new Set(['Sentry mast', 'Data center', 'Castle']) });
+  const t = (line) => trim(L(line))?.text ?? null;
+  assert.equal(t('7:49 !! lost: 1 Guard 1 Archer at the enemy\'s expansion; killed: 5 Bots 8 Sellswords 1 Sentry mast at the enemy\'s expansion'),
+    'Lost 1 Guard and 1 Archer at the enemy\'s expansion. Killed 5 Bots, 8 Sellswords and 1 Sentry mast at the enemy\'s expansion.');
+  assert.equal(t('3:42 !! lost: 3 Guards at your main base; attacked: ~25 tiles SE of your main base by 6 Knights; your main base by 2 Drones 1 Buggy'),
+    'Lost 3 Guards at your main base. Under attack at ~25 tiles southeast of your main base by 6 Knights and your main base by 2 Drones and 1 Buggy.');
+  assert.equal(t('2:47 ! done: Barracks 10,36 at your main base'), 'Barracks finished at your main base.');
+  assert.equal(t('2:48 ! done: #102 build Barracks 10,36'), null);
+  assert.equal(t('1:13 ! done: #100 train 6 Villagers'), null);
+  assert.equal(t('2:10 ! done: #200 scout 2 places'), 'Done: item 200, scout 2 places.');
+  assert.equal(t('5:10 ! done: research Weapons II'), 'Research Weapons II done.');
+  assert.equal(t('5:00 ! idle: home 5 Guards 3 Archers at your main base'), null);
+  assert.equal(t('2:02 ! Castle idle: saving for #102 build Barracks 10,36'), null);
+  assert.equal(t('3:00 . gold 120 places 10/20 workers 8 army 0 plan 2 active 1 waiting'), null);
+  // a spend hold once per item
+  assert.equal(t('0:52 ! spending held 51 s by #101 build Cottage 14,41 (needs 100, have 68)'),
+    'Spending is held by item 101, build Cottage 14,41: it needs 100, we have 68.');
+  assert.equal(t('1:52 ! spending held 111 s by #101 build Cottage 14,41 (needs 100, have 10)'), null);
+  // kills alone: news only when a building fell
+  assert.equal(t('8:29 ! killed: 1 Bot 3 Sellswords at the enemy\'s expansion'), null);
+  assert.equal(t('9:39 ! killed: 1 Bot 1 Data center at the enemy\'s main base'), 'Killed 1 Bot and 1 Data center at the enemy\'s main base.');
+  assert.equal(t('6:00 !! failed: #7 build Castle by mine 3: no spot by the mine'), 'Item 7 failed (build Castle by mine 3): no spot by the mine.');
+  assert.equal(t('6:00 ! failed: #7 attack 3 units: control taken'), null);
+  assert.equal(t('6:01 ! you drive'), 'The player took control; your items under way stopped.');
+  assert.equal(t('6:30 !! your turn: Claude drives'), 'The player handed control back to you: replan from where things stand.');
+  assert.equal(t('10:16 !! game over: you won (the enemy: every building razed)'), 'Game over: we won.');
+  assert.equal(t('10:16 !! game over: you lost (every building razed)'), 'Game over: we lost (every building razed).');
+  assert.equal(trim(L('7:49 !! lost: 1 Guard at your main base')).urgent, true);
+  assert.equal(trim(L('2:47 ! done: Barracks 10,36 at your main base')).urgent, false);
+});
+
+test('the pump batches news, holds it while the model speaks, and sends urgent news with a request to answer', () => {
+  const sent = [];
+  const pump = new HeadlinePump({ send: (text, o) => sent.push({ text, ...o }), gapMs: 8000, pulseMs: 60000,
+    pulse: () => ({ tick: 0, text: 'Gold 5.' }) });
+  pump.lastPulse = 0;
+  pump.push([L('2:47 ! done: Barracks 10,36 at your main base', 4980)], 1000);
+  assert.equal(pump.tick(1000, { busy: true }), null, 'never while the model speaks');
+  const m = pump.tick(1000);
+  assert.equal(m.respond, false);
+  assert.equal(sent.at(-1).text, 'Game 2:46. Barracks finished at your main base.');
+  pump.push([L('2:50 ! done: Cottage 6,44 at your main base', 5100)], 2000);
+  assert.equal(pump.tick(2000), null, 'news waits for the gap');
+  assert.match(pump.tick(9000).text, /Cottage finished/);
+  pump.push([L('3:42 !! lost: 3 Guards at your main base', 6660)], 9500);
+  assert.equal(pump.tick(9600, { speaking: true }), null, 'urgent news waits for the player a little');
+  assert.equal(pump.tick(9700).respond, true, 'urgent goes at once, gap or not');
+  assert.equal(pump.tick(70000).text, 'Game 0:00. Gold 5.', 'the pulse goes alone when due');
+  assert.equal(formatBatch([{ tick: 300, text: 'A.' }], { tick: 330, text: 'B.' }), 'Game 0:11. A. B.');
+  assert.equal(pulseLine({ money: 'gold', gold: 55, income: 448, places: '39/48', workers: 16, army: 21 }),
+    'Gold 55 (+448 last minute), places 39/48, 16 workers, army 21.');
+});
+
+const HEADER = {
+  at: '7:00', people: 'Kingdom', money: 'gold', gold: 55, income: 448, places: '39/48', workers: 16, army: 21, research: [],
+  map: { w: 128, h: 128 },
+  starts: [{ seat: 0, who: 'you', people: 'Kingdom', tx: 9, ty: 40 }, { seat: 1, who: 'enemy', people: 'Expedition', tx: 115, ty: 84 }],
+  landmarks: [{ name: 'your main base', tx: 11, ty: 42 }, { name: "the enemy's main base", tx: 117, ty: 86 }],
+  mines: [{ id: 1, role: 'your main', at: 'your main base', tx: 8, ty: 48, walk: 5, gold: 137431, workers: 13 },
+    { id: 8, at: '~50 tiles NE of your main base', tx: 48, ty: 8, walk: 48, gold: null },
+    { id: 29, role: 'their main', at: "the enemy's main base", tx: 118, ty: 78, walk: 134, gold: 139469 }],
+  buildings: [{ id: 193, name: 'Castle', tx: 9, ty: 40, done: true, queue: 0 }, { id: 216, name: 'Barracks', tx: 10, ty: 36, done: true, queue: 1 },
+    { id: 218, name: 'Barracks', tx: 14, ty: 44, done: false, progress: 0.5, queue: 0 }],
+  enemy: { units: [{ id: 301, name: 'Sellsword', seat: 1, tx: 50, ty: 60 }, { id: 302, name: 'Sellsword', seat: 1, tx: 51, ty: 61 }],
+    buildings: [{ id: 198, name: 'Data center', seat: 1, tx: 115, ty: 84, done: true, seen: '2:08' }],
+    army: { count: 6, value: 600, units: { Sellsword: 6 }, at: '~40 tiles E of your main base', seen: '6:40' } },
+  groups: { home: { units: [260], what: '1 Guard', at: 'your main base', idle: 1 },
+    g1: { units: [221, 228], what: '2 Guards', at: '~15 tiles NE of your main base', idle: 0 } },
+  sites: { Barracks: [{ tx: 2, ty: 38, at: 'your main base' }, { tx: 14, ty: 34, at: 'your main base' }],
+    Castle: [{ tx: 39, ty: 37, at: '~30 tiles E of your main base' }] },
+};
+const STATUS = { on: true, driver: 'commander', paused: false, actions: { minute: 9, perMinute: 150 },
+  items: [{ id: 104, kind: 'produce', what: 'produce Guard, Archer', state: 'waiting', reason: 'needs gold' }] };
+
+test('details answers each topic briefly from the header alone', () => {
+  const a = (args) => details(args, HEADER, STATUS);
+  assert.equal(a({ topic: 'workers' }).answer, '16 workers. Mining: 13 at mine 1 (your main). 3 building, walking or idle.');
+  assert.equal(a({ topic: 'army' }).answer,
+    'Army 21. Groups: home: 1 Guard at your main base, idle; g1: 2 Guards at ~15 tiles NE of your main base, busy.');
+  assert.match(a({ topic: 'enemy' }).answer, /largest army lately: 6 \(6 Sellswords\).*In sight: 2 Sellswords near 50,60 \(ids 301, 302\).*Data center 198 at 115,84 seen 2:08/);
+  assert.match(a({ topic: 'enemy', near: 'their main' }).answer, /No enemy units in sight near their main\./);
+  assert.equal(a({ topic: 'sites', kind: 'barracks', near: '0,40' }).answer,
+    'Barracks sites nearest 0,40: 2,38 (your main base); 14,34 (your main base).');
+  assert.equal(a({ topic: 'sites' }).answer, 'Free sites, one per kind, nearest your main base: Barracks 14,34; Castle 39,37.');
+  assert.equal(a({ topic: 'buildings' }).answer,
+    'Our buildings: Castle 193 at 9,40; Barracks 216 at 10,36, 1 queued; Barracks 218 at 14,44, building 50%.');
+  assert.equal(a({ topic: 'income' }).answer, '55 gold, 448 mined in the last minute. Places 39/48. 16 workers, army 21.');
+  assert.equal(a({ topic: 'plan' }).answer, 'You drive. 1 items: 104 produce Guard, Archer: waiting, needs gold. Hands 9 of 150 this minute.');
+  assert.match(a({ topic: 'mines' }).answer, /^Mines: 1 \(your main\) at 8,48, your main base, walk 5, 137431 gold, 13 workers; 8 at 48,8.*not seen yet/);
+  assert.match(a({ topic: 'nope' }).error, /topic: one of/);
+  assert.match(a({ topic: 'enemy', near: 'the moon' }).error, /not a place I know/);
+  assert.deepEqual(placeOf(HEADER, 'their main'), { tx: 118, ty: 78, name: 'their main' });
+});
+
+test('pcm helpers round-trip and resample', () => {
+  const pcm = Int16Array.from([0, 1, -1, 32767, -32768, 1234]);
+  assert.deepEqual(base64ToPcm(pcmToBase64(pcm)), pcm);
+  assert.equal(resample(new Int16Array(22050), 22050, 16000).length, 16000);
+  const f = frames(new Int16Array(500), 16000, 20);
+  assert.deepEqual(f.map(x => x.length), [320, 320]);
+});
+
+test('the voice prompt keeps the rules, swaps the turn reading for the session and drops the lab section', () => {
+  const rules = readFileSync(new URL('../claude/commander-lab/PROMPT.md', import.meta.url), 'utf8');
+  const p = voicePrompt(rules);
+  assert.match(p, /## How this session works/);
+  assert.match(p, /## What you write/);
+  assert.doesNotMatch(p, /## What you read each turn|## Lab play/);
+  assert.deepEqual(TOOLS.map(t => t.name), ['plan_edit', 'details']);
+});
+
+test('the mock provider answers spoken orders through plan_edit on a live game', { skip }, async () => {
+  const { VoiceRun } = await import('../claude/commander-voice/runner.mjs');
+  const run = new VoiceRun({ seed: 11, vs: 'easy', provider: 'mock', speed: 0, quiet: true });
+  await run.start();
+  run.stepTicks(30 * 30);
+  // a spoken order (the mouth's hint: the transcript at the clip's end)
+  const said = 'train 2 villagers';
+  run.session.sendAudio(new Int16Array(320), { utteranceStart: true });
+  run.markSpeechEnd({ id: 'u1', text: said });
+  run.session.sendAudio(new Int16Array(320), { utteranceEnd: true, transcript: said });
+  await run.settle();
+  run.stepTicks(30 * 60);
+  const u = run.utterances.get('u1');
+  assert.ok(u.toolAt !== null, 'a tool call came');
+  assert.ok(u.editAt !== null, 'an edit was applied');
+  assert.ok(u.items.length >= 1);
+  assert.ok(u.announcedAt !== null, 'an announced action followed');
+  const spoken = run.events.filter(e => e.type === 'transcript' && e.role === 'model').map(e => e.text);
+  assert.ok(spoken.some(s => /Training 2 villagers/i.test(s)), spoken.join(' | '));
+  const m = run.measures();
+  assert.ok(m.play.changesPerMinute > 0);
+  assert.equal(m.voice.utterances, 1);
+  run.close();
+});

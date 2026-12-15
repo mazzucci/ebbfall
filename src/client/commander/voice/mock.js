@@ -6,6 +6,9 @@
 import { VoiceSession } from './session.js';
 import { frames } from './pcm.js';
 
+/** A transcript as the matcher reads it: no punctuation, single spaces (a recognizer's punctuation is noise here). */
+export const heard = (text) => text.replace(/[.,!?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+
 const isSay = (l) => { try { return 'say' in JSON.parse(l); } catch { return false; } };
 const sayOf = (l) => JSON.parse(l).say;
 
@@ -46,7 +49,7 @@ export class MockVoiceSession extends VoiceSession {
     if (hint.utteranceEnd && hint.transcript) {
       const text = hint.transcript;
       this.emit('transcript', { role: 'player', text });
-      this.enqueue(() => this.respond(v => this.order(text, v)));
+      this.enqueue(() => this.respond(v => this.order(heard(text), v)));
     }
   }
 

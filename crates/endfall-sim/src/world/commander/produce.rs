@@ -1,9 +1,10 @@
 //! The produce item (standing): its buildings kept busy with a unit mix, one unit queued at a time a building (the one in
 //! training: the runner's turn and `LEAD` leave a gap of about half a second between units, small against a unit's
 //! training), the kind furthest below its weight first; supply raised ahead of need when asked, as the AI's economy
-//! does (a lead that grows with the producers running); an army cap; the buildings' rally point. Outside the spend
-//! order: it blocks nothing, and yields to a spend item only once that one has saved for gold `SAVING_TICKS`, until it
-//! is bought. One action a turn, as every item.
+//! does (a lead that grows with the producers running); an army cap; the buildings' rally point, set last (a rally never
+//! holds up the queue). Outside the spend order: it blocks nothing, and yields to a spend item that has waited
+//! `SAVING_TICKS`: for gold, it then spends nothing until that one is bought; for places, it queues nothing more but
+//! still raises supply. One action a turn, as every item.
 
 use super::*;
 
@@ -26,15 +27,22 @@ impl World {
             return State::Active;
         };
         let id = items[i].item.id;
-        // (a spend item saving for gold long enough comes first, until bought)
+        // (a spend item that has waited long enough comes first: for gold, until bought; for places, no new queue)
         let tick = self.tick;
-        if let Some(saver) = items.iter().find(|r| {
-            r.item.body.spends()
-                && r.state == State::Waiting(Why::Gold)
-                && r.saving.is_some_and(|t| tick >= t + SAVING_TICKS)
-        }) {
-            return State::Waiting(Why::Saving(saver.item.id));
+        let saver = |why: Why| {
+            items
+                .iter()
+                .find(|r| {
+                    r.item.body.spends()
+                        && r.state == State::Waiting(why)
+                        && r.saving.is_some_and(|t| tick >= t + SAVING_TICKS)
+                })
+                .map(|r| r.item.id)
+        };
+        if let Some(g) = saver(Why::Gold) {
+            return State::Waiting(Why::Saving(g));
         }
+        let for_places = saver(Why::Places);
         let wanted = |k: UnitKind| mix.iter().any(|m| m.0 == k && m.1 > 0);
         let chosen = |b: &Bldg| match at {
             Producers::Every => true,
@@ -62,17 +70,21 @@ impl World {
                 });
             return State::Waiting(maker.map_or(Why::Busy, |m| self.needs(seat, m)));
         }
-        // the rally point, once a building's differs
-        if let Some((x, y)) = rally {
-            let (x, y) = (self.map.clamp_x(x), self.map.clamp_y(y));
+        let most = mix.iter().map(|m| self.takes(seat, m.0)).max().unwrap_or(1);
+        if supply && let Some(state) = self.produce_supply(seat, c, id, most, producers.len()) {
+            return state;
+        }
+        let queued = match for_places {
+            Some(g) => State::Waiting(Why::Saving(g)),
+            None => self.produce_queue(seat, c, id, mix, cap, &producers),
+        };
+        // (the rally last, and only once it differs from what a rally there would leave: it never holds up the queue)
+        if !self.announced_for(c, id)
+            && let Some((x, y)) = rally
+        {
             let off: Vec<Command> = producers
                 .iter()
-                .filter(|&&b| {
-                    self.bldg(b).is_some_and(|b| {
-                        b.rally
-                            .is_none_or(|r| r.node.is_some() || dist(r.x, r.y, x, y) > 1.0)
-                    })
-                })
+                .filter(|&&b| !self.rally_set(b, x, y))
                 .map(|&bldg| Command::Rally {
                     bldg,
                     x,
@@ -81,69 +93,108 @@ impl World {
                 })
                 .collect();
             if !off.is_empty() {
-                return if self.announce(seat, c, id, off, Outcome::None) {
-                    State::Active
-                } else {
-                    State::Waiting(Why::Hands)
-                };
+                self.announce(seat, c, id, off, Outcome::None);
             }
         }
-        // supply ahead of need
+        queued
+    }
+
+    /// Whether item `id` announced an action this very turn.
+    fn announced_for(&self, c: &Commander, id: u16) -> bool {
+        c.pending
+            .as_ref()
+            .is_some_and(|p| p.item == id && p.at == self.tick + LEAD)
+    }
+
+    /// Whether building `b`'s rally is what a rally at (x, y) would leave it (`World::set_rally`: the point kept on the
+    /// map, and none for a point on the building itself).
+    fn rally_set(&self, b: Id, x: f64, y: f64) -> bool {
+        let Some(b) = self.bldg(b) else { return true };
+        let (x, y) = (self.map.clamp_x(x), self.map.clamp_y(y));
+        let on_itself = x >= b.tx as f64 * TILE
+            && x < (b.tx + b.w) as f64 * TILE
+            && y >= b.ty as f64 * TILE
+            && y < (b.ty + b.h) as f64 * TILE;
+        match b.rally {
+            None => on_itself,
+            Some(r) => !on_itself && r.node.is_none() && dist(r.x, r.y, x, y) <= 1.0,
+        }
+    }
+
+    /// Supply ahead of need: a worker to a supply site nobody works on, else a new supply building at the header's
+    /// site once the free places fall under `most` (the mix's largest unit) times one more than the producers running.
+    /// Some state when it acted or must wait; None to go on.
+    fn produce_supply(
+        &mut self,
+        seat: u8,
+        c: &mut Commander,
+        id: u16,
+        most: i32,
+        producers: usize,
+    ) -> Option<State> {
         let f = self.factions[seat as usize];
-        let most = mix.iter().map(|m| self.takes(seat, m.0)).max().unwrap_or(1);
-        if supply {
-            let lead = most * (1 + producers.len() as i32);
-            let [used, cap_now] = self.sup(seat);
-            let rising: Vec<&Bldg> = self
-                .bldgs
-                .iter()
-                .filter(|b| b.team == seat && !b.done && b.kind.def().supply > 0)
-                .collect();
-            let future = cap_now + rising.iter().map(|b| b.kind.def().supply).sum::<i32>();
-            if let Some(site) = rising
-                .iter()
-                .find(|b| !self.units.iter().any(|u| u.task == Task::Build { b: b.id }))
-                .map(|b| (b.id, b.x, b.y))
-            {
-                // (a site with nobody at work: a worker to it)
-                if let Some(w) = self.free_worker(seat, site.1, site.2) {
-                    let build = vec![Command::Build {
-                        unit: w,
-                        bldg: site.0,
-                    }];
-                    if self.announce(seat, c, id, build, Outcome::None) {
-                        return State::Active;
-                    }
-                }
-            } else if future - used < lead && cap_now < self.sup_max(seat) {
-                if !self.can_afford(seat, f.supply.def().cost) {
-                    return State::Waiting(Why::Gold);
-                }
-                let avoid = c.planned_sites();
-                let spot = self.plan_sites(seat, f.supply, 1, &|n| n.amount, &avoid);
-                if let Some(&(tx, ty)) = spot.first() {
-                    let d = f.supply.def();
-                    let (cx, cy) = (
-                        (tx as f64 + d.w as f64 / 2.0) * TILE,
-                        (ty as f64 + d.h as f64 / 2.0) * TILE,
-                    );
-                    if let Some(w) = self.free_worker(seat, cx, cy) {
-                        let place = vec![Command::Place {
-                            kind: f.supply,
-                            tx,
-                            ty,
-                            builder: Some(w),
-                        }];
-                        return if self.announce(seat, c, id, place, Outcome::None) {
-                            State::Active
-                        } else {
-                            State::Waiting(Why::Hands)
-                        };
-                    }
-                }
-            }
+        let lead = most * (1 + producers as i32);
+        let [used, cap_now] = self.sup(seat);
+        let rising: Vec<(Id, f64, f64, i32, bool)> = self
+            .bldgs
+            .iter()
+            .filter(|b| b.team == seat && !b.done && b.kind.def().supply > 0)
+            .map(|b| {
+                let worked = self.units.iter().any(|u| u.task == Task::Build { b: b.id });
+                (b.id, b.x, b.y, b.kind.def().supply, worked)
+            })
+            .collect();
+        let future = cap_now + rising.iter().map(|r| r.3).sum::<i32>();
+        if let Some(&(site, x, y, _, _)) = rising.iter().find(|r| !r.4) {
+            // (a site with nobody at work: a worker to it)
+            let w = self.free_worker(seat, x, y)?;
+            let build = vec![Command::Build {
+                unit: w,
+                bldg: site,
+            }];
+            return self
+                .announce(seat, c, id, build, Outcome::None)
+                .then_some(State::Active);
         }
-        // the army cap
+        if future - used >= lead || cap_now >= self.sup_max(seat) || !rising.is_empty() {
+            return None;
+        }
+        if !self.can_afford(seat, f.supply.def().cost) {
+            return Some(State::Waiting(Why::Gold));
+        }
+        let avoid = c.planned_sites();
+        let &(tx, ty) = self
+            .plan_sites(seat, f.supply, 1, &|n| n.amount, &avoid)
+            .first()?;
+        let d = f.supply.def();
+        let (cx, cy) = (
+            (tx as f64 + d.w as f64 / 2.0) * TILE,
+            (ty as f64 + d.h as f64 / 2.0) * TILE,
+        );
+        let w = self.free_worker(seat, cx, cy)?;
+        let place = vec![Command::Place {
+            kind: f.supply,
+            tx,
+            ty,
+            builder: Some(w),
+        }];
+        Some(if self.announce(seat, c, id, place, Outcome::None) {
+            State::Active
+        } else {
+            State::Waiting(Why::Hands)
+        })
+    }
+
+    /// A unit at an idle building: the kind furthest below its weight; the army cap first.
+    fn produce_queue(
+        &mut self,
+        seat: u8,
+        c: &mut Commander,
+        id: u16,
+        mix: &[(UnitKind, u8)],
+        cap: u16,
+        producers: &[Id],
+    ) -> State {
         let army: i32 = self
             .units
             .iter()
@@ -159,7 +210,6 @@ impl World {
         if cap > 0 && army >= self.places(seat, cap as i32) {
             return State::Waiting(Why::Capped);
         }
-        // a unit at an idle building: the kind furthest below its weight
         let count = |k: UnitKind| {
             self.units
                 .iter()
@@ -199,13 +249,8 @@ impl World {
         if !self.can_afford(seat, self.unit_cost(seat, kind)) {
             return State::Waiting(Why::Gold);
         }
-        if self.announce(
-            seat,
-            c,
-            id,
-            vec![Command::Queue { bldg: b, kind }],
-            Outcome::Queued(b),
-        ) {
+        let queue = vec![Command::Queue { bldg: b, kind }];
+        if self.announce(seat, c, id, queue, Outcome::Queued(b)) {
             State::Active
         } else {
             State::Waiting(Why::Hands)

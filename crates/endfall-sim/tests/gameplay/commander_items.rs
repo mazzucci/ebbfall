@@ -662,3 +662,303 @@ fn bad_fields_of_the_new_items_are_refused_and_change_nothing() {
     assert_eq!(w.state_hash(), hash);
     assert_eq!(w.plan_json(ME), plan);
 }
+
+// ---------------- the review's fixes ----------------
+
+#[test]
+fn a_rally_on_its_own_building_counts_as_set_and_never_holds_up_production() {
+    let mut w = world(100);
+    let (tx, ty) = spot_for(&w, ME, BldgKind::Barracks);
+    let rax = w.make_building(BldgKind::Barracks, ME, tx, ty, true);
+    let (dx, dy) = spot_for(&w, ME, BldgKind::Depot);
+    w.make_building(BldgKind::Depot, ME, dx, dy, true);
+    w.recalc_supply(ME);
+    let (bx, by) = (w.bldg(rax).unwrap().x, w.bldg(rax).unwrap().y);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Produce {
+            at: Producers::Every,
+            mix: vec![(UnitKind::Trooper, 1)],
+            supply: false,
+            cap: 0,
+            rally: Some((bx, by)), // (on the Barracks itself: `set_rally` leaves none)
+        },
+    );
+    let before = count(&w, ME, UnitKind::Trooper);
+    let mut busy = 0;
+    for _ in 0..30 * 30 {
+        w.step();
+        busy += !w.bldg(rax).unwrap().queue.is_empty() as u32;
+    }
+    assert!(busy > 30 * 25, "kept busy: {busy}");
+    assert!(count(&w, ME, UnitKind::Trooper) > before);
+    let (minute, _) = w.commander_of(ME).unwrap().recent_actions(w.tick);
+    assert!(
+        minute <= 4,
+        "no rally announced again and again: {minute} actions"
+    );
+}
+
+#[test]
+fn mine_walks_never_tell_of_buildings_the_seat_has_not_seen() {
+    let header = |walled: bool| {
+        let mut w = world(101);
+        if walled {
+            // (enemy buildings boxing in the farthest mine, out of sight)
+            let (cx, cy) = core(&w, ME);
+            let n = w
+                .map
+                .nodes
+                .iter()
+                .max_by_key(|n| (n.tx - cx).abs() + (n.ty - cy).abs())
+                .unwrap()
+                .clone();
+            for y in (n.ty - 3..n.ty + n.s + 3).step_by(2) {
+                for x in (n.tx - 3..n.tx + n.s + 3).step_by(2) {
+                    let inside =
+                        x >= n.tx - 1 && x < n.tx + n.s + 1 && y >= n.ty - 1 && y < n.ty + n.s + 1;
+                    if !inside && w.map.in_map(x, y) && w.map.in_map(x + 1, y + 1) {
+                        w.make_building(BldgKind::Depot, ENEMY, x, y, true);
+                    }
+                }
+            }
+        }
+        let mut s = stream(&w);
+        play(&mut w, &mut s, 2);
+        let h = s.stream_header(&w).unwrap();
+        h[h.find("\"mines\":").unwrap()..h.find("\"buildings\":").unwrap()]
+            .split("\"walk\":")
+            .skip(1)
+            .map(|p| p.split(',').next().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(header(false), header(true));
+}
+
+#[test]
+fn a_raze_gives_up_on_a_target_it_cannot_hurt_for_a_while_and_waits_cant_reach() {
+    let mut w = world(102);
+    let at = ground(&w, BldgKind::Depot);
+    let spot = inward(&w, at, 14.0 * 32.0, 0.0);
+    let (tx, ty) = spot_near(&w, ENEMY, BldgKind::Depot, spot, &[]);
+    let target = w.make_building(BldgKind::Depot, ENEMY, tx, ty, true);
+    // (Balloons see but cannot hurt it: a target out of its reach)
+    let eyes: Vec<Id> = (0..2)
+        .map(|i| {
+            w.make_unit(
+                UnitKind::Observer,
+                ME,
+                spot.0 + i as f64 * 20.0,
+                spot.1 + 96.0,
+            )
+        })
+        .collect();
+    ticks(&mut w, 2 * RUN_EVERY); // (seen: known)
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Raze {
+            group: Some(Group::Units(eyes)),
+            x: spot.0,
+            y: spot.1,
+            r: 8.0,
+        },
+    );
+    assert!(
+        run_until(&mut w, 60, |w| state(w, 1)
+            == Some(State::Waiting(Why::Unreachable))),
+        "{:?}",
+        state(&w, 1)
+    );
+    let acts = w.commander_of(ME).unwrap().acts.len();
+    run(&mut w, 20);
+    assert!(
+        w.commander_of(ME).unwrap().acts.len() <= acts,
+        "no more hands spent on it for a while"
+    );
+    assert!(w.bldg(target).is_some());
+}
+
+#[test]
+fn a_headquarters_by_a_mine_sends_a_free_scout_to_its_unexplored_spots_and_goes_up() {
+    let mut w = world(103);
+    let mut s = stream(&w);
+    play(&mut w, &mut s, 2);
+    let header = s.stream_header(&w).unwrap();
+    let mines = &header[header.find("\"mines\":").unwrap()..header.find("\"buildings\":").unwrap()];
+    let natural: Id = {
+        let i = mines.find("\"role\":\"your natural\"").unwrap();
+        let id_at = mines[..i].rfind("\"id\":").unwrap() + 5;
+        mines[id_at..].split(',').next().unwrap().parse().unwrap()
+    };
+    let at = ground(&w, BldgKind::Depot);
+    // (a wave draws on the home pool: its unit is not taken as a scout; one away from home is)
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Wave {
+            pool: None,
+            n: 10,
+            target: Target::Area(at.0, at.1),
+            repeat: true,
+        },
+    );
+    let home_unit = w.make_unit(UnitKind::Trooper, ME, at.0, at.1);
+    let away = inward(&w, at, 20.0 * 32.0, 0.0);
+    let scout = w.make_unit(UnitKind::Trooper, ME, away.0, away.1);
+    add(
+        &mut w,
+        2,
+        None,
+        Body::BuildAt {
+            kind: BldgKind::Core,
+            mine: natural,
+            builder: None,
+        },
+    );
+    ticks(&mut w, ACT);
+    if state(&w, 2) == Some(State::Waiting(Why::NeedsScouting)) {
+        assert_eq!(
+            w.unit(home_unit).unwrap().task,
+            Task::Idle,
+            "the wave's pool is left alone"
+        );
+        assert!(
+            matches!(w.unit(scout).unwrap().task, Task::Move { .. }),
+            "the free unit goes to look"
+        );
+    }
+    let n = w
+        .map
+        .nodes
+        .iter()
+        .find(|n| n.id == natural)
+        .unwrap()
+        .clone();
+    assert!(
+        run_until(&mut w, 120, |w| w.bldgs.iter().any(|b| b.team == ME
+            && b.kind == BldgKind::Core
+            && ((b.tx - n.tx).abs() + (b.ty - n.ty).abs()) <= 16)),
+        "the scout's look is enough: {:?}",
+        state(&w, 2)
+    );
+}
+
+#[test]
+fn produce_yields_to_a_train_item_waiting_on_places_but_still_raises_supply() {
+    let mut w = world(104);
+    let (tx, ty) = spot_for(&w, ME, BldgKind::Barracks);
+    w.make_building(BldgKind::Barracks, ME, tx, ty, true);
+    let at = ground(&w, BldgKind::Depot);
+    while w.room(ME) > 0 {
+        w.make_unit(UnitKind::Trooper, ME, at.0, at.1);
+        w.recalc_supply(ME);
+    }
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Train {
+            kind: UnitKind::Lancer,
+            count: 1,
+            at: None,
+        },
+    );
+    add(
+        &mut w,
+        2,
+        None,
+        Body::Produce {
+            at: Producers::Every,
+            mix: vec![(UnitKind::Trooper, 1)],
+            supply: true,
+            cap: 0,
+            rally: None,
+        },
+    );
+    assert!(
+        run_until(&mut w, 25, |w| state(w, 2)
+            == Some(State::Waiting(Why::Saving(1)))),
+        "{:?}",
+        state(&w, 2)
+    );
+    assert!(
+        w.bldgs
+            .iter()
+            .any(|b| b.team == ME && b.kind == BldgKind::Depot && !b.done),
+        "supply still raised"
+    );
+    assert!(
+        run_until(&mut w, 120, |w| done(w, 1)),
+        "the train item gets its places first"
+    );
+}
+
+// ---------------- the mock batch's fixes ----------------
+
+#[test]
+fn losses_and_kills_are_told_by_place_and_kills_alone_do_not_wake() {
+    let mut w = world(105);
+    let mut s = stream(&w);
+    let at = ground(&w, BldgKind::Depot);
+    let far = inward(&w, at, 30.0 * 32.0, 0.0);
+    let here = w.make_unit(UnitKind::Trooper, ME, at.0, at.1);
+    let there = w.make_unit(UnitKind::Trooper, ME, far.0, far.1);
+    play(&mut w, &mut s, 2);
+    w.damage(here, 1e9, None);
+    w.damage(there, 1e9, None);
+    let lines = play(&mut w, &mut s, 2);
+    assert!(
+        lines.contains("!! lost: 1 Guard at your main base, 1 Guard at ~"),
+        "one clause a place: {lines}"
+    );
+    // Kills in sight with no losses: news, not a wake.
+    play(&mut w, &mut s, 30 * 25);
+    let foe = w.make_unit(UnitKind::Trooper, ENEMY, far.0, far.1);
+    w.make_unit(UnitKind::Trooper, ME, far.0 + 40.0, far.1);
+    play(&mut w, &mut s, 2);
+    w.damage(foe, 1e9, None);
+    let lines = play(&mut w, &mut s, 30 * 2);
+    assert!(
+        lines.contains("\"rank\":\"!\",\"line\":\"") && lines.contains("! killed: 1 Guard at ~"),
+        "{lines}"
+    );
+    assert!(!lines.contains("!! killed"), "{lines}");
+}
+
+#[test]
+fn a_raze_with_no_units_waits_for_them_and_starts_when_some_come() {
+    let mut w = world(106);
+    let mut s = stream(&w);
+    let at = ground(&w, BldgKind::Depot);
+    let spot = inward(&w, at, 14.0 * 32.0, 0.0);
+    let (tx, ty) = spot_near(&w, ENEMY, BldgKind::Depot, spot, &[]);
+    let target = w.make_building(BldgKind::Depot, ENEMY, tx, ty, true);
+    let eye = w.make_unit(UnitKind::Observer, ME, spot.0, spot.1);
+    play(&mut w, &mut s, 2 * RUN_EVERY);
+    w.damage(eye, 1e9, None);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Raze {
+            group: None,
+            x: spot.0,
+            y: spot.1,
+            r: 8.0,
+        },
+    );
+    let lines = play(&mut w, &mut s, 30 * 10);
+    assert_eq!(state(&w, 1), Some(State::Waiting(Why::NoUnits)));
+    assert!(!lines.contains("failed: #1"), "{lines}");
+    troopers(&mut w, 6, at);
+    assert!(
+        run_until(&mut w, 120, |w| w.bldg(target).is_none()),
+        "{:?}",
+        state(&w, 1)
+    );
+}

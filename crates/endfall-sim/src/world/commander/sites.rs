@@ -8,17 +8,21 @@ use super::*;
 /// The level whose site scorer weighs the header's headquarters candidates.
 const HARD: usize = 2;
 
+/// Why no spot by a mine, and where to look (world px) when it needs scouting.
+pub(super) type NoSpot = (Why, Option<(f64, f64)>);
+
 impl World {
     /// The best legal spot (top-left tile) for seat `seat`'s headquarters `kind` by mine `mine`: the site scorer's (Hard's
-    /// numbers, a full mine assumed: its gold is not read through the fog), on explored ground only. Err "needs scouting"
-    /// while ground round the mine is unexplored and no spot fits, else "no spot by the mine".
+    /// numbers, a full mine assumed: its gold is not read through the fog), on explored ground only. When none fits:
+    /// "needs scouting", with the middle of the unexplored candidate nearest its main base to look at, while a candidate
+    /// spot round the mine (the scorer's rings, 5 to 10 tiles out) is still unexplored; else "no spot by the mine".
     pub(super) fn site_by_mine(
         &self,
         seat: u8,
         kind: BldgKind,
         mine: Id,
-    ) -> Result<(i32, i32), Why> {
-        let n = self.map.node(mine).ok_or(Why::NoSite)?;
+    ) -> Result<(i32, i32), NoSpot> {
+        let n = self.map.node(mine).ok_or((Why::NoSite, None))?;
         let f = self.factions[seat as usize];
         let (mx, my) = (n.x / TILE, n.y / TILE);
         let main = self
@@ -39,16 +43,34 @@ impl World {
         if let Some(spot) = self.best_site_by(sp, seat, main, &[(mx, my, 6000)], &fits) {
             return Ok(spot);
         }
-        let (cx, cy) = (n.tx + n.s / 2, n.ty + n.s / 2);
-        let open = (cy - 12..=cy + 12).all(|y| {
-            (cx - 12..=cx + 12).all(|x| {
-                !self.map.in_map(x, y) || self.explored[seat as usize][self.map.idx(x, y)] != 0
+        let explored = &self.explored[seat as usize];
+        let unexplored = (5..10)
+            .flat_map(|r| (0..16).map(move |k| (r, k)))
+            .map(|(r, k)| {
+                let a = k as f64 / 16.0 * PI * 2.0;
+                (
+                    jsmath::round(mx + jsmath::cos(a) * r as f64 - d.w as f64 / 2.0) as i32,
+                    jsmath::round(my + jsmath::sin(a) * r as f64 - d.h as f64 / 2.0) as i32,
+                )
             })
-        });
-        Err(if open {
-            Why::NoSite
-        } else {
-            Why::NeedsScouting
+            .filter(|&(tx, ty)| {
+                (ty..ty + d.h).any(|y| {
+                    (tx..tx + d.w)
+                        .any(|x| self.map.in_map(x, y) && explored[self.map.idx(x, y)] == 0)
+                })
+            })
+            .map(|(tx, ty)| {
+                let c = (tx as f64 + d.w as f64 / 2.0, ty as f64 + d.h as f64 / 2.0);
+                (jsmath::hypot(c.0 - main.0, c.1 - main.1), c)
+            })
+            .min_by(|a, b| {
+                a.0.total_cmp(&b.0)
+                    .then(a.1.0.total_cmp(&b.1.0))
+                    .then(a.1.1.total_cmp(&b.1.1))
+            });
+        Err(match unexplored {
+            Some((_, (x, y))) => (Why::NeedsScouting, Some((x * TILE, y * TILE))),
+            None => (Why::NoSite, None),
         })
     }
 

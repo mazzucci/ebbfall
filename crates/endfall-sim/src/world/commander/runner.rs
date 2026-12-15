@@ -124,9 +124,15 @@ impl World {
                     items[i].state = State::Waiting(Why::After(first));
                     continue;
                 }
-                let state = self.run_spend(seat, c, &mut items[i]);
+                let state = self.run_spend(seat, c, &mut items, i);
                 if state == State::Waiting(Why::Gold) {
                     gold_wait = Some(id);
+                }
+                // (how long it has waited for gold or places, the same wait: a produce item yields to it after a while)
+                if state != items[i].state {
+                    items[i].saving = None;
+                }
+                if matches!(state, State::Waiting(Why::Gold | Why::Places)) {
                     items[i].saving.get_or_insert(self.tick);
                 } else {
                     items[i].saving = None;

@@ -6,7 +6,22 @@ use super::checks::researched_at;
 use super::*;
 
 impl World {
-    pub(super) fn run_spend(&mut self, seat: u8, c: &mut Commander, run: &mut Run) -> State {
+    pub(super) fn run_spend(
+        &mut self,
+        seat: u8,
+        c: &mut Commander,
+        items: &mut [Run],
+        i: usize,
+    ) -> State {
+        if let Body::BuildAt {
+            kind,
+            mine,
+            builder,
+        } = items[i].item.body
+        {
+            return self.run_build_at(seat, c, items, i, (kind, mine), builder);
+        }
+        let run = &mut items[i];
         match run.item.body.clone() {
             Body::Build {
                 kind,
@@ -16,11 +31,6 @@ impl World {
             } => self.run_build(seat, c, run, (kind, tx, ty), builder),
             Body::Train { kind, count, at } => self.run_train(seat, c, run, kind, count, at),
             Body::Research { up } => self.run_research(seat, c, run, up),
-            Body::BuildAt {
-                kind,
-                mine,
-                builder,
-            } => self.run_build_at(seat, c, run, (kind, mine), builder),
             _ => State::Active,
         }
     }
@@ -114,44 +124,88 @@ impl World {
         &mut self,
         seat: u8,
         c: &mut Commander,
-        run: &mut Run,
+        items: &mut [Run],
+        i: usize,
         (kind, mine): (BldgKind, Id),
         builder: Option<Id>,
     ) -> State {
-        if let Some(site) = run.site.and_then(|s| self.bldg(s)) {
+        if let Some(site) = items[i].site.and_then(|s| self.bldg(s)) {
             let (tx, ty) = (site.tx, site.ty);
-            return self.run_build(seat, c, run, (kind, tx, ty), builder);
+            return self.run_build(seat, c, &mut items[i], (kind, tx, ty), builder);
         }
         if self.seen_empty(seat, mine, &c.empty_mines) {
             return State::Failed(Why::MineEmpty);
         }
         match self.site_by_mine(seat, kind, mine) {
-            Ok((tx, ty)) => self.run_build(seat, c, run, (kind, tx, ty), builder),
-            Err(Why::NeedsScouting) => {
-                if run.given.is_empty()
-                    && let Some(n) = self.map.node(mine)
-                {
-                    let (mx, my) = (n.x, n.y);
-                    let scout = self
-                        .units
-                        .iter()
-                        .filter(|u| u.team == seat && u.task == Task::Idle && !u.kind.def().worker)
-                        .map(|u| (dist(u.x, u.y, mx, my), u.id))
-                        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
-                        .map(|s| s.1);
-                    if let Some(u) = scout {
-                        let go = vec![Command::Move {
-                            unit: u,
-                            x: mx,
-                            y: my,
-                        }];
-                        self.announce(seat, c, run.item.id, go, Outcome::Given(vec![u]));
-                    }
-                }
+            Ok((tx, ty)) => {
+                // (its scout, if any, is free again)
+                items[i].members.clear();
+                self.run_build(seat, c, &mut items[i], (kind, tx, ty), builder)
+            }
+            Err((Why::NeedsScouting, Some((sx, sy)))) => {
+                self.send_scout(seat, c, items, i, (sx, sy));
                 State::Waiting(Why::NeedsScouting)
             }
-            Err(why) => State::Failed(why),
+            Err((why, _)) => State::Failed(why),
         }
+    }
+
+    /// A scout toward (x, y), the unexplored ground a headquarters spot by a mine waits on: its unit sent again once it
+    /// stopped, else a free idle army unit (in no other item under way, and not of the home pool while a wave draws on it),
+    /// taken as the item's member as any group's.
+    fn send_scout(
+        &mut self,
+        seat: u8,
+        c: &mut Commander,
+        items: &mut [Run],
+        i: usize,
+        (x, y): (f64, f64),
+    ) {
+        items[i]
+            .members
+            .retain(|&id| self.unit(id).is_some_and(|u| u.team == seat));
+        let scout = match items[i].members.first() {
+            Some(&u) if self.u(u).task != Task::Idle => return, // (on its way)
+            Some(&u) => u,
+            None => {
+                let home_drawn = items.iter().enumerate().any(|(j, r)| {
+                    j != i
+                        && !r.state.ended()
+                        && matches!(r.item.body, Body::Wave { pool: None, .. })
+                });
+                let home = if home_drawn {
+                    self.home_army(seat)
+                } else {
+                    Vec::new()
+                };
+                let busy = |id: Id| {
+                    items
+                        .iter()
+                        .enumerate()
+                        .any(|(j, o)| j != i && !o.state.ended() && o.members.contains(&id))
+                };
+                let Some(u) = self
+                    .units
+                    .iter()
+                    .filter(|u| {
+                        u.team == seat
+                            && u.task == Task::Idle
+                            && !u.kind.def().worker
+                            && !busy(u.id)
+                            && home.binary_search(&u.id).is_err()
+                    })
+                    .map(|u| (dist(u.x, u.y, x, y), u.id))
+                    .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                    .map(|s| s.1)
+                else {
+                    return;
+                };
+                self.take_members(c, items, i, vec![u]);
+                u
+            }
+        };
+        let go = vec![Command::Move { unit: scout, x, y }];
+        self.announce(seat, c, items[i].item.id, go, Outcome::Given(vec![scout]));
     }
 
     /// Workers idle by a finished site go back to mining (one action, announced for item `item`): whether it was.

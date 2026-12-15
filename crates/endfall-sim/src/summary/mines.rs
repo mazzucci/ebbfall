@@ -1,10 +1,11 @@
 //! The mines' fixed roles and distances for the commander's header (public map knowledge: the starts and the mines'
 //! places, as the bot adapter's static map gives them): each start's main is its nearest mine and its natural the second
 //! nearest, by a worker's walk (straight-line for a mine it cannot walk to), ties to the lower id; and every mine's walk
-//! from the seat's own start. Worked out once, on the map as the stream first sees it. Read-only, outside the hash.
+//! from the seat's own start, over the terrain alone (rock, deep water for a walker, mines' tiles; never buildings, which
+//! the seat may not have seen). Worked out once, on the map as the stream first sees it. Read-only, outside the hash.
 
-use crate::data::TILE;
-use crate::map::Id;
+use crate::data::Move;
+use crate::map::{Foot, Ground, Id};
 use crate::world::World;
 
 /// A mine's role ("your main", "your natural", "their main", "their natural", "seat 2's main"...) and its walk (tiles)
@@ -14,16 +15,33 @@ pub(super) struct MineTable {
     pub rows: Vec<(Id, Option<String>, i32)>,
 }
 
-/// Walking distances (tiles, 8-way) over a worker's ground from (sx, sy); -1 unreached.
-fn walk(w: &World, foot: crate::map::Foot, (sx, sy): (i32, i32)) -> Vec<i32> {
+/// Whether a worker of `foot` could stand on (x, y) by the terrain alone: on the map, not rock nor a mine's tile, and a
+/// walker not in deep water. Buildings are left out: the walks must not tell of buildings the seat never saw.
+fn terrain(w: &World, foot: Foot, x: i32, y: i32) -> bool {
+    if !w.map.in_map(x, y) {
+        return false;
+    }
+    let i = w.map.idx(x, y);
+    match foot.class {
+        Move::Fly => true,
+        Move::Amph => w.map.rock[i] == 0 && w.map.occ[i] >= 0,
+        Move::Walk => {
+            w.map.rock[i] == 0
+                && w.map.occ[i] >= 0
+                && w.map.ground(x, y, foot.water) != Ground::Deep
+        }
+    }
+}
+
+/// Walking distances (tiles, 8-way) over the terrain from (sx, sy) (the nearest standable tile within 6); -1 unreached.
+fn walk(w: &World, foot: Foot, (sx, sy): (i32, i32)) -> Vec<i32> {
     let mut d = vec![-1; (w.map.w * w.map.h) as usize];
-    let Some(start) = w.map.nearest_passable_to(
-        foot,
-        sx,
-        sy,
-        6,
-        ((sx as f64 + 0.5) * TILE, (sy as f64 + 0.5) * TILE),
-    ) else {
+    let start = (0..=6).find_map(|r: i32| {
+        (sy - r..=sy + r)
+            .flat_map(|y| (sx - r..=sx + r).map(move |x| (x, y)))
+            .find(|&(x, y)| terrain(w, foot, x, y))
+    });
+    let Some(start) = start else {
         return d;
     };
     let mut todo = std::collections::VecDeque::from([start]);
@@ -41,7 +59,7 @@ fn walk(w: &World, foot: crate::map::Foot, (sx, sy): (i32, i32)) -> Vec<i32> {
             (-1, -1),
         ] {
             let (nx, ny) = (x + dx, y + dy);
-            if w.map.in_map(nx, ny) && d[w.map.idx(nx, ny)] < 0 && w.map.passable(foot, nx, ny) {
+            if terrain(w, foot, nx, ny) && d[w.map.idx(nx, ny)] < 0 {
                 d[w.map.idx(nx, ny)] = here + 1;
                 todo.push_back((nx, ny));
             }

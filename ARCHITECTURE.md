@@ -279,19 +279,24 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   seat's healthy army within 16 tiles, 4 tiles past its middle away from the nearest enemy it sees; to the main base
   only within 24 tiles of it or with no group about it; `focus` is recorded, not yet acted on), `build_at {kind, mine,
   builder?}` (a headquarters by a mine: the site scorer's spot by it at run time, Hard's numbers and a full mine assumed,
-  explored ground only; "needs scouting" while the ground round it is unexplored, one idle army unit sent to look;
-  "no spot by the mine" if explored and nothing fits; a spend item), `produce {at, mix, supply, cap, rally?}`
+  explored ground only; "needs scouting" while a candidate spot round it, the scorer's rings 5 to 10 tiles out, is
+  unexplored, a free idle army unit (in no other item, not of the home pool while a wave draws on it) taken as its
+  member and sent to the unexplored candidate nearest the main base, again once it stops; "no spot by the mine" once
+  they are explored and nothing fits; a spend item), `produce {at, mix, supply, cap, rally?}`
   (standing: its buildings, every able one, every one of a kind, finished later too, or these ids, kept busy with one
   unit in training each, the mix kind furthest below its weight first; `supply`: a supply building raised at the
   header's sites when free places fall under the largest mix unit's places times one more than the producers running,
   one at a time; `cap`: no more once the army takes that many places (Kingdom places; the grid's scaled); `rally`: the
-  buildings' gather point; outside the spend order, it yields only to a spend item that has saved for gold 20 s,
-  until bought), `wave {pool?, n, target, repeat}` (when n idle army units are in its pool, the home pool by default or
+  buildings' gather point, set last and counted as set when it is what a rally there would leave (none on the
+  building itself), so it never holds up the queue; outside the spend order, it yields only to a spend item that has
+  waited 20 s: for gold, spending nothing until it is bought; for places, queuing nothing but still raising supply), `wave {pool?, n, target, repeat}` (when n idle army units are in its pool, the home pool by default or
   a selector, the whole pool group attack-moves at the target; again for the next n while `repeat`, else done after
   one) and `raze {group?, x, y, r}` (every enemy building the plan knows of within r tiles, seen now or remembered
   until its spot is seen empty (`Commander::known`, hashed), nearest the group first: an attack-move to it, an attack on
-  it once within 10 tiles and in sight; the group by default the idle army and the army within r + 8 tiles; done when
-  none is known there, "no units" when the group is gone). Points are world pixels, radii tiles, building spots tiles. A
+  it once within 10 tiles and in sight; a target it got nowhere with three times running (its group idle again, no
+  damage done) skipped for 60 s, and with only such targets left it waits "can't reach"; the group by default the idle
+  army and the army within r + 8 tiles; done when none is known there; with no units, none yet or its group fallen, it
+  waits "no units" and starts with the next it finds, explicit units that all fell failing it). Points are world pixels, radii tiles, building spots tiles. A
   group is explicit ids (the seat's own; dead members dropped; unknown or foreign ids refuse the edit) or a selector
   `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector never takes a unit another item under way
   holds. The newest word wins: units an item takes leave earlier items for good, and an item left with none fails
@@ -326,8 +331,9 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   player taking control, an item failed "control taken", production idle while a spend item saves: "Barracks idle:
   saving for #3 build Blacksmith ..."), `.` (a state line every 30 s), and a last `!!` when the game ends ("game over: you
   won (the enemy: every building razed)", lost, conceded, nothing left to fight with). A fight's first attack or loss
-  wakes at once; after that its news (losses, "killed: ..." what of the enemy fell in its sight, attacks) is gathered
-  into one `!!` line at most every 20 s (`FIGHT_GAP`), its attackers' ids in the line's `enemies`. Idle army: the home
+  wakes at once; after that its news (its losses and "killed: ..." what of the enemy fell in its sight, each by place,
+  one clause a place; attacks) is gathered into one line at most every 20 s (`FIGHT_GAP`), its attackers' ids in the
+  line's `enemies`: `!!` with its own losses or an attack, `!` for kills alone. Idle army: the home
   pool (idle army within 16 tiles of the main base, `World::home_army`) under its standing label `home`, the rest by
   cluster (units within 8 tiles, groups.rs: a unit joining a group folds into its label); each group told at most every
   20 s, one line a place, each line's `groups` naming its groups' ids.
@@ -338,7 +344,8 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   "now" | "m:ss"}]}, groups: {home?: ..., g1: {units, what, at, idle}}, sites: {Name: [{tx, ty, at}]}, plan}`. `income`
   is the gold mined over the last minute. Starts, peoples and mine positions are public (the menu, the bot adapter's
   static map). Mine roles are fixed (mines.rs): each start's main its nearest mine and its natural the second, by a
-  worker's walk (straight-line where it cannot walk), ties to the lower id: "your main", "your natural", "their main",
+  worker's walk over the terrain alone (rock, deep water, mines' tiles; never buildings, which the seat may not have
+  seen; straight-line where it cannot walk), ties to the lower id: "your main", "your natural", "their main",
   "their natural" ("seat 2's" with several enemies); `walk` is each mine's walk in tiles from your start, from the first
   turn; `workers` your workers gathering there. A mine's gold is as the seat last saw it (null: not seen since the
   stream began; one seen empty left out); enemy units are

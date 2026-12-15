@@ -100,6 +100,7 @@ export async function runGame(o) {
       if (spend.over) throw Error(`spend cap reached: $${spend.total} of $${spend.cap}`);
     } else throw Error(`${provider}: --fake, or --live (OpenAI only: live runs need the owner's go-ahead)`);
     if (o['push-to-talk']) providerOpts.pushToTalk = true;
+    if (o['silence-ms']) providerOpts.silenceMs = Number(o['silence-ms']);
   }
 
   const track = new Track();

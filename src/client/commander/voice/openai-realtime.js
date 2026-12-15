@@ -180,7 +180,11 @@ export class OpenAIRealtimeSession extends VoiceSession {
       }
       case 'output_audio_buffer.started': this.emit('playback', { playing: true }); break;
       case 'output_audio_buffer.stopped': case 'output_audio_buffer.cleared': this.emit('playback', { playing: false }); break;
-      case 'error': this.emit('error', { message: m.error?.message ?? 'error', code: m.error?.code }); break;
+      case 'error':
+        // (a cancel racing the server's own cut-off at a barge-in: nothing to cancel, nothing wrong)
+        if (m.error?.code === 'response_cancel_not_active') break;
+        this.emit('error', { message: m.error?.message ?? 'error', code: m.error?.code });
+        break;
       default: break;
     }
   }

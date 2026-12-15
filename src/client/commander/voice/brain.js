@@ -10,6 +10,11 @@
 
 import { heard } from './mock.js';
 
+const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+  'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+/** Number words as digits ("train two villagers"), as a transcriber writes them and the phrase matcher can't read. */
+export const digits = (t) => t.replace(/\b[a-z]+\b/g, (w) => NUMBERS.includes(w) ? String(NUMBERS.indexOf(w)) : w);
+
 export class MockBrain {
   /**
    * @param {object} o
@@ -35,7 +40,7 @@ export class MockBrain {
     const view = { turn: ++this.turns, tick: req.tick, lines: [], header: req.header, status: req.status, people: this.people,
       size: this.size };
     const lines = [];
-    if (req.orders.length) for (const o of req.orders) lines.push(...this.orderFn(heard(o.text).toLowerCase(), { ...view, turn: ++this.turns }));
+    if (req.orders.length) for (const o of req.orders) lines.push(...this.orderFn(digits(heard(o.text).toLowerCase()), { ...view, turn: ++this.turns }));
     else lines.push(...this.turnFn(view));
     return { lines: lines.filter(l => !l.includes('"say"')), says: lines.filter(l => l.includes('"say"')).map(l => JSON.parse(l).say) };
   }

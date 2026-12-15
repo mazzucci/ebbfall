@@ -32,7 +32,7 @@ export class SpeechPolicy {
     }
     if (this.acked.has(key)) return null;
     this.acked.add(key);
-    return summary ? this.say(summary, now, 'ack') : null;
+    return summary ? this.say(spoken(summary), now, 'ack') : null;
   }
 
   /** Urgent headlines ({text, place?}): the warning to speak, or null (deduplicated by place, with a cooldown). */
@@ -64,6 +64,13 @@ export class SpeechPolicy {
     const d = player || model;
     if (d !== this.ducked) { this.ducked = d; this.duck(d); }
   }
+}
+
+/** A line fit to say aloud: no tiles, ids or doubled stops ("Barracks going up by the mine at 49,38." -> "Barracks going
+ *  up by the mine."). */
+export function spoken(text) {
+  return text.replace(/\s*(?:at|round|near)?\s*~?\d+\s*,\s*\d+/g, '').replace(/\s*#\d+/g, '').replace(/\.{2,}/g, '.')
+    .replace(/\s+([.,])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }
 
 /** The places an urgent headline is about ("Under attack at your main base." -> "your main base"). */

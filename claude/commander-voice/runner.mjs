@@ -144,14 +144,15 @@ export class VoiceRun {
     s.on('audio', (e) => {
       this.audioOut += e.pcm.length / e.rate;
       const u = this.answering();
-      if (u && u.audioAt === null && this.voiceTurn?.cause === 'utterance') u.audioAt = this.now();
+      // (the first words heard after the player's: the voice's own, or the policy's acknowledgment of the order)
+      if (u && u.audioAt === null && ['utterance', 'policy'].includes(this.voiceTurn?.cause)) u.audioAt = this.now();
       if (this.voiceTurn) this.voiceTurn.audio = true;
       this.o.onAudio?.(e);
     });
     s.on('transcript', (e) => {
       if (e.role === 'model') {
         const u = this.answering();
-        if (u && u.wordAt === null && this.voiceTurn?.cause === 'utterance') u.wordAt = this.now();
+        if (u && u.wordAt === null && ['utterance', 'policy'].includes(this.voiceTurn?.cause)) u.wordAt = this.now();
         if (this.voiceTurn) this.voiceTurn.words = true;
       }
       this.log('transcript', e);

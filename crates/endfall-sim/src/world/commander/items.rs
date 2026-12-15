@@ -270,6 +270,8 @@ pub enum Why {
     Capped,
     /// It yields to spend item `id`, saving gold for long enough.
     Saving(u16),
+    /// Every target left is one it could not get at lately.
+    Unreachable,
 }
 
 impl Why {
@@ -304,6 +306,7 @@ impl Why {
             Why::NoSite => 25,
             Why::Capped => 26,
             Why::Saving(id) => 27 + 64 * id as i32,
+            Why::Unreachable => 28,
         }
     }
 
@@ -340,6 +343,7 @@ impl Why {
             Why::NoSite => "no spot by the mine".into(),
             Why::Capped => "army cap reached".into(),
             Why::Saving(id) => format!("saving for #{id}"),
+            Why::Unreachable => "can't reach".into(),
         }
     }
 }
@@ -397,8 +401,13 @@ pub struct Run {
     /// An attack's target: the tick it was last seen, and once it is gone, whether the seat saw it fall.
     pub seen: u32,
     pub fell: Option<bool>,
-    /// A spend item: the tick it began waiting for gold (a produce item yields to it after `SAVING_TICKS`).
+    /// A spend item: the tick it began waiting for gold, or for places (a produce item yields to it after
+    /// `SAVING_TICKS`).
     pub saving: Option<u32>,
+    /// A raze: its target's health when its last action went out (in sixteenths; -1 out of sight), and the targets it
+    /// gave up on for a while: (building, until tick).
+    pub mark: i32,
+    pub skipped: Vec<(Id, u32)>,
 }
 
 impl Run {
@@ -417,6 +426,8 @@ impl Run {
             seen: 0,
             fell: None,
             saving: None,
+            mark: -1,
+            skipped: Vec::new(),
         }
     }
 }

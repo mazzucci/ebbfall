@@ -48,17 +48,64 @@ struct Line {
     foes: Vec<Id>,
 }
 
+/// What fell at one place (coarse place words): units and buildings, by kind.
+#[derive(Clone, Debug)]
+struct Fallen {
+    at: String,
+    units: Vec<u32>,
+    bldgs: Vec<u32>,
+}
+
+/// One clause a place: "4 Guards 1 Castle at your expansion".
+fn fallen_words(list: &[Fallen]) -> String {
+    list.iter()
+        .map(|f| {
+            let units = UNIT_KINDS
+                .iter()
+                .filter(|k| f.units[k.index()] > 0)
+                .map(|k| counted(k.def().name, f.units[k.index()] as usize));
+            let bldgs = BLDG_KINDS
+                .iter()
+                .filter(|k| f.bldgs[k.index()] > 0)
+                .map(|k| counted(k.def().name, f.bldgs[k.index()] as usize));
+            format!(
+                "{} at {}",
+                units.chain(bldgs).collect::<Vec<_>>().join(" "),
+                f.at
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A thing that fell, counted at its place.
+fn fell(list: &mut Vec<Fallen>, at: String, thing: Thing) {
+    let i = match list.iter().position(|f| f.at == at) {
+        Some(i) => i,
+        None => {
+            list.push(Fallen {
+                at,
+                units: vec![0; NU],
+                bldgs: vec![0; NB],
+            });
+            list.len() - 1
+        }
+    };
+    match thing {
+        Thing::Unit(k) => list[i].units[k.index()] += 1,
+        Thing::Bldg(k) => list[i].bldgs[k.index()] += 1,
+    }
+}
+
 /// A fight's news not yet told.
 #[derive(Clone, Debug, Default)]
 struct Fight {
-    lost_units: Vec<u32>,
-    lost_bldgs: Vec<u32>,
-    lost_at: Option<String>,
-    /// What of the enemy fell in its sight meanwhile, and the attackers it saw (ids, as the header's `enemy.units`).
-    killed_units: Vec<u32>,
-    killed_bldgs: Vec<u32>,
-    foes: Vec<Id>,
+    /// Its own losses, and what of the enemy fell in its sight, by place; the attacks on its buildings; the attackers it
+    /// saw (ids, as the header's `enemy.units`).
+    lost: Vec<Fallen>,
+    killed: Vec<Fallen>,
     attacked: Vec<String>,
+    foes: Vec<Id>,
     /// Its last attack or loss, and its last line.
     last: Option<u32>,
     told: u32,
@@ -66,55 +113,31 @@ struct Fight {
 
 impl Fight {
     fn pending(&self) -> bool {
-        self.lost_at.is_some()
-            || !self.attacked.is_empty()
-            || self
-                .killed_units
-                .iter()
-                .chain(&self.killed_bldgs)
-                .any(|&n| n > 0)
+        !self.lost.is_empty() || !self.attacked.is_empty() || !self.killed.is_empty()
     }
 
-    /// The news as one line, with the attackers' ids, and cleared.
-    fn line(&mut self) -> (String, Vec<Id>) {
+    /// The news as one line: its rank (`!!` for its own losses or an attack; kills alone `!`), the text, the attackers'
+    /// ids; then cleared.
+    fn line(&mut self) -> (u8, String, Vec<Id>) {
+        let rank = if self.lost.is_empty() && self.attacked.is_empty() {
+            1
+        } else {
+            2
+        };
         let mut parts = Vec::new();
-        if let Some(at) = self.lost_at.take() {
-            let units = UNIT_KINDS
-                .iter()
-                .filter(|k| self.lost_units[k.index()] > 0)
-                .map(|k| counted(k.def().name, self.lost_units[k.index()] as usize));
-            let bldgs = BLDG_KINDS
-                .iter()
-                .filter(|k| self.lost_bldgs[k.index()] > 0)
-                .map(|k| counted(k.def().name, self.lost_bldgs[k.index()] as usize));
-            parts.push(format!(
-                "lost: {} at {at}",
-                units.chain(bldgs).collect::<Vec<_>>().join(" ")
-            ));
+        if !self.lost.is_empty() {
+            parts.push(format!("lost: {}", fallen_words(&self.lost)));
         }
-        let killed: Vec<String> = UNIT_KINDS
-            .iter()
-            .filter(|k| self.killed_units[k.index()] > 0)
-            .map(|k| counted(k.def().name, self.killed_units[k.index()] as usize))
-            .chain(
-                BLDG_KINDS
-                    .iter()
-                    .filter(|k| self.killed_bldgs[k.index()] > 0)
-                    .map(|k| counted(k.def().name, self.killed_bldgs[k.index()] as usize)),
-            )
-            .collect();
-        if !killed.is_empty() {
-            parts.push(format!("killed: {}", killed.join(" ")));
+        if !self.killed.is_empty() {
+            parts.push(format!("killed: {}", fallen_words(&self.killed)));
         }
         if !self.attacked.is_empty() {
             parts.push(format!("attacked: {}", self.attacked.join("; ")));
         }
-        self.lost_units = vec![0; NU];
-        self.lost_bldgs = vec![0; NB];
-        self.killed_units = vec![0; NU];
-        self.killed_bldgs = vec![0; NB];
+        self.lost.clear();
+        self.killed.clear();
         self.attacked.clear();
-        (parts.join("; "), std::mem::take(&mut self.foes))
+        (rank, parts.join("; "), std::mem::take(&mut self.foes))
     }
 }
 
@@ -230,13 +253,7 @@ impl Stream {
             done: own_done(w, seat),
             levels: w.upgrades.get(s).copied().unwrap_or([0; UPGRADES.len()]),
             attacked: Vec::new(),
-            fight: Fight {
-                lost_units: vec![0; NU],
-                lost_bldgs: vec![0; NB],
-                killed_units: vec![0; NU],
-                killed_bldgs: vec![0; NB],
-                ..Fight::default()
-            },
+            fight: Fight::default(),
             idle: Vec::new(),
             labels: Labels::default(),
             player_drove: w.commander_of(seat).is_some_and(|c| c.player_drives),
@@ -319,21 +336,14 @@ impl Stream {
         let mut fought = false;
         // the fight: losses and attacks
         for d in deaths.iter().filter(|d| d.team == me) {
-            match d.thing {
-                Thing::Bldg(k) => self.fight.lost_bldgs[k.index()] += 1,
-                Thing::Unit(k) => self.fight.lost_units[k.index()] += 1,
-            }
-            self.fight.lost_at.get_or_insert_with(|| place(d.x, d.y));
+            fell(&mut self.fight.lost, place(d.x, d.y), d.thing);
             fought = true;
         }
         // (what of the enemy fell where it could see: told with the fight's next line)
         for d in deaths.iter().filter(|d| w.enemies(me, d.team)) {
             let (tx, ty) = w.map.tile_of(d.x, d.y);
             if w.vis[seat][w.map.idx(tx, ty)] != 0 {
-                match d.thing {
-                    Thing::Bldg(k) => self.fight.killed_bldgs[k.index()] += 1,
-                    Thing::Unit(k) => self.fight.killed_units[k.index()] += 1,
-                }
+                fell(&mut self.fight.killed, place(d.x, d.y), d.thing);
             }
         }
         if tick.is_multiple_of(LOOK_EVERY) {
@@ -480,8 +490,8 @@ impl Stream {
                 self.push(tick, rank, text, Vec::new());
             }
         }
-        if let Some((text, foes)) = fight_line {
-            self.push_foes(tick, 2, text, Vec::new(), foes);
+        if let Some((rank, text, foes)) = fight_line {
+            self.push_foes(tick, rank, text, Vec::new(), foes);
         }
         for (rank, text, groups) in grouped {
             self.push(tick, rank, text, groups);

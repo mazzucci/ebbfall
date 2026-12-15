@@ -2,12 +2,18 @@
 //! pool, idle army by the main base, or a selector), they group attack-move at its target, and it waits for the next
 //! `n`. A raze: every enemy building the seat knows of (`Commander::known`, seen or remembered) within its area,
 //! nearest first, its group attack-moving between them (an attack on the building once near and in sight), fighting
-//! what it meets; done once none is known there.
+//! what it meets; done once none is known there. With no units (none yet, or its group fell) it waits "no units" and
+//! starts with the next it finds (explicit units that all fell: it fails). A target it gets nowhere with three times running (its group idle
+//! again, no damage done: out of reach) is skipped for a minute; with only such targets left it waits "can't reach".
 
 use super::*;
 
 /// A raze's group close enough (tiles) to its building, which it sees, attacks the building itself.
 const RAZE_CLOSE: f64 = 10.0;
+/// A raze gives up on a target it got nowhere with this many times running (its group idle again, no damage done), for
+/// `RAZE_SKIP` ticks (60 s).
+const RAZE_TRIES: u16 = 3;
+const RAZE_SKIP: u32 = 60 * crate::TICK_RATE;
 /// The default raze group takes the army within this many tiles of its area's edge, idle or not.
 const RAZE_NEAR: f64 = 8.0;
 
@@ -137,11 +143,11 @@ impl World {
         items: &mut [Run],
         i: usize,
     ) -> State {
-        let Body::Raze { ref group, x, y, r } = items[i].item.body else {
+        let Body::Raze { group, x, y, r } = items[i].item.body.clone() else {
             return State::Active;
         };
         if !items[i].resolved {
-            let members: Vec<Id> = match group {
+            let members: Vec<Id> = match &group {
                 Some(g) => {
                     let body = items[i].item.body.clone();
                     self.resolve(seat, g, &body, items, i)
@@ -161,7 +167,7 @@ impl World {
                     .collect(),
             };
             if members.is_empty() {
-                return match group {
+                return match &group {
                     Some(Group::Units(_)) => State::Failed(Why::Lost),
                     _ => State::Waiting(Why::NoUnits),
                 };
@@ -172,7 +178,16 @@ impl World {
         run.members
             .retain(|&id| self.unit(id).is_some_and(|u| u.team == seat));
         if run.members.is_empty() {
-            return State::Failed(Why::NoUnits);
+            // (its group fell: explicit units are lost; a selector or the default group waits for units, and starts
+            // again with those it finds)
+            if matches!(group, Some(Group::Units(_))) {
+                return State::Failed(Why::Lost);
+            }
+            run.resolved = false;
+            run.given.clear();
+            run.site = None;
+            run.count = 0;
+            return State::Waiting(Why::NoUnits);
         }
         let reach = r * TILE;
         let (gx, gy) = {
@@ -184,26 +199,59 @@ impl World {
                 .fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
             (sx / n, sy / n)
         };
-        let Some(target) = c
+        let tick = self.tick;
+        run.skipped.retain(|s| s.1 > tick);
+        let in_area: Vec<Known> = c
             .known
             .iter()
             .filter(|k| {
                 let (cx, cy) = k.centre();
                 dist(cx, cy, x, y) <= reach
             })
+            .copied()
+            .collect();
+        let Some(target) = in_area
+            .iter()
+            .filter(|k| !run.skipped.iter().any(|s| s.0 == k.id))
             .map(|k| (dist(k.centre().0, k.centre().1, gx, gy), *k))
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)))
             .map(|t| t.1)
         else {
-            return State::Done;
+            // (none known there: done; only those it could not get at lately: it waits)
+            return if in_area.is_empty() {
+                State::Done
+            } else {
+                State::Waiting(Why::Unreachable)
+            };
         };
         let idle = run
             .members
             .iter()
             .all(|&id| matches!(self.u(id).task, Task::Idle | Task::Hold));
-        if run.site == Some(target.id) && !idle {
-            return State::Active; // (on its way, or at it)
+        let health = self
+            .bldg(target.id)
+            .filter(|b| self.sees_bldg(seat, b))
+            .map_or(-1, |b| jsmath::to_i32(b.hp * 16.0));
+        if run.site == Some(target.id) {
+            if !idle {
+                return State::Active; // (on its way, or at it)
+            }
+            // (idle again at the same target: progress is damage done since its last action)
+            if health >= 0 && run.mark >= 0 && health < run.mark {
+                run.count = 0;
+            } else {
+                run.count += 1;
+            }
+            if run.count >= RAZE_TRIES {
+                run.skipped.push((target.id, tick + RAZE_SKIP));
+                run.count = 0;
+                run.site = None;
+                return State::Active; // (the next target on the next turn)
+            }
+        } else {
+            run.count = 0;
         }
+        run.mark = health;
         let (tx, ty) = target.centre();
         let seen = self
             .bldg(target.id)

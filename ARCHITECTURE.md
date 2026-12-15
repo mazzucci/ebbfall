@@ -1082,8 +1082,9 @@ src/client/           everything that touches the browser
                       code's grammar, strict, canonical in the vocabulary's order (`decode`/`encode`); the sim reads
                       the same grammar and validates and clamps every value; pure, no free text (test/plan.test.js)
   commander/adapter.js the commander's model-facing JSON lines (an item is an insert; `op` edits; `say`) as plan-edit
-                      wire numbers for `Game.planEdit`: data keys (player names as aliases) to schema indices, tiles to
-                      px, "m:ss" to ticks, shape and type checks with reasons; pure, shared by the client, the relay
+                      wire numbers for `Game.planEdit`: player-facing names (data keys too; the seat's own people's
+                      first) to schema indices, tiles to px, "m:ss" to ticks, an insert with no place last (`at` 255),
+                      drive as op 10, shape and type checks with reasons; pure, shared by the client, the relay
                       and claude/commander-lab/ (test/commander-adapter.test.js)
   claude.js           play against Claude in the game (claude/PROTOCOL.md): the plan applied to the first enemy AI seat
                       as a single-player game starts (watching: an AI-only duel, the plan on seat 0, no orders), and with

@@ -23,7 +23,8 @@ seat 1 the computer at the level `--vs` names, the other people. It turns the co
 
 `step` rebuilds the game from game.json, applies the patch lines at the current tick (each reported ok, refused with
 the sim's reason, or an adapter error), advances to the next wake (a `!!` stream line, or 60 game-seconds) and prints
-the next turn: the patch report, the new stream lines (of the `.` state lines only the last), the header, the plan.
+the next turn: the patch report, the new stream lines (of the `.` state lines only the last), the header (starts,
+your buildings, mines, enemies in sight and remembered, groups and sites, with the ids edits take) and the plan.
 After turn 40 the plan plays on as it stands to a win, a loss or 30:00 (a timeout counts as a loss).
 
 A game directory holds game.json (the setup and the wire edits applied at each turn's tick, with each turn's state
@@ -40,8 +41,8 @@ node claude/commander-lab/lab.mjs report [--json] target/commander-lab/*/
 `auto` plays a whole game with mock.mjs (a fixed opener, supply ahead of the cap, a steady army from two production
 buildings, an attack at 20 idle units, then waves of 16), keeping the game live between turns. `--orders` types a
 player's order at a turn; the mock's phrase matcher (`mockOrder`) knows "barracks by the east mine", "train 5 knights",
-"attack their natural", "stop" and "your turn". The mock beat Easy in all 9 games of its first batch (seeds 1-8, both
-peoples, 8:51 to 21:13).
+"attack their natural", "stop" and "your turn". The mock writes the player-facing names the header uses. It beat Easy
+in all 11 games of its batch on #515's one-driver header (Kingdom seeds 1-8, Expedition 1-3; 8:48 to 21:21).
 
 `report` gives per game the result, the game time, turns used, patches accepted and refused (reasons tallied) and the
 bytes of turn text (median, max, total; tokens are about bytes / 4).

@@ -71,11 +71,11 @@ export async function capture(o) {
         await sleep(1000);
       },
       onViewer: async (url) => {
-        browser = await chromium.launch({ headless: false, env: { ...process.env, DISPLAY: display },
-          args: [`--window-size=${W},${H}`, '--window-position=0,0', '--kiosk', '--autoplay-policy=no-user-gesture-required',
-            '--disable-infobars', '--no-first-run'] });
-        const page = await (await browser.newContext({ viewport: null })).newPage();
-        await page.goto(url);
+        // an app window: no tabs, no address bar (a page Playwright opens ignores --kiosk)
+        browser = await chromium.launchPersistentContext(join(ROOT, 'target/voice-demo/chrome-profile'), {
+          headless: false, viewport: null, env: { ...process.env, DISPLAY: display },
+          args: [`--app=${url}`, `--window-size=${W},${H}`, '--window-position=0,0', '--autoplay-policy=no-user-gesture-required',
+            '--disable-infobars', '--no-first-run', '--hide-scrollbars'] });
       },
     });
     await sleep(1500); // (the last frame of the end screen)

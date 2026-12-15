@@ -114,7 +114,7 @@ You drive from the start. When the player gives orders, the stream says `you dri
 - Items start in plan order once their `when` holds; a waiting item does not block others. **Spending keeps its
   order**: once a `build`, `train` or `research` waits for gold, later ones wait "after #N"; after 20 s the stream says
   "spending held ... by #N". `"background":true` on a spend item holds nothing and buys last. `produce` spends
-  outside that order and gives way to an item that has waited 20 s for gold (or a `train` for places).
+  outside that order and gives way to an item waiting 20 s for gold or places (background: 90 s).
 - An item needing a building waits ("needs a Stables, which needs a Blacksmith"): queue it too.
 - Failed and done items leave the plan.
 - The game ends when one side alone has seats in. A seat is out when its last building falls, when it is helpless (no

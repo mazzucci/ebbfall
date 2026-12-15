@@ -22,8 +22,8 @@ node claude/commander-lab/lab.mjs step target/commander-lab/g1 --patches answer.
 seat 1 the computer at the level `--vs` names (easy, medium, hard: the menu's levels), the other people. Fixed 128 maps
 for duels: 8 Iron Compass, 9 Sunken Court, 14 Stone Rings (11 is the random 128). The game seed (`--seed`) also seeds
 the computer's draws, as a game link's seed does, so games on one fixed map differ by seed. Turn 1 prints an `opponent:` line
-for the level and the computer's people (opponents.mjs: facts from the sim's tuning and times measured in AI-vs-AI
-duels), so PROMPT.md stays level-neutral. It turns the commander on at 0:00 and prints turn 1.
+for the level and the computer's people (opponents.mjs: the sim's tuning, and medians from the balance lab's
+report at 128), so PROMPT.md stays level-neutral. It turns the commander on at 0:00 and prints turn 1.
 
 `step` rebuilds the game from game.json, applies the patch lines at the current tick (each reported ok, refused with
 the sim's reason, or an adapter error), advances to the next wake (a `!!` stream line, or 60 game-seconds) and prints

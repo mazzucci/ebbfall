@@ -93,6 +93,13 @@ impl World {
 
     /// Carry out an announced action, checked again now.
     pub(super) fn carry_out(&mut self, seat: u8, c: &mut Commander, p: Pending) {
+        if p.item == 0 {
+            // (the runner's own, on no item's account: units sent home)
+            for cmd in &p.cmds {
+                let _ = self.execute(seat, cmd);
+            }
+            return;
+        }
         let Some(i) = c.at(p.item).filter(|&i| !c.items[i].state.ended()) else {
             return; // (its item cancelled, replaced or ended meanwhile)
         };
@@ -110,6 +117,12 @@ impl World {
                 }
                 for cmd in &p.cmds {
                     let _ = self.execute(seat, cmd);
+                }
+                if matches!(
+                    c.items[i].item.body,
+                    Body::Attack { .. } | Body::Defend { .. }
+                ) {
+                    Self::note_sent(c, &left);
                 }
                 let run = &mut c.items[i];
                 for id in left {
@@ -140,35 +153,46 @@ impl World {
                 let run = &mut c.items[i];
                 run.site = site;
                 run.given = vec![worker];
+                run.saving = None; // (bought)
             }
             Outcome::Queued(b) => {
                 if self.execute(seat, &p.cmds[0]).is_ok() {
                     let run = &mut c.items[i];
                     run.count += 1;
                     run.site = Some(b);
+                    run.saving = None;
                 }
             }
             Outcome::Wave(ref units) => {
                 for cmd in &p.cmds {
                     let _ = self.execute(seat, cmd);
                 }
+                let sent = alive(self, units);
                 let run = &mut c.items[i];
                 run.count += 1;
-                run.given = alive(self, units);
+                for &id in &sent {
+                    if !run.members.contains(&id) {
+                        run.members.push(id); // (out with the wave until home again)
+                    }
+                }
+                run.given = sent;
             }
             Outcome::Raze(target, ref units) => {
                 for cmd in &p.cmds {
                     let _ = self.execute(seat, cmd);
                 }
+                let sent = alive(self, units);
+                Self::note_sent(c, &sent);
                 let run = &mut c.items[i];
                 run.site = Some(target);
-                run.given = alive(self, units);
+                run.given = sent;
             }
             Outcome::Research(b, level) => {
                 if self.execute(seat, &p.cmds[0]).is_ok() {
                     let run = &mut c.items[i];
                     run.site = Some(b);
                     run.count = level as u16;
+                    run.saving = None;
                 }
             }
         }

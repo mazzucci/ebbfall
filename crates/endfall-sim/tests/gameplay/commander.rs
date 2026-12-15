@@ -19,7 +19,12 @@ pub(super) fn add(w: &mut World, id: u16, when: Option<When>, body: Body) {
         w,
         PlanEdit::Insert {
             at,
-            item: Item { id, when, body },
+            item: Item {
+                id,
+                when,
+                body,
+                background: false,
+            },
         },
     )
     .unwrap_or_else(|e| panic!("item #{id}: {e}"));
@@ -390,6 +395,7 @@ fn a_defend_item_sends_the_free_army_at_enemies_in_its_area() {
             x: spot.0,
             y: spot.1,
             r: 6.0,
+            min: None,
         },
     );
     ticks(&mut w, 30);
@@ -473,6 +479,7 @@ fn a_waiting_item_never_blocks_unrelated_items_and_starts_once_its_condition_hol
             x: at.0,
             y: at.1,
             r: 4.0,
+            min: None,
         },
     );
     add(
@@ -821,6 +828,7 @@ fn taking_control_drops_the_announced_action_and_the_runner_then_gives_no_orders
                     x: to.0,
                     y: to.1,
                 },
+                background: false,
             },
         },
     )
@@ -1218,6 +1226,7 @@ fn mines_are_known_as_last_seen_and_a_gather_at_one_that_ran_out_unseen_fails_on
                     group: Group::Units(vec![worker]),
                     mine: far.id,
                 },
+                background: false,
             },
         },
     );
@@ -1241,6 +1250,7 @@ fn the_standing_rules_hold_for_items_queued_ahead_of_them() {
             x: spot.0,
             y: spot.1,
             r: 6.0,
+            min: None,
         },
     );
     add(
@@ -1253,13 +1263,15 @@ fn the_standing_rules_hold_for_items_queued_ahead_of_them() {
             repairers: 0,
         },
     );
-    w.make_unit(UnitKind::Trooper, ENEMY, spot.0, spot.1);
-    ticks(&mut w, ACT);
-    assert!(
-        units[1..]
-            .iter()
-            .all(|&u| matches!(w.unit(u).unwrap().task, Task::AMove { .. }))
-    );
+    let e = w.make_unit(UnitKind::Trooper, ENEMY, spot.0, spot.1);
+    w.hold_unit(e); // (it stays in the area: nothing walks up to the hurt one)
+    // (the defense gathers its healthy two at the area's edge, then goes in: as many as the enemy there)
+    assert!(run_until(&mut w, 20, |w| units[1..].iter().all(|&u| w
+        .unit(u)
+        .is_none_or(|u| matches!(
+            u.task,
+            Task::AMove { .. } | Task::Attack { .. }
+        )))));
     assert_eq!(
         w.unit(hurt).unwrap().task,
         Task::Idle,
@@ -1736,6 +1748,7 @@ fn an_insert_past_the_end_goes_last_and_a_reorder_past_it_too() {
                     id,
                     when: Some(When::Time(30 * 3600)),
                     body: Body::Research { up: Upgrade::Armor },
+                    background: false,
                 },
             },
         )

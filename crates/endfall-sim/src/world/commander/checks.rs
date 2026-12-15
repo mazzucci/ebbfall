@@ -74,12 +74,11 @@ impl World {
             }
             Body::Gather { group, mine } => {
                 // (one it has explored; refused as empty only if it saw it so: a mine that ran out unseen fails later)
-                if !self
-                    .map
-                    .node(*mine)
-                    .is_some_and(|n| self.mine_in(seat, n, &self.explored))
-                {
+                let Some(n) = self.map.node(*mine) else {
                     return Err("Unknown mine".into());
+                };
+                if !self.mine_in(seat, n, &self.explored) {
+                    return Err(format!("mine #{mine} not seen yet"));
                 }
                 if self.seen_empty(seat, *mine, seen_empty) {
                     return Err("That mine is empty".into());
@@ -99,10 +98,30 @@ impl World {
                     r: *r,
                 }
             }
-            Body::Defend { x, y, r } => {
+            Body::Defend { x, y, r, min } => {
                 self.check_point(*x, *y)?;
                 check_radius(*r)?;
+                if min.is_some_and(|m| m == 0 || m > 50) {
+                    return Err("A defense's group of 1 to 50".into());
+                }
                 item.body.clone()
+            }
+            Body::Scout { group, places } => {
+                if let Some(ps) = places {
+                    if ps.is_empty() || ps.len() > PLAN_MAX {
+                        return Err("Scout 1 to 32 places".into());
+                    }
+                    for &(x, y) in ps {
+                        self.check_point(x, y)?;
+                    }
+                }
+                Body::Scout {
+                    group: match group {
+                        None => None,
+                        Some(g) => Some(self.checked_group(seat, g)?),
+                    },
+                    places: places.clone(),
+                }
             }
             Body::BuildAt {
                 kind,
@@ -174,9 +193,13 @@ impl World {
                 n,
                 target,
                 repeat,
+                extra,
             } => {
                 if *n == 0 || *n > WAVE_MAX {
                     return Err("A wave of 1 to 200".into());
+                }
+                if extra.is_some_and(|e| e.0 > 1000) {
+                    return Err("A wave's strength check: 0 to 1000 percent".into());
                 }
                 self.check_target(seat, *target)?;
                 let pool = match pool {
@@ -189,6 +212,7 @@ impl World {
                     n: *n,
                     target: *target,
                     repeat: *repeat,
+                    extra: *extra,
                 }
             }
             Body::Raze { group, x, y, r } => {
@@ -216,10 +240,14 @@ impl World {
                 item.body.clone()
             }
         };
+        if item.background && !body.spends() {
+            return Err("Background: spend items only".into());
+        }
         Ok(Item {
             id: item.id,
             when: item.when,
             body,
+            background: item.background,
         })
     }
 

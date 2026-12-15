@@ -235,11 +235,51 @@ duties, discards incoming ones and clears any configured before joining.
 
 ### Commander
 
-Experimental, off by default, single player only (step 1a: the sim and its bindings; no client UI, relay or model
-yet). A player talks to a model like a general; the model answers with a queue of typed plan items for the player's own
-seat and edits it with small patches; a runner in the rules turns items into ordinary orders. The player never sees
-the plan (the debug view reads `planStatus`). Code: crates/endfall-sim/src/world/commander/, summary/stream.rs,
-stream_header.rs, groups.rs, sight.rs, commander_game.rs.
+Experimental, off by default, single player only (the sim and its bindings, and the browser client below; the relay
+and the model's sign-in are the site Worker's, `/api/commander/*`). A player talks to a model like a general; the model
+answers with a queue of typed plan items for the player's own seat and edits it with small patches; a runner in the
+rules turns items into ordinary orders. The player never sees the plan (the debug view reads `planStatus`). Code:
+crates/endfall-sim/src/world/commander/, summary/stream.rs, stream_header.rs, groups.rs, sight.rs, commander_game.rs;
+the client in src/client/commander/.
+
+The client (src/client/commander/; Notion: "PRD: the commander", "How it should feel" and "Sign-in"):
+
+- OPTIONS: "Commander (experimental)" beside the Lieutenant's toggle (account.js). Turning it on is the only way to the
+  sign-in, and the only time anything is asked of the relay (a device that signed in before also asks who it is when
+  OPTIONS opens, for its account rows): `GET /api/commander/config`; off (`enabled` false) or no client id, the row says
+  it isn't available yet and stays off; else `GET me`, and the sheet (signin.js) in the card in place of its list when
+  nobody is signed in: Google Identity Services' button (the script loaded only then; the ID-token callback with the
+  config's client id), locked until the required "I am 18 or older and accept the commander terms and privacy notice"
+  box is ticked (linking /docs/terms/commander/), an optional unticked "Send me updates", then `POST signin`
+  (`signinBody` checks the box again); a player whose terms are not current ticks the box again and `POST terms`.
+  Signed in, OPTIONS shows UPDATES (`POST updates`), SIGN OUT and DELETE MY DATA (asked twice). The Lieutenant hides
+  while the commander is on. `?commanderMock=1`: an in-page mock relay (mock.js runs claude/commander-lab/mock.mjs, the
+  shared mock model), no sign-in. The CSP allows exactly Google's script (`https://accounts.google.com/gsi/client`) and
+  its /gsi/ frames, styles and calls (site/cache.js `GIS`); the service worker leaves /api/ to the browser.
+- In a game (solo against the computer: not online, the guided game, a watched or planned game, or the device test;
+  commander.js): the plan turned on for the seat, a chip with who drives ("Claude drives" / "You drive") and ORDER, a
+  small box at the top right (Enter sends; Enter opens it from a keyboard; it closes after sending) with the other
+  tools; the model's `say` lines are toasts in Claude's italic; relay errors are told kindly (transport.js `ERRORS`: the
+  daily limit, not available right now, sign in again) and, before the relay ever answered, give the seat back. A
+  selection with one of the player's own units sends the drive edit `[10, 0]` (ui.js `playerSelected`, from input.js,
+  tools.js and hud.js); the player's orders take control in the sim; camera moves never do. A tap on "You drive" hands
+  back (`[10, 1]` and a handback turn); on "Claude drives" it takes control.
+- The turn loop (turns.js, pure): the stream drained each frame; a `turn` (the lines since the last as
+  `commanderStream` gives them, `{tick, rank, line, groups?}`, with `commanderHeader`) at the start, on each `!!` wake,
+  every 60 game-seconds without one, at once on a typed order (`typed`), and on a hand-back; none while the tab is
+  hidden (kept for the next). Each relay `line` is applied as it comes (adapter.js with the header of the turn it
+  answers and the plan now, then `planEdit`); after a turn's `done` its `results` (`{line, ok, reason?}` per line). A
+  socket that drops reconnects twice (the same game id; a `wake` turn after) and then gives up; `auth`, `limit`, `cap`,
+  `off` and `proto` stop it.
+- Visible play (play.js): each `commander` event, while the commander drives: a drawn cursor (plain DOM over the
+  canvas, never the real mouse; a caption on a desktop, "Train Guard") glides to the units, a selection box goes round
+  them (and the renderer's own rings: `commanderSel`), the cursor glides to the spot and clicks as the action lands
+  `LEAD` ticks after its announcement: the game's own order ripple (fx.js `marker`, the player's colors), or for a
+  build the renderer's own ghost on its tile on the way (`commanderGhost`); a train or research at its building. The
+  camera (camera.js) eases toward each action outside the view's comfortable middle (a critically damped ease with a
+  top speed: no whip-pans), lingers after a pan, pings the minimap first for an urgent one off screen (an attack, or a
+  `!!` in the last 15 s), and keeps its hands off for 4 s after the player moves the camera (any pan or zoom, or a
+  finger or button down on the map). `?commander=debug`: the plan's queue in a small panel.
 
 - Edits only enter the log, as wire command 21 (`Command::Plan {owner, edit}`), like the duties' 20. The runner gives
   its orders through the ordinary checked `execute` path, never `apply`. Nothing runs, draws randomness or enters the
@@ -1105,7 +1145,8 @@ src/client/           everything that touches the browser
                       always pan; a command's key is its card slot's, GRID: E R T / F G H / C V B by key position),
                       `keyed`; and MOUSE (endfall.mouse): LEFT OR RIGHT CLICK orders, or RIGHT CLICK ONLY; both shown
                       where `(pointer: fine)`
-  options.js          anonymous game counts and the experimental Lieutenant toggle on every device, plus keyboard and mouse settings with a fine primary pointer.
+  options.js          anonymous game counts and the experimental Lieutenant and Commander toggles on every device (the
+                      commander's row and account controls: commander/account.js), plus keyboard and mouse settings with a fine primary pointer.
                       Options opens from the landing page or Pause and focuses the first selected choice.
   lieutenant.js, lieutenant.css   solo HUD button and status chips (off by default), standing-order editor, card actions and presets.
                       The cards read canonical status on the HUD clock. The dialog sizes to its contents and scrolls.
@@ -1176,6 +1217,14 @@ src/client/           everything that touches the browser
                       "m:ss" to ticks, produce/wave/raze and build by a mine, an insert with no place last (`at` 255),
                       drive as op 10, shape and type checks with reasons; pure, shared by the client, the relay
                       and claude/commander-lab/ (test/commander-adapter.test.js)
+  commander/          the commander's client ("Commander" in Rules in detail): commander.js (in a game: start and stop,
+                      the chip, the order box, events, the debug panel; main.js calls in), turns.js (the turn loop,
+                      pure), transport.js (the relay's frames and the WebSocket), mock.js (the in-page mock relay,
+                      `?commanderMock=1`), play.js (visible play: cursor, selection box, ripple, ghost), camera.js (the
+                      ease and when to move, pure), driver.js (the chip's state, when a selection takes control),
+                      api.js (the account calls, where the relay is, the sign-in's checks), account.js and signin.js
+                      (OPTIONS: the toggle, the account's rows, the sign-in sheet; the menu's graph), commander.css,
+                      account.css (test/commander-client.test.js, test/e2e/commander.e2e.mjs)
   claude.js           play against Claude in the game (claude/PROTOCOL.md): the plan applied to the first enemy AI seat
                       as a single-player game starts (watching: an AI-only duel, the plan on seat 0, no orders), and with
                       `?embed=1` in a frame, the message channel to an allowed parent (check-ins and the summary out;
@@ -1365,7 +1414,8 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       out-of-date link, the host's REMOVE, the limits' line),
                       csp.e2e.mjs (no CSP violation, in any frame or worker, on the menu, the service worker and a
                       reload under it, a game, the help sheet, a room on the relay, the bench's report, the
-                      challenge's embedded plan link, the device check, the voice lab, the docs and the clip: each
+                      challenge's embedded plan link, the device check, the voice lab, the commander's sign-in
+                      (Google's script, frame, styles and calls stood in for at /gsi/), the docs and the clip: each
                       surface a test of its own, in a context of its own),
                       feedback.e2e.mjs (the docs' feedback form on a portrait phone and a desktop through the site's
                       Worker, the email binding faked by the harness (`site.mail`): the details from the game's link,
@@ -1395,6 +1445,11 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       `tall` or not, fitting with PLAY OFFLINE's answer),
                       lieutenant.e2e.mjs (phone and desktop duty controls, crew and supply growth, and screenshots
                       in target/codex/shots; online.e2e.mjs checks that both online clients hide the controls),
+                      commander.e2e.mjs (phone and desktop, a stub relay in the page and Google's script stood in for:
+                      OPTIONS's toggle, the sign-in's required box, the Lieutenant hidden, the updates choice, sign out
+                      and delete my data; a typed order acknowledged, the plan changed and the units acting, the cursor
+                      and box mid-action, a selected unit taking control and the chip handing back; "not available
+                      yet"; screenshots in target/commander-shots),
                       hudsizes.e2e.mjs (the desktop HUD's size table at 1280x720, 1920x1080 and 2560x1440: --u never
                       over 1.1, no HUD text under 12 px and three sizes in all, the minimap, the portraits, the hint
                       over the minimap and the camera's room past the foot over a three-row card; a landscape phone's
@@ -1533,6 +1588,10 @@ test/plan.test.js     a plan link's code (src/client/plan.js): round-trips, stri
                       (src/client/embed.js): every message shape, the player's line, allowed origins only
 test/commander-adapter.test.js the commander's JSON adapter: every op, item and `when`, refusals, the sim decoding all
 test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuilt game telling what the live one did
+test/commander-client.test.js the commander's client: the turn loop (when turns go, typed at once, lines applied,
+                      results after done, errors, reconnects), the transport's framing, the driver chip, the sign-in's
+                      checks and the relay's address, the camera's ease and choices; the loop with the mock relay on
+                      the real sim (WASM)
 test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (teams as they
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a
                       fuzz too), a won game's setup (a RANDOM race as drawn), the card's and SHARE's words, plain text;
@@ -1592,7 +1651,8 @@ site/                 the site, https://ebbfall.com/ (Notion: Multiplayer design
                       address only as a short hash, nothing older than an hour; unreachable: nothing sent). Nothing
                       of a message is stored: the email is the record), cache.js (by served address: assets/ immutable; /, the
                       other pages, sw.js and the manifest no-cache; the security headers every response carries,
-                      _headers' and the Worker's, the CSP among them (enforced), its sources directive by directive),
+                      _headers' and the Worker's, the CSP among them (enforced), its sources directive by directive;
+                      Google Identity Services' script and /gsi/ for the commander's sign-in, `GIS`),
                       build.mjs (wrangler's build step, at deploy: dist/_headers from cache.js, and with
                       CF_ANALYTICS_TOKEN the analytics beacon into every page of dist/, beacon.js), dns.mjs (the two
                       hostnames' records: logged before a deploy, GitHub Pages' own proxied after it so the routes see
@@ -1604,7 +1664,7 @@ tools/devices/        the device smoke (Devices workflow): devices.mjs (the iPad
                       webdriver.mjs (a fetch-only W3C client), smoke.mjs (the steps, screenshots, summary.json); README.md
 tools/offline/        the Vite plugin that writes dist/sw.js (plugin.mjs) from the service worker's template (sw.js): every
                       file of dist/ but source maps and WEB_ONLY, each asked of the host (`no-cache`: a 304 where the
-                      browser has it, so a first visit downloads the art once)
+                      browser has it, so a first visit downloads the art once); the site's API (/api/) never through it
 tools/icons.mjs       public/icon-*.png (the install prompt's PNG icons) from public/icon.svg; output committed
 tools/docs/           the docs microsite at /docs/ (PRD "Docs microsite"; the Vite plugin in build.mjs writes it into dist/
                       with the game: dist/docs/<page>/index.html, dist/sitemap.xml with every page and its lastmod,

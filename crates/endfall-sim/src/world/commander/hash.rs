@@ -153,6 +153,7 @@ impl World {
                 mix(run.ended as i32);
                 mix(run.resolved as i32);
                 mix(run.seen as i32);
+                mix(run.fell.map_or(0, |f| 1 + f as i32));
             }
             mix(c.player_drives as i32);
             mix(c.empty_mines.len() as i32);

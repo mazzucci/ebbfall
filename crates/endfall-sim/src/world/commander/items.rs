@@ -329,8 +329,9 @@ pub struct Run {
     pub ended: u32,
     /// Its group is resolved (once: units a later item takes leave it for good).
     pub resolved: bool,
-    /// An attack's target: the tick it was last seen.
+    /// An attack's target: the tick it was last seen, and once it is gone, whether the seat saw it fall.
     pub seen: u32,
+    pub fell: Option<bool>,
 }
 
 impl Run {
@@ -347,6 +348,7 @@ impl Run {
             ended: 0,
             resolved: false,
             seen: 0,
+            fell: None,
         }
     }
 }

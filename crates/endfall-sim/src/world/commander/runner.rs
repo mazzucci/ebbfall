@@ -113,6 +113,7 @@ impl World {
                 }
             }
             let body = items[i].item.body.clone();
+            self.refresh_target(seat, &mut items[i]);
             if c.pending.as_ref().is_some_and(|p| p.item == id) {
                 items[i].state = State::Active; // (its action is on its way)
                 continue;

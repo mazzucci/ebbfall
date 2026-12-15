@@ -35,6 +35,10 @@ impl Game {
         let Command::Plan { edit, .. } = &cmd else {
             return "Malformed plan edit".into();
         };
+        let player_drove = self
+            .w
+            .commander_of(self.me)
+            .is_some_and(|c| c.player_drives);
         let result = if self.may_carry_plans() {
             self.apply(&cmd)
         } else {
@@ -42,7 +46,8 @@ impl Game {
         };
         let tick = self.w.tick;
         match &result {
-            Ok(()) if *edit == PlanEdit::Drive { commander: true } => {
+            // (a hand-back wakes the model; one while the commander drives already changes nothing and says nothing)
+            Ok(()) if *edit == PlanEdit::Drive { commander: true } && player_drove => {
                 if let Some(s) = &mut self.summary {
                     s.stream_handed_back(tick);
                 }

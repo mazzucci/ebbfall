@@ -1,4 +1,7 @@
 // The voice commander's entry: a session for a provider by name, and the shared parts (session.js has the interface).
+// The default design is a voice layer (voice-tools.js: stop, cancel_last, dispatch_order) over a text brain (brain.js)
+// whose edits pass the gate (gate.js), with the app's speech policy (policy.js). tools.js's plan_edit and details are
+// the one-model alternative (the voice model plans itself), kept for comparison.
 import { MockVoiceSession } from './mock.js';
 import { GeminiLiveSession } from './gemini-live.js';
 import { OpenAIRealtimeSession } from './openai-realtime.js';
@@ -8,6 +11,10 @@ export { TOOLS, runTool } from './tools.js';
 export { details, TOPICS } from './details.js';
 export { createTrimmer, HeadlinePump, pulseLine, formatBatch } from './headlines.js';
 export { voicePrompt } from './prompt.js';
+export { VOICE_TOOLS, VOICE_INSTRUCTIONS, readVoiceCall } from './voice-tools.js';
+export { CommandGate } from './gate.js';
+export { MockBrain, RelayBrain } from './brain.js';
+export { SpeechPolicy, warningOf } from './policy.js';
 
 export const PROVIDERS = { mock: MockVoiceSession, 'gemini-live': GeminiLiveSession, 'openai-realtime': OpenAIRealtimeSession };
 

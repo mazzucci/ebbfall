@@ -1,0 +1,73 @@
+// The speech policy: the app, not the prompt, decides when the commander's voice speaks.
+// - No audio on autonomous decisions (the brain acting on news or its own clock).
+// - One acknowledgment per order batch: the voice model's own quick words when it dispatched count; otherwise one line
+//   once the batch lands, or a short reason when it failed.
+// - Warnings (attacks, losses) spoken once per place, then quiet for `cooldownMs`; several at once are one line.
+// - Ducking: the game's sound dips while anyone speaks (`ducked` and the `duck` callback; 12 to 18 dB in the client).
+// - Push-to-talk is a mode of the session (pushToTalk), offered by the client; nothing here changes with it.
+
+export class SpeechPolicy {
+  constructor({ cooldownMs = 30000, duck = () => {} } = {}) {
+    this.cooldownMs = cooldownMs;
+    this.duck = duck;
+    this.warned = new Map();
+    this.acked = new Set();
+    this.playerTalking = false;
+    this.modelTalking = false;
+    this.ducked = false;
+    this.spoken = [];
+  }
+
+  /** The voice model spoke while dispatching order batch `key`: that is its acknowledgment. */
+  ackedBy(key) { this.acked.add(key); }
+
+  /** A brain batch landed: the line to speak, or null. `fromOrder`: it answers the player (else autonomous). */
+  afterBatch({ key, fromOrder, status, results, summary }, now) {
+    if (!fromOrder) return null;
+    if (status === 'superseded') return null;
+    const failed = status === 'refused' || status === 'error' || status === 'stale';
+    if (failed) {
+      const why = (results.find(r => / (refused|error)/.test(r)) ?? results[0] ?? '').replace(/^line \d+ (refused|error): /, '');
+      return this.say(`Can't: ${why.split(/[.(:]/)[0].trim().toLowerCase()}.`, now, 'failure');
+    }
+    if (this.acked.has(key)) return null;
+    this.acked.add(key);
+    return summary ? this.say(summary, now, 'ack') : null;
+  }
+
+  /** Urgent headlines ({text, place?}): the warning to speak, or null (deduplicated by place, with a cooldown). */
+  warn(items, now) {
+    const fresh = [];
+    for (const it of items) {
+      const place = it.place ?? it.text;
+      const last = this.warned.get(place);
+      if (last !== undefined && now - last < this.cooldownMs) continue;
+      this.warned.set(place, now);
+      fresh.push(it);
+    }
+    if (!fresh.length) return null;
+    const places = [...new Set(fresh.map(f => f.place).filter(Boolean))];
+    return this.say(places.length > 1 ? `Attacks at ${places.slice(0, 2).join(' and ')}.`
+      : places.length ? `Under attack at ${places[0]}.` : fresh[0].text, now, 'warning');
+  }
+
+  say(text, now, why) {
+    const s = { text, at: now, why };
+    this.spoken.push(s);
+    return s;
+  }
+
+  /** Who is talking: the game's sound ducks while either is. */
+  talking({ player = this.playerTalking, model = this.modelTalking }) {
+    this.playerTalking = player;
+    this.modelTalking = model;
+    const d = player || model;
+    if (d !== this.ducked) { this.ducked = d; this.duck(d); }
+  }
+}
+
+/** The places an urgent headline is about ("Under attack at your main base." -> "your main base"). */
+export function warningOf(text) {
+  const m = /Under attack at (.+?)(?: by |\.$|,)/.exec(text) ?? /^Lost .+? at (.+?)(?:[;.]|$)/.exec(text);
+  return m ? { text, place: m[1].replace(/^~\d+ tiles \w+ of /, 'near ') } : null;
+}

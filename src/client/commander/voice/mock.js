@@ -1,38 +1,39 @@
-// The mock voice provider: no model, no network. It hears through the test hint (the transcript the player agent
-// attaches to the end of each spoken clip) instead of audio, answers through the shared phrase matcher (`order`: the
-// lab's `mockOrder`) and, on urgent news or a minute of game time, the lab's scripted play (`turn`: `mockTurn`), both
-// as `plan_edit` tool calls, then speaks its `say` lines: as text events, and as audio when given a voice (`speak`).
-// It measures the pipeline (tools, the game, the voice), not a model.
+// The mock voice provider: the voice layer without a model or a network. It hears through the test hint (the
+// transcript the player agent attaches to each spoken clip) instead of audio, and when the app asks for a response it
+// routes the words as the real voice model is told to (voice-tools.js): "stop" calls stop, "cancel that" cancel_last,
+// anything else dispatch_order, each with two or three spoken words. `speak` says the app's lines. It speaks as text
+// events, and as audio when given a voice (`speak` option). It measures the pipeline, not a model.
 import { VoiceSession } from './session.js';
 import { frames } from './pcm.js';
 
-/** A transcript as the matcher reads it: no punctuation, single spaces (a recognizer's punctuation is noise here). */
+/** A transcript as a matcher reads it: no punctuation, single spaces. */
 export const heard = (text) => text.replace(/[.,!?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-const isSay = (l) => { try { return 'say' in JSON.parse(l); } catch { return false; } };
-const sayOf = (l) => JSON.parse(l).say;
+const STOP = /^(stop|halt|hold on|wait)\b/i;
+const CANCEL = /^(cancel that|cancel it|scrap that|never mind|nevermind|undo that)\b/i;
+
+/** The voice layer's routing of the player's words: [tool call, words to say]. */
+export function route(text) {
+  const t = heard(text);
+  if (STOP.test(t)) return [{ name: 'stop', args: {} }, 'Stopping.'];
+  if (CANCEL.test(t)) return [{ name: 'cancel_last', args: {} }, 'Cancelled.'];
+  return [{ name: 'dispatch_order', args: { order: text, urgency: /attack|defend|help/i.test(t) ? 'now' : 'normal' } }, 'On it.'];
+}
 
 export class MockVoiceSession extends VoiceSession {
   /**
    * @param {object} o
-   * @param {(text: string, view: object) => string[]} o.order the phrase matcher: a player's words as JSON lines
-   * @param {(view: object) => string[]} [o.turn] scripted play on a wake (the lab's mockTurn)
-   * @param {() => object} o.view the game as a turn view: {tick, lines, header, status, people, size}
-   * @param {(text: string) => Promise<Int16Array|null>} [o.speak] a voice for its replies, PCM16 at `outputRate`
-   * @param {number} [o.outputRate] the voice's rate (24 kHz like the real providers)
-   * @param {number} [o.thinkMs] a pause before each answer
-   * @param {number} [o.wakeTicks] game ticks between scripted turns on silent news (60 s)
+   * @param {(text: string) => Promise<Int16Array|null>} [o.speak] a voice for its words, PCM16 at `outputRate`
+   * @param {number} [o.outputRate]  @param {number} [o.thinkMs] a pause before each answer
    */
-  constructor({ order, turn = null, view, speak = null, outputRate = 24000, thinkMs = 0, wakeTicks = 60 * 30 }) {
+  constructor({ speak = null, outputRate = 24000, thinkMs = 0 } = {}) {
     super({ provider: 'mock', inputRate: 16000, outputRate });
-    Object.assign(this, { order, turn, view, speak, thinkMs, wakeTicks });
-    this.turns = 0;
-    this.lastWake = -Infinity;
-    this.pending = new Map();
+    Object.assign(this, { voice: speak, thinkMs });
     this.calls = 0;
     this.generation = 0;
     this.chain = Promise.resolve();
     this.open = false;
+    this.heardText = null;
     this.context = [];
   }
 
@@ -44,31 +45,40 @@ export class MockVoiceSession extends VoiceSession {
 
   sendAudio(_pcm, hint) {
     if (!this.open || !hint) return;
-    // barge-in: a real provider's voice detection cuts the model off when the player starts talking
-    if (hint.utteranceStart && this.busy) this.interrupt();
+    if (hint.utteranceStart) {
+      this.emit('speechStart', {});
+      if (this.busy) this.interrupt(); // (interrupt_response: the player talking cuts the answer off)
+    }
     if (hint.utteranceEnd && hint.transcript) {
-      const text = hint.transcript;
-      this.emit('transcript', { role: 'player', text });
-      this.enqueue(() => this.respond(v => this.order(heard(text), v)));
+      this.heardText = hint.transcript;
+      this.emit('speechEnd', { transcript: hint.transcript });
+      this.emit('transcript', { role: 'player', text: hint.transcript });
     }
   }
 
   sendContext(text, { respond = false } = {}) {
     if (!this.open) return;
     this.context.push(text);
-    const tick = this.view().tick;
-    if (this.turn && (respond || tick - this.lastWake >= this.wakeTicks)) this.enqueue(() => this.respond(v => this.turn(v)));
+    if (respond) this.respond({ audio: false });
   }
 
-  sendToolResult(id, _name, result) {
-    const done = this.pending.get(id);
-    if (done) { this.pending.delete(id); done(result); }
+  /** The app asks for an answer: route what was heard last (a text-only answer to news routes nothing). */
+  respond({ audio = true } = {}) {
+    const text = this.heardText;
+    this.heardText = null;
+    if (!audio || !text) return;
+    const [call, words] = route(text);
+    this.enqueue(() => this.answer(call, words));
   }
+
+  speak(text) { this.enqueue(() => this.answer(null, text)); }
+
+  pushToTalk(down) { this.emit(down ? 'speechStart' : 'speechEnd', {}); }
+
+  sendToolResult() {}
 
   interrupt() {
     this.generation++;
-    for (const [id, done] of this.pending) { this.emit('toolCancel', { ids: [id] }); done(null); }
-    this.pending.clear();
     this.turnEnded(true);
   }
 
@@ -78,35 +88,20 @@ export class MockVoiceSession extends VoiceSession {
     this.emit('close', { code: 1000, reason: 'closed' });
   }
 
-  /** One answer at a time, in order. */
   enqueue(fn) {
     this.chain = this.chain.then(fn).catch(e => this.emit('error', { message: e.message }));
   }
 
-  /** Plan lines from `make(view)`: the edits as one plan_edit call, then the say lines spoken. */
-  async respond(make) {
+  /** A tool call (if any), then the words, spoken. */
+  async answer(call, words) {
     const gen = this.generation;
     if (this.thinkMs) await new Promise(r => setTimeout(r, this.thinkMs));
     if (!this.open || gen !== this.generation) return;
-    const view = { ...this.view(), turn: ++this.turns };
-    this.lastWake = view.tick;
-    const lines = make(view);
-    const edits = lines.filter(l => !isSay(l)), says = lines.filter(isSay).map(sayOf);
-    if (!edits.length && !says.length) return;
     this.modelOutput();
-    if (edits.length) {
-      const id = `mock-${++this.calls}`;
-      const result = new Promise(r => this.pending.set(id, r));
-      this.emit('toolCall', { id, name: 'plan_edit', args: { lines: edits } });
-      const r = await result;
-      if (gen !== this.generation) return;
-      const refused = r?.results?.filter(x => / (refused|error)/.test(x)) ?? [];
-      if (refused.length && says.length) says.splice(0, says.length, `That did not go through: ${refused[0].replace(/^[^ ]+ (refused|error): /, '')}`);
-    }
-    for (const text of says) {
-      if (gen !== this.generation) return;
-      this.emit('transcript', { role: 'model', text });
-      const pcm = this.speak ? await this.speak(text) : null;
+    if (call) this.emit('toolCall', { id: `mock-${++this.calls}`, ...call });
+    if (words) {
+      this.emit('transcript', { role: 'model', text: words });
+      const pcm = this.voice ? await this.voice(words) : null;
       if (gen !== this.generation) return;
       if (pcm) for (const f of frames(pcm, this.outputRate, 40)) this.emit('audio', { pcm: f, rate: this.outputRate });
     }

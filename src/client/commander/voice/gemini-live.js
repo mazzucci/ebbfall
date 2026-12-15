@@ -65,7 +65,8 @@ export function geminiSetup(config, opts = {}) {
     systemInstruction: { parts: [{ text: config.instructions }] },
     tools: [{ functionDeclarations: (config.tools ?? []).map(t => geminiTool(t, behaviors[t.name])) }],
     realtimeInputConfig: {
-      automaticActivityDetection: { disabled: false, silenceDurationMs: opts.silenceMs ?? 600, prefixPaddingMs: 100 },
+      automaticActivityDetection: opts.pushToTalk ? { disabled: true }
+        : { disabled: false, silenceDurationMs: opts.silenceMs ?? 600, prefixPaddingMs: 100 },
       activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
     },
     inputAudioTranscription: {},
@@ -101,11 +102,13 @@ export class GeminiLiveSession extends VoiceSession {
    * @param {object} [o.behaviors] per tool: BLOCKING or NON_BLOCKING (none: the model's default)
    * @param {boolean} [o.scheduling] send a scheduling with NON_BLOCKING results (SILENT when all went well, WHEN_IDLE else)
    * @param {object|false} [o.compression] {triggerTokens, targetTokens}, or false for none
+   * @param {boolean} [o.pushToTalk] voice detection off: pushToTalk(down) frames each utterance
    */
   constructor(o = {}) {
     super({ provider: 'gemini-live', inputRate: GEMINI_LIVE.inputRate, outputRate: GEMINI_LIVE.outputRate });
     if (!o.apiKey && !o.token) throw Error('gemini-live: pass apiKey or token');
-    this.o = { host: GEMINI_LIVE.host, behaviors: { details: 'BLOCKING', plan_edit: 'NON_BLOCKING' }, scheduling: true, ...o };
+    this.o = { host: GEMINI_LIVE.host, behaviors: { details: 'BLOCKING', plan_edit: 'NON_BLOCKING', dispatch_order: 'NON_BLOCKING' },
+      scheduling: true, ...o };
     this.WS = o.WebSocket ?? globalThis.WebSocket;
     if (!this.WS) throw Error('gemini-live: no WebSocket class');
     this.ws = null;
@@ -182,6 +185,11 @@ export class GeminiLiveSession extends VoiceSession {
       if (sc.interrupted) this.turnEnded(true);
       if (sc.turnComplete) this.turnEnded(false);
     }
+    if (msg.voiceActivity) {
+      const t = msg.voiceActivity.type ?? msg.voiceActivity.voiceActivityType;
+      if (t === 'ACTIVITY_START') this.emit('speechStart', {});
+      if (t === 'ACTIVITY_END') this.emit('speechEnd', {});
+    }
     if (msg.toolCall) {
       for (const c of msg.toolCall.functionCalls ?? []) {
         this.modelOutput();
@@ -233,6 +241,20 @@ export class GeminiLiveSession extends VoiceSession {
     if (nonBlocking && this.o.scheduling) response.scheduling = result?.notOk ? 'WHEN_IDLE' : 'SILENT';
     this.calls.delete(id);
     this.send({ toolResponse: { functionResponses: [{ id, name: name ?? this.calls.get(id), response }] } });
+  }
+
+  /** Gemini answers speech by itself (its voice detection ends the turn); for text, an answer is asked with
+   *  sendContext's `respond`. Here a nudge: a text turn asking for the answer now. */
+  respond({ audio = true, instructions } = {}) {
+    this.sendContext(instructions ?? (audio ? 'Answer the player now.' : 'Act on this if needed, silently.'), { respond: true });
+  }
+
+  speak(text) { this.sendContext(`Say exactly this, nothing more: "${text}"`, { respond: true }); }
+
+  /** Push-to-talk (constructed with pushToTalk: voice detection off): activityStart and activityEnd frame the speech. */
+  pushToTalk(down) {
+    this.send({ realtimeInput: down ? { activityStart: {} } : { activityEnd: {} } });
+    this.emit(down ? 'speechStart' : 'speechEnd', {});
   }
 
   /** Barge-in from the client side (a push-to-talk press, a "stop" button): stop playing at once. The server's own

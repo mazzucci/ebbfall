@@ -9,14 +9,21 @@
 //                                  `hint` ({utteranceEnd, transcript}) is a test aid the mock reads (it has no ears) and
 //                                  real providers ignore: it never goes over the wire
 //   sendContext(text, {respond})   game news as text the model reads silently; `respond: true` asks it to answer now
-//   sendToolResult(id, name, result, {scheduling?})  a tool call's answer (`result`: a plain object)
-//   interrupt()                    barge-in: the model stops speaking at once; its queued audio is dropped
+//   sendToolResult(id, name, result)  a tool call's answer (`result`: a plain object)
+//   respond({audio, instructions?, tools?})  ask for a response now: the game decides when the model runs (OpenAI:
+//                                  turn detection never answers by itself); `audio: false` answers in text only (it
+//                                  may call tools without speaking); Gemini answers by itself, so this is a nudge
+//   speak(text)                    say this line, briefly (the speech policy's acknowledgments and warnings), no tools
+//   pushToTalk(down)               push-to-talk mode: the key went down (listening) or up (the utterance is complete)
+//   interrupt(playedMs?)           barge-in: the model stops speaking at once; its queued audio is dropped (playedMs:
+//                                  how much of the current answer was heard, so the context keeps only that)
 //   close()
 //
 // Events (`on(type, fn)`):
 //   open {}                        ready for input
 //   audio {pcm, rate}              the model's speech, PCM16 mono at `rate` (`outputRate`)
 //   transcript {role, text}        what the player said ('player') or the model says ('model'), as it comes
+//   speechStart {} / speechEnd {transcript?}  the provider's voice detection: the player began or stopped talking
 //   toolCall {id, name, args}      a tool call to run (tools.js `runTool`), answered with sendToolResult
 //   toolCancel {ids}               calls the provider dropped (an interruption): their results are not wanted
 //   turnStart {}                   the model began a response (its first audio, text or tool call)
@@ -71,7 +78,10 @@ export class VoiceSession {
   sendAudio(pcm, hint) { throw Error(`${this.provider}: sendAudio not implemented`); }
   sendContext(text, opts) { throw Error(`${this.provider}: sendContext not implemented`); }
   sendToolResult(id, name, result, opts) { throw Error(`${this.provider}: sendToolResult not implemented`); }
-  interrupt() { throw Error(`${this.provider}: interrupt not implemented`); }
+  respond(opts) { throw Error(`${this.provider}: respond not implemented`); }
+  speak(text) { throw Error(`${this.provider}: speak not implemented`); }
+  pushToTalk(down) { throw Error(`${this.provider}: pushToTalk not implemented`); }
+  interrupt(playedMs) { throw Error(`${this.provider}: interrupt not implemented`); }
   close() { throw Error(`${this.provider}: close not implemented`); }
   /* eslint-enable no-unused-vars */
 }

@@ -1,13 +1,24 @@
-//! The runner's turn, every `RUN_EVERY` ticks for each seat with the commander on: claims released, ended items
-//! dropped once reported, then the items in queue order. An item starts once its condition holds; a waiting item never
-//! blocks the others, except that spend items keep their order among themselves: once one waits for gold, no later one
-//! spends (moves and attacks go on past it).
+//! The runner, each tick for each seat with the commander on: the announced action carried out once due (pending.rs);
+//! then every `RUN_EVERY` ticks its turn: ended items dropped once reported and, while the commander drives and the plan
+//! is not paused, the items in queue order. An item starts once its condition holds; a waiting item never blocks the
+//! others, except that spend items keep their order among themselves: once one waits for gold, no later one spends
+//! (moves and attacks go on past it).
 
 use super::*;
 
+/// An item ends (done or failed): recorded for the items that wait on it.
+pub(super) fn end(finished: &mut Vec<(u16, bool)>, run: &mut Run, state: State, tick: u32) {
+    run.state = state;
+    run.ended = tick;
+    finished.push((run.item.id, state == State::Done));
+    if finished.len() > FINISHED_KEPT {
+        finished.remove(0);
+    }
+}
+
 impl World {
     pub(in crate::world) fn tick_commander(&mut self) {
-        if !self.tick.is_multiple_of(RUN_EVERY) || self.over {
+        if self.over {
             return;
         }
         for s in 0..self.seats() {
@@ -16,25 +27,73 @@ impl World {
                 continue;
             }
             let mut c = self.commander[s].take().unwrap();
-            self.release_idle(&mut c);
             let tick = self.tick;
-            c.items
-                .retain(|r| !r.state.ended() || tick < r.ended + KEEP_ENDED);
-            if !c.paused {
-                self.run_items(seat, &mut c);
+            if c.pending.as_ref().is_some_and(|p| p.at <= tick) {
+                let p = c.pending.take().unwrap();
+                self.carry_out(seat, &mut c, p);
+            }
+            if tick.is_multiple_of(RUN_EVERY) {
+                self.note_empty_mines(seat, &mut c);
+                let (gone, kept): (Vec<Run>, Vec<Run>) = std::mem::take(&mut c.items)
+                    .into_iter()
+                    .partition(|r| r.state.ended() && tick >= r.ended + KEEP_ENDED);
+                c.items = kept;
+                for r in gone {
+                    c.recent.push((r.item.id, r.item.words(), r.state));
+                }
+                let over = c.recent.len().saturating_sub(RECENT_KEPT);
+                c.recent.drain(..over);
+                if !c.paused && !c.player_drives {
+                    self.run_items(seat, &mut c);
+                }
             }
             self.commander[s] = Some(c);
         }
     }
 
+    /// The mines in seat `seat`'s sight that are empty, remembered (in id order).
+    fn note_empty_mines(&self, seat: u8, c: &mut Commander) {
+        for n in &self.map.nodes {
+            if n.amount <= 0
+                && let Err(i) = c.empty_mines.binary_search(&n.id)
+                && self.mine_in(seat, n, &self.vis)
+            {
+                c.empty_mines.insert(i, n.id);
+            }
+        }
+    }
+
+    /// The standing rules in force this turn: the last rules item started, or starting now (before any item runs, so
+    /// an item ahead of it in the queue reads them too).
+    fn standing_rules(&self, seat: u8, c: &Commander) -> Rules {
+        let mut rules = Rules::default();
+        for r in c.items.iter().filter(|r| !r.state.ended()) {
+            if let Body::Rules {
+                focus,
+                retreat_below,
+                repairers,
+            } = r.item.body
+                && (r.started || self.condition(seat, c, r.item.when) == Ok(true))
+            {
+                rules = Rules {
+                    focus,
+                    retreat_below,
+                    repairers,
+                };
+            }
+        }
+        rules
+    }
+
     fn run_items(&mut self, seat: u8, c: &mut Commander) {
+        c.rules = self.standing_rules(seat, c);
         let mut items = std::mem::take(&mut c.items);
-        c.rules = Rules::default();
         let mut gold_wait: Option<u16> = None;
         for i in 0..items.len() {
             if items[i].state.ended() {
                 continue;
             }
+            let id = items[i].item.id;
             if !items[i].started {
                 match self.condition(seat, c, items[i].item.when) {
                     Ok(true) => items[i].started = true,
@@ -43,12 +102,21 @@ impl World {
                         continue;
                     }
                     Err(why) => {
-                        self.end(c, &mut items[i], State::Failed(why));
+                        end(
+                            &mut c.finished,
+                            &mut items[i],
+                            State::Failed(why),
+                            self.tick,
+                        );
                         continue;
                     }
                 }
             }
             let body = items[i].item.body.clone();
+            if c.pending.as_ref().is_some_and(|p| p.item == id) {
+                items[i].state = State::Active; // (its action is on its way)
+                continue;
+            }
             if body.spends() {
                 if let Some(first) = gold_wait {
                     items[i].state = State::Waiting(Why::After(first));
@@ -56,23 +124,14 @@ impl World {
                 }
                 let state = self.run_spend(seat, c, &mut items[i]);
                 if state == State::Waiting(Why::Gold) {
-                    gold_wait = Some(items[i].item.id);
+                    gold_wait = Some(id);
                 }
                 self.settle(c, &mut items[i], state);
                 continue;
             }
             let state = match body {
-                Body::Rules {
-                    focus,
-                    retreat_below,
-                    repairers,
-                } => {
-                    c.rules = Rules {
-                        focus,
-                        retreat_below,
-                        repairers,
-                    };
-                    self.apply_rules(seat, c);
+                Body::Rules { .. } => {
+                    self.apply_rules(seat, c, id);
                     State::Active
                 }
                 Body::Defend { x, y, r } => self.run_defend(seat, c, &items, i, (x, y, r)),
@@ -109,43 +168,9 @@ impl World {
     /// An item's new state; an end is recorded for the items that wait on it.
     fn settle(&self, c: &mut Commander, run: &mut Run, state: State) {
         if state.ended() {
-            self.end(c, run, state);
+            end(&mut c.finished, run, state, self.tick);
         } else {
             run.state = state;
         }
-    }
-
-    fn end(&self, c: &mut Commander, run: &mut Run, state: State) {
-        run.state = state;
-        run.ended = self.tick;
-        c.finished.push((run.item.id, state == State::Done));
-        if c.finished.len() > FINISHED_KEPT {
-            c.finished.remove(0);
-        }
-    }
-
-    /// Seat `seat`'s plan gives an order through the ordinary checked path, charged to its hands: None when the hands
-    /// are busy, else the world's answer.
-    pub(super) fn plan_order(
-        &mut self,
-        seat: u8,
-        c: &mut Commander,
-        cmd: &Command,
-    ) -> Option<Result<(), String>> {
-        if !c.charge(self.tick) {
-            return None;
-        }
-        Some(self.execute(seat, cmd))
-    }
-
-    /// Several orders given as one action (one group's: each unit at one target).
-    pub(super) fn plan_orders(&mut self, seat: u8, c: &mut Commander, cmds: &[Command]) -> bool {
-        if cmds.is_empty() || !c.charge(self.tick) {
-            return false;
-        }
-        for cmd in cmds {
-            let _ = self.execute(seat, cmd);
-        }
-        true
     }
 }

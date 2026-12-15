@@ -312,12 +312,13 @@ impl World {
     ) -> Option<(i32, i32)> {
         let sp = self.tuning(seat).spend;
         let scored = (self.is_ai(seat) && sp.site_mine > 0.0).then_some(sp);
-        self.expansion_scored(seat, cx, cy, reachable, scored)
+        self.expansion_scored(seat, cx, cy, reachable, scored, &|n| n.amount)
     }
 
     /// `expansion_for`, its spot weighed by the site scorer with `scored`'s numbers (sites.rs `best_site_by`), else the
     /// nearest mine's first spot that fits (a player's duty's rule). The commander's header weighs a person's seat's
-    /// candidates with Hard's numbers (world/commander/sites.rs).
+    /// candidates with Hard's numbers (world/commander/sites.rs), and each mine's gold as its seat last saw it (`gold`;
+    /// the rules' own read the mines as they are).
     pub(crate) fn expansion_scored(
         &self,
         seat: u8,
@@ -325,6 +326,7 @@ impl World {
         cy: f64,
         reachable: &dyn Fn(i32, i32) -> bool,
         scored: Option<Spend>,
+        gold: &dyn Fn(&crate::map::Node) -> i32,
     ) -> Option<(i32, i32)> {
         let me = seat as usize;
         let start = |s: usize| {
@@ -342,7 +344,7 @@ impl World {
             .nodes
             .iter()
             .filter(|n| {
-                n.amount > 300
+                gold(n) > 300
                     && (self.is_ai(seat) || self.explored[me][self.map.idx(n.tx, n.ty)] != 0)
             })
             .filter(|n| {
@@ -404,7 +406,7 @@ impl World {
                         .nodes
                         .iter()
                         .find(|n| n.tx == nx && n.ty == ny)
-                        .map(|n| (n.x / TILE, n.y / TILE, n.amount))
+                        .map(|n| (n.x / TILE, n.y / TILE, gold(n)))
                 })
                 .collect();
             return self.best_site_by(sp, seat, (cx, cy), &mines, &fits);

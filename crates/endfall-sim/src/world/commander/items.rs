@@ -137,7 +137,7 @@ pub struct Item {
 pub enum PlanEdit {
     /// The commander on for the issuing seat (its duties cleared; nothing else changes if it is on already).
     On,
-    /// The commander off: its plan and its record of who owns which unit dropped.
+    /// The commander off: its plan dropped.
     Off,
     /// An item at position `at` (0 first; the queue's length: last).
     Insert {
@@ -158,12 +158,13 @@ pub enum PlanEdit {
         to: u8,
     },
     Clear,
-    /// The runner stops giving orders, and the plan's units on its orders stop where they are.
+    /// The runner stops giving orders, and the units on its orders stop where they are.
     Pause,
     Resume,
-    /// These units back to the plan (the player's "carry on").
-    Release {
-        units: Vec<Id>,
+    /// Who drives the seat: the commander (true: the player's hand-back, "your turn") or the player (false: the client
+    /// sends it when the player selects something; any ordinary order the player gives takes control as well).
+    Drive {
+        commander: bool,
     },
 }
 
@@ -175,13 +176,15 @@ pub enum Why {
     Gold,
     /// An earlier spend item (this id) waits for gold.
     After(u16),
-    /// All its units are the player's.
-    Held,
+    /// The player took control while it was under way.
+    ControlTaken,
     /// Its selector finds no units yet.
     NoUnits,
     NoWorker,
     /// A building of this kind is needed (finished).
     Needs(BldgKind),
+    /// A building of the first kind is needed, and it needs one of the second.
+    NeedsChain(BldgKind, BldgKind),
     Places,
     /// Its producers or labs are busy.
     Busy,
@@ -206,6 +209,10 @@ pub enum Why {
     Canceled,
     /// The world refused the order.
     Order,
+    /// A later item (this id) took all its units: the newest word wins.
+    Taken(u16),
+    /// Its mine was seen empty.
+    MineEmpty,
 }
 
 impl Why {
@@ -215,7 +222,7 @@ impl Why {
             Why::Condition => 0,
             Why::Gold => 1,
             Why::After(id) => 2 + 64 * id as i32,
-            Why::Held => 3,
+            Why::ControlTaken => 3,
             Why::NoUnits => 4,
             Why::NoWorker => 5,
             Why::Needs(k) => 6 + 64 * k.index() as i32,
@@ -233,6 +240,9 @@ impl Why {
             Why::Maxed => 18,
             Why::Canceled => 19,
             Why::Order => 20,
+            Why::Taken(id) => 21 + 64 * id as i32,
+            Why::MineEmpty => 22,
+            Why::NeedsChain(a, b) => 23 + 64 * (a.index() as i32 * 64 + b.index() as i32),
         }
     }
 
@@ -242,10 +252,13 @@ impl Why {
             Why::Condition => "its condition".into(),
             Why::Gold => "needs gold".into(),
             Why::After(id) => format!("after #{id}"),
-            Why::Held => "held by you".into(),
+            Why::ControlTaken => "control taken".into(),
             Why::NoUnits => "no units".into(),
             Why::NoWorker => "no worker free".into(),
             Why::Needs(k) => format!("needs a {}", k.def().name),
+            Why::NeedsChain(a, b) => {
+                format!("needs a {}, which needs a {}", a.def().name, b.def().name)
+            }
             Why::Places => "needs places".into(),
             Why::Busy => "busy".into(),
             Why::Hands => "hands busy".into(),
@@ -260,6 +273,8 @@ impl Why {
             Why::Maxed => "fully upgraded".into(),
             Why::Canceled => "research canceled".into(),
             Why::Order => "order refused".into(),
+            Why::Taken(id) => format!("units taken by #{id}"),
+            Why::MineEmpty => "mine empty".into(),
         }
     }
 }
@@ -312,6 +327,10 @@ pub struct Run {
     pub point: Option<(f64, f64)>,
     /// The tick it ended (done or failed): it leaves the queue `KEEP_ENDED` ticks later.
     pub ended: u32,
+    /// Its group is resolved (once: units a later item takes leave it for good).
+    pub resolved: bool,
+    /// An attack's target: the tick it was last seen.
+    pub seen: u32,
 }
 
 impl Run {
@@ -326,18 +345,40 @@ impl Run {
             count: 0,
             point: None,
             ended: 0,
+            resolved: false,
+            seen: 0,
         }
     }
 }
 
-/// A unit the player took with a direct order: the plan leaves it alone until released.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Claim {
-    pub id: Id,
-    /// The tick of the player's last direct order to it.
+/// An action the runner announced (`Event::CommanderAction`) and carries out `LEAD` ticks later, checked again then.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pending {
+    /// The item it is for, and the tick it is carried out.
+    pub item: u16,
     pub at: u32,
-    /// That order was a standing one (hold, stop): no release by time.
-    pub standing: bool,
+    /// Its orders (one action: a group's), given then through the ordinary checked path.
+    pub cmds: Vec<Command>,
+    pub effect: Outcome,
+}
+
+/// What a pending action does to its item once carried out.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    None,
+    /// These units were given the item's order (those still alive).
+    Given(Vec<Id>),
+    /// A site placed: its kind and tiles, and its builder.
+    Site {
+        kind: BldgKind,
+        tx: i32,
+        ty: i32,
+        worker: Id,
+    },
+    /// One more unit queued at this building.
+    Queued(Id),
+    /// Research started at this building, aiming at this level.
+    Research(Id, u8),
 }
 
 /// The standing rules in force (`Body::Rules`, the last such item active).

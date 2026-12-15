@@ -539,8 +539,8 @@ mod tests {
             PlanEdit::Clear,
             PlanEdit::Pause,
             PlanEdit::Resume,
-            PlanEdit::Release { units: vec![1, 2] },
-            PlanEdit::Release { units: vec![] },
+            PlanEdit::Drive { commander: true },
+            PlanEdit::Drive { commander: false },
         ]);
         edits
             .into_iter()

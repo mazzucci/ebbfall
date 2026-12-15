@@ -11,7 +11,17 @@ const HARD: usize = 2;
 impl World {
     /// Up to `n` spots (top-left tiles) for seat `seat`'s next `kind`, best first: none without a finished
     /// headquarters, or for a kind it cannot raise now (its requirement, its limits).
-    pub fn plan_sites(&self, seat: u8, kind: BldgKind, n: usize) -> Vec<(i32, i32)> {
+    /// `gold`: each mine's gold as the seat last saw it (the header's memory: nothing read through the fog). `avoid`:
+    /// footprints (tx, ty, w, h) already spoken for (other kinds' candidates, builds planned in the queue): no spot
+    /// within a tile of one.
+    pub fn plan_sites(
+        &self,
+        seat: u8,
+        kind: BldgKind,
+        n: usize,
+        gold: &dyn Fn(&crate::map::Node) -> i32,
+        avoid: &[(i32, i32, i32, i32)],
+    ) -> Vec<(i32, i32)> {
         let f = self.factions[seat as usize];
         if !f.builds(kind)
             || !self.has_req(seat, kind)
@@ -37,10 +47,13 @@ impl World {
             let apart = |tx: i32, ty: i32| {
                 out.iter()
                     .all(|&(x, y)| (tx - x).abs().max((ty - y).abs()) > gap)
+                    && avoid.iter().all(|&(ax, ay, aw, ah)| {
+                        tx + d.w < ax || ax + aw < tx || ty + d.h < ay || ay + ah < ty
+                    })
             };
             let spot = if d.hq {
                 let sp = DIFF[HARD].for_people(f.hq).spend;
-                self.expansion_scored(seat, centre.0, centre.1, &apart, Some(sp))
+                self.expansion_scored(seat, centre.0, centre.1, &apart, Some(sp), gold)
             } else {
                 self.spot_for(seat, kind, centre, 3.5..26.0, 0.0, &|_, x, y| apart(x, y))
             };

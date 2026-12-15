@@ -1,11 +1,13 @@
-//! The unit items: a group resolved when its item starts (a unit in a later item leaves an earlier one), its plan-owned
-//! members given the item's order (one action for the group; a member the player released is given it then), the
-//! item done once they are there (moves, attacks), at once (gathering), or never (holding, defending: standing).
+//! The unit items: a group resolved when its item starts (a unit in a later item leaves an earlier one), its members
+//! given the item's order (one action for the group, announced: pending.rs), the item done once they are there (moves,
+//! attacks), once sent (gathering), or never (holding, defending: standing).
 
 use super::*;
 
-/// How far (tiles) from its area a defense draws the plan's free army.
+/// How far (tiles) from its area a defense draws the seat's free army.
 const DEFEND_REACH: f64 = 40.0;
+/// A holding unit stopped this far (tiles) past its area's edge is in place.
+const HOLD_SLACK: f64 = 2.0;
 /// Enemies this far (tiles) past a defended area's edge are already in it.
 const DEFEND_MARGIN: f64 = 2.0;
 
@@ -21,22 +23,35 @@ impl World {
         let Some(group) = body.group() else {
             return State::Active;
         };
-        if items[i].members.is_empty() {
-            let members = self.resolve(seat, c, group, &body, items, i);
+        if !items[i].resolved {
+            let members = self.resolve(seat, group, &body, items, i);
             if members.is_empty() {
                 return match group {
                     Group::Units(_) => State::Failed(Why::Lost),
                     Group::Pick { .. } => State::Waiting(Why::NoUnits),
                 };
             }
-            // (a unit in a later item leaves an earlier one: the plan's newest word wins)
+            // (resolved once; a unit it takes leaves an earlier item for good: the newest word wins, and an item left
+            // with none fails so the model hears it)
+            let id = items[i].item.id;
             for (j, other) in items.iter_mut().enumerate() {
-                if j != i {
-                    other.members.retain(|id| !members.contains(id));
-                    other.given.retain(|id| !members.contains(id));
+                if j == i || !other.resolved || other.state.ended() {
+                    continue;
+                }
+                let had = !other.members.is_empty();
+                other.members.retain(|m| !members.contains(m));
+                other.given.retain(|m| !members.contains(m));
+                if had && other.members.is_empty() {
+                    runner::end(
+                        &mut c.finished,
+                        other,
+                        State::Failed(Why::Taken(id)),
+                        self.tick,
+                    );
                 }
             }
             items[i].members = members;
+            items[i].resolved = true;
         }
         let run = &mut items[i];
         run.members
@@ -44,19 +59,26 @@ impl World {
         if run.members.is_empty() {
             return State::Failed(Why::Lost);
         }
-        let ours: Vec<Id> = run
-            .members
-            .iter()
-            .copied()
-            .filter(|&id| c.owns(id))
-            .collect();
-        if ours.is_empty() {
-            run.given.clear();
-            return State::Waiting(Why::Held);
-        }
+        let ours = run.members.clone();
         run.given.retain(|id| ours.contains(id));
+        let id = run.item.id;
+        if let Body::Attack {
+            target: Target::Unit(t),
+            ..
+        } = body
+            && self.seen_by(seat, t)
+        {
+            // (where it was last seen: units given the order later go there if it is out of sight)
+            run.point = self.geo(t).map(|g| g.center());
+            run.seen = self.tick;
+        }
+        if let Body::Gather { mine, .. } = body
+            && self.seen_empty(seat, mine, &c.empty_mines)
+        {
+            return State::Failed(Why::MineEmpty);
+        }
         if let Body::Hold { x, y, r, .. } = body {
-            self.tend_hold(seat, c, &ours, (x, y, r));
+            self.tend_hold(seat, c, id, &ours, (x, y, r));
             return State::Active;
         }
         let fresh: Vec<Id> = ours
@@ -66,18 +88,11 @@ impl World {
             .collect();
         if !fresh.is_empty() {
             let orders = self.unit_orders(seat, &body, run.point, &fresh);
-            if !self.plan_orders(seat, c, &orders) {
-                return if run.given.is_empty() {
-                    State::Waiting(Why::Hands)
-                } else {
-                    State::Active
-                };
+            let given = run.given.is_empty();
+            if self.announce(seat, c, id, orders, Outcome::Given(fresh)) || !given {
+                return State::Active;
             }
-            run.given.extend(fresh);
-            if matches!(body, Body::Gather { .. }) && run.given.len() == ours.len() {
-                return State::Done;
-            }
-            return State::Active;
+            return State::Waiting(Why::Hands);
         }
         let arrived = |w: &World| {
             ours.iter()
@@ -105,29 +120,40 @@ impl World {
                 ..
             } => {
                 if self.team_of(t).is_none() {
-                    return State::Done;
+                    // (done only for a death the seat saw: in sight at its last turn, its spot in sight now)
+                    let seen_fall = self.tick <= run.seen + RUN_EVERY
+                        && run.point.is_some_and(|(x, y)| {
+                            let (tx, ty) = self.map.tile_of(x, y);
+                            self.vis[seat as usize][self.map.idx(tx, ty)] != 0
+                        });
+                    return if seen_fall {
+                        State::Done
+                    } else {
+                        State::Failed(Why::TargetGone)
+                    };
                 }
                 if arrived(self) {
                     return State::Failed(Why::TargetGone);
                 }
             }
-            Body::Gather { .. } => return State::Done,
+            Body::Gather { mine, .. } => {
+                // (done once its workers got there: none still on its way to this mine)
+                let going = ours.iter().any(|&id| {
+                    matches!(self.u(id).task,
+                        Task::Gather { node, phase: Phase::Go, .. } if node == mine)
+                });
+                if !going {
+                    return State::Done;
+                }
+            }
             _ => {}
         }
         State::Active
     }
 
-    /// The units an item starts with: its ids still alive, or the plan's own units its selector picks (those in no
-    /// other item first, then the nearest; ties by id).
-    fn resolve(
-        &self,
-        seat: u8,
-        c: &Commander,
-        group: &Group,
-        body: &Body,
-        items: &[Run],
-        i: usize,
-    ) -> Vec<Id> {
+    /// The units an item starts with: its ids still alive, or the seat's units its selector picks (never one in another
+    /// item under way; the nearest first, ties by id).
+    fn resolve(&self, seat: u8, group: &Group, body: &Body, items: &[Run], i: usize) -> Vec<Id> {
         match group {
             Group::Units(ids) => ids
                 .iter()
@@ -149,34 +175,28 @@ impl World {
                         .any(|(j, o)| j != i && !o.state.ended() && o.members.contains(&id))
                 };
                 let reach = r * TILE;
-                let mut picked: Vec<(bool, f64, Id)> = self
+                let mut picked: Vec<(f64, Id)> = self
                     .units
                     .iter()
                     .filter(|u| {
                         u.team == seat
-                            && c.owns(u.id)
                             && if kinds.is_empty() {
                                 u.kind.def().worker == workers
                             } else {
                                 kinds.contains(&u.kind)
                             }
                     })
-                    .map(|u| {
-                        (
-                            busy(u.id),
-                            (u.x - x) * (u.x - x) + (u.y - y) * (u.y - y),
-                            u.id,
-                        )
-                    })
-                    .filter(|p| *r <= 0.0 || p.1 <= reach * reach)
+                    .filter(|u| !busy(u.id))
+                    .map(|u| ((u.x - x) * (u.x - x) + (u.y - y) * (u.y - y), u.id))
+                    .filter(|p| *r <= 0.0 || p.0 <= reach * reach)
                     .collect();
-                picked.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+                picked.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
                 let n = if *count == 0 {
                     picked.len()
                 } else {
                     *count as usize
                 };
-                picked.into_iter().take(n).map(|p| p.2).collect()
+                picked.into_iter().take(n).map(|p| p.1).collect()
             }
         }
     }
@@ -219,9 +239,18 @@ impl World {
         }
     }
 
-    /// A hold: members away from the area walk into it; members in it and idle hold there.
-    fn tend_hold(&mut self, seat: u8, c: &mut Commander, ours: &[Id], (x, y, r): (f64, f64, f64)) {
-        let reach = r.max(1.0) * TILE;
+    /// A hold: members away from the area walk into it; members in it and idle hold there. The area is at least big enough
+    /// for the group (`1 + sqrt(n)` tiles), and a unit that stopped within `HOLD_SLACK` tiles of it counts as in it: no
+    /// unit is sent to the exact centre again and again.
+    fn tend_hold(
+        &mut self,
+        seat: u8,
+        c: &mut Commander,
+        item: u16,
+        ours: &[Id],
+        (x, y, r): (f64, f64, f64),
+    ) {
+        let reach = (r.max(1.0 + (ours.len() as f64).sqrt()) + HOLD_SLACK) * TILE;
         let away: Vec<Id> = ours
             .iter()
             .copied()
@@ -231,21 +260,27 @@ impl World {
             })
             .collect();
         if !away.is_empty() {
-            self.plan_orders(seat, c, &[Command::Formation { units: away, x, y }]);
+            let go = vec![Command::Formation {
+                units: away.clone(),
+                x,
+                y,
+            }];
+            self.announce(seat, c, item, go, Outcome::Given(away));
+            return;
         }
-        let idle: Vec<Command> = ours
+        let idle: Vec<Id> = ours
             .iter()
             .copied()
             .filter(|&id| {
                 let u = self.u(id);
                 dist(u.x, u.y, x, y) <= reach && u.task == Task::Idle
             })
-            .map(|unit| Command::Hold { unit })
             .collect();
-        self.plan_orders(seat, c, &idle);
+        let hold = idle.iter().map(|&unit| Command::Hold { unit }).collect();
+        self.announce(seat, c, item, hold, Outcome::Given(idle));
     }
 
-    /// A defense: an armed enemy seen in the area draws the plan's free army near it (in no other item, not retreating)
+    /// A defense: an armed enemy seen in the area draws the seat's free army near it (in no other item, not retreating)
     /// at it, with an attack-move to the nearest such enemy.
     pub(super) fn run_defend(
         &mut self,
@@ -285,7 +320,6 @@ impl World {
                 u.team == seat
                     && !u.kind.def().worker
                     && u.kind.def().armed()
-                    && c.owns(u.id)
                     && !taken(u.id)
                     && u.hp >= u.maxhp * low
                     && dist(u.x, u.y, x, y) <= near
@@ -295,22 +329,19 @@ impl World {
             .map(|u| u.id)
             .collect();
         if !free.is_empty() {
-            self.plan_orders(
-                seat,
-                c,
-                &[Command::GroupAttackMove {
-                    units: free,
-                    x: tx,
-                    y: ty,
-                }],
-            );
+            let go = vec![Command::GroupAttackMove {
+                units: free.clone(),
+                x: tx,
+                y: ty,
+            }];
+            self.announce(seat, c, items[i].item.id, go, Outcome::Given(free));
         }
         State::Active
     }
 
-    /// The standing rules in force: the plan's hurt army in a fight walks home; spare workers repair. (`focus` is
-    /// recorded and not yet acted on.)
-    pub(super) fn apply_rules(&mut self, seat: u8, c: &mut Commander) {
+    /// The standing rules in force (item `item`'s): the hurt army in a fight walks home; spare workers repair. (`focus`
+    /// is recorded and not yet acted on.)
+    pub(super) fn apply_rules(&mut self, seat: u8, c: &mut Commander, item: u16) {
         let rules = c.rules;
         if rules.retreat_below > 0 {
             let low = rules.retreat_below as f64 / 100.0;
@@ -325,7 +356,6 @@ impl World {
                 .filter(|u| {
                     u.team == seat
                         && !u.kind.def().worker
-                        && c.owns(u.id)
                         && u.hp < u.maxhp * low
                         && matches!(u.task, Task::Attack { .. } | Task::AMove { .. })
                 })
@@ -334,22 +364,21 @@ impl World {
             if let Some((hx, hy)) = home
                 && !hurt.is_empty()
             {
-                self.plan_orders(
-                    seat,
-                    c,
-                    &[Command::Formation {
-                        units: hurt,
-                        x: hx,
-                        y: hy,
-                    }],
-                );
+                let home = vec![Command::Formation {
+                    units: hurt,
+                    x: hx,
+                    y: hy,
+                }];
+                if self.announce(seat, c, item, home, Outcome::None) {
+                    return;
+                }
             }
         }
         if rules.repairers > 0 && self.factions[seat as usize].repairs {
             let busy = self
                 .units
                 .iter()
-                .filter(|u| u.team == seat && matches!(u.task, Task::Repair { .. }) && c.owns(u.id))
+                .filter(|u| u.team == seat && matches!(u.task, Task::Repair { .. }))
                 .count();
             let worst = self
                 .bldgs
@@ -359,9 +388,10 @@ impl World {
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             if busy < rules.repairers as usize
                 && let Some((_, b, bx, by)) = worst
-                && let Some(w) = self.free_worker(seat, c, bx, by)
+                && let Some(w) = self.free_worker(seat, bx, by)
             {
-                self.plan_order(seat, c, &Command::Repair { unit: w, bldg: b });
+                let repair = vec![Command::Repair { unit: w, bldg: b }];
+                self.announce(seat, c, item, repair, Outcome::None);
             }
         }
     }

@@ -8,7 +8,8 @@ type Checked<T> = Result<T, String>;
 
 impl World {
     /// `item` as it may enter seat `seat`'s plan, or why not.
-    pub(super) fn checked_item(&self, seat: u8, item: &Item) -> Checked<Item> {
+    /// `seen_empty`: the mines the seat's plan has seen empty (`Commander::empty_mines`).
+    pub(super) fn checked_item(&self, seat: u8, item: &Item, seen_empty: &[Id]) -> Checked<Item> {
         if item.id == 0 {
             return Err("Item ids start at 1".into());
         }
@@ -82,19 +83,16 @@ impl World {
                 }
             }
             Body::Gather { group, mine } => {
-                let known = self.map.node(*mine).is_some_and(|n| {
-                    n.amount > 0
-                        && (0..n.s).any(|y| {
-                            (0..n.s).any(|x| {
-                                self.map.in_map(n.tx + x, n.ty + y)
-                                    && self.explored[seat as usize]
-                                        [self.map.idx(n.tx + x, n.ty + y)]
-                                        != 0
-                            })
-                        })
-                });
-                if !known {
+                // (one it has explored; refused as empty only if it saw it so: a mine that ran out unseen fails later)
+                if !self
+                    .map
+                    .node(*mine)
+                    .is_some_and(|n| self.mine_in(seat, n, &self.explored))
+                {
                     return Err("Unknown mine".into());
+                }
+                if self.seen_empty(seat, *mine, seen_empty) {
+                    return Err("That mine is empty".into());
                 }
                 Body::Gather {
                     group: self.checked_group(seat, group)?,
@@ -132,6 +130,25 @@ impl World {
             when: item.when,
             body,
         })
+    }
+
+    /// Whether a tile of mine `n` is in `grid` (a seat's explored or visible tiles) for seat `seat`.
+    pub(super) fn mine_in(&self, seat: u8, n: &crate::map::Node, grid: &[Vec<u8>]) -> bool {
+        (0..n.s).any(|y| {
+            (0..n.s).any(|x| {
+                self.map.in_map(n.tx + x, n.ty + y)
+                    && grid[seat as usize][self.map.idx(n.tx + x, n.ty + y)] != 0
+            })
+        })
+    }
+
+    /// Whether seat `seat` has seen mine `mine` empty: in `seen_empty`, or in its sight and empty now.
+    pub(super) fn seen_empty(&self, seat: u8, mine: Id, seen_empty: &[Id]) -> bool {
+        seen_empty.binary_search(&mine).is_ok()
+            || self
+                .map
+                .node(mine)
+                .is_some_and(|n| n.amount <= 0 && self.mine_in(seat, n, &self.vis))
     }
 
     fn check_when(&self, seat: u8, when: When) -> Checked<()> {

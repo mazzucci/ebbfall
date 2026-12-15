@@ -1,11 +1,16 @@
 //! The commander (experimental, off by default, single player only): a seat's plan, a queue of typed items a model
 //! writes and edits, carried out by a runner in the rules as ordinary orders for that seat.
 //!
-//! As the duties (duties.rs): only edits enter the log (`Command::Plan`, wire code 21); each tick the runner turns items
-//! into orders through the ordinary checked `execute` path (never `apply`: runner orders are not the player's). Nothing
-//! here runs, draws randomness or enters the state hash unless a seat has the commander on. Each of the seat's units
-//! has one owner: the plan, or the player once a direct order took it (`owner.rs`); the runner never orders the
-//! player's. The runner's orders are charged to the Master level's hands (`hands.rs`).
+//! As the duties (duties.rs): only edits enter the log (`Command::Plan`, wire code 21); the runner turns items into
+//! orders through the ordinary checked `execute` path (never `apply`: runner orders are not the player's). Nothing here
+//! runs, draws randomness or enters the state hash unless a seat has the commander on.
+//!
+//! One driver at a time: the commander or the player. Any ordinary order the seat's player gives (`World::apply`) takes
+//! control at once, failing the items under way ("control taken"); the player hands back with a drive edit. While the
+//! player drives the runner gives no orders; edits are still taken. Play is visible: the runner announces each action
+//! (`Event::CommanderAction`, for the client's cursor, selection box, ripple or ghost) and carries it out `LEAD` ticks
+//! later, checked again then (`pending.rs`); one action in flight at a time, charged to the Master level's hands when
+//! announced (`hands.rs`).
 
 mod checks;
 mod codec;
@@ -13,7 +18,7 @@ mod edits;
 mod hands;
 mod hash;
 mod items;
-mod owner;
+mod pending;
 mod runner;
 mod sites;
 mod spend;
@@ -27,13 +32,15 @@ pub use status::counted;
 
 /// The most items a plan holds.
 pub const PLAN_MAX: usize = 32;
-/// The runner's turn: every this many ticks.
-pub const RUN_EVERY: u32 = 10;
-/// A unit the player sent off (a move, an attack) goes back to the plan once idle and this long (ticks, 20 s) past
-/// the player's last direct order to it.
-pub const RELEASE_TICKS: u32 = 20 * crate::TICK_RATE;
+/// The runner's turn: every this many ticks. With one action in flight at a time and `LEAD`, about two actions a second
+/// at most (some 120 a minute, under the Master hands' 150), each watchable.
+pub const RUN_EVERY: u32 = 5;
+/// An announced action is carried out this many ticks later (0.4 s): the client's cursor has time to get there.
+pub const LEAD: u32 = 12;
 /// An item done or failed stays in the queue this long (ticks) to be reported, then leaves it.
 pub const KEEP_ENDED: u32 = 2 * crate::TICK_RATE;
+/// The items ended and gone that `planStatus` still shows.
+pub const RECENT_KEPT: usize = 8;
 /// The items ended that a `When::Done` may still name (the most recent).
 pub const FINISHED_KEPT: usize = 64;
 /// Units a train item keeps queued at one building at most (the rest of its count waits for room).
@@ -48,19 +55,59 @@ pub const RADIUS_MAX: f64 = 128.0;
 pub struct Commander {
     pub paused: bool,
     pub items: Vec<Run>,
-    /// The player's units, by id.
-    pub claims: Vec<Claim>,
+    /// The player drives (the runner gives no orders); false: the commander drives.
+    pub player_drives: bool,
+    /// The action announced and not yet carried out, if any (one at a time).
+    pub pending: Option<Pending>,
     /// The ticks of the actions charged within the last minute, oldest first.
     pub acts: Vec<u32>,
     /// The items ended lately, oldest first: (id, done rather than failed).
     pub finished: Vec<(u16, bool)>,
     pub rules: Rules,
+    /// The mines this seat has seen empty, by id (a gather at one is refused; one at a mine that ran out unseen fails
+    /// once seen).
+    pub empty_mines: Vec<Id>,
+    /// The last `RECENT_KEPT` items that ended and left the queue, oldest first: (id, in words, how it ended). Read by
+    /// `planStatus` only: not hashed.
+    pub recent: Vec<(u16, String, State)>,
 }
 
 impl Commander {
-    /// Whether the plan owns unit `id` (it is not the player's). Ownership of a unit of another seat means nothing.
-    pub fn owns(&self, id: Id) -> bool {
-        self.claims.binary_search_by_key(&id, |c| c.id).is_err()
+    /// The player takes control (any ordinary order of theirs, or a drive edit): the action announced is dropped and the
+    /// items under way fail ("control taken"); waiting items and standing rules stay. Nothing is stopped: units keep
+    /// their orders.
+    pub fn player_takes(&mut self, tick: u32) {
+        self.player_drives = true;
+        self.pending = None;
+        for run in &mut self.items {
+            if run.state == State::Active && !matches!(run.item.body, Body::Rules { .. }) {
+                runner::end(
+                    &mut self.finished,
+                    run,
+                    State::Failed(Why::ControlTaken),
+                    tick,
+                );
+            }
+        }
+    }
+
+    /// The action announced for item `id`, if any, dropped (its item cancelled or replaced).
+    fn drop_pending_of(&mut self, id: u16) {
+        if self.pending.as_ref().is_some_and(|p| p.item == id) {
+            self.pending = None;
+        }
+    }
+
+    /// The footprints (tx, ty, w, h) of the builds the plan has under way or waiting (not yet placed).
+    pub fn planned_sites(&self) -> Vec<(i32, i32, i32, i32)> {
+        self.items
+            .iter()
+            .filter(|r| !r.state.ended() && r.site.is_none())
+            .filter_map(|r| match r.item.body {
+                Body::Build { kind, tx, ty, .. } => Some((tx, ty, kind.def().w, kind.def().h)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Item `id`'s place in the queue.
@@ -96,7 +143,7 @@ impl World {
         match edit {
             PlanEdit::On => {
                 if self.commander[s].is_none() {
-                    self.commander[s] = Some(Commander::default());
+                    self.commander[s] = Some(Commander::default()); // (the commander drives)
                     self.duties[s] = [None, None]; // (one planner per seat)
                 }
                 Ok(())

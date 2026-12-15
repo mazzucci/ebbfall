@@ -1,0 +1,216 @@
+//! The commander's header, for the model's start and wakes (`Game::commanderHeader`): the map and every seat's start
+//! (public map knowledge, as the bot adapter's static map), its landmarks, every mine with its gold as last seen, its
+//! buildings, its counts, the enemy it sees now and the enemy buildings it remembers, its army in groups (stable labels,
+//! groups.rs), and candidate sites per building kind it can raise now (`World::plan_sites`: the AI's own placement and
+//! site scorer, apart from each other and from the builds already planned). Player-facing names throughout; coarse place
+//! words; the seat's own sight and memory only. Read-only, outside the hash.
+
+use super::checkin::as_seen;
+use super::groups::clusters;
+use super::stream::{Stream, clock, coarse, kinds_of, middle, unit_words};
+use super::{Summary, landmarks};
+use crate::data::{Obj, array, *};
+use crate::map::Id;
+use crate::world::{Task, World};
+
+impl Stream {
+    /// The header as JSON (see ARCHITECTURE.md, "Commander", for its shape).
+    pub fn header(&mut self, s: &Summary, w: &World) -> String {
+        let me = self.seat;
+        let seat = me as usize;
+        let tick = w.tick;
+        let bases = landmarks::known(s, w, me);
+        let place = |x: f64, y: f64| coarse(&as_seen(&landmarks::words(&bases, tick, x, y), me, w));
+        self.memory.look(w, me);
+        // landmarks: its bases and those it has seen (a second of one name numbered)
+        let mut names: Vec<String> = Vec::new();
+        let marks = array(bases.iter().map(|b| {
+            let base = as_seen(&format!("seat {}'s {}", b.2, b.3), me, w);
+            let n = names.iter().filter(|x| x.starts_with(&base)).count();
+            let name = if n == 0 {
+                base
+            } else {
+                format!("{base} {}", n + 1)
+            };
+            names.push(name.clone());
+            Obj::new()
+                .str("name", &name)
+                .num("tx", crate::jsmath::to_i32(b.0))
+                .num("ty", crate::jsmath::to_i32(b.1))
+                .done()
+        }));
+        let starts = array(
+            w.map
+                .bases
+                .iter()
+                .take(w.seats())
+                .enumerate()
+                .map(|(s, &(tx, ty))| {
+                    let who = if s == seat {
+                        "you"
+                    } else if w.allies(me, s as u8) {
+                        "ally"
+                    } else {
+                        "enemy"
+                    };
+                    Obj::new()
+                        .num("seat", s)
+                        .str("who", who)
+                        .num("tx", tx)
+                        .num("ty", ty)
+                        .done()
+                }),
+        );
+        // every mine (positions are public), its gold as last seen (null: not seen since the stream began); one seen
+        // empty left out
+        let mines = array(
+            w.map
+                .nodes
+                .iter()
+                .filter(|n| self.memory.gold(n).is_none_or(|g| g > 0))
+                .map(|n| {
+                    let gold = self.memory.gold(n).map_or("null".into(), |g| g.to_string());
+                    Obj::new()
+                        .num("id", n.id)
+                        .str("at", &place(n.x, n.y))
+                        .num("tx", n.tx)
+                        .num("ty", n.ty)
+                        .raw("gold", gold)
+                        .done()
+                }),
+        );
+        let buildings = array(w.bldgs.iter().filter(|b| b.team == me).map(|b| {
+            let o = Obj::new()
+                .num("id", b.id)
+                .str("name", b.kind.def().name)
+                .num("tx", b.tx)
+                .num("ty", b.ty)
+                .num("done", b.done);
+            let o = if b.done {
+                o
+            } else {
+                o.num("progress", crate::jsmath::round(b.progress * 100.0) / 100.0)
+            };
+            o.num("queue", b.queue.len()).done()
+        }));
+        let workers = w
+            .units
+            .iter()
+            .filter(|u| u.team == me && u.kind.def().worker)
+            .count();
+        let army: Vec<Id> = w
+            .units
+            .iter()
+            .filter(|u| u.team == me && !u.kind.def().worker)
+            .map(|u| u.id)
+            .collect();
+        // the enemy: units in sight now, buildings as remembered
+        let foe_units = array(
+            w.units
+                .iter()
+                .filter(|u| w.enemies(me, u.team) && w.sees_unit(me, u))
+                .map(|u| {
+                    Obj::new()
+                        .num("id", u.id)
+                        .str("name", u.kind.def().name)
+                        .num("seat", u.team)
+                        .num("tx", crate::jsmath::to_i32(u.x / TILE))
+                        .num("ty", crate::jsmath::to_i32(u.y / TILE))
+                        .done()
+                }),
+        );
+        let foe_bldgs = array(self.memory.bldgs.iter().map(|b| {
+            let now = w.bldg(b.id).is_some_and(|x| w.sees_bldg(me, x));
+            Obj::new()
+                .num("id", b.id)
+                .str("name", b.kind.def().name)
+                .num("seat", b.seat)
+                .num("tx", b.tx)
+                .num("ty", b.ty)
+                .num("done", b.done)
+                .str("seen", &if now { "now".into() } else { clock(b.tick) })
+                .done()
+        }));
+        // groups: the army clustered by distance, labels kept while a group lives
+        self.labels.prune(w);
+        let groups = clusters(w, &army);
+        let labels = self.labels.assign(&groups);
+        let mut named = Obj::new();
+        for (name, ids) in labels.iter().zip(&groups) {
+            let idle = ids
+                .iter()
+                .filter(|&&id| w.unit(id).is_some_and(|u| u.task == Task::Idle))
+                .count();
+            let (x, y) = middle(w, ids);
+            named = named.raw(
+                name,
+                Obj::new()
+                    .raw("units", array(ids.iter()))
+                    .str("what", &unit_words(&kinds_of(w, ids)))
+                    .str("at", &place(x, y))
+                    .num("idle", idle)
+                    .done(),
+            );
+        }
+        // candidate sites per kind it can raise now: apart from each other and from the builds planned
+        let f = w.factions[seat];
+        let mut kinds: Vec<BldgKind> = Vec::new();
+        for &k in f.build_basic.iter().chain(f.build_advanced) {
+            if !kinds.contains(&k) {
+                kinds.push(k);
+            }
+        }
+        let mut avoid = w.commander_of(me).map_or(Vec::new(), |c| c.planned_sites());
+        let mut sites = Obj::new();
+        for k in kinds {
+            let gold = |n: &crate::map::Node| self.memory.gold(n).unwrap_or(0);
+            let spots = w.plan_sites(me, k, 3, &gold, &avoid);
+            if spots.is_empty() {
+                continue;
+            }
+            let d = k.def();
+            avoid.extend(spots.iter().map(|&(tx, ty)| (tx, ty, d.w, d.h)));
+            sites = sites.raw(
+                d.name,
+                array(spots.iter().map(|&(tx, ty)| {
+                    let x = (tx as f64 + d.w as f64 / 2.0) * TILE;
+                    let y = (ty as f64 + d.h as f64 / 2.0) * TILE;
+                    Obj::new()
+                        .num("tx", tx)
+                        .num("ty", ty)
+                        .str("at", &place(x, y))
+                        .done()
+                })),
+            );
+        }
+        Obj::new()
+            .num("seat", me)
+            .str("at", &clock(tick))
+            .num("tick", tick)
+            .str("people", f.name)
+            .str("money", f.money)
+            .num("gold", w.res[seat][0])
+            .str(
+                "places",
+                &format!("{}/{}", w.supply[seat][0], w.supply[seat][1]),
+            )
+            .num("workers", workers)
+            .num("army", army.len())
+            .raw("map", Obj::new().num("w", w.map.w).num("h", w.map.h).done())
+            .raw("starts", starts)
+            .raw("landmarks", marks)
+            .raw("mines", mines)
+            .raw("buildings", buildings)
+            .raw(
+                "enemy",
+                Obj::new()
+                    .raw("units", foe_units)
+                    .raw("buildings", foe_bldgs)
+                    .done(),
+            )
+            .raw("groups", named.done())
+            .raw("sites", sites.done())
+            .raw("plan", w.plan_json(me))
+            .done()
+    }
+}

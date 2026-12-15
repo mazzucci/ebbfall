@@ -77,20 +77,37 @@ impl World {
                 .num("count", r.count)
                 .done()
         });
-        let claims = |standing: bool| {
-            ids(&c
-                .claims
-                .iter()
-                .filter(|cl| cl.standing == standing)
-                .map(|cl| cl.id)
-                .collect::<Vec<_>>())
-        };
+        let pending = c.pending.as_ref().map_or("null".into(), |p| {
+            Obj::new()
+                .num("item", p.item)
+                .num("at", p.at)
+                .num("orders", p.cmds.len())
+                .done()
+        });
+        let recent = array(c.recent.iter().map(|(id, what, state)| {
+            let mut o = Obj::new()
+                .num("id", id)
+                .str("what", what)
+                .str("state", state.key());
+            if let State::Failed(w) = state {
+                o = o.str("reason", &w.words());
+            }
+            o.done()
+        }));
         Obj::new()
             .num("on", true)
+            .str(
+                "driver",
+                if c.player_drives {
+                    "player"
+                } else {
+                    "commander"
+                },
+            )
             .num("paused", c.paused)
             .raw("items", array(items))
-            .raw("yours", claims(false))
-            .raw("yoursStanding", claims(true))
+            .raw("pending", pending)
+            .raw("recent", recent)
             .raw(
                 "actions",
                 Obj::new()
@@ -101,7 +118,7 @@ impl World {
             )
             .raw(
                 "focus",
-                c.rules.focus.map_or("null".into(), |k| quote(k.def().key)),
+                c.rules.focus.map_or("null".into(), |k| quote(k.def().name)),
             )
             .done()
     }

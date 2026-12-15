@@ -16,37 +16,37 @@ impl World {
                 if c.items.len() >= PLAN_MAX {
                     return Err(format!("The plan is full ({PLAN_MAX} items)"));
                 }
-                if *at as usize > c.items.len() {
-                    return Err("No such place in the plan".into());
-                }
                 if c.at(item.id).is_some() {
                     return Err(format!("Item #{} is in the plan already", item.id));
                 }
-                let item = self.checked_item(seat, item)?;
+                let item = self.checked_item(seat, item, &c.empty_mines)?;
                 let run = self.new_run(seat, item);
-                c.items.insert(*at as usize, run);
+                // (past the end: last, so a client may stay stateless)
+                c.items.insert((*at as usize).min(c.items.len()), run);
             }
             PlanEdit::Replace { id, item } => {
                 let i = c.at(*id).ok_or_else(|| format!("No item #{id}"))?;
                 if item.id != *id && c.at(item.id).is_some() {
                     return Err(format!("Item #{} is in the plan already", item.id));
                 }
-                let item = self.checked_item(seat, item)?;
+                let item = self.checked_item(seat, item, &c.empty_mines)?;
                 c.items[i] = self.new_run(seat, item);
+                c.drop_pending_of(*id);
             }
             PlanEdit::Cancel { id } => {
                 let i = c.at(*id).ok_or_else(|| format!("No item #{id}"))?;
                 c.items.remove(i);
+                c.drop_pending_of(*id);
             }
             PlanEdit::Reorder { id, to } => {
                 let i = c.at(*id).ok_or_else(|| format!("No item #{id}"))?;
-                if *to as usize >= c.items.len() {
-                    return Err("No such place in the plan".into());
-                }
                 let run = c.items.remove(i);
-                c.items.insert(*to as usize, run);
+                c.items.insert((*to as usize).min(c.items.len()), run);
             }
-            PlanEdit::Clear => c.items.clear(),
+            PlanEdit::Clear => {
+                c.items.clear();
+                c.pending = None;
+            }
             PlanEdit::Pause => {
                 if !c.paused {
                     c.paused = true;
@@ -54,15 +54,8 @@ impl World {
                 }
             }
             PlanEdit::Resume => c.paused = false,
-            PlanEdit::Release { units } => {
-                if units.is_empty() || units.len() > MAX_UNITS {
-                    return Err("Name 1 to 255 units".into());
-                }
-                for &id in units {
-                    self.check_own_unit(seat, id)?;
-                }
-                c.claims.retain(|cl| !units.contains(&cl.id));
-            }
+            PlanEdit::Drive { commander: true } => c.player_drives = false,
+            PlanEdit::Drive { commander: false } => c.player_takes(self.tick),
         }
         Ok(())
     }
@@ -78,18 +71,27 @@ impl World {
         };
         let mut run = Run::new(item);
         run.point = point;
+        run.seen = self.tick;
         run
     }
 
-    /// Pause (the player's "stop"): the plan's own units on the move or on the attack stop where they are (not
-    /// charged); unit items wait, and give their orders again on resume. The player's units are left as they are.
+    /// Pause (the player's "stop"): the action announced is dropped, and the units the plan's items under way gave
+    /// their orders to stop where they are if on the move or on the attack (not charged); unit items wait, and give
+    /// their orders again on resume.
     fn halt_plan(&mut self, seat: u8, c: &mut Commander) {
+        c.pending = None;
+        let sent: Vec<Id> = c
+            .items
+            .iter()
+            .filter(|r| !r.state.ended())
+            .flat_map(|r| r.given.iter().copied())
+            .collect();
         let moving: Vec<Id> = self
             .units
             .iter()
             .filter(|u| {
                 u.team == seat
-                    && c.owns(u.id)
+                    && sent.contains(&u.id)
                     && matches!(
                         u.task,
                         Task::Move { .. } | Task::AMove { .. } | Task::Attack { .. }
@@ -102,7 +104,7 @@ impl World {
         }
         for run in &mut c.items {
             if run.item.body.group().is_none() {
-                continue;
+                continue; // (a build keeps its crew, to send back to mining)
             }
             run.given.clear();
             if run.state == State::Active {

@@ -1,35 +1,37 @@
 //! The commander's stream (world/commander/): a compact line per update for the model that writes a seat's plan, in
-//! that seat's own place words (landmarks.rs, `as_seen`) and from its own sight only (`World::sees_unit`). Each line is
-//! prefixed with the game time and a rank: `!!` wakes the model for a decision (attacks, losses, an item failed, an
-//! edit refused), `!` is news for its next turn (buildings and research done, an item done, idle army), `.` a state line
-//! every `STATE_EVERY`. Repeats within a tick are gathered (checkin.rs `gather`); attacks and idle army are told again
-//! only after a while. Read-only, outside the state hash, kept with the summary on the `Game`.
-//!
-//! The header (`header`) is for the model's start and wakes: its landmarks, its groups (the plan's army clustered by
-//! place, idle and busy apart: `g1`.. naming unit ids, which later idle lines reuse), and candidate sites per building
-//! kind (`World::plan_sites`, the AI's own placement), each named by landmark.
+//! that seat's own coarse place words (landmarks.rs, `as_seen`) and player-facing names, from its own sight only
+//! (`World::sees_unit`). Each line is prefixed with the game time and a rank: `!!` wakes the model for a decision (a
+//! fight, an item failed, control handed back), `!` is news for its next turn (buildings and research done, an item
+//! done, idle army, the player taking control), `.` a state line every `STATE_EVERY`. A fight's first attack or loss
+//! wakes at once; after that its news is gathered into one `!!` line at most every `FIGHT_GAP`. Idle army is told by
+//! cluster (groups.rs), with a stable group label. Read-only, outside the state hash, kept with the summary on the
+//! `Game`. The header for the model's start and wakes: stream_header.rs.
 
 use super::checkin::{as_seen, gather};
-use super::{Death, NU, Summary, Thing, attacks, landmarks};
+use super::groups::{Labels, clusters};
+use super::sight::Memory;
+use super::{Death, NB, NU, Summary, Thing, attacks, landmarks};
 use crate::TICK_RATE;
 use crate::data::{Obj, array, *};
 use crate::map::Id;
-use crate::world::commander::counted;
+use crate::world::commander::{State, Why, counted};
 use crate::world::{Task, World};
 
+/// The wake when the player hands control back.
+const HAND_BACK: &str = "your turn: Claude drives";
 /// A state line every 30 game-seconds.
 pub const STATE_EVERY: u32 = 30 * TICK_RATE;
-/// Losses of units are told together over this long.
-const LOSS_GAP: u32 = 5 * TICK_RATE;
-/// An attack at one place, or idle army at one place, is told again only after this long.
+/// A fight's news after its first wake is gathered into one line at most this often; a fight is over this long after
+/// its last attack or loss.
+pub const FIGHT_GAP: u32 = 20 * TICK_RATE;
+/// An attack at one place, or idle army in one group, is told again only after this long.
 const ATTACK_GAP: u32 = 20 * TICK_RATE;
 const IDLE_GAP: u32 = 20 * TICK_RATE;
-/// How often attacks and idle army are looked for.
-const ATTACK_EVERY: u32 = TICK_RATE / 2;
+/// How often the seat's memory, attacks and idle army are looked at.
+const LOOK_EVERY: u32 = TICK_RATE / 2;
 const IDLE_EVERY: u32 = 2 * TICK_RATE;
-/// Lines kept undrained at most (the oldest go first), and group names kept.
+/// Lines kept undrained at most (the oldest go first).
 const LINES_MAX: usize = 200;
-const GROUPS_MAX: usize = 64;
 
 /// Groups a line names: (gN, unit ids).
 type Named = Vec<(String, Vec<Id>)>;
@@ -40,6 +42,50 @@ struct Line {
     rank: u8,
     text: String,
     groups: Named,
+}
+
+/// A fight's news not yet told.
+#[derive(Clone, Debug, Default)]
+struct Fight {
+    lost_units: Vec<u32>,
+    lost_bldgs: Vec<u32>,
+    lost_at: Option<String>,
+    attacked: Vec<String>,
+    /// Its last attack or loss, and its last line.
+    last: Option<u32>,
+    told: u32,
+}
+
+impl Fight {
+    fn pending(&self) -> bool {
+        self.lost_at.is_some() || !self.attacked.is_empty()
+    }
+
+    /// The news as one line, and cleared.
+    fn line(&mut self) -> String {
+        let mut parts = Vec::new();
+        if let Some(at) = self.lost_at.take() {
+            let units = UNIT_KINDS
+                .iter()
+                .filter(|k| self.lost_units[k.index()] > 0)
+                .map(|k| counted(k.def().name, self.lost_units[k.index()] as usize));
+            let bldgs = BLDG_KINDS
+                .iter()
+                .filter(|k| self.lost_bldgs[k.index()] > 0)
+                .map(|k| counted(k.def().name, self.lost_bldgs[k.index()] as usize));
+            parts.push(format!(
+                "lost: {} at {at}",
+                units.chain(bldgs).collect::<Vec<_>>().join(" ")
+            ));
+        }
+        if !self.attacked.is_empty() {
+            parts.push(format!("attacked: {}", self.attacked.join("; ")));
+        }
+        self.lost_units = vec![0; NU];
+        self.lost_bldgs = vec![0; NB];
+        self.attacked.clear();
+        parts.join("; ")
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -56,24 +102,51 @@ pub(super) struct Stream {
     levels: [u8; UPGRADES.len()],
     /// Places told as attacked, and when.
     attacked: Vec<(String, u32)>,
-    /// Unit losses not yet told, and when the first of them fell.
-    losses: Vec<Death>,
-    loss_from: u32,
-    /// Idle army told: (place, ids, tick).
+    fight: Fight,
+    /// Idle army told: (group label, ids, tick).
     idle: Vec<(String, Vec<Id>, u32)>,
-    /// Group names: (gN, ids).
-    groups: Vec<(String, Vec<Id>)>,
-    next_group: u32,
+    pub(super) labels: Labels,
+    /// The player drove at the last look.
+    player_drove: bool,
+    pub(super) memory: Memory,
 }
 
 /// Game time as "m:ss".
-fn clock(tick: u32) -> String {
+pub(super) fn clock(tick: u32) -> String {
     let s = tick / TICK_RATE;
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// Place words made coarse: "open ground 23 tiles south-east of your main base" reads "~25 tiles SE of your main base".
+pub(super) fn coarse(words: &str) -> String {
+    let Some(rest) = words.strip_prefix("open ground ") else {
+        return words.into();
+    };
+    let mut it = rest.splitn(4, ' ');
+    let (Some(n), Some("tiles"), Some(dir), Some(of)) =
+        (it.next(), it.next(), it.next(), it.next())
+    else {
+        return words.into();
+    };
+    let Ok(n) = n.parse::<i32>() else {
+        return words.into();
+    };
+    let short = match dir {
+        "north" => "N",
+        "north-east" => "NE",
+        "east" => "E",
+        "south-east" => "SE",
+        "south" => "S",
+        "south-west" => "SW",
+        "west" => "W",
+        "north-west" => "NW",
+        d => d,
+    };
+    format!("~{} tiles {short} {of}", (n + 2) / 5 * 5)
+}
+
 /// "6 Knights 2 Archers", in table order.
-fn unit_words(kinds: &[u32; NU]) -> String {
+pub(super) fn unit_words(kinds: &[u32; NU]) -> String {
     UNIT_KINDS
         .iter()
         .filter(|k| kinds[k.index()] > 0)
@@ -82,9 +155,34 @@ fn unit_words(kinds: &[u32; NU]) -> String {
         .join(" ")
 }
 
+/// The kinds of `ids` (living units), counted.
+pub(super) fn kinds_of(w: &World, ids: &[Id]) -> [u32; NU] {
+    let mut kinds = [0u32; NU];
+    for u in ids.iter().filter_map(|&id| w.unit(id)) {
+        kinds[u.kind.index()] += 1;
+    }
+    kinds
+}
+
+/// The middle of `ids` (living units), world px.
+pub(super) fn middle(w: &World, ids: &[Id]) -> (f64, f64) {
+    let us: Vec<(f64, f64)> = ids
+        .iter()
+        .filter_map(|&id| w.unit(id))
+        .map(|u| (u.x, u.y))
+        .collect();
+    let n = us.len().max(1) as f64;
+    (
+        us.iter().map(|p| p.0).sum::<f64>() / n,
+        us.iter().map(|p| p.1).sum::<f64>() / n,
+    )
+}
+
 impl Stream {
     pub fn new(seat: u8, w: &World) -> Stream {
         let s = seat as usize;
+        let mut memory = Memory::default();
+        memory.look(w, seat);
         Stream {
             seat,
             lines: Vec::new(),
@@ -94,17 +192,22 @@ impl Stream {
             done: own_done(w, seat),
             levels: w.upgrades.get(s).copied().unwrap_or([0; UPGRADES.len()]),
             attacked: Vec::new(),
-            losses: Vec::new(),
-            loss_from: 0,
+            fight: Fight {
+                lost_units: vec![0; NU],
+                lost_bldgs: vec![0; NB],
+                ..Fight::default()
+            },
             idle: Vec::new(),
-            groups: Vec::new(),
-            next_group: 1,
+            labels: Labels::default(),
+            player_drove: w.commander_of(seat).is_some_and(|c| c.player_drives),
+            memory,
         }
     }
 
-    /// A line from outside the world's tick (an edit refused).
-    pub fn note(&mut self, tick: u32, rank: u8, text: String) {
-        self.push(tick, rank, text, Vec::new());
+    /// The player handed control back (a drive edit): the wake at once, even when the player took it in the same frame.
+    pub fn handed_back(&mut self, tick: u32) {
+        self.push(tick, 2, HAND_BACK.into(), Vec::new());
+        self.player_drove = false;
     }
 
     fn push(&mut self, tick: u32, rank: u8, text: String, groups: Named) {
@@ -143,25 +246,6 @@ impl Stream {
         }))
     }
 
-    /// The name of the group of `ids`: one named before holding them all, else a new one.
-    fn label(&mut self, ids: &[Id]) -> (String, bool) {
-        if let Some((name, _)) = self
-            .groups
-            .iter()
-            .rev()
-            .find(|(_, g)| ids.iter().all(|id| g.contains(id)))
-        {
-            return (name.clone(), false);
-        }
-        let name = format!("g{}", self.next_group);
-        self.next_group += 1;
-        self.groups.push((name.clone(), ids.to_vec()));
-        if self.groups.len() > GROUPS_MAX {
-            self.groups.remove(0);
-        }
-        (name, true)
-    }
-
     /// After a tick, with its deaths.
     pub fn observe(&mut self, s: &Summary, w: &World, deaths: &[Death]) {
         let me = self.seat;
@@ -171,54 +255,39 @@ impl Stream {
         }
         let tick = w.tick;
         let bases = landmarks::known(s, w, me);
-        let place = |x: f64, y: f64| as_seen(&landmarks::words(&bases, tick, x, y), me, w);
+        let place = |x: f64, y: f64| coarse(&as_seen(&landmarks::words(&bases, tick, x, y), me, w));
         let mut out: Vec<(u8, String)> = Vec::new();
         let mut grouped: Vec<(u8, String, Named)> = Vec::new();
-        // losses: a building at once, units gathered over `LOSS_GAP`
+        let mut fought = false;
+        // the fight: losses and attacks
         for d in deaths.iter().filter(|d| d.team == me) {
             match d.thing {
-                Thing::Bldg(k) => {
-                    out.push((2, format!("lost: {} at {}", k.def().name, place(d.x, d.y))))
-                }
-                Thing::Unit(_) => {
-                    if self.losses.is_empty() {
-                        self.loss_from = tick;
-                    }
-                    self.losses.push(*d);
-                }
+                Thing::Bldg(k) => self.fight.lost_bldgs[k.index()] += 1,
+                Thing::Unit(k) => self.fight.lost_units[k.index()] += 1,
             }
+            self.fight.lost_at.get_or_insert_with(|| place(d.x, d.y));
+            fought = true;
         }
-        if !self.losses.is_empty() && tick >= self.loss_from + LOSS_GAP {
-            let mut kinds = [0u32; NU];
-            for d in &self.losses {
-                if let Thing::Unit(k) = d.thing {
-                    kinds[k.index()] += 1;
-                }
-            }
-            let first = self.losses[0];
-            out.push((
-                2,
-                format!(
-                    "lost: {} at {}",
-                    unit_words(&kinds),
-                    place(first.x, first.y)
-                ),
-            ));
-            self.losses.clear();
+        if tick.is_multiple_of(LOOK_EVERY) {
+            self.memory.look(w, me);
+            fought |= self.look_for_attacks(w, me, &place);
+        }
+        let quiet = self.fight.last.is_none_or(|t| tick >= t + FIGHT_GAP);
+        if fought {
+            self.fight.last = Some(tick);
+        }
+        if self.fight.pending() && ((fought && quiet) || tick >= self.fight.told + FIGHT_GAP) {
+            out.push((2, self.fight.line()));
+            self.fight.told = tick;
         }
         // buildings finished, research done
         let done = own_done(w, me);
         for b in done.iter().filter_map(|&id| w.bldg(id)) {
             if self.done.binary_search(&b.id).is_err() {
+                let d = b.kind.def();
                 out.push((
                     1,
-                    format!(
-                        "done: {} {},{} at {}",
-                        b.kind.def().name,
-                        b.tx,
-                        b.ty,
-                        place(b.x, b.y)
-                    ),
+                    format!("done: {} {},{} at {}", d.name, b.tx, b.ty, place(b.x, b.y)),
                 ));
             }
         }
@@ -230,19 +299,29 @@ impl Stream {
             }
             self.levels[i] = now;
         }
-        // plan items ended
+        // who drives: the player took control (news), or handed back (a wake: the model replans from here)
         let plan = w.commander_of(me);
+        let drives = plan.is_some_and(|c| c.player_drives);
+        if drives != self.player_drove {
+            out.push(if drives {
+                (1, "you drive".into())
+            } else {
+                (2, HAND_BACK.into())
+            });
+            self.player_drove = drives;
+        }
+        // plan items ended (an item failed when control was taken is news: the player chose it)
         let mut items = Vec::new();
         for r in plan.map_or(&[][..], |c| &c.items) {
             let code = r.state.code();
             let before = self.items.iter().find(|i| i.0 == r.item.id).map(|i| i.1);
             if before != Some(code) {
                 match r.state {
-                    crate::world::commander::State::Done => {
+                    State::Done => {
                         out.push((1, format!("done: #{} {}", r.item.id, r.item.words())))
                     }
-                    crate::world::commander::State::Failed(why) => out.push((
-                        2,
+                    State::Failed(why) => out.push((
+                        if why == Why::ControlTaken { 1 } else { 2 },
                         format!("failed: #{} {}: {}", r.item.id, r.item.words(), why.words()),
                     )),
                     _ => {}
@@ -251,84 +330,32 @@ impl Stream {
             items.push((r.item.id, code));
         }
         self.items = items;
-        // attacks on its buildings, by place
-        if tick.is_multiple_of(ATTACK_EVERY) {
-            let mut at: Vec<(String, f64, f64)> = Vec::new();
-            for u in w.units.iter().filter(|u| {
-                w.enemies(me, u.team)
-                    && u.kind.def().threat()
-                    && w.sees_unit(me, u)
-                    && w.bldgs
-                        .iter()
-                        .any(|b| b.team == me && attacks::near(b, u.x, u.y))
-            }) {
-                let p = place(u.x, u.y);
-                if !at.iter().any(|a| a.0 == p) {
-                    at.push((p, u.x, u.y));
-                }
-            }
-            for (p, x, y) in at {
-                if self
-                    .attacked
-                    .iter()
-                    .any(|a| a.0 == p && tick < a.1 + ATTACK_GAP)
-                {
-                    continue;
-                }
-                let reach = attacks::CONTACT * TILE;
-                let mut kinds = [0u32; NU];
-                for u in w.units.iter().filter(|u| {
-                    w.enemies(me, u.team)
-                        && u.kind.def().threat()
-                        && w.sees_unit(me, u)
-                        && (u.x - x) * (u.x - x) + (u.y - y) * (u.y - y) <= reach * reach
-                }) {
-                    kinds[u.kind.index()] += 1;
-                }
-                out.push((2, format!("attacked: {p}, {}", unit_words(&kinds))));
-                self.attacked.retain(|a| a.0 != p);
-                self.attacked.push((p, tick));
-            }
-        }
-        // the plan's army idle, by place
+        // the army idle, by group
         if tick.is_multiple_of(IDLE_EVERY) {
-            let mut idle: Vec<(String, Vec<Id>, [u32; NU])> = Vec::new();
-            for u in w.units.iter().filter(|u| {
-                u.team == me
-                    && !u.kind.def().worker
-                    && u.task == Task::Idle
-                    && plan.is_none_or(|c| c.owns(u.id))
-            }) {
-                let p = place(u.x, u.y);
-                let i = match idle.iter().position(|g| g.0 == p) {
-                    Some(i) => i,
-                    None => {
-                        idle.push((p, Vec::new(), [0; NU]));
-                        idle.len() - 1
-                    }
-                };
-                idle[i].1.push(u.id);
-                idle[i].2[u.kind.index()] += 1;
-            }
-            for (p, ids, kinds) in idle {
-                let told = self.idle.iter().find(|t| t.0 == p);
+            self.labels.prune(w);
+            let idle: Vec<Id> = w
+                .units
+                .iter()
+                .filter(|u| u.team == me && !u.kind.def().worker && u.task == Task::Idle)
+                .map(|u| u.id)
+                .collect();
+            for ids in clusters(w, &idle) {
+                let (name, new) = self.labels.of(&ids);
+                let told = self.idle.iter().find(|t| t.0 == name);
                 let fresh = told.is_none_or(|t| ids.iter().any(|id| !t.1.contains(id)));
                 if !fresh || told.is_some_and(|t| tick < t.2 + IDLE_GAP) {
                     continue;
                 }
-                let (name, new) = self.label(&ids);
+                let (x, y) = middle(w, &ids);
+                let what = unit_words(&kinds_of(w, &ids));
                 let groups = if new {
                     vec![(name.clone(), ids.clone())]
                 } else {
                     Vec::new()
                 };
-                grouped.push((
-                    1,
-                    format!("idle: {name} {} at {p}", unit_words(&kinds)),
-                    groups,
-                ));
-                self.idle.retain(|t| t.0 != p);
-                self.idle.push((p, ids, tick));
+                grouped.push((1, format!("idle: {name} {what} at {}", place(x, y)), groups));
+                self.idle.retain(|t| t.0 != name);
+                self.idle.push((name, ids, tick));
             }
         }
         // the state line
@@ -336,40 +363,7 @@ impl Stream {
             while self.next_state <= tick {
                 self.next_state += STATE_EVERY;
             }
-            let workers = w
-                .units
-                .iter()
-                .filter(|u| u.team == me && u.kind.def().worker)
-                .count();
-            let army = w
-                .units
-                .iter()
-                .filter(|u| u.team == me && !u.kind.def().worker)
-                .count();
-            let mut line = format!(
-                "{} {} places {}/{} workers {workers} army {army}",
-                w.factions[seat].money.to_lowercase(),
-                w.res[seat][0],
-                w.supply[seat][0],
-                w.supply[seat][1]
-            );
-            if let Some(c) = plan {
-                let active = c
-                    .items
-                    .iter()
-                    .filter(|r| r.state == crate::world::commander::State::Active)
-                    .count();
-                let waiting = c
-                    .items
-                    .iter()
-                    .filter(|r| matches!(r.state, crate::world::commander::State::Waiting(_)))
-                    .count();
-                line += &format!(" plan {active} active {waiting} waiting");
-                if c.paused {
-                    line += " paused";
-                }
-            }
-            out.push((0, line));
+            out.push((0, state_line(w, me)));
         }
         for rank in [2, 1, 0] {
             let texts: Vec<String> = out
@@ -386,138 +380,84 @@ impl Stream {
         }
     }
 
-    /// The header for the model's start and wakes, as JSON. Names the groups afresh (g1 on).
-    pub fn header(&mut self, s: &Summary, w: &World) -> String {
-        let me = self.seat;
-        let seat = me as usize;
+    /// Armed enemies it sees by its buildings, by place (each place again only after `ATTACK_GAP`): into the fight's
+    /// news. Whether there were any.
+    fn look_for_attacks(&mut self, w: &World, me: u8, place: &dyn Fn(f64, f64) -> String) -> bool {
         let tick = w.tick;
-        let bases = landmarks::known(s, w, me);
-        let place = |x: f64, y: f64| as_seen(&landmarks::words(&bases, tick, x, y), me, w);
-        // landmarks: its bases and those it has seen (a second of one name numbered)
-        let mut names: Vec<String> = Vec::new();
-        let marks = array(bases.iter().map(|b| {
-            let base = as_seen(&format!("seat {}'s {}", b.2, b.3), me, w);
-            let n = names.iter().filter(|x| x.starts_with(&base)).count();
-            let name = if n == 0 {
-                base
-            } else {
-                format!("{base} {}", n + 1)
-            };
-            names.push(name.clone());
-            Obj::new()
-                .str("name", &name)
-                .num("tx", crate::jsmath::to_i32(b.0))
-                .num("ty", crate::jsmath::to_i32(b.1))
-                .done()
-        }));
-        let explored = |n: &crate::map::Node| {
-            (0..n.s).any(|y| {
-                (0..n.s).any(|x| {
-                    w.map.in_map(n.tx + x, n.ty + y)
-                        && w.explored[seat][w.map.idx(n.tx + x, n.ty + y)] != 0
-                })
-            })
-        };
-        let mines = array(
-            w.map
-                .nodes
+        let mut at: Vec<(String, f64, f64)> = Vec::new();
+        for u in w.units.iter().filter(|u| {
+            w.enemies(me, u.team)
+                && u.kind.def().threat()
+                && w.sees_unit(me, u)
+                && w.bldgs
+                    .iter()
+                    .any(|b| b.team == me && attacks::near(b, u.x, u.y))
+        }) {
+            let p = place(u.x, u.y);
+            if !at.iter().any(|a| a.0 == p) {
+                at.push((p, u.x, u.y));
+            }
+        }
+        let any = !at.is_empty();
+        for (p, x, y) in at {
+            if self
+                .attacked
                 .iter()
-                .filter(|n| n.amount > 0 && explored(n))
-                .map(|n| {
-                    Obj::new()
-                        .num("id", n.id)
-                        .str("at", &place(n.x, n.y))
-                        .num("tx", n.tx)
-                        .num("ty", n.ty)
-                        .num("gold", n.amount)
-                        .done()
-                }),
-        );
-        // groups: the plan's army by place, idle and busy apart
-        let plan = w.commander_of(me);
-        let mut groups: Vec<(String, bool, Vec<Id>, [u32; NU])> = Vec::new();
-        for u in w
-            .units
-            .iter()
-            .filter(|u| u.team == me && !u.kind.def().worker && plan.is_none_or(|c| c.owns(u.id)))
-        {
-            let (p, idle) = (place(u.x, u.y), u.task == Task::Idle);
-            let i = match groups.iter().position(|g| g.0 == p && g.1 == idle) {
-                Some(i) => i,
-                None => {
-                    groups.push((p, idle, Vec::new(), [0; NU]));
-                    groups.len() - 1
-                }
-            };
-            groups[i].2.push(u.id);
-            groups[i].3[u.kind.index()] += 1;
-        }
-        self.groups.clear();
-        self.idle.clear();
-        self.next_group = 1;
-        let mut named = Obj::new();
-        for (p, idle, ids, kinds) in groups {
-            let (name, _) = self.label(&ids);
-            if idle {
-                self.idle.push((p.clone(), ids.clone(), tick));
+                .any(|a| a.0 == p && tick < a.1 + ATTACK_GAP)
+            {
+                continue;
             }
-            named = named.raw(
-                &name,
-                Obj::new()
-                    .raw("units", array(ids.iter()))
-                    .str("what", &unit_words(&kinds))
-                    .str("at", &p)
-                    .str("state", if idle { "idle" } else { "busy" })
-                    .done(),
-            );
-        }
-        // candidate sites per kind it can raise now
-        let f = w.factions[seat];
-        let mut kinds: Vec<BldgKind> = Vec::new();
-        for &k in f.build_basic.iter().chain(f.build_advanced) {
-            if !kinds.contains(&k) {
-                kinds.push(k);
+            let reach = attacks::CONTACT * TILE;
+            let mut kinds = [0u32; NU];
+            for u in w.units.iter().filter(|u| {
+                w.enemies(me, u.team)
+                    && u.kind.def().threat()
+                    && w.sees_unit(me, u)
+                    && (u.x - x) * (u.x - x) + (u.y - y) * (u.y - y) <= reach * reach
+            }) {
+                kinds[u.kind.index()] += 1;
             }
+            self.fight
+                .attacked
+                .push(format!("{p} by {}", unit_words(&kinds)));
+            self.attacked.retain(|a| a.0 != p);
+            self.attacked.push((p, tick));
         }
-        let sites = kinds.iter().fold(Obj::new(), |o, &k| {
-            let spots = w.plan_sites(me, k, 3);
-            if spots.is_empty() {
-                return o;
-            }
-            let d = k.def();
-            o.raw(
-                d.key,
-                array(spots.iter().map(|&(tx, ty)| {
-                    let (x, y) = (
-                        (tx as f64 + d.w as f64 / 2.0) * TILE,
-                        (ty as f64 + d.h as f64 / 2.0) * TILE,
-                    );
-                    Obj::new()
-                        .num("tx", tx)
-                        .num("ty", ty)
-                        .str("at", &place(x, y))
-                        .done()
-                })),
-            )
-        });
-        Obj::new()
-            .num("seat", me)
-            .str("at", &clock(tick))
-            .num("tick", tick)
-            .str("people", w.factions[seat].name)
-            .str("money", w.factions[seat].money)
-            .num("gold", w.res[seat][0])
-            .str(
-                "places",
-                &format!("{}/{}", w.supply[seat][0], w.supply[seat][1]),
-            )
-            .raw("landmarks", marks)
-            .raw("mines", mines)
-            .raw("groups", named.done())
-            .raw("sites", sites.done())
-            .raw("plan", w.plan_json(me))
-            .done()
+        any
     }
+}
+
+/// ". gold 45 places 34/40 workers 14 army 12 plan 1 active 2 waiting"
+fn state_line(w: &World, me: u8) -> String {
+    let seat = me as usize;
+    let mine = |worker: bool| {
+        w.units
+            .iter()
+            .filter(|u| u.team == me && u.kind.def().worker == worker)
+            .count()
+    };
+    let mut line = format!(
+        "{} {} places {}/{} workers {} army {}",
+        w.factions[seat].money.to_lowercase(),
+        w.res[seat][0],
+        w.supply[seat][0],
+        w.supply[seat][1],
+        mine(true),
+        mine(false)
+    );
+    if let Some(c) = w.commander_of(me) {
+        let active = c.items.iter().filter(|r| r.state == State::Active).count();
+        let waiting = c
+            .items
+            .iter()
+            .filter(|r| matches!(r.state, State::Waiting(_)))
+            .count();
+        line += &format!(" plan {active} active {waiting} waiting");
+        if c.paused {
+            line += " paused";
+        }
+    }
+    line
 }
 
 /// Seat `me`'s finished buildings, by id.

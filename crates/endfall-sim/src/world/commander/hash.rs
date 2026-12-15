@@ -151,12 +151,49 @@ impl World {
                     mix_f(mix, y);
                 }
                 mix(run.ended as i32);
+                mix(run.resolved as i32);
+                mix(run.seen as i32);
             }
-            mix(c.claims.len() as i32);
-            for cl in &c.claims {
-                mix(cl.id as i32);
-                mix(cl.at as i32);
-                mix(cl.standing as i32);
+            mix(c.player_drives as i32);
+            mix(c.empty_mines.len() as i32);
+            c.empty_mines.iter().for_each(|&id| mix(id as i32));
+            if let Some(p) = &c.pending {
+                mix(p.item as i32);
+                mix(p.at as i32);
+                mix(p.cmds.len() as i32);
+                for cmd in &p.cmds {
+                    for v in cmd.encode() {
+                        mix_f(mix, v);
+                    }
+                }
+                match &p.effect {
+                    Outcome::None => mix(0),
+                    Outcome::Given(ids) => {
+                        mix(1);
+                        ids.iter().for_each(|&id| mix(id as i32));
+                    }
+                    Outcome::Site {
+                        kind,
+                        tx,
+                        ty,
+                        worker,
+                    } => {
+                        mix(2);
+                        mix(kind.index() as i32);
+                        mix(*tx);
+                        mix(*ty);
+                        mix(*worker as i32);
+                    }
+                    Outcome::Queued(b) => {
+                        mix(3);
+                        mix(*b as i32);
+                    }
+                    Outcome::Research(b, level) => {
+                        mix(4);
+                        mix(*b as i32);
+                        mix(*level as i32);
+                    }
+                }
             }
             mix(c.acts.len() as i32);
             if let Some(&t) = c.acts.last() {

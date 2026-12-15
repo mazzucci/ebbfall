@@ -4,7 +4,7 @@
 //! encodes back to exactly the numbers read.
 //!
 //! - op: 0 on; 1 off; 2 insert `[at, item]`; 3 replace `[id, item]`; 4 cancel `[id]`; 5 reorder `[id, to]`; 6 clear;
-//!   7 pause; 8 resume; 9 release `[n, ids...]`.
+//!   7 pause; 8 resume; 9 reserved (was release: refused); 10 drive `[0 the player | 1 the commander]`.
 //! - item: `[id, when, body]`.
 //! - when: `[0]` none; `[1, gold]`; `[2, unit kind, count]` ready; `[3, building kind]` built; `[4, item id]` done;
 //!   `[5, tick]` time.
@@ -35,11 +35,7 @@ impl PlanEdit {
             PlanEdit::Clear => out.push(6.),
             PlanEdit::Pause => out.push(7.),
             PlanEdit::Resume => out.push(8.),
-            PlanEdit::Release { units } => {
-                out.push(9.);
-                out.push(units.len().min(MAX_UNITS) as f64);
-                out.extend(units.iter().take(MAX_UNITS).map(|&u| u as f64));
-            }
+            PlanEdit::Drive { commander } => out.extend([10., *commander as u8 as f64]),
         }
     }
 }
@@ -140,7 +136,7 @@ impl Reader<'_> {
     }
 
     pub(in crate::world) fn plan(&mut self) -> Option<PlanEdit> {
-        Some(match self.whole(9)? {
+        Some(match self.whole(10)? {
             0 => PlanEdit::On,
             1 => PlanEdit::Off,
             2 => PlanEdit::Insert {
@@ -161,7 +157,10 @@ impl Reader<'_> {
             6 => PlanEdit::Clear,
             7 => PlanEdit::Pause,
             8 => PlanEdit::Resume,
-            _ => PlanEdit::Release { units: self.ids()? },
+            9 => return None, // (reserved: the release of per-unit ownership, gone)
+            _ => PlanEdit::Drive {
+                commander: self.whole(1)? == 1,
+            },
         })
     }
 

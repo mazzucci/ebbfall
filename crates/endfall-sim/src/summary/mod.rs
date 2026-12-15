@@ -11,10 +11,13 @@
 mod attacks;
 mod checkin;
 mod contact;
+mod groups;
 mod json;
 mod landmarks;
 mod plan;
+mod sight;
 mod stream;
+mod stream_header;
 
 use crate::TICK_RATE;
 use crate::data::*;
@@ -606,10 +609,10 @@ impl Summary {
         self.stream.as_ref().is_some_and(|s| s.wake)
     }
 
-    /// A line for the stream from outside the tick (`rank` 2: `!!`, 1: `!`, 0: `.`).
-    pub fn stream_note(&mut self, tick: u32, rank: u8, text: String) {
+    /// The player handed control back to the commander: the stream's wake line.
+    pub fn stream_handed_back(&mut self, tick: u32) {
         if let Some(s) = &mut self.stream {
-            s.note(tick, rank.min(2), text);
+            s.handed_back(tick);
         }
     }
 

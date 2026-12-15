@@ -14,6 +14,7 @@ mod contact;
 mod groups;
 mod json;
 mod landmarks;
+mod mines;
 mod plan;
 mod sight;
 mod stream;

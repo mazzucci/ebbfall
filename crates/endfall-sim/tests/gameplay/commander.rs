@@ -6,14 +6,14 @@ use super::common::*;
 use endfall_sim::world::commander::*;
 use endfall_sim::world::{Command, Event};
 
-const ME: u8 = PLAYER;
+pub(super) const ME: u8 = PLAYER;
 /// Ticks within which an item inserted now has its first action carried out: a runner's turn, then `LEAD`.
-const ACT: u32 = RUN_EVERY + LEAD + 1;
+pub(super) const ACT: u32 = RUN_EVERY + LEAD + 1;
 
-fn edit(w: &mut World, edit: PlanEdit) -> Result<(), String> {
+pub(super) fn edit(w: &mut World, edit: PlanEdit) -> Result<(), String> {
     w.apply(ME, &Command::Plan { owner: ME, edit })
 }
-fn add(w: &mut World, id: u16, when: Option<When>, body: Body) {
+pub(super) fn add(w: &mut World, id: u16, when: Option<When>, body: Body) {
     let at = w.commander_of(ME).unwrap().items.len() as u8;
     edit(
         w,
@@ -25,31 +25,31 @@ fn add(w: &mut World, id: u16, when: Option<When>, body: Body) {
     .unwrap_or_else(|e| panic!("item #{id}: {e}"));
 }
 /// A rich world, no opponent moving, the commander on.
-fn world(seed: u32) -> World {
+pub(super) fn world(seed: u32) -> World {
     let mut w = rich(seed);
     edit(&mut w, PlanEdit::On).unwrap();
     w
 }
-fn ticks(w: &mut World, n: u32) {
+pub(super) fn ticks(w: &mut World, n: u32) {
     for _ in 0..n {
         w.step();
     }
 }
-fn run_of(w: &World, id: u16) -> Option<&Run> {
+pub(super) fn run_of(w: &World, id: u16) -> Option<&Run> {
     w.commander_of(ME)?.items.iter().find(|r| r.item.id == id)
 }
-fn state(w: &World, id: u16) -> Option<State> {
+pub(super) fn state(w: &World, id: u16) -> Option<State> {
     run_of(w, id).map(|r| r.state)
 }
 /// Whether item `id` ended done (it may have left the queue since).
-fn done(w: &World, id: u16) -> bool {
+pub(super) fn done(w: &World, id: u16) -> bool {
     w.commander_of(ME)
         .unwrap()
         .finished
         .iter()
         .any(|&(i, ok)| i == id && ok)
 }
-fn run_until(w: &mut World, secs: u32, f: impl Fn(&World) -> bool) -> bool {
+pub(super) fn run_until(w: &mut World, secs: u32, f: impl Fn(&World) -> bool) -> bool {
     for _ in 0..secs * TPS {
         w.step();
         if f(w) {
@@ -59,7 +59,7 @@ fn run_until(w: &mut World, secs: u32, f: impl Fn(&World) -> bool) -> bool {
     false
 }
 /// A point on open ground near the player's start (the middle of a spot a building could take).
-fn ground(w: &World, kind: BldgKind) -> (f64, f64) {
+pub(super) fn ground(w: &World, kind: BldgKind) -> (f64, f64) {
     let (tx, ty) = spot_for(w, ME, kind);
     let d = kind.def();
     (
@@ -68,20 +68,20 @@ fn ground(w: &World, kind: BldgKind) -> (f64, f64) {
     )
 }
 /// `px` from `p` towards the middle of the map, and `side` px across (a base may lie by an edge).
-fn inward(w: &World, p: (f64, f64), px: f64, side: f64) -> (f64, f64) {
+pub(super) fn inward(w: &World, p: (f64, f64), px: f64, side: f64) -> (f64, f64) {
     let (mx, my) = (w.map.ww() / 2.0, w.map.wh() / 2.0);
     let d = ((mx - p.0).powi(2) + (my - p.1).powi(2)).sqrt().max(1.0);
     let (ux, uy) = ((mx - p.0) / d, (my - p.1) / d);
     (p.0 + ux * px - uy * side, p.1 + uy * px + ux * side)
 }
-fn middle_of(w: &World, ids: &[Id]) -> (f64, f64) {
+pub(super) fn middle_of(w: &World, ids: &[Id]) -> (f64, f64) {
     let n = ids.len() as f64;
     (
         ids.iter().map(|&u| w.unit(u).unwrap().x).sum::<f64>() / n,
         ids.iter().map(|&u| w.unit(u).unwrap().y).sum::<f64>() / n,
     )
 }
-fn troopers(w: &mut World, n: usize, (x, y): (f64, f64)) -> Vec<Id> {
+pub(super) fn troopers(w: &mut World, n: usize, (x, y): (f64, f64)) -> Vec<Id> {
     (0..n)
         .map(|i| {
             w.make_unit(
@@ -93,15 +93,15 @@ fn troopers(w: &mut World, n: usize, (x, y): (f64, f64)) -> Vec<Id> {
         })
         .collect()
 }
-fn near(w: &World, id: Id, (x, y): (f64, f64), tiles: f64) -> bool {
+pub(super) fn near(w: &World, id: Id, (x, y): (f64, f64), tiles: f64) -> bool {
     let u = w.unit(id).unwrap();
     ((u.x - x).powi(2) + (u.y - y).powi(2)).sqrt() <= tiles * 32.0
 }
-fn player_drives(w: &World) -> bool {
+pub(super) fn player_drives(w: &World) -> bool {
     w.commander_of(ME).unwrap().player_drives
 }
 /// The commander's announcements this tick, taken out of the world's events.
-fn announced(w: &mut World) -> Vec<Event> {
+pub(super) fn announced(w: &mut World) -> Vec<Event> {
     let (mine, rest): (Vec<Event>, Vec<Event>) = std::mem::take(&mut w.events)
         .into_iter()
         .partition(|e| matches!(e, Event::CommanderAction { .. }));
@@ -1715,10 +1715,10 @@ fn idle_army_is_told_with_a_group_name_and_its_ids() {
     let lines = g.commander_stream();
     let what = counted(UnitKind::Trooper.def().name, 3);
     assert!(
-        lines.contains(&format!("! idle: g1 {what} at your main base")),
-        "{lines}"
+        lines.contains(&format!("! idle: home {what} at your main base")),
+        "the home pool's standing label: {lines}"
     );
-    let named = format!("\"groups\":{{\"g1\":[{},{},{}]}}", ids[0], ids[1], ids[2]);
+    let named = format!("\"groups\":{{\"home\":[{},{},{}]}}", ids[0], ids[1], ids[2]);
     assert!(lines.contains(&named), "{lines}");
 }
 
@@ -1866,15 +1866,15 @@ fn group_labels_stay_with_their_groups_across_headers_and_new_groups_get_new_num
     g.disable_ai();
     assert_eq!(g.plan_edit(&[0.]), "");
     let (cx, cy) = core(g.world(), ME);
+    // (away from home: the home pool keeps its own label)
+    let away = inward(
+        g.world(),
+        ((cx as f64 + 2.0) * 32.0, (cy as f64 + 2.0) * 32.0),
+        22.0 * 32.0,
+        0.0,
+    );
     let a: Vec<u32> = (0..3)
-        .map(|i| {
-            g.debug_spawn(
-                ME,
-                "trooper",
-                (cx as f64 + 6.0) * 32.0 + i as f64 * 20.0,
-                (cy as f64 + 6.0) * 32.0,
-            )
-        })
+        .map(|i| g.debug_spawn(ME, "trooper", away.0 + i as f64 * 20.0, away.1))
         .collect();
     for _ in 0..30 * 3 {
         g.step();
@@ -1887,12 +1887,7 @@ fn group_labels_stay_with_their_groups_across_headers_and_new_groups_get_new_num
         "{header}"
     );
     // Far off, a second army: a new number; the first keeps g1, header after header.
-    let far = inward(
-        g.world(),
-        ((cx as f64 + 6.0) * 32.0, (cy as f64 + 6.0) * 32.0),
-        640.0,
-        0.0,
-    );
+    let far = inward(g.world(), away, 20.0 * 32.0, 0.0);
     let b = g.debug_spawn(ME, "trooper", far.0, far.1);
     for _ in 0..3 {
         let header = g.commander_header();

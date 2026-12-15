@@ -60,7 +60,7 @@ impl World {
             return State::Active;
         }
         if let Some(req) = kind.def().req.filter(|_| !self.has_req(seat, kind)) {
-            return State::Waiting(Why::Needs(req));
+            return State::Waiting(self.needs(seat, req));
         }
         if !self.hq_room(seat, kind) || !self.single_room(seat, kind) {
             return State::Failed(Why::Limit);
@@ -121,6 +121,14 @@ impl World {
         self.announce(seat, c, item, orders, Outcome::None)
     }
 
+    /// Why an item waits for building `k`: it, and what it needs in turn if that is missing too.
+    fn needs(&self, seat: u8, k: BldgKind) -> Why {
+        match k.def().req.filter(|&r| !self.has_bldg(seat, r)) {
+            Some(r) => Why::NeedsChain(k, r),
+            None => Why::Needs(k),
+        }
+    }
+
     /// The seat's nearest free worker to (x, y): idle, or on its way to a mine with nothing carried; not inside a mine,
     /// building or repairing. Ties: the lower id.
     pub(super) fn free_worker(&self, seat: u8, x: f64, y: f64) -> Option<Id> {
@@ -158,14 +166,11 @@ impl World {
         if run.count >= count {
             return State::Done;
         }
-        if let Some(req) = kind.def().req.filter(|&r| !self.has_bldg(seat, r)) {
-            return State::Waiting(Why::Needs(req));
-        }
         let able = |b: &Bldg| b.team == seat && b.done && b.kind.def().trains.contains(&kind);
         let producers: Vec<(usize, Id)> = match at {
             Some(id) => match self.bldg(id) {
                 None => return State::Failed(Why::SiteLost),
-                Some(b) if !able(b) => return State::Waiting(Why::Needs(b.kind)),
+                Some(b) if !able(b) => return State::Waiting(self.needs(seat, b.kind)),
                 Some(b) => vec![(b.queue.len(), b.id)],
             },
             None => self
@@ -180,7 +185,11 @@ impl World {
             let maker = std::iter::once(f.hq)
                 .chain(f.build_basic.iter().chain(f.build_advanced).copied())
                 .find(|k| k.def().trains.contains(&kind));
-            return State::Waiting(maker.map_or(Why::Busy, Why::Needs));
+            // (the missing producer first, then what it needs: "needs a Stables, which needs a Blacksmith")
+            return State::Waiting(maker.map_or(Why::Busy, |m| self.needs(seat, m)));
+        }
+        if let Some(req) = kind.def().req.filter(|&r| !self.has_bldg(seat, r)) {
+            return State::Waiting(self.needs(seat, req));
         }
         let started = if run.count > 0 {
             State::Active
@@ -232,9 +241,6 @@ impl World {
         {
             return State::Waiting(Why::Busy);
         }
-        if let Some(req) = up.def().req.filter(|&r| !self.has_bldg(seat, r)) {
-            return State::Waiting(Why::Needs(req));
-        }
         let labs: Vec<&Bldg> = self
             .bldgs
             .iter()
@@ -243,7 +249,10 @@ impl World {
             .collect();
         if labs.is_empty() {
             let at = researched_at(self.factions[seat as usize], up);
-            return State::Waiting(at.map_or(Why::Busy, Why::Needs));
+            return State::Waiting(at.map_or(Why::Busy, |k| self.needs(seat, k)));
+        }
+        if let Some(req) = up.def().req.filter(|&r| !self.has_bldg(seat, r)) {
+            return State::Waiting(self.needs(seat, req));
         }
         let Some(lab) = labs.iter().find(|b| b.research.is_none()).map(|b| b.id) else {
             return State::Waiting(Why::Busy);

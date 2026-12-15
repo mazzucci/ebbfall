@@ -183,6 +183,8 @@ pub enum Why {
     NoWorker,
     /// A building of this kind is needed (finished).
     Needs(BldgKind),
+    /// A building of the first kind is needed, and it needs one of the second.
+    NeedsChain(BldgKind, BldgKind),
     Places,
     /// Its producers or labs are busy.
     Busy,
@@ -240,6 +242,7 @@ impl Why {
             Why::Order => 20,
             Why::Taken(id) => 21 + 64 * id as i32,
             Why::MineEmpty => 22,
+            Why::NeedsChain(a, b) => 23 + 64 * (a.index() as i32 * 64 + b.index() as i32),
         }
     }
 
@@ -253,6 +256,9 @@ impl Why {
             Why::NoUnits => "no units".into(),
             Why::NoWorker => "no worker free".into(),
             Why::Needs(k) => format!("needs a {}", k.def().name),
+            Why::NeedsChain(a, b) => {
+                format!("needs a {}, which needs a {}", a.def().name, b.def().name)
+            }
             Why::Places => "needs places".into(),
             Why::Busy => "busy".into(),
             Why::Hands => "hands busy".into(),

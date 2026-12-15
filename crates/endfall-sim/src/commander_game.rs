@@ -16,28 +16,11 @@ impl Game {
     }
 }
 
-/// An edit in a few words, for a refusal's line in the stream.
-fn edit_words(e: &PlanEdit) -> String {
-    match e {
-        PlanEdit::On => "on".into(),
-        PlanEdit::Off => "off".into(),
-        PlanEdit::Insert { item, .. } => format!("insert #{} {}", item.id, item.words()),
-        PlanEdit::Replace { id, .. } => format!("replace #{id}"),
-        PlanEdit::Cancel { id } => format!("cancel #{id}"),
-        PlanEdit::Reorder { id, .. } => format!("reorder #{id}"),
-        PlanEdit::Clear => "clear".into(),
-        PlanEdit::Pause => "pause".into(),
-        PlanEdit::Resume => "resume".into(),
-        PlanEdit::Drive { commander: true } => "drive: the commander".into(),
-        PlanEdit::Drive { commander: false } => "drive: the player".into(),
-    }
-}
-
 #[wasm_bindgen]
 impl Game {
     /// Edit this seat's plan: `edit` is a plan edit's wire numbers without the command code and owner (`[op, ...]`,
-    /// world/commander/codec.rs). "" when applied, else why not (a refusal changes nothing and is also told in the
-    /// stream as `!!`). Refused during a replay, while watching and online. Turning the commander on starts its stream.
+    /// world/commander/codec.rs). "" when applied, else why not (a refusal changes nothing; the caller has the reason,
+    /// the stream does not repeat it). Refused during a replay, while watching and online. Turning the commander on starts its stream.
     #[wasm_bindgen(js_name = planEdit)]
     pub fn plan_edit(&mut self, edit: &[f64]) -> String {
         if edit.is_empty() || edit.len() > EDIT_MAX {
@@ -69,11 +52,6 @@ impl Game {
                 self.summary
                     .get_or_insert_with(|| summary::Summary::new(&self.w))
                     .stream_for(&self.w, Some(me));
-            }
-            Err(why) => {
-                if let Some(s) = &mut self.summary {
-                    s.stream_note(tick, 2, format!("refused: {}: {why}", edit_words(edit)));
-                }
             }
             _ => {}
         }

@@ -39,6 +39,8 @@ pub const RUN_EVERY: u32 = 5;
 pub const LEAD: u32 = 12;
 /// An item done or failed stays in the queue this long (ticks) to be reported, then leaves it.
 pub const KEEP_ENDED: u32 = 2 * crate::TICK_RATE;
+/// The items ended and gone that `planStatus` still shows.
+pub const RECENT_KEPT: usize = 8;
 /// The items ended that a `When::Done` may still name (the most recent).
 pub const FINISHED_KEPT: usize = 64;
 /// Units a train item keeps queued at one building at most (the rest of its count waits for room).
@@ -65,6 +67,9 @@ pub struct Commander {
     /// The mines this seat has seen empty, by id (a gather at one is refused; one at a mine that ran out unseen fails
     /// once seen).
     pub empty_mines: Vec<Id>,
+    /// The last `RECENT_KEPT` items that ended and left the queue, oldest first: (id, in words, how it ended). Read by
+    /// `planStatus` only: not hashed.
+    pub recent: Vec<(u16, String, State)>,
 }
 
 impl Commander {
@@ -91,6 +96,18 @@ impl Commander {
         if self.pending.as_ref().is_some_and(|p| p.item == id) {
             self.pending = None;
         }
+    }
+
+    /// The footprints (tx, ty, w, h) of the builds the plan has under way or waiting (not yet placed).
+    pub fn planned_sites(&self) -> Vec<(i32, i32, i32, i32)> {
+        self.items
+            .iter()
+            .filter(|r| !r.state.ended() && r.site.is_none())
+            .filter_map(|r| match r.item.body {
+                Body::Build { kind, tx, ty, .. } => Some((tx, ty, kind.def().w, kind.def().h)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Item `id`'s place in the queue.

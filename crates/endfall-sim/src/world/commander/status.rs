@@ -84,6 +84,16 @@ impl World {
                 .num("orders", p.cmds.len())
                 .done()
         });
+        let recent = array(c.recent.iter().map(|(id, what, state)| {
+            let mut o = Obj::new()
+                .num("id", id)
+                .str("what", what)
+                .str("state", state.key());
+            if let State::Failed(w) = state {
+                o = o.str("reason", &w.words());
+            }
+            o.done()
+        }));
         Obj::new()
             .num("on", true)
             .str(
@@ -97,6 +107,7 @@ impl World {
             .num("paused", c.paused)
             .raw("items", array(items))
             .raw("pending", pending)
+            .raw("recent", recent)
             .raw(
                 "actions",
                 Obj::new()
@@ -107,7 +118,7 @@ impl World {
             )
             .raw(
                 "focus",
-                c.rules.focus.map_or("null".into(), |k| quote(k.def().key)),
+                c.rules.focus.map_or("null".into(), |k| quote(k.def().name)),
             )
             .done()
     }

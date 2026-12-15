@@ -16,15 +16,13 @@ impl World {
                 if c.items.len() >= PLAN_MAX {
                     return Err(format!("The plan is full ({PLAN_MAX} items)"));
                 }
-                if *at as usize > c.items.len() {
-                    return Err("No such place in the plan".into());
-                }
                 if c.at(item.id).is_some() {
                     return Err(format!("Item #{} is in the plan already", item.id));
                 }
                 let item = self.checked_item(seat, item, &c.empty_mines)?;
                 let run = self.new_run(seat, item);
-                c.items.insert(*at as usize, run);
+                // (past the end: last, so a client may stay stateless)
+                c.items.insert((*at as usize).min(c.items.len()), run);
             }
             PlanEdit::Replace { id, item } => {
                 let i = c.at(*id).ok_or_else(|| format!("No item #{id}"))?;
@@ -42,11 +40,8 @@ impl World {
             }
             PlanEdit::Reorder { id, to } => {
                 let i = c.at(*id).ok_or_else(|| format!("No item #{id}"))?;
-                if *to as usize >= c.items.len() {
-                    return Err("No such place in the plan".into());
-                }
                 let run = c.items.remove(i);
-                c.items.insert(*to as usize, run);
+                c.items.insert((*to as usize).min(c.items.len()), run);
             }
             PlanEdit::Clear => {
                 c.items.clear();

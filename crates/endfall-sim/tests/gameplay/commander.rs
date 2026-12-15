@@ -1296,7 +1296,6 @@ fn a_refused_edit_changes_nothing_and_says_why() {
             "Point off the map",
         ),
         (research(0., 0.), "Item ids start at 1"),
-        (research(9., 2.), "No such place in the plan"),
         (research(0., 1.), "Item #1 is in the plan already"),
         (
             vec![2., 0., 2., 0., 4., 0., 1., mine as f64, 0., foe as f64],
@@ -1319,7 +1318,6 @@ fn a_refused_edit_changes_nothing_and_says_why() {
             "Radius 0 to 128 tiles",
         ),
         (vec![4., 7.], "No item #7"),
-        (vec![5., 1., 3.], "No such place in the plan"),
         (vec![3., 7., 7., 0., 2., armor], "No item #7"),
         (vec![9., 1., mine as f64], "Malformed plan edit"),
         (vec![10., 2.], "Malformed plan edit"),
@@ -1624,11 +1622,13 @@ fn the_stream_tells_what_happened_in_the_seats_own_words_and_the_header_names_pl
         0.,
     ];
     assert_eq!(g.plan_edit(&build), "");
-    // A refused edit is told at once, as a wake.
+    // A refused edit's reason goes back to the caller only: no line in the stream.
     assert_eq!(g.plan_edit(&build), "Item #1 is in the plan already");
     let lines = g.commander_stream();
-    assert!(lines.contains("!! refused: insert #1 build"), "{lines}");
-    assert!(g.commander_wake());
+    assert!(
+        !lines.contains("refused") && !lines.contains("!!"),
+        "{lines}"
+    );
     let mut all = String::new();
     for _ in 0..30 * 90 {
         g.step();
@@ -1676,7 +1676,7 @@ fn the_stream_tells_what_happened_in_the_seats_own_words_and_the_header_names_pl
         assert!(header.contains(part), "{part} in {header}");
     }
     assert!(
-        header.contains(&format!("\"{}\":[{{\"tx\":", f.supply.def().key)),
+        header.contains(&format!("\"{}\":[{{\"tx\":", f.supply.def().name)),
         "{header}"
     );
 }
@@ -1708,4 +1708,236 @@ fn idle_army_is_told_with_a_group_name_and_its_ids() {
     );
     let named = format!("\"groups\":{{\"g1\":[{},{},{}]}}", ids[0], ids[1], ids[2]);
     assert!(lines.contains(&named), "{lines}");
+}
+
+// ---------------- the model's view: names, sites, clamp, fights, labels, reasons, recent ----------------
+
+#[test]
+fn an_insert_past_the_end_goes_last_and_a_reorder_past_it_too() {
+    let mut w = world(60);
+    for id in 1..=3 {
+        edit(
+            &mut w,
+            PlanEdit::Insert {
+                at: 200,
+                item: Item {
+                    id,
+                    when: Some(When::Time(30 * 3600)),
+                    body: Body::Research { up: Upgrade::Armor },
+                },
+            },
+        )
+        .unwrap();
+    }
+    edit(&mut w, PlanEdit::Reorder { id: 1, to: 99 }).unwrap();
+    let order: Vec<u16> = w
+        .commander_of(ME)
+        .unwrap()
+        .items
+        .iter()
+        .map(|r| r.item.id)
+        .collect();
+    assert_eq!(order, vec![2, 3, 1]);
+}
+
+#[test]
+fn header_sites_skip_each_other_and_the_builds_planned() {
+    let mut g = Game::new(61, 1);
+    g.disable_ai();
+    assert_eq!(g.plan_edit(&[0.]), "");
+    g.set_resources(ME, 5000, 0);
+    let rect = |s: &str| -> Vec<(i32, i32)> {
+        // every "tx":..,"ty":.. pair in the sites object
+        let sites = &s[s.find("\"sites\":").unwrap()..s.find("\"plan\":").unwrap()];
+        sites
+            .split("\"tx\":")
+            .skip(1)
+            .map(|p| {
+                let tx: i32 = p.split(',').next().unwrap().parse().unwrap();
+                let ty: i32 = p
+                    .split("\"ty\":")
+                    .nth(1)
+                    .unwrap()
+                    .split(',')
+                    .next()
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                (tx, ty)
+            })
+            .collect()
+    };
+    let header = g.commander_header();
+    let spots = rect(&header);
+    assert!(spots.len() >= 4, "{header}");
+    for (i, a) in spots.iter().enumerate() {
+        for b in &spots[i + 1..] {
+            assert!(
+                (a.0 - b.0).abs() > 2 || (a.1 - b.1).abs() > 2,
+                "{a:?} and {b:?} overlap: {header}"
+            );
+        }
+    }
+    // A build planned at the first site: no candidate on it any more.
+    let f = g.world().factions[0];
+    let (tx, ty) = spots[0];
+    assert_eq!(
+        g.plan_edit(&[
+            2.,
+            0.,
+            1.,
+            5.,
+            30. * 3600.,
+            0.,
+            f.supply.index() as f64,
+            tx as f64,
+            ty as f64,
+            0.
+        ]),
+        ""
+    );
+    let spots = rect(&g.commander_header());
+    assert!(
+        spots
+            .iter()
+            .all(|s| (s.0 - tx).abs() > 2 || (s.1 - ty).abs() > 2),
+        "{spots:?}"
+    );
+    assert!(
+        header.contains(&format!("\"{}\":[", f.supply.def().name)),
+        "named for the player: {header}"
+    );
+}
+
+#[test]
+fn a_fights_first_loss_wakes_at_once_and_the_rest_is_gathered_every_20_s() {
+    let mut w = world(62);
+    let mut s = endfall_sim::summary::Summary::new(&w);
+    s.stream_for(&w, Some(ME));
+    let at = ground(&w, BldgKind::Depot);
+    let mut lines = String::new();
+    let mut ticks_seen = Vec::new();
+    let mut doomed = None;
+    for t in 0..30 * 45 {
+        // (a Guard a second, each falling the tick after it stands: a long fight)
+        if let Some(u) = doomed.take() {
+            w.damage(u, 1e9, None);
+        }
+        if t % 30 == 0 && t < 30 * 40 {
+            doomed = Some(w.make_unit(UnitKind::Trooper, ME, at.0, at.1));
+        }
+        w.step();
+        s.observe(&w);
+        let drained = s.take_stream();
+        if drained.contains("!! lost:") {
+            ticks_seen.push(w.tick);
+        }
+        lines += &drained;
+    }
+    assert!(ticks_seen.len() >= 2, "{lines}");
+    assert!(
+        ticks_seen[0] <= 2,
+        "the first loss wakes at once: {ticks_seen:?}"
+    );
+    for pair in ticks_seen.windows(2) {
+        assert!(
+            pair[1] - pair[0] >= 20 * 30,
+            "gathered every 20 s: {ticks_seen:?}"
+        );
+    }
+    assert!(lines.contains("Guards at"), "{lines}");
+}
+
+#[test]
+fn group_labels_stay_with_their_groups_across_headers_and_new_groups_get_new_numbers() {
+    let mut g = Game::new(63, 1);
+    g.disable_ai();
+    assert_eq!(g.plan_edit(&[0.]), "");
+    let (cx, cy) = core(g.world(), ME);
+    let a: Vec<u32> = (0..3)
+        .map(|i| {
+            g.debug_spawn(
+                ME,
+                "trooper",
+                (cx as f64 + 6.0) * 32.0 + i as f64 * 20.0,
+                (cy as f64 + 6.0) * 32.0,
+            )
+        })
+        .collect();
+    for _ in 0..30 * 3 {
+        g.step();
+    }
+    let lines = g.commander_stream();
+    assert!(lines.contains("idle: g1 "), "{lines}");
+    let header = g.commander_header();
+    assert!(
+        header.contains(&format!("\"g1\":{{\"units\":[{},{},{}]", a[0], a[1], a[2])),
+        "{header}"
+    );
+    // Far off, a second army: a new number; the first keeps g1, header after header.
+    let far = inward(
+        g.world(),
+        ((cx as f64 + 6.0) * 32.0, (cy as f64 + 6.0) * 32.0),
+        640.0,
+        0.0,
+    );
+    let b = g.debug_spawn(ME, "trooper", far.0, far.1);
+    for _ in 0..3 {
+        let header = g.commander_header();
+        assert!(
+            header.contains(&format!("\"g1\":{{\"units\":[{},{},{}]", a[0], a[1], a[2])),
+            "{header}"
+        );
+        assert!(
+            header.contains(&format!("\"g2\":{{\"units\":[{b}]")),
+            "{header}"
+        );
+    }
+}
+
+#[test]
+fn a_unit_waits_for_its_missing_producer_first_and_status_keeps_recent_ends() {
+    let mut w = world(64);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Train {
+            kind: UnitKind::Knight,
+            count: 1,
+            at: None,
+        },
+    );
+    ticks(&mut w, ACT);
+    let maker = HUMANS
+        .build_basic
+        .iter()
+        .chain(HUMANS.build_advanced)
+        .find(|k| k.def().trains.contains(&UnitKind::Knight))
+        .unwrap();
+    let words = match state(&w, 1) {
+        Some(State::Waiting(why)) => why.words(),
+        s => panic!("{s:?}"),
+    };
+    assert!(
+        words.starts_with(&format!("needs a {}", maker.def().name)),
+        "{words}"
+    );
+    // An item that ended stays in the status after it leaves the queue.
+    add(
+        &mut w,
+        2,
+        None,
+        Body::Build {
+            kind: BldgKind::Depot,
+            tx: 0,
+            ty: 0,
+            builder: None,
+        },
+    );
+    run(&mut w, 5);
+    assert!(state(&w, 2).is_none(), "left the queue");
+    let status = w.plan_json(ME);
+    assert!(status.contains("\"recent\":[{\"id\":2,"), "{status}");
+    assert!(status.contains("\"state\":\"failed\""), "{status}");
 }

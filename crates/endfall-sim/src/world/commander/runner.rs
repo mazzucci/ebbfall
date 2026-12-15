@@ -34,8 +34,15 @@ impl World {
             }
             if tick.is_multiple_of(RUN_EVERY) {
                 self.note_empty_mines(seat, &mut c);
-                c.items
-                    .retain(|r| !r.state.ended() || tick < r.ended + KEEP_ENDED);
+                let (gone, kept): (Vec<Run>, Vec<Run>) = std::mem::take(&mut c.items)
+                    .into_iter()
+                    .partition(|r| r.state.ended() && tick >= r.ended + KEEP_ENDED);
+                c.items = kept;
+                for r in gone {
+                    c.recent.push((r.item.id, r.item.words(), r.state));
+                }
+                let over = c.recent.len().saturating_sub(RECENT_KEPT);
+                c.recent.drain(..over);
                 if !c.paused && !c.player_drives {
                     self.run_items(seat, &mut c);
                 }

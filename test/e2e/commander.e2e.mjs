@@ -76,7 +76,8 @@ for (const [size, device, race, unit, prod] of [
       assert.equal(await page.locator('#cmdBar').isVisible(), false, 'the commander: off by default');
       await options();
       const row = page.locator('[data-setting="commander"]');
-      await row.getByText('Needs a Google sign-in').waitFor();
+      await row.waitFor();
+      assert.equal(await row.locator('.line').count(), 0, 'off: no line, as the Lieutenant');
       assert.deepEqual(relay.calls, [], 'nothing asked before it is turned on');
       await press(chip('commander:on'));
       // the sheet, in the card: Google's button locked until the required box is ticked; updates unticked
@@ -232,7 +233,7 @@ test('Commander: the toggle says it is not available yet when the relay says it 
     await page.goto(baseUrl(), { waitUntil: 'networkidle' });
     await page.locator('#btnOptions').click();
     const row = page.locator('[data-setting="commander"]');
-    await row.getByText('Needs a Google sign-in').waitFor();
+    await row.waitFor();
     assert.deepEqual(relay.calls, [], 'nothing asked on a device that never used it');
     await page.locator('[data-k="commander:on"]').click();
     await row.getByText("isn't available yet").waitFor();

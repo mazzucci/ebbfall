@@ -92,7 +92,8 @@ function lineText() {
   if (account.busy) return 'Checking…';
   const who = account.player ? ` Signed in as ${account.player.name || account.player.email || 'you'}.` : '';
   if (on === 'on') return `On in solo games: Claude plays your side while you type orders; select a unit to take over.${who}`;
-  return `Claude plays your side in solo games while you type orders. Needs a Google sign-in; 18 or older.${who}`;
+  // (off: no line, as the Lieutenant's row; turning it on explains it in the sign-in sheet)
+  return who.trim();
 }
 
 /** The account's controls once signed in: UPDATES, SIGN OUT and DELETE MY DATA (a second press confirms). */

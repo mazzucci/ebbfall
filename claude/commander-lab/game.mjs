@@ -70,13 +70,9 @@ export class LabGame {
     return { vocab: this.vocab, plan: JSON.parse(this.g.planStatus()), groups };
   }
 
-  /** Apply a wire edit: "" or the sim's reason. The stream's refusal note is dropped from the next output (the patch
-   *  report says it already) and wakes nobody. */
+  /** Apply a wire edit: "" or the sim's reason (the patch report tells it; the stream does not repeat it). */
   apply(wire) {
-    const why = this.g.planEdit(wire);
-    const notes = JSON.parse(this.g.commanderStream());
-    this.lines.push(...notes.filter(l => !/ !! refused: /.test(l.line)));
-    return why;
+    return this.g.planEdit(wire);
   }
 
   /** Advance to the next wake: a `!!` line, `gap` ticks since the turn, the game's end or the cap. */

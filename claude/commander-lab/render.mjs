@@ -11,25 +11,47 @@ function spots(list) {
   return out.join(' ');
 }
 
-/** The plan in one line per item: "#3 train 5 Guards: waiting, needs gold". */
+/** The plan in one line per item: "#3 train 5 Guards: waiting, needs gold". Ended items are told by the stream. */
 export function planLines(status) {
   if (!status?.on) return ['plan: commander off'];
   const items = status.items.map(it => `#${it.id} ${it.what}: ${it.state}` + (it.reason ? `, ${it.reason}` : '')
     + (it.kind === 'train' && it.state === 'active' ? ` (${it.count} queued)` : ''));
-  const head = `plan${status.paused ? ' (paused)' : ''}: ${items.length ? items.length + ' items' : 'empty'}`
+  const driver = status.driver === 'player' ? 'the player drives (your items wait)' : 'you drive';
+  const head = `plan${status.paused ? ' (paused)' : ''}: ${items.length ? items.length + ' items' : 'empty'}, ${driver}`
     + `, hands ${status.actions.minute}/${status.actions.perMinute} a minute`;
-  const yours = [...(status.yours ?? []), ...(status.yoursStanding ?? [])];
-  return [head, ...items.map(s => '  ' + s), ...(yours.length ? [`  held by the player: ${yours.join(',')}`] : [])];
+  return [head, ...items.map(s => '  ' + s)];
+}
+
+/** Units of one name within 8 tiles of the first of them, as "3 Guards ~40,50 [301,302,303]". */
+function clusters(units) {
+  const cs = [];
+  for (const u of units) {
+    const c = cs.find(c => c.name === u.name && Math.abs(c.tx - u.tx) <= 8 && Math.abs(c.ty - u.ty) <= 8);
+    if (c) c.ids.push(u.id); else cs.push({ name: u.name, tx: u.tx, ty: u.ty, ids: [u.id] });
+  }
+  return cs.map(c => `${c.ids.length} ${c.name}${c.ids.length > 1 && !c.name.endsWith('s') ? 's' : ''} ~${c.tx},${c.ty} [${c.ids.join(',')}]`);
 }
 
 /** The header as lines (its plan is told by `planLines`). */
-export function headerLines(h, size) {
+export function headerLines(h) {
   const out = [];
-  out.push(`you: ${h.people}, ${h.money} ${h.gold}, places ${h.places}, map ${size}x${size} tiles`);
+  out.push(`you: ${h.people}, ${h.money} ${h.gold}, places ${h.places}, workers ${h.workers}, army ${h.army},`
+    + ` map ${h.map.w}x${h.map.h} tiles`);
+  out.push('starts: ' + h.starts.map(s => `${s.who === 'you' ? 'you' : `${s.who} (seat ${s.seat})`} ${s.tx},${s.ty}`).join('; '));
   if (h.landmarks.length) out.push('landmarks: ' + h.landmarks.map(l => `${l.name} ${l.tx},${l.ty}`).join('; '));
-  if (h.mines.length) out.push('mines: ' + h.mines.map(m => `#${m.id} ${m.tx},${m.ty} ${m.at} (${m.gold})`).join('; '));
+  out.push('buildings: ' + h.buildings.map(b => `#${b.id} ${b.name} ${b.tx},${b.ty}`
+    + (b.done ? (b.queue ? ` (queue ${b.queue})` : '') : ` (building${b.progress !== undefined ? ' ' + Math.round(b.progress * 100) + '%' : ''})`)).join('; '));
+  // mines: the gold as last seen and the place where known, else the tile only
+  out.push('mines: ' + h.mines.map(m => `#${m.id} ${m.tx},${m.ty}` + (m.gold === null ? '' : ` ${m.at} (${m.gold})`)).join('; '));
+  const eu = h.enemy.units, eb = h.enemy.buildings;
+  if (eu.length) out.push('enemy units in sight: ' + clusters(eu).join('; '));
+  if (eb.length) {
+    out.push('enemy buildings: ' + eb.map(b => `#${b.id} ${b.name} ${b.tx},${b.ty}`
+      + (b.done ? '' : ' (unfinished)') + (b.seen === 'now' ? '' : ` (seen ${b.seen})`)).join('; '));
+  }
   const groups = Object.entries(h.groups);
-  out.push('groups: ' + (groups.length ? groups.map(([n, g]) => `${n} ${g.state} ${g.what} at ${g.at} [${g.units.join(',')}]`).join('; ') : 'none'));
+  out.push('groups: ' + (groups.length ? groups.map(([n, g]) => `${n} ${g.what} at ${g.at}`
+    + (g.idle === g.units.length ? ', idle' : g.idle ? `, ${g.idle} idle` : '') + ` [${g.units.join(',')}]`).join('; ') : 'none'));
   const sites = Object.entries(h.sites);
   if (sites.length) out.push('sites: ' + sites.map(([k, l]) => `${k} ${spots(l)}`).join(' | '));
   return out;
@@ -50,7 +72,7 @@ export function patchLine(p, i) {
 }
 
 /** The whole turn's text. */
-export function renderTurn({ turn, cap, told, size, patches = [], first = false, dir }) {
+export function renderTurn({ turn, cap, told, patches = [], first = false, dir }) {
   const out = [];
   out.push(`== turn ${turn}/${cap} (${cap - turn} left) at ${clock(told.tick)}`);
   if (first) {
@@ -60,7 +82,7 @@ export function renderTurn({ turn, cap, told, size, patches = [], first = false,
   if (patches.length) out.push('patches: ' + patches.map(patchLine).join(' | '));
   const stream = streamLines(told.lines);
   if (stream.length) out.push('stream:', ...stream.map(l => '  ' + l));
-  out.push(...headerLines(told.header, size));
+  out.push(...headerLines(told.header));
   out.push(...planLines(told.status));
   return out.join('\n') + '\n';
 }

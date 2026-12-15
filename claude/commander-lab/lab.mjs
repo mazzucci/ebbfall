@@ -25,7 +25,7 @@ export function create(dir, opts) {
   const lab = new LabGame(file);
   const told = lab.tell();
   file.turns.push({ tick: told.tick, hash: lab.g.stateHash(), edits: [] });
-  const output = renderTurn({ turn: 1, cap: file.cap.turns, told, size: file.settings.size, first: true, dir });
+  const output = renderTurn({ turn: 1, cap: file.cap.turns, told, first: true, dir });
   save(dir, file);
   log(dir, { turn: 1, tick: told.tick, patches: [], output });
   return { output, live: { lab, told }, file };
@@ -80,7 +80,7 @@ export function step(dir, text = '', live = null) {
   } else {
     live.told = lab.tell();
     file.turns.push({ tick: live.told.tick, hash: lab.g.stateHash(), edits: [] });
-    output = renderTurn({ turn: n + 1, cap: file.cap.turns, told: live.told, size: file.settings.size, patches });
+    output = renderTurn({ turn: n + 1, cap: file.cap.turns, told: live.told, patches });
   }
   save(dir, file);
   log(dir, { turn: n + 1, tick: lab.tick, patches, output });

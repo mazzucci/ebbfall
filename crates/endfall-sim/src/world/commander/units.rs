@@ -62,23 +62,14 @@ impl World {
         let ours = run.members.clone();
         run.given.retain(|id| ours.contains(id));
         let id = run.item.id;
-        if let Body::Attack {
-            target: Target::Unit(t),
-            ..
-        } = body
-            && self.seen_by(seat, t)
-        {
-            // (where it was last seen: units given the order later go there if it is out of sight)
-            run.point = self.geo(t).map(|g| g.center());
-            run.seen = self.tick;
-        }
         if let Body::Gather { mine, .. } = body
             && self.seen_empty(seat, mine, &c.empty_mines)
         {
             return State::Failed(Why::MineEmpty);
         }
         if let Body::Hold { x, y, r, .. } = body {
-            self.tend_hold(seat, c, id, &ours, (x, y, r));
+            let sent = run.given.clone();
+            self.tend_hold(seat, c, id, &ours, &sent, (x, y, r));
             return State::Active;
         }
         let fresh: Vec<Id> = ours
@@ -120,13 +111,8 @@ impl World {
                 ..
             } => {
                 if self.team_of(t).is_none() {
-                    // (done only for a death the seat saw: in sight at its last turn, its spot in sight now)
-                    let seen_fall = self.tick <= run.seen + RUN_EVERY
-                        && run.point.is_some_and(|(x, y)| {
-                            let (tx, ty) = self.map.tile_of(x, y);
-                            self.vis[seat as usize][self.map.idx(tx, ty)] != 0
-                        });
-                    return if seen_fall {
+                    // (done only for a death the seat saw: `refresh_target`)
+                    return if run.fell == Some(true) {
                         State::Done
                     } else {
                         State::Failed(Why::TargetGone)
@@ -149,6 +135,29 @@ impl World {
             _ => {}
         }
         State::Active
+    }
+
+    /// An attack's target, every turn, its action on the way or not: while in sight, where and when it was last seen
+    /// (units given the order later go there if it is out of sight); the turn it is first found gone, whether the seat
+    /// saw it fall (in sight at the turn before, its spot in sight now).
+    pub(super) fn refresh_target(&self, seat: u8, run: &mut Run) {
+        let Body::Attack {
+            target: Target::Unit(t),
+            ..
+        } = run.item.body
+        else {
+            return;
+        };
+        if self.seen_by(seat, t) {
+            run.point = self.geo(t).map(|g| g.center());
+            run.seen = self.tick;
+        } else if self.team_of(t).is_none() && run.fell.is_none() {
+            let spot_seen = run.point.is_some_and(|(x, y)| {
+                let (tx, ty) = self.map.tile_of(x, y);
+                self.vis[seat as usize][self.map.idx(tx, ty)] != 0
+            });
+            run.fell = Some(self.tick <= run.seen + RUN_EVERY && spot_seen);
+        }
     }
 
     /// The units an item starts with: its ids still alive, or the seat's units its selector picks (never one in another
@@ -240,23 +249,25 @@ impl World {
     }
 
     /// A hold: members away from the area walk into it; members in it and idle hold there. The area is at least big enough
-    /// for the group (`1 + sqrt(n)` tiles), and a unit that stopped within `HOLD_SLACK` tiles of it counts as in it: no
-    /// unit is sent to the exact centre again and again.
+    /// for the group (`1 + sqrt(n)` tiles), and a unit already sent (`sent`) that stopped within `HOLD_SLACK` tiles of it
+    /// counts as in it: no unit is sent to the exact centre again and again, and one never sent walks in.
     fn tend_hold(
         &mut self,
         seat: u8,
         c: &mut Commander,
         item: u16,
         ours: &[Id],
+        sent: &[Id],
         (x, y, r): (f64, f64, f64),
     ) {
-        let reach = (r.max(1.0 + (ours.len() as f64).sqrt()) + HOLD_SLACK) * TILE;
+        let area = r.max(1.0 + (ours.len() as f64).sqrt());
+        let reach = |id: Id| (area + if sent.contains(&id) { HOLD_SLACK } else { 0.0 }) * TILE;
         let away: Vec<Id> = ours
             .iter()
             .copied()
             .filter(|&id| {
                 let u = self.u(id);
-                dist(u.x, u.y, x, y) > reach && !matches!(u.task, Task::Move { .. })
+                dist(u.x, u.y, x, y) > reach(id) && !matches!(u.task, Task::Move { .. })
             })
             .collect();
         if !away.is_empty() {
@@ -273,7 +284,7 @@ impl World {
             .copied()
             .filter(|&id| {
                 let u = self.u(id);
-                dist(u.x, u.y, x, y) <= reach && u.task == Task::Idle
+                dist(u.x, u.y, x, y) <= reach(id) && u.task == Task::Idle
             })
             .collect();
         let hold = idle.iter().map(|&unit| Command::Hold { unit }).collect();

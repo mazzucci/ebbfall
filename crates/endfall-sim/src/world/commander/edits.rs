@@ -54,7 +54,7 @@ impl World {
                 }
             }
             PlanEdit::Resume => c.paused = false,
-            PlanEdit::Drive { commander: true } => c.player_drives = false,
+            PlanEdit::Drive { commander: true } => c.player_drives = false, // (a no-op if it drives already)
             PlanEdit::Drive { commander: false } => c.player_takes(self.tick),
         }
         Ok(())

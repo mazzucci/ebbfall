@@ -249,13 +249,14 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   incoming ones and clears every plan when the game goes online, all through one predicate, `Game::may_carry_plans`
   (a later step allows a referee-hosted lockstep seat there).
 - One driver at a time: the commander or the player, one hashed value per commander seat. Turning it on, the commander
-  drives. Any ordinary command `World::apply` takes for the seat (every one but a plan edit, a duty edit and Concede;
+  drives. Any ordinary command `World::apply` takes for the seat (every one but a plan edit, a duty edit, Concede and the tide's retreat setting;
   carried out or refused) takes control for the player at once, as does the drive edit `[10, 0]` (the client sends it
   when the player merely selects something; selection is client-only; camera moves never take control). Taking control
   drops the announced action and fails every item under way ("control taken"; standing rules and waiting items stay);
   units keep their orders, nothing is stopped. While the player drives the runner gives no orders; edits are still
   taken and the stream flows. The hand-back is `[10, 1]` (a "Claude drives" chip, "your turn"): the stream's `!!`
-  "your turn: Claude drives" wakes the model to replan from where things stand.
+  "your turn: Claude drives" wakes the model to replan from where things stand (a hand-back while the commander drives
+  already changes nothing and says nothing).
 - Visible play: on its turn (every `RUN_EVERY`, 5 ticks) the runner announces an action, `Event::CommanderAction {team,
   item, kind, key, units, x, y, tile, at}` (drained by `drainEvents` as `{t: "commander", ...}`: what a client needs for
   a cursor gliding there, a selection box, a right-click ripple or a building ghost), charges it to the hands, and
@@ -272,8 +273,8 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   {upgrade}`, `move {group, x, y}`, `attack {group, enemy id | area}` (an enemy's death counts only if the seat saw it,
   else "target lost"; units given the order later go where it was last seen), `gather {group, mine}` (done once its
   workers got there; refused at a mine the seat saw empty, failed "mine empty" once one that ran out unseen is seen),
-  `hold {group, x, y, r}` (an area at least `1 + sqrt(n)` tiles for n units, and units stopped within 2 tiles of it are
-  in place) and `defend {x, y, r}` (standing), `rules {focus?, retreat_below %, repairers}` (standing, computed before
+  `hold {group, x, y, r}` (an area at least `1 + sqrt(n)` tiles for n units; a unit already sent that stopped within 2
+  tiles of it is in place, one never sent walks in) and `defend {x, y, r}` (standing), `rules {focus?, retreat_below %, repairers}` (standing, computed before
   the items run; `focus` is recorded, not yet acted on). Points are world pixels, radii tiles, building spots tiles. A
   group is explicit ids (the seat's own; dead members dropped; unknown or foreign ids refuse the edit) or a selector
   `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector never takes a unit another item under way

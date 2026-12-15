@@ -74,6 +74,13 @@ fn inward(w: &World, p: (f64, f64), px: f64, side: f64) -> (f64, f64) {
     let (ux, uy) = ((mx - p.0) / d, (my - p.1) / d);
     (p.0 + ux * px - uy * side, p.1 + uy * px + ux * side)
 }
+fn middle_of(w: &World, ids: &[Id]) -> (f64, f64) {
+    let n = ids.len() as f64;
+    (
+        ids.iter().map(|&u| w.unit(u).unwrap().x).sum::<f64>() / n,
+        ids.iter().map(|&u| w.unit(u).unwrap().y).sum::<f64>() / n,
+    )
+}
 fn troopers(w: &mut World, n: usize, (x, y): (f64, f64)) -> Vec<Id> {
     (0..n)
         .map(|i| {
@@ -585,7 +592,9 @@ fn the_commander_drives_once_on_and_any_ordinary_order_takes_control_failing_the
             x: 500.0,
             y: 500.0,
         },
-        |_| Command::SetRetreat { on: false },
+        |w| Command::Hold {
+            unit: harvesters(w, ME)[1],
+        },
         |w| Command::Rally {
             bldg: w.bldgs.iter().find(|b| b.team == ME).unwrap().id,
             x: 600.0,
@@ -663,8 +672,10 @@ fn the_commander_drives_once_on_and_any_ordinary_order_takes_control_failing_the
             "nothing stopped: units keep their orders"
         );
     }
-    // Conceding gives up the game, not the controls.
+    // The tide's retreat setting is a setting, not an order; conceding gives up the game, not the controls.
     let mut w = world(41);
+    w.apply(ME, &Command::SetRetreat { on: false }).unwrap();
+    assert!(!player_drives(&w), "a setting keeps the commander driving");
     w.apply(ME, &Command::Concede).unwrap();
     assert!(!player_drives(&w));
 }
@@ -781,7 +792,8 @@ fn taking_control_drops_the_announced_action_and_the_runner_then_gives_no_orders
         w.step();
     }
     ticks(&mut w, 3);
-    w.apply(ME, &Command::SetRetreat { on: true }).unwrap();
+    let h = harvesters(&w, ME)[0];
+    w.apply(ME, &Command::Stop { unit: h }).unwrap();
     assert!(w.commander_of(ME).unwrap().pending.is_none(), "dropped");
     assert_eq!(state(&w, 1), Some(State::Failed(Why::ControlTaken)));
     // While the player drives: edits are taken, nothing is announced, charged or given.
@@ -1940,4 +1952,80 @@ fn a_unit_waits_for_its_missing_producer_first_and_status_keeps_recent_ends() {
     let status = w.plan_json(ME);
     assert!(status.contains("\"recent\":[{\"id\":2,"), "{status}");
     assert!(status.contains("\"state\":\"failed\""), "{status}");
+}
+
+// ---------------- the re-review's nits ----------------
+
+#[test]
+fn a_holds_slack_is_only_for_units_already_sent_and_others_walk_in() {
+    let mut w = world(70);
+    let at = ground(&w, BldgKind::Depot);
+    let units = troopers(&mut w, 10, at);
+    // (the area for ten: 1 + sqrt(10), some 4.2 tiles; the group stands 5.5 tiles off, inside the old slack)
+    let to = inward(&w, middle_of(&w, &units), 5.5 * 32.0, 0.0);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Hold {
+            group: Group::Units(units.clone()),
+            x: to.0,
+            y: to.1,
+            r: 0.0,
+        },
+    );
+    run(&mut w, 15);
+    let area = 1.0 + 10f64.sqrt();
+    for &u in &units {
+        assert!(
+            near(&w, u, to, area + 2.0),
+            "walked in, not left 5.5 tiles off"
+        );
+        assert_eq!(w.unit(u).unwrap().task, Task::Hold);
+    }
+}
+
+#[test]
+fn a_target_that_falls_in_sight_while_the_order_is_on_its_way_is_done() {
+    let mut w = world(71);
+    let at = ground(&w, BldgKind::Depot);
+    let units = troopers(&mut w, 4, at);
+    let there = inward(&w, at, 128.0, 0.0);
+    let foe = w.make_unit(UnitKind::Trooper, ENEMY, there.0, there.1);
+    ticks(&mut w, 1);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Attack {
+            group: Group::Units(units),
+            target: Target::Unit(foe),
+        },
+    );
+    while announced(&mut w).is_empty() {
+        w.step();
+    }
+    w.step();
+    w.damage(foe, 1e9, None); // (in sight, while its order waits out `LEAD`)
+    assert!(run_until(&mut w, 5, |w| state(w, 1).is_none_or(|s| s.ended())));
+    assert!(done(&w, 1), "{:?}", state(&w, 1));
+}
+
+#[test]
+fn a_hand_back_while_the_commander_drives_says_nothing() {
+    let mut g = Game::new(72, 1);
+    g.disable_ai();
+    assert_eq!(g.plan_edit(&[0.]), "");
+    g.step();
+    let _ = g.commander_stream();
+    assert_eq!(g.plan_edit(&[10., 1.]), "");
+    g.step();
+    let lines = g.commander_stream();
+    assert!(!lines.contains("your turn"), "{lines}");
+    assert!(!g.commander_wake());
+    // (a real hand-back still wakes)
+    assert_eq!(g.plan_edit(&[10., 0.]), "");
+    assert_eq!(g.plan_edit(&[10., 1.]), "");
+    let lines = g.commander_stream();
+    assert_eq!(lines.matches("your turn").count(), 1, "{lines}");
 }

@@ -1,12 +1,15 @@
 // A turn as the compact text the model reads: the patch report, the stream's new lines, the header and the plan.
 import { clock } from './game.mjs';
 
+/** "m:ss" as seconds. */
+const secsOf = (at) => { const [m, s] = at.split(':').map(Number); return m * 60 + s; };
+
 /** Mines listed besides the role mines, those your workers gather at and every one on the enemy's half: our nearest by
  *  walk. */
 const NEAR_MINES = 4;
 /** The kinds whose sites are all listed (the others list one): headquarters, supply, main production; supply buildings
  *  are told as a count. */
-const KEY_SITES = { Kingdom: ['Castle', 'Cottage', 'Barracks'], Expedition: ['Data center', 'Substation', 'Recruiting post'] };
+const KEY_SITES = { Kingdom: ['Castle', 'Cottage', 'Barracks'], Expedition: ['Data center', 'Substation', 'Recruiting post', 'Wind turbine'] };
 const SUPPLY = { Kingdom: 'Cottage', Expedition: 'Substation' };
 
 /** The plan in one line per item: "#3 train 5 Guards: waiting, needs gold". Ended items are told by the stream. */
@@ -57,6 +60,13 @@ export function headerLines(h) {
       .filter(Boolean).join(', ')})`)).join('; ') + (more ? `; +${more} more on our side` : ''));
   const eu = h.enemy.units, eb = h.enemy.buildings;
   if (eu.length) out.push('enemy units in sight: ' + clusters(eu).join('; '));
+  const ea = h.enemy.army;
+  if (ea) {
+    const ago = Math.max(0, secsOf(h.at) - secsOf(ea.seen));
+    const kinds = Object.entries(ea.units).map(([k, n]) => `${n} ${k}${n > 1 && !k.endsWith('s') ? 's' : ''}`).join(' ');
+    out.push(`enemy army ${ago ? `last seen ${clock(ago * 30)} ago` : 'seen now'}: ${ea.count} (${kinds}) at ${ea.at},`
+      + ` value ${ea.value}`);
+  }
   if (eb.length) {
     out.push('enemy buildings: ' + eb.map(b => `#${b.id} ${b.name} ${b.tx},${b.ty}`
       + (b.done ? '' : ' (unfinished)') + (b.seen === 'now' ? '' : ` (seen ${b.seen})`)).join('; '));

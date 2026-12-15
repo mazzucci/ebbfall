@@ -69,7 +69,7 @@ impl World {
                         bldg: site,
                     };
                     let id = run.item.id;
-                    self.announce(seat, c, id, vec![build], Outcome::Given(vec![w]));
+                    self.announce(c, id, vec![build], Outcome::Given(vec![w]));
                 }
             }
             return State::Active;
@@ -111,7 +111,7 @@ impl World {
             ty,
             worker,
         };
-        if self.announce(seat, c, run.item.id, vec![place], site) {
+        if self.announce(c, run.item.id, vec![place], site) {
             State::Active
         } else {
             State::Waiting(Why::Hands)
@@ -143,69 +143,12 @@ impl World {
                 self.run_build(seat, c, &mut items[i], (kind, tx, ty), builder)
             }
             Err((Why::NeedsScouting, Some((sx, sy)))) => {
-                self.send_scout(seat, c, items, i, (sx, sy));
+                // (the scouting code the scout item uses: a free army unit, else a free worker)
+                self.scout_toward(seat, c, items, i, (sx, sy));
                 State::Waiting(Why::NeedsScouting)
             }
             Err((why, _)) => State::Failed(why),
         }
-    }
-
-    /// A scout toward (x, y), the unexplored ground a headquarters spot by a mine waits on: its unit sent again once it
-    /// stopped, else a free idle army unit (in no other item under way, and not of the home pool while a wave draws on it),
-    /// taken as the item's member as any group's.
-    fn send_scout(
-        &mut self,
-        seat: u8,
-        c: &mut Commander,
-        items: &mut [Run],
-        i: usize,
-        (x, y): (f64, f64),
-    ) {
-        items[i]
-            .members
-            .retain(|&id| self.unit(id).is_some_and(|u| u.team == seat));
-        let scout = match items[i].members.first() {
-            Some(&u) if self.u(u).task != Task::Idle => return, // (on its way)
-            Some(&u) => u,
-            None => {
-                let home_drawn = items.iter().enumerate().any(|(j, r)| {
-                    j != i
-                        && !r.state.ended()
-                        && matches!(r.item.body, Body::Wave { pool: None, .. })
-                });
-                let home = if home_drawn {
-                    self.home_army(seat)
-                } else {
-                    Vec::new()
-                };
-                let busy = |id: Id| {
-                    items
-                        .iter()
-                        .enumerate()
-                        .any(|(j, o)| j != i && !o.state.ended() && o.members.contains(&id))
-                };
-                let Some(u) = self
-                    .units
-                    .iter()
-                    .filter(|u| {
-                        u.team == seat
-                            && u.task == Task::Idle
-                            && !u.kind.def().worker
-                            && !busy(u.id)
-                            && home.binary_search(&u.id).is_err()
-                    })
-                    .map(|u| (dist(u.x, u.y, x, y), u.id))
-                    .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
-                    .map(|s| s.1)
-                else {
-                    return;
-                };
-                self.take_members(c, items, i, vec![u]);
-                u
-            }
-        };
-        let go = vec![Command::Move { unit: scout, x, y }];
-        self.announce(seat, c, items[i].item.id, go, Outcome::Given(vec![scout]));
     }
 
     /// Workers idle by a finished site go back to mining (one action, announced for item `item`): whether it was.
@@ -223,7 +166,7 @@ impl World {
                 Some(Command::Gather { unit: id, node })
             })
             .collect();
-        self.announce(seat, c, item, orders, Outcome::None)
+        self.announce(c, item, orders, Outcome::None)
     }
 
     /// Why an item waits for building `k`: it, and what it needs in turn if that is missing too.
@@ -311,7 +254,7 @@ impl World {
             return State::Waiting(Why::Gold);
         }
         let queue = Command::Queue { bldg: b, kind };
-        if self.announce(seat, c, run.item.id, vec![queue], Outcome::Queued(b)) {
+        if self.announce(c, run.item.id, vec![queue], Outcome::Queued(b)) {
             State::Active
         } else {
             if run.count > 0 {
@@ -367,7 +310,7 @@ impl World {
         }
         let research = Command::Research { bldg: lab, up };
         let effect = Outcome::Research(lab, level + 1);
-        if self.announce(seat, c, run.item.id, vec![research], effect) {
+        if self.announce(c, run.item.id, vec![research], effect) {
             State::Active
         } else {
             State::Waiting(Why::Hands)

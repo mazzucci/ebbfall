@@ -21,6 +21,9 @@ use crate::world::{Task, World};
 pub(super) const HOME: &str = "home";
 /// The wake when the player hands control back.
 const HAND_BACK: &str = "your turn: Claude drives";
+/// A spending hold is told once it has lasted this long, and again this often while it lasts.
+const HOLD_TOLD: u32 = 20 * TICK_RATE;
+const HOLD_AGAIN: u32 = 60 * TICK_RATE;
 /// A state line every 30 game-seconds.
 pub const STATE_EVERY: u32 = 30 * TICK_RATE;
 /// A fight's news after its first wake is gathered into one line at most this often; a fight is over this long after
@@ -97,6 +100,9 @@ fn fell(list: &mut Vec<Fallen>, at: String, thing: Thing) {
     }
 }
 
+/// A place attacked during a fight's window: its words, where first, and every attacker seen near it (id, kind).
+type Attacked = (String, f64, f64, Vec<(Id, UnitKind)>);
+
 /// A fight's news not yet told.
 #[derive(Clone, Debug, Default)]
 struct Fight {
@@ -104,7 +110,8 @@ struct Fight {
     /// saw (ids, as the header's `enemy.units`).
     lost: Vec<Fallen>,
     killed: Vec<Fallen>,
-    attacked: Vec<String>,
+    /// The places attacked during the window: (place, where first, every attacker seen near it, by id and kind).
+    attacked: Vec<Attacked>,
     foes: Vec<Id>,
     /// Its last attack or loss, and its last line.
     last: Option<u32>,
@@ -132,7 +139,18 @@ impl Fight {
             parts.push(format!("killed: {}", fallen_words(&self.killed)));
         }
         if !self.attacked.is_empty() {
-            parts.push(format!("attacked: {}", self.attacked.join("; ")));
+            let each: Vec<String> = self
+                .attacked
+                .iter()
+                .map(|(p, _, _, seen)| {
+                    let mut kinds = [0u32; NU];
+                    for (_, k) in seen {
+                        kinds[k.index()] += 1;
+                    }
+                    format!("{p} by {}", unit_words(&kinds))
+                })
+                .collect();
+            parts.push(format!("attacked: {}", each.join("; ")));
         }
         self.lost.clear();
         self.killed.clear();
@@ -168,6 +186,8 @@ pub(super) struct Stream {
     saving_told: Vec<(u16, u16)>,
     /// The seat's gold mined so far, sampled: (tick, total), the last minute's.
     mined: Vec<(u32, i64)>,
+    /// The spending hold last told: (the item holding, when told).
+    held_told: Option<(u16, u32)>,
     /// The mines' roles and walks (mines.rs), worked out at the first header.
     pub(super) mine_table: Option<super::mines::MineTable>,
 }
@@ -262,6 +282,7 @@ impl Stream {
             saving_told: Vec::new(),
             mined: Vec::new(),
             mine_table: None,
+            held_told: None,
         }
     }
 
@@ -458,6 +479,21 @@ impl Stream {
                 grouped.push((1, format!("idle: {} at {at}", parts.join(", ")), named));
             }
         }
+        // spending held: a spend item waiting for gold has held every later one more than `HOLD_TOLD` (again each minute)
+        if tick.is_multiple_of(IDLE_EVERY) {
+            match spending_held(w, me) {
+                Some((id, line)) => {
+                    let due = self
+                        .held_told
+                        .is_none_or(|(i, t)| i != id || tick >= t + HOLD_AGAIN);
+                    if due {
+                        out.push((1, line));
+                        self.held_told = Some((id, tick));
+                    }
+                }
+                None => self.held_told = None,
+            }
+        }
         // production idle while a spend item saves for gold
         if tick.is_multiple_of(IDLE_EVERY) {
             let pairs = saving_pairs(w, me);
@@ -502,47 +538,43 @@ impl Stream {
     /// news. Whether there were any.
     fn look_for_attacks(&mut self, w: &World, me: u8, place: &dyn Fn(f64, f64) -> String) -> bool {
         let tick = w.tick;
-        let mut at: Vec<(String, f64, f64)> = Vec::new();
-        for u in w.units.iter().filter(|u| {
-            w.enemies(me, u.team)
-                && u.kind.def().threat()
-                && w.sees_unit(me, u)
-                && w.bldgs
-                    .iter()
-                    .any(|b| b.team == me && attacks::near(b, u.x, u.y))
+        let armed = |u: &&crate::world::Unit| {
+            w.enemies(me, u.team) && u.kind.def().threat() && w.sees_unit(me, u)
+        };
+        let mut any = false;
+        for u in w.units.iter().filter(armed).filter(|u| {
+            w.bldgs
+                .iter()
+                .any(|b| b.team == me && attacks::near(b, u.x, u.y))
         }) {
+            any = true;
             let p = place(u.x, u.y);
-            if !at.iter().any(|a| a.0 == p) {
-                at.push((p, u.x, u.y));
+            if !self.fight.attacked.iter().any(|a| a.0 == p) {
+                self.fight.attacked.push((p.clone(), u.x, u.y, Vec::new()));
             }
-        }
-        let any = !at.is_empty();
-        for (p, x, y) in at {
-            if self
+            if !self
                 .attacked
                 .iter()
                 .any(|a| a.0 == p && tick < a.1 + ATTACK_GAP)
             {
-                continue;
+                self.attacked.retain(|a| a.0 != p);
+                self.attacked.push((p, tick));
             }
-            let reach = attacks::CONTACT * TILE;
-            let mut kinds = [0u32; NU];
-            for u in w.units.iter().filter(|u| {
-                w.enemies(me, u.team)
-                    && u.kind.def().threat()
-                    && w.sees_unit(me, u)
-                    && (u.x - x) * (u.x - x) + (u.y - y) * (u.y - y) <= reach * reach
+        }
+        // (every attacker seen near each place over the window, each once: the force, not its first unit)
+        let reach = attacks::CONTACT * TILE;
+        for entry in &mut self.fight.attacked {
+            for u in w.units.iter().filter(armed).filter(|u| {
+                (u.x - entry.1) * (u.x - entry.1) + (u.y - entry.2) * (u.y - entry.2)
+                    <= reach * reach
             }) {
-                kinds[u.kind.index()] += 1;
+                if !entry.3.iter().any(|s| s.0 == u.id) {
+                    entry.3.push((u.id, u.kind));
+                }
                 if !self.fight.foes.contains(&u.id) {
                     self.fight.foes.push(u.id);
                 }
             }
-            self.fight
-                .attacked
-                .push(format!("{p} by {}", unit_words(&kinds)));
-            self.attacked.retain(|a| a.0 != p);
-            self.attacked.push((p, tick));
         }
         any
     }
@@ -562,6 +594,32 @@ impl Stream {
 
 fn enemies_of(w: &World, me: u8) -> usize {
     (0..w.seats()).filter(|&e| w.enemies(me, e as u8)).count()
+}
+
+/// A foreground spend item waiting for gold that has held every later spend item more than `HOLD_TOLD`: its id, and
+/// "spending held 40 s by #27 research Weapons II (needs 150, have 60)".
+fn spending_held(w: &World, me: u8) -> Option<(u16, String)> {
+    let c = w.commander_of(me)?;
+    let held = c.items.iter().find(|r| {
+        r.item.body.spends()
+            && !r.item.background
+            && r.state == State::Waiting(Why::Gold)
+            && r.saving.is_some_and(|t| w.tick >= t + HOLD_TOLD)
+            && c.items
+                .iter()
+                .any(|l| l.state == State::Waiting(Why::After(r.item.id)))
+    })?;
+    let secs = (w.tick - held.saving?) / TICK_RATE;
+    let needs = w.item_cost(me, &held.item.body)?;
+    Some((
+        held.item.id,
+        format!(
+            "spending held {secs} s by #{} {} (needs {needs}, have {})",
+            held.item.id,
+            held.item.words(),
+            w.res[me as usize][0]
+        ),
+    ))
 }
 
 /// The game's end as the seat reads it: won or lost, and why.

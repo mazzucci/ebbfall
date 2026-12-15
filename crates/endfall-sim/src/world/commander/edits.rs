@@ -20,7 +20,9 @@ impl World {
                     return Err(format!("Item #{} is in the plan already", item.id));
                 }
                 let item = self.checked_item(seat, item, &c.empty_mines)?;
-                let run = self.new_run(seat, item);
+                let mut run = self.new_run(seat, item);
+                run.seq = c.next_seq;
+                c.next_seq += 1;
                 // (past the end: last, so a client may stay stateless)
                 c.items.insert((*at as usize).min(c.items.len()), run);
             }
@@ -30,7 +32,10 @@ impl World {
                     return Err(format!("Item #{} is in the plan already", item.id));
                 }
                 let item = self.checked_item(seat, item, &c.empty_mines)?;
-                c.items[i] = self.new_run(seat, item);
+                let mut run = self.new_run(seat, item);
+                run.seq = c.next_seq;
+                c.next_seq += 1;
+                c.items[i] = run;
                 c.drop_pending_of(*id);
             }
             PlanEdit::Cancel { id } => {
@@ -54,7 +59,11 @@ impl World {
                 }
             }
             PlanEdit::Resume => c.paused = false,
-            PlanEdit::Drive { commander: true } => c.player_drives = false, // (a no-op if it drives already)
+            PlanEdit::Drive { commander: true } => {
+                // (a no-op if it drives already; the idle clocks of units out start afresh)
+                c.player_drives = false;
+                c.sent.iter_mut().for_each(|s| s.1 = 0);
+            }
             PlanEdit::Drive { commander: false } => c.player_takes(self.tick),
         }
         Ok(())

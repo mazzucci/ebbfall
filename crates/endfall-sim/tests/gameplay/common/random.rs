@@ -278,6 +278,9 @@ pub fn random_plan(g: &mut Game, r: &mut Mulberry32) {
     };
     let item = |r: &mut Mulberry32, out: &mut Vec<f64>| {
         out.push(1. + r.below(12) as f64);
+        if r.below(5) == 0 {
+            out.push(6.); // (in the background)
+        }
         match r.below(6) {
             0 => out.push(0.),
             1 => out.extend([1., r.below(400) as f64]),
@@ -290,7 +293,41 @@ pub fn random_plan(g: &mut Game, r: &mut Mulberry32) {
             4 => out.extend([4., 1. + r.below(12) as f64]),
             _ => out.extend([5., r.below(30 * 120) as f64]),
         }
-        match r.below(13) {
+        match r.below(16) {
+            13 => {
+                out.push(13.);
+                out.extend(point(r));
+                out.extend([r.below(20) as f64, r.below(8) as f64]);
+            }
+            14 => {
+                out.push(14.);
+                if r.below(2) == 0 {
+                    out.push(0.);
+                } else {
+                    out.push(1.);
+                    group(r, out);
+                }
+                if r.below(2) == 0 {
+                    out.push(0.);
+                } else {
+                    out.extend([1., 2.]);
+                    out.extend(point(r));
+                    out.extend(point(r));
+                }
+            }
+            15 => {
+                out.push(15.);
+                if r.below(2) == 0 {
+                    out.push(0.);
+                } else {
+                    out.push(1.);
+                    group(r, out);
+                }
+                out.push(r.below(6) as f64);
+                out.push(1.);
+                out.extend(point(r));
+                out.extend([r.below(2) as f64, r.below(300) as f64, r.below(2) as f64]);
+            }
             9 => out.extend([9., r.below(BLDG_KINDS.len() as u32) as f64, pick(r), 0.]),
             10 => {
                 out.push(10.);

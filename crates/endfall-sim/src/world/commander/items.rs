@@ -79,8 +79,15 @@ pub enum Body {
         y: f64,
         r: f64,
     },
-    /// Send the plan's free army at enemies seen within `r` tiles of (x, y). Standing until cancelled.
-    Defend { x: f64, y: f64, r: f64 },
+    /// Send the free army at enemies seen within `r` tiles of (x, y), together: it gathers at the area's edge on its
+    /// own side and goes in once `min` (`None`: `DEFEND_MIN`) are there, or as many as the enemy in the area;
+    /// reinforcements in batches of `min`. Standing until cancelled.
+    Defend {
+        x: f64,
+        y: f64,
+        r: f64,
+        min: Option<u16>,
+    },
     /// Standing rules for the plan's own units: a preferred target kind (`focus`: recorded, not yet acted on), units below
     /// `retreat_below` percent of their health walk home from a fight (0: off), and `repairers` workers keep damaged
     /// buildings repaired (0: off).
@@ -113,6 +120,16 @@ pub enum Body {
         n: u16,
         target: Target,
         repeat: bool,
+        /// `None` (wire body 11): the defaults. Else (body 15) `vs`: fire only when the pool's value is at least `vs`
+        /// percent of the enemy army last seen (0: no check); `stay`: its units stay where the fight ended instead of
+        /// walking home to rejoin the pool.
+        extra: Option<(u16, bool)>,
+    },
+    /// Visit places until all are seen (explored): `places` (`None`: the mines the seat has not seen, nearest first);
+    /// `group` (`None`: one free unit, the fastest army unit, else a free worker). Done once all are seen.
+    Scout {
+        group: Option<Group>,
+        places: Option<Vec<(f64, f64)>>,
     },
     /// Destroy every enemy building the seat knows of within `r` tiles of (x, y), nearest first; `group` (`None`: the
     /// idle army and the army near the area) attack-moves between them. Done once none is known there.
@@ -169,6 +186,7 @@ impl Body {
             Body::Produce { .. } => "produce",
             Body::Wave { .. } => "wave",
             Body::Raze { .. } => "raze",
+            Body::Scout { .. } => "scout",
         }
     }
 }
@@ -179,6 +197,9 @@ pub struct Item {
     pub id: u16,
     pub when: Option<When>,
     pub body: Body,
+    /// A spend item in the background: it never holds later items, and buys only with the gold left over once the
+    /// foreground spend items have had their turn (the lowest priority). Wire: its condition as `[6, when]`.
+    pub background: bool,
 }
 
 /// An edit of a seat's plan: the only way plan state enters the log (`Command::Plan`). A refused edit changes nothing.
@@ -237,7 +258,7 @@ pub enum Why {
     Places,
     /// Its producers or labs are busy.
     Busy,
-    /// The hands' budget is spent for now.
+    /// Its order waits its turn: another action is in flight (one at a time), or the hands' budget is spent for now.
     Hands,
     Paused,
     /// Its units are gone.
@@ -325,7 +346,7 @@ impl Why {
             }
             Why::Places => "needs places".into(),
             Why::Busy => "busy".into(),
-            Why::Hands => "hands busy".into(),
+            Why::Hands => "acting".into(),
             Why::Paused => "paused".into(),
             Why::Lost => "units lost".into(),
             Why::BuilderLost => "builder lost".into(),
@@ -410,6 +431,20 @@ pub struct Run {
     pub skipped: Vec<(Id, u32)>,
     /// A raze: the size of the group it last started with (0: not started yet).
     pub started_with: u16,
+    /// A wave: since when no enemy has been seen near its units out (it brings them home after `CALM_TICKS`).
+    pub calm: Option<u32>,
+    /// Its place in the order of edits (`Commander::next_seq`), and whether any action of its has been announced: a
+    /// one-off item's first action goes before any other (pending.rs `settle_bids`).
+    pub seq: u32,
+    pub acted: bool,
+}
+
+/// An action an item bids for on the runner's turn (pending.rs `settle_bids`: the best is announced).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bid {
+    pub item: u16,
+    pub cmds: Vec<Command>,
+    pub effect: Outcome,
 }
 
 impl Run {
@@ -431,6 +466,9 @@ impl Run {
             mark: -1,
             skipped: Vec::new(),
             started_with: 0,
+            calm: None,
+            seq: 0,
+            acted: false,
         }
     }
 }

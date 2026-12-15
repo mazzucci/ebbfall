@@ -2,34 +2,84 @@
 //! for the client's cursor, selection box, right-click ripple or ghost), charges it to the hands, and carries it out
 //! `LEAD` ticks later through the ordinary checked `execute` path. Checked again then: an action whose item is gone or
 //! ended, whose units all fell, or that the world refuses (no gold, the spot taken) drops, changing nothing; the item
-//! tries again on a later turn. Taking control drops it (`Commander::player_takes`). One action in flight at a time.
+//! tries again on a later turn. Taking control drops it (`Commander::player_takes`). One action in flight at a time: the
+//! items bid on the runner's turn and the most pressing bid goes (`settle_bids`).
 
 use super::*;
 
 impl World {
-    /// Announce `cmds` (one action) for item `item` of seat `seat`: false, nothing announced, when an action is already
-    /// in flight or the hands' budget is spent.
+    /// Bid `cmds` (one action) for item `item` on this turn (`settle_bids` picks the one announced): false, no bid, when
+    /// an action is already in flight or the hands' budget is spent. A bid that loses drops; the item bids again on a
+    /// later turn.
     pub(super) fn announce(
-        &mut self,
-        seat: u8,
+        &self,
         c: &mut Commander,
         item: u16,
         cmds: Vec<Command>,
         effect: Outcome,
     ) -> bool {
-        if cmds.is_empty() || c.pending.is_some() || !c.charge(self.tick) {
+        if cmds.is_empty() || c.pending.is_some() || !c.can_charge(self.tick) {
             return false;
         }
+        c.bids.push(Bid { item, cmds, effect });
+        true
+    }
+
+    /// The turn's bids settled: the best announced (`Event::CommanderAction`), charged and in flight; the rest drop and
+    /// bid again next turn. First a one-off item's first action (an order that ends: a build, train, research, move,
+    /// attack, gather or raze that has announced none yet), the oldest edit first; then urgent standing work (a wave's launch, a defense going in); then routine
+    /// upkeep (units walked home, produce, rally points, scouting sent again, holds), in queue order; a background
+    /// item's last. A new order is never held up behind upkeep: its first action goes out within one runner turn.
+    pub(super) fn settle_bids(&mut self, seat: u8, c: &mut Commander) {
+        let bids = std::mem::take(&mut c.bids);
+        if bids.is_empty() || c.pending.is_some() {
+            return;
+        }
+        let rank = |b: &Bid, order: usize| -> (u8, u32, usize) {
+            let Some(r) = c.items.iter().find(|r| r.item.id == b.item) else {
+                return (2, 0, order); // (the runner's own: units walked home)
+            };
+            // (one-off: an order that ends, not standing work: a hold, a defense, the rules, produce, a wave, scouting)
+            let one_off = !r.item.body.standing()
+                && !matches!(r.item.body, Body::Wave { .. } | Body::Scout { .. });
+            let fresh = one_off && !r.acted;
+            let urgent = matches!(b.effect, Outcome::Wave(_))
+                || (matches!(r.item.body, Body::Defend { .. })
+                    && matches!(b.cmds[0], Command::GroupAttackMove { .. }));
+            if r.item.background {
+                (3, 0, order) // (never holding anything up)
+            } else if fresh {
+                (0, r.seq, order)
+            } else if urgent {
+                (1, 0, order)
+            } else {
+                (2, 0, order)
+            }
+        };
+        let Some(best) = bids
+            .iter()
+            .enumerate()
+            .min_by_key(|(order, b)| rank(b, *order))
+            .map(|(order, _)| order)
+        else {
+            return;
+        };
+        if !c.charge(self.tick) {
+            return;
+        }
+        let Bid { item, cmds, effect } = bids.into_iter().nth(best).unwrap();
         let at = self.tick + LEAD;
         let event = self.action_event(seat, item, at, &cmds);
         self.emit(event);
+        if let Some(i) = c.at(item) {
+            c.items[i].acted = true;
+        }
         c.pending = Some(Pending {
             item,
             at,
             cmds,
             effect,
         });
-        true
     }
 
     /// The announcement the client draws: the action's kind, the data key of what it builds, trains or researches (""
@@ -93,6 +143,13 @@ impl World {
 
     /// Carry out an announced action, checked again now.
     pub(super) fn carry_out(&mut self, seat: u8, c: &mut Commander, p: Pending) {
+        if p.item == 0 {
+            // (the runner's own, on no item's account: units sent home)
+            for cmd in &p.cmds {
+                let _ = self.execute(seat, cmd);
+            }
+            return;
+        }
         let Some(i) = c.at(p.item).filter(|&i| !c.items[i].state.ended()) else {
             return; // (its item cancelled, replaced or ended meanwhile)
         };
@@ -110,6 +167,15 @@ impl World {
                 }
                 for cmd in &p.cmds {
                     let _ = self.execute(seat, cmd);
+                }
+                // (an attack's units, a defense's going in: out, to come home later)
+                let out = match c.items[i].item.body {
+                    Body::Attack { .. } => true,
+                    Body::Defend { .. } => matches!(p.cmds[0], Command::GroupAttackMove { .. }),
+                    _ => false,
+                };
+                if out {
+                    Self::note_sent(c, &left);
                 }
                 let run = &mut c.items[i];
                 for id in left {
@@ -140,35 +206,46 @@ impl World {
                 let run = &mut c.items[i];
                 run.site = site;
                 run.given = vec![worker];
+                run.saving = None; // (bought)
             }
             Outcome::Queued(b) => {
                 if self.execute(seat, &p.cmds[0]).is_ok() {
                     let run = &mut c.items[i];
                     run.count += 1;
                     run.site = Some(b);
+                    run.saving = None;
                 }
             }
             Outcome::Wave(ref units) => {
                 for cmd in &p.cmds {
                     let _ = self.execute(seat, cmd);
                 }
+                let sent = alive(self, units);
                 let run = &mut c.items[i];
                 run.count += 1;
-                run.given = alive(self, units);
+                for &id in &sent {
+                    if !run.members.contains(&id) {
+                        run.members.push(id); // (out with the wave until home again)
+                    }
+                }
+                run.given = sent;
             }
             Outcome::Raze(target, ref units) => {
                 for cmd in &p.cmds {
                     let _ = self.execute(seat, cmd);
                 }
+                let sent = alive(self, units);
+                Self::note_sent(c, &sent);
                 let run = &mut c.items[i];
                 run.site = Some(target);
-                run.given = alive(self, units);
+                run.given = sent;
             }
             Outcome::Research(b, level) => {
                 if self.execute(seat, &p.cmds[0]).is_ok() {
                     let run = &mut c.items[i];
                     run.site = Some(b);
                     run.count = level as u16;
+                    run.saving = None;
                 }
             }
         }

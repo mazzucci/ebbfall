@@ -12,16 +12,19 @@
 //! later, checked again then (`pending.rs`); one action in flight at a time, charged to the Master level's hands when
 //! announced (`hands.rs`).
 
+mod army;
 mod checks;
 mod codec;
 mod edits;
 mod hands;
 mod hash;
+mod home;
 mod items;
 mod known;
 mod pending;
 mod produce;
 mod runner;
+mod scout;
 mod sites;
 mod spend;
 mod status;
@@ -46,6 +49,12 @@ pub const KEEP_ENDED: u32 = 2 * crate::TICK_RATE;
 pub const SAVING_TICKS: u32 = 20 * crate::TICK_RATE;
 /// The home pool: idle army within this many tiles of the main base's headquarters.
 pub const HOME_RADIUS: f64 = 16.0;
+/// A defense's group by default, and the most it may ask for.
+pub const DEFEND_MIN: u16 = 4;
+/// Units out idle (or a wave's units out with no enemy near) this long (ticks, 10 s) walk home.
+pub const CALM_TICKS: u32 = 10 * crate::TICK_RATE;
+/// The enemy army's largest count is kept over this long (ticks, 2 minutes).
+pub const ARMY_WINDOW: u32 = 120 * crate::TICK_RATE;
 /// The most a wave may wait for, and kinds a produce mix may weigh.
 pub const WAVE_MAX: u16 = 200;
 /// The items ended and gone that `planStatus` still shows.
@@ -82,6 +91,34 @@ pub struct Commander {
     /// The enemy buildings this seat knows of (seen now, or remembered until it sees their spot empty), by id: what a
     /// raze goes at. Hashed.
     pub known: Vec<Known>,
+    /// Units an attack, defend or raze sent, and since when each has been idle away from every base (0: not idle):
+    /// idle `CALM_TICKS` there, they walk home (to the nearest headquarters) and join its pool. Hashed.
+    pub sent: Vec<(Id, u32)>,
+    /// The enemy army this seat has seen (`army.rs`). Hashed: a wave's strength check reads it.
+    pub army: ArmySeen,
+    /// The next item's place in the order of edits (hashed).
+    pub next_seq: u32,
+    /// The turn's bids (pending.rs): empty between turns; not hashed.
+    pub bids: Vec<Bid>,
+}
+
+/// The enemy army a seat has seen: its count each second over the last `ARMY_WINDOW` (only seconds with some in sight),
+/// and the last such count however old.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ArmySeen {
+    pub samples: Vec<ArmyAt>,
+    pub last: Option<ArmyAt>,
+}
+
+/// The enemy army in sight at one moment: its units, their value (gold), by kind, and their middle.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArmyAt {
+    pub tick: u32,
+    pub count: u16,
+    pub value: i32,
+    pub kinds: Vec<(UnitKind, u16)>,
+    pub x: f64,
+    pub y: f64,
 }
 
 /// An enemy building as the seat last saw it.
@@ -112,6 +149,7 @@ impl Commander {
     pub fn player_takes(&mut self, tick: u32) {
         self.player_drives = true;
         self.pending = None;
+        self.sent.clear(); // (the player places units as they like: none marched home on the hand-back)
         for run in &mut self.items {
             if run.state == State::Active && !matches!(run.item.body, Body::Rules { .. }) {
                 runner::end(

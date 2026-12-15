@@ -9,13 +9,13 @@ use endfall_sim::world::Command;
 use endfall_sim::world::commander::*;
 
 /// A stream for seat 0 on `w`.
-fn stream(w: &World) -> Summary {
+pub(super) fn stream(w: &World) -> Summary {
     let mut s = Summary::new(w);
     s.stream_for(w, Some(ME));
     s
 }
 /// `n` ticks, observed; the lines drained meanwhile.
-fn play(w: &mut World, s: &mut Summary, n: u32) -> String {
+pub(super) fn play(w: &mut World, s: &mut Summary, n: u32) -> String {
     let mut lines = String::new();
     for _ in 0..n {
         w.step();
@@ -27,7 +27,7 @@ fn play(w: &mut World, s: &mut Summary, n: u32) -> String {
     }
     lines
 }
-fn bldgs_of(w: &World, team: u8, k: BldgKind) -> Vec<Id> {
+pub(super) fn bldgs_of(w: &World, team: u8, k: BldgKind) -> Vec<Id> {
     w.bldgs
         .iter()
         .filter(|b| b.team == team && b.kind == k)
@@ -35,7 +35,7 @@ fn bldgs_of(w: &World, team: u8, k: BldgKind) -> Vec<Id> {
         .collect()
 }
 /// A spot for `kind` of `team` near (x, y) px (any ground: an AI seat may build on the unexplored).
-fn spot_near(
+pub(super) fn spot_near(
     w: &World,
     team: u8,
     kind: BldgKind,
@@ -447,6 +447,7 @@ fn a_wave_goes_at_n_from_home_and_again_for_the_next_n() {
             n: 3,
             target: Target::Area(far.0, far.1),
             repeat: true,
+            extra: None,
         },
     );
     let first = troopers(&mut w, 2, at);
@@ -476,7 +477,7 @@ fn a_wave_goes_at_n_from_home_and_again_for_the_next_n() {
         "standing while it repeats"
     );
     assert!(w.plan_json(ME).contains("2 sent"));
-    // Without repeat: one wave, then done.
+    // Without repeat: one wave, done once its units are home again.
     add(
         &mut w,
         2,
@@ -486,11 +487,18 @@ fn a_wave_goes_at_n_from_home_and_again_for_the_next_n() {
             n: 2,
             target: Target::Area(far.0, far.1),
             repeat: false,
+            extra: None,
         },
     );
     edit(&mut w, PlanEdit::Cancel { id: 1 }).unwrap();
-    troopers(&mut w, 2, at);
-    assert!(run_until(&mut w, 5, |w| done(w, 2)));
+    let last = troopers(&mut w, 2, at);
+    assert!(run_until(&mut w, 5, |w| run_of(w, 2).unwrap().count == 1));
+    assert!(run_until(&mut w, 120, |w| done(w, 2)), "{:?}", state(&w, 2));
+    assert!(
+        last.iter()
+            .all(|&u| w.unit(u).is_none_or(|u| w.at_home(ME, u.x, u.y))),
+        "home again"
+    );
 }
 
 // ---------------- raze ----------------
@@ -606,6 +614,7 @@ fn bad_fields_of_the_new_items_are_refused_and_change_nothing() {
                 n: 0,
                 target: Target::Area(500.0, 500.0),
                 repeat: true,
+                extra: None,
             },
             "A wave of 1 to 200",
         ),
@@ -615,6 +624,7 @@ fn bad_fields_of_the_new_items_are_refused_and_change_nothing() {
                 n: 2,
                 target: Target::Area(500.0, 500.0),
                 repeat: true,
+                extra: None,
             },
             "A wave's pool: home or a selector",
         ),
@@ -653,6 +663,7 @@ fn bad_fields_of_the_new_items_are_refused_and_change_nothing() {
                     id: 1,
                     when: None,
                     body: body.clone(),
+                    background: false,
                 },
             },
         );
@@ -805,6 +816,7 @@ fn a_headquarters_by_a_mine_sends_a_free_scout_to_its_unexplored_spots_and_goes_
             n: 10,
             target: Target::Area(at.0, at.1),
             repeat: true,
+            extra: None,
         },
     );
     let home_unit = w.make_unit(UnitKind::Trooper, ME, at.0, at.1);
@@ -966,7 +978,7 @@ fn a_raze_with_no_units_waits_for_them_and_starts_when_some_come() {
 // ---------------- a raze's group: once, never the wave's home pool, never a trickle ----------------
 
 /// A known enemy Cottage out from the player's base (seen by a Balloon, then remembered), and the spot.
-fn known_target(w: &mut World, tiles: f64) -> (Id, (f64, f64)) {
+pub(super) fn known_target(w: &mut World, tiles: f64) -> (Id, (f64, f64)) {
     let at = ground(w, BldgKind::Depot);
     let spot = inward(w, at, tiles * 32.0, 0.0);
     let (tx, ty) = spot_near(w, ENEMY, BldgKind::Depot, spot, &[]);
@@ -992,6 +1004,7 @@ fn a_raze_never_takes_the_home_pool_a_repeating_wave_draws_on() {
             n: 3,
             target: Target::Area(far.0, far.1),
             repeat: true,
+            extra: None,
         },
     );
     add(

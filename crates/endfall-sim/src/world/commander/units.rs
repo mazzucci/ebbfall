@@ -13,6 +13,10 @@ const RETREAT_HOME: f64 = 24.0;
 const RETREAT_BEHIND: f64 = 4.0;
 /// A holding unit stopped this far (tiles) past its area's edge is in place.
 const HOLD_SLACK: f64 = 2.0;
+/// A defense gathers this many tiles past its area's edge.
+const DEFEND_BACK: f64 = 8.0;
+/// A defense's free units within this many tiles of its gathering point are gathered.
+pub(super) const DEFEND_GATHER: f64 = 5.0;
 /// Enemies this far (tiles) past a defended area's edge are already in it.
 const DEFEND_MARGIN: f64 = 2.0;
 
@@ -54,7 +58,7 @@ impl World {
         }
         if let Body::Hold { x, y, r, .. } = body {
             let sent = run.given.clone();
-            self.tend_hold(seat, c, id, &ours, &sent, (x, y, r));
+            self.tend_hold(c, id, &ours, &sent, (x, y, r));
             return State::Active;
         }
         let fresh: Vec<Id> = ours
@@ -65,7 +69,7 @@ impl World {
         if !fresh.is_empty() {
             let orders = self.unit_orders(seat, &body, run.point, &fresh);
             let given = run.given.is_empty();
-            if self.announce(seat, c, id, orders, Outcome::Given(fresh)) || !given {
+            if self.announce(c, id, orders, Outcome::Given(fresh)) || !given {
                 return State::Active;
             }
             return State::Waiting(Why::Hands);
@@ -278,8 +282,7 @@ impl World {
     /// for the group (`1 + sqrt(n)` tiles), and a unit already sent (`sent`) that stopped within `HOLD_SLACK` tiles of it
     /// counts as in it: no unit is sent to the exact centre again and again, and one never sent walks in.
     fn tend_hold(
-        &mut self,
-        seat: u8,
+        &self,
         c: &mut Commander,
         item: u16,
         ours: &[Id],
@@ -302,7 +305,7 @@ impl World {
                 x,
                 y,
             }];
-            self.announce(seat, c, item, go, Outcome::Given(away));
+            self.announce(c, item, go, Outcome::Given(away));
             return;
         }
         let idle: Vec<Id> = ours
@@ -314,11 +317,13 @@ impl World {
             })
             .collect();
         let hold = idle.iter().map(|&unit| Command::Hold { unit }).collect();
-        self.announce(seat, c, item, hold, Outcome::Given(idle));
+        self.announce(c, item, hold, Outcome::Given(idle));
     }
 
-    /// A defense: an armed enemy seen in the area draws the seat's free army near it (in no other item, not retreating)
-    /// at it, with an attack-move to the nearest such enemy.
+    /// A defense: an armed enemy seen in the area draws the seat's free army near it (in no other item, not fighting,
+    /// not hurt below the rules' retreat) together, never one at a time: the free units gather at the area's edge on their
+    /// own side (toward the nearest base), and those gathered go in with an attack-move at the nearest such enemy once
+    /// `min` are there or as many as the enemy in the area; reinforcements follow in batches the same way.
     pub(super) fn run_defend(
         &mut self,
         seat: u8,
@@ -326,9 +331,10 @@ impl World {
         items: &[Run],
         i: usize,
         (x, y, r): (f64, f64, f64),
+        min: u16,
     ) -> State {
         let edge = (r + DEFEND_MARGIN) * TILE;
-        let threat = self
+        let foes: Vec<(f64, Id, f64, f64)> = self
             .units
             .iter()
             .filter(|u| {
@@ -338,8 +344,11 @@ impl World {
                     && dist(u.x, u.y, x, y) <= edge
             })
             .map(|u| (dist(u.x, u.y, x, y), u.id, u.x, u.y))
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let Some((_, _, tx, ty)) = threat else {
+            .collect();
+        let Some(&(_, _, tx, ty)) = foes
+            .iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        else {
             return State::Active;
         };
         let taken = |id: Id| {
@@ -365,15 +374,69 @@ impl World {
             })
             .map(|u| u.id)
             .collect();
-        if !free.is_empty() {
+        if free.is_empty() {
+            return State::Active;
+        }
+        let (gx, gy) = self.defend_gather(seat, (x, y, r));
+        let gathered: Vec<Id> = free
+            .iter()
+            .copied()
+            .filter(|&id| dist(self.u(id).x, self.u(id).y, gx, gy) <= DEFEND_GATHER * TILE)
+            .collect();
+        let id = items[i].item.id;
+        if !gathered.is_empty() && (gathered.len() >= min as usize || foes.len() <= gathered.len())
+        {
             let go = vec![Command::GroupAttackMove {
-                units: free.clone(),
+                units: gathered.clone(),
                 x: tx,
                 y: ty,
             }];
-            self.announce(seat, c, items[i].item.id, go, Outcome::Given(free));
+            self.announce(c, id, go, Outcome::Given(gathered));
+            return State::Active;
+        }
+        let coming: Vec<Id> = free
+            .iter()
+            .copied()
+            .filter(|&id| {
+                let u = self.u(id);
+                dist(u.x, u.y, gx, gy) > DEFEND_GATHER * TILE
+                    && !matches!(u.task, Task::Move { x: mx, y: my } if dist(mx, my, gx, gy) <= DEFEND_GATHER * TILE)
+            })
+            .collect();
+        if !coming.is_empty() {
+            let go = vec![Command::Formation {
+                units: coming.clone(),
+                x: gx,
+                y: gy,
+            }];
+            // (gathering is not going out: the walk home leaves them be, `sent` is for the go-in only)
+            self.announce(c, id, go, Outcome::None);
         }
         State::Active
+    }
+
+    /// A defense's gathering point: past its area's edge toward the nearest base, out of the enemy's reach and of the
+    /// units' own look, so they gather rather than wander in one by one (the base itself when nearer; the middle when
+    /// the base is inside the area); on the nearest ground the army can stand on.
+    pub fn defend_gather(&self, seat: u8, (x, y, r): (f64, f64, f64)) -> (f64, f64) {
+        let edge = (r + DEFEND_MARGIN) * TILE;
+        let back = edge + DEFEND_BACK * TILE;
+        let (gx, gy) = match self.nearest_base(seat, x, y) {
+            Some((hx, hy)) if dist(hx, hy, x, y) > back => {
+                let d = dist(hx, hy, x, y);
+                (x + (hx - x) / d * back, y + (hy - y) / d * back)
+            }
+            Some(base) if dist(base.0, base.1, x, y) > edge => base,
+            _ => (x, y),
+        };
+        let foot = self.foot(self.factions[seat as usize].ai.basic);
+        let (tx, ty) = self.map.tile_of(gx, gy);
+        match self.map.nearest_passable_to(foot, tx, ty, 8, (gx, gy)) {
+            Some((px, py)) if (px, py) != (tx, ty) => {
+                ((px as f64 + 0.5) * TILE, (py as f64 + 0.5) * TILE)
+            }
+            _ => (gx, gy),
+        }
     }
 
     /// Where hurt unit `id` falls back to: behind its group (the seat's healthy army within `RETREAT_GROUP` tiles of
@@ -448,7 +511,7 @@ impl World {
                     .filter(|&id| dist(self.u(id).x, self.u(id).y, fx, fy) <= RETREAT_GROUP * TILE)
                     .collect();
                 let back = vec![Command::Formation { units, x, y }];
-                if self.announce(seat, c, item, back, Outcome::None) {
+                if self.announce(c, item, back, Outcome::None) {
                     return;
                 }
             }
@@ -470,7 +533,7 @@ impl World {
                 && let Some(w) = self.free_worker(seat, bx, by)
             {
                 let repair = vec![Command::Repair { unit: w, bldg: b }];
-                self.announce(seat, c, item, repair, Outcome::None);
+                self.announce(c, item, repair, Outcome::None);
             }
         }
     }

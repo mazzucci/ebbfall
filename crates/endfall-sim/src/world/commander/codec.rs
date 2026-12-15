@@ -14,7 +14,11 @@
 //!   `[9, building kind, mine, builder|0]` build a headquarters by a mine; `[10, producers, mix, supply 0|1, cap, rally]`
 //!   produce (producers `[0]` every able, `[1, building kind]` that kind, `[2, n, ids...]`; mix `[n, (unit kind, weight
 //!   0..255)...]`; cap 0 none; rally `[0]` none or `[1, x, y]`); `[11, pool, n, target, repeat 0|1]` wave; `[12, group, x,
-//!   y, r]` raze (pool and group: `[0]` the default or `[1, group]`).
+//!   y, r]` raze (pool and group: `[0]` the default or `[1, group]`); `[13, x, y, r, min]` defend with its group's
+//!   minimum (body 7: the default, 4); `[14, group, places]` scout (places `[0]` the mines not seen, or `[1, n, (x,
+//!   y)...]`); `[15, pool, n, target, repeat, vs %, stay 0|1]` wave with a strength check and its stay (body 11: none and
+//!   home).
+//! - when `[6, when]`: the item is in the background (spend items: it holds nothing, and buys last).
 //! - group: `[0, n, ids...]` units; `[1, n, kinds..., x, y, r, count]` pick.
 //! - target: `[0, id]` an enemy; `[1, x, y]` an area.
 
@@ -46,6 +50,9 @@ impl PlanEdit {
 
 pub(super) fn encode_item(item: &Item, out: &mut Vec<f64>) {
     out.push(item.id as f64);
+    if item.background {
+        out.push(6.);
+    }
     match item.when {
         None => out.push(0.),
         Some(When::Gold(n)) => out.extend([1., n as f64]),
@@ -86,7 +93,26 @@ pub(super) fn encode_item(item: &Item, out: &mut Vec<f64>) {
             encode_group(group, out);
             out.extend([*x, *y, *r]);
         }
-        Body::Defend { x, y, r } => out.extend([7., *x, *y, *r]),
+        Body::Defend { x, y, r, min: None } => out.extend([7., *x, *y, *r]),
+        Body::Defend {
+            x,
+            y,
+            r,
+            min: Some(m),
+        } => out.extend([13., *x, *y, *r, *m as f64]),
+        Body::Scout { group, places } => {
+            out.push(14.);
+            encode_maybe_group(group, out);
+            match places {
+                None => out.push(0.),
+                Some(ps) => {
+                    out.extend([1., ps.len().min(MAX_UNITS) as f64]);
+                    for &(x, y) in ps.iter().take(MAX_UNITS) {
+                        out.extend([x, y]);
+                    }
+                }
+            }
+        }
         Body::Rules {
             focus,
             retreat_below,
@@ -133,12 +159,16 @@ pub(super) fn encode_item(item: &Item, out: &mut Vec<f64>) {
             n,
             target,
             repeat,
+            extra,
         } => {
-            out.push(11.);
+            out.push(if extra.is_some() { 15. } else { 11. });
             encode_maybe_group(pool, out);
             out.push(*n as f64);
             encode_target(*target, out);
             out.push(*repeat as u8 as f64);
+            if let Some((vs, stay)) = extra {
+                out.extend([*vs as f64, *stay as u8 as f64]);
+            }
         }
         Body::Raze { group, x, y, r } => {
             out.push(12.);
@@ -233,6 +263,10 @@ impl Reader<'_> {
 
     fn item(&mut self) -> Option<Item> {
         let id = self.small_id()?;
+        let background = self.w.get(self.at) == Some(&6.);
+        if background {
+            self.next()?;
+        }
         let when = match self.whole(5)? {
             0 => None,
             1 => Some(When::Gold(self.whole(i32::MAX as u64)? as i32)),
@@ -244,7 +278,7 @@ impl Reader<'_> {
             4 => Some(When::Done(self.small_id()?)),
             _ => Some(When::Time(self.id()?)),
         };
-        let body = match self.whole(12)? {
+        let body = match self.whole(15)? {
             0 => Body::Build {
                 kind: self.bldg_kind()?,
                 tx: self.int()?,
@@ -283,6 +317,34 @@ impl Reader<'_> {
                 x: self.num()?,
                 y: self.num()?,
                 r: self.num()?,
+                min: None,
+            },
+            13 => Body::Defend {
+                x: self.num()?,
+                y: self.num()?,
+                r: self.num()?,
+                min: Some(self.whole(u16::MAX as u64)? as u16),
+            },
+            14 => Body::Scout {
+                group: self.maybe_group()?,
+                places: match self.whole(1)? {
+                    0 => None,
+                    _ => {
+                        let n = self.whole(MAX_UNITS as u64)?;
+                        Some(
+                            (0..n)
+                                .map(|_| Some((self.num()?, self.num()?)))
+                                .collect::<Option<Vec<_>>>()?,
+                        )
+                    }
+                },
+            },
+            15 => Body::Wave {
+                pool: self.maybe_group()?,
+                n: self.whole(u16::MAX as u64)? as u16,
+                target: self.target()?,
+                repeat: self.whole(1)? == 1,
+                extra: Some((self.whole(u16::MAX as u64)? as u16, self.whole(1)? == 1)),
             },
             9 => Body::BuildAt {
                 kind: self.bldg_kind()?,
@@ -318,6 +380,7 @@ impl Reader<'_> {
                 n: self.whole(u16::MAX as u64)? as u16,
                 target: self.target()?,
                 repeat: self.whole(1)? == 1,
+                extra: None,
             },
             12 => Body::Raze {
                 group: self.maybe_group()?,
@@ -325,7 +388,7 @@ impl Reader<'_> {
                 y: self.num()?,
                 r: self.num()?,
             },
-            _ => {
+            8 => {
                 let focus = match self.whole(UNIT_KINDS.len() as u64)? {
                     0 => None,
                     k => Some(UNIT_KINDS[k as usize - 1]),
@@ -336,8 +399,14 @@ impl Reader<'_> {
                     repairers: self.whole(u8::MAX as u64)? as u8,
                 }
             }
+            _ => return None,
         };
-        Some(Item { id, when, body })
+        Some(Item {
+            id,
+            when,
+            body,
+            background,
+        })
     }
 
     fn target(&mut self) -> Option<Target> {

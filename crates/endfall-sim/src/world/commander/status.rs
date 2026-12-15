@@ -73,11 +73,25 @@ impl Item {
                 format!("{every} of {n} at {at}")
             }
             Body::Raze { x, y, r, .. } => format!("raze {} within {r}", point(*x, *y)),
+            Body::Scout { places: None, .. } => "scout the mines not seen".into(),
+            Body::Scout {
+                places: Some(ps), ..
+            } => format!("scout {}", counted("place", ps.len())),
         }
     }
 }
 
 impl World {
+    /// What a spend item's next purchase costs seat `seat` (gold), if it is one.
+    pub fn item_cost(&self, seat: u8, body: &Body) -> Option<i32> {
+        Some(match *body {
+            Body::Build { kind, .. } | Body::BuildAt { kind, .. } => kind.def().cost[0],
+            Body::Train { kind, .. } => self.unit_cost(seat, kind)[0],
+            Body::Research { up } => up.cost(self.upgrades[seat as usize][up.index()] + 1)[0],
+            _ => return None,
+        })
+    }
+
     /// An item in words as it stands now: a group's living members, a produce's units queued, a wave's waves sent and
     /// its pool now.
     fn run_words(&self, seat: u8, r: &Run) -> String {
@@ -87,17 +101,46 @@ impl World {
             .filter(|&&id| self.unit(id).is_some())
             .count();
         let words = r.item.words_with(r.resolved.then_some(alive));
+        let scout = || {
+            r.members
+                .iter()
+                .find_map(|&id| self.unit(id))
+                .map(|u| format!(", scouting with a {}", u.kind.def().name))
+                .unwrap_or_default()
+        };
         match &r.item.body {
             Body::Produce { .. } => format!("{words}: {} queued so far", r.count),
-            Body::Wave { pool: None, .. } => {
-                format!(
-                    "{words}: {} sent, {} at home",
-                    r.count,
-                    self.home_army(seat).len()
-                )
+            Body::Wave { pool, extra, .. } => {
+                let mut w = format!("{words}: {} sent", r.count);
+                if pool.is_none() {
+                    w += &format!(", {} at home", self.home_army(seat).len());
+                }
+                // (the strength check: the pool against the enemy army last seen)
+                if let Some((vs, _)) = extra
+                    && *vs > 0
+                    && let Some(c) = self.commander_of(seat)
+                    && let Some(peak) = c.army.peak()
+                {
+                    let ago = (self.tick - peak.tick) / crate::TICK_RATE;
+                    let pool = if pool.is_none() {
+                        self.home_army(seat).len()
+                    } else {
+                        0
+                    };
+                    w += &format!(
+                        ", waiting: {pool} vs their ~{} last seen {}:{:02} ago",
+                        peak.count,
+                        ago / 60,
+                        ago % 60
+                    );
+                }
+                w
             }
-            Body::Wave { .. } => format!("{words}: {} sent", r.count),
             Body::Raze { .. } if r.resolved => format!("{words} with {}", counted("unit", alive)),
+            Body::Scout { .. } => format!("{words}{}", scout()),
+            Body::BuildAt { .. } if r.state == State::Waiting(Why::NeedsScouting) => {
+                format!("{words}{}", scout())
+            }
             _ => words,
         }
     }
@@ -121,7 +164,23 @@ impl World {
                 .str("what", &self.run_words(seat, r))
                 .str("state", r.state.key());
             if let State::Waiting(w) | State::Failed(w) = r.state {
-                o = o.str("reason", &w.words());
+                // (an item waiting behind a spend item says what that one saves for)
+                let words = match w {
+                    Why::After(n) => c
+                        .items
+                        .iter()
+                        .find(|s| s.item.id == n)
+                        .map_or(w.words(), |s| {
+                            format!("{} (saving for {})", w.words(), s.item.words())
+                        }),
+                    _ => w.words(),
+                };
+                o = o.str("reason", &words);
+            }
+            // (its start condition: met already, or not yet; a `when built` counts the buildings standing)
+            if r.item.when.is_some() {
+                let met = r.started || self.condition(seat, c, r.item.when) == Ok(true);
+                o = o.str("when", if met { "met" } else { "waiting" });
             }
             o.raw("members", ids(&r.members))
                 .raw("given", ids(&r.given))

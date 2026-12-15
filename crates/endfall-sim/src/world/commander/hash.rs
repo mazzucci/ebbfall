@@ -45,6 +45,9 @@ impl World {
                 mix(run.saving.map_or(-1, |t| t as i32));
                 mix(run.mark);
                 mix(run.started_with as i32);
+                mix(run.calm.map_or(-1, |t| t as i32));
+                mix(run.seq as i32);
+                mix(run.acted as i32);
                 mix(run.skipped.len() as i32);
                 for &(b, t) in &run.skipped {
                     mix(b as i32);
@@ -52,6 +55,30 @@ impl World {
                 }
             }
             mix(c.player_drives as i32);
+            mix(c.next_seq as i32);
+            mix(c.sent.len() as i32);
+            for &(id, t) in &c.sent {
+                mix(id as i32);
+                mix(t as i32);
+            }
+            let army = |mix: &mut dyn FnMut(i32), a: &ArmyAt| {
+                mix(a.tick as i32);
+                mix(a.count as i32);
+                mix(a.value);
+                for &(k, n) in &a.kinds {
+                    mix(k.index() as i32);
+                    mix(n as i32);
+                }
+                mix(jsmath::to_i32(a.x * 16.0));
+                mix(jsmath::to_i32(a.y * 16.0));
+            };
+            mix(c.army.samples.len() as i32);
+            for a in &c.army.samples {
+                army(mix, a);
+            }
+            if let Some(a) = &c.army.last {
+                army(mix, a);
+            }
             mix(c.known.len() as i32);
             for k in &c.known {
                 mix(k.id as i32);

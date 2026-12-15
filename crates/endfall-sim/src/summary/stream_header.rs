@@ -159,6 +159,23 @@ impl Stream {
                 .str("seen", &if now { "now".into() } else { clock(b.tick) })
                 .done()
         }));
+        // the largest enemy army seen at once in the last 2 minutes (else the last seen): the plan's own memory (army.rs)
+        let foe_army = w
+            .commander_of(me)
+            .and_then(|c| c.army.peak())
+            .map_or("null".into(), |a| {
+                let units = a
+                    .kinds
+                    .iter()
+                    .fold(Obj::new(), |o, &(k, n)| o.num(k.def().name, n));
+                Obj::new()
+                    .num("count", a.count)
+                    .num("value", a.value)
+                    .raw("units", units.done())
+                    .str("at", &place(a.x, a.y))
+                    .str("seen", &clock(a.tick))
+                    .done()
+            });
         // groups: the army clustered by distance, labels kept while a group lives
         self.labels.prune(w);
         let home = w.home_army(me);
@@ -198,11 +215,31 @@ impl Stream {
                 kinds.push(k);
             }
         }
+        // (the economy's first, on the little explored ground of a young base: a kind limited per headquarters, the
+        // Wind turbine, then the supply building, then the rest; each kind's sites apart from those listed before)
+        kinds.sort_by_key(|k| (k.def().per_hq == 0, *k != f.supply));
         let mut avoid = w.commander_of(me).map_or(Vec::new(), |c| c.planned_sites());
         let mut sites = Obj::new();
         for k in kinds {
             let gold = |n: &crate::map::Node| self.memory.gold(n).unwrap_or(0);
-            let spots = w.plan_sites(me, k, 3, &gold, &avoid);
+            // (a kind limited per headquarters, the Wind turbine: as many sites as its cap still allows, up to 5)
+            let per = k.def().per_hq;
+            let n = if per > 0 {
+                let hqs = w
+                    .bldgs
+                    .iter()
+                    .filter(|b| b.team == me && b.kind.def().hq && b.done)
+                    .count() as i32;
+                let standing = w
+                    .bldgs
+                    .iter()
+                    .filter(|b| b.team == me && b.kind == k)
+                    .count() as i32;
+                (per * hqs - standing).clamp(0, 5) as usize
+            } else {
+                3
+            };
+            let spots = w.plan_sites(me, k, n, &gold, &avoid);
             if spots.is_empty() {
                 continue;
             }
@@ -246,6 +283,7 @@ impl Stream {
                 Obj::new()
                     .raw("units", foe_units)
                     .raw("buildings", foe_bldgs)
+                    .raw("army", foe_army)
                     .done(),
             )
             .raw("groups", named.done())

@@ -17,7 +17,9 @@ const SIM_BUILD = hash.digest('hex').slice(0, 12);
 // are not, so a commit touching only those leaves dist/ the same bytes and installed copies keep their offline cache
 // (every file of dist/ is in it: a new commit hash in the page would make every device fetch everything again).
 // test/build-inputs.test.js checks that every file the build reads lies under one of these.
-export const SHIPPED = ['index.html', 'replay.html', 'voice-lab.html', 'selftest.html', 'src', 'public', 'vite.config.js', 'tools/offline', 'tools/docs', 'scripts/build-wasm.mjs', 'crates/endfall-sim', 'Cargo.lock', 'rust-toolchain.toml', 'package.json', 'package-lock.json', '.nvmrc'];
+// (claude/commander-lab/mock.mjs: the commander's scripted mock model, which the in-page mock relay runs with
+// ?commanderMock=1: src/client/commander/mock.js.)
+export const SHIPPED = ['index.html', 'replay.html', 'voice-lab.html', 'selftest.html', 'src', 'public', 'vite.config.js', 'tools/offline', 'tools/docs', 'scripts/build-wasm.mjs', 'crates/endfall-sim', 'Cargo.lock', 'rust-toolchain.toml', 'package.json', 'package-lock.json', '.nvmrc', 'claude/commander-lab/mock.mjs'];
 // The last game update: the newest commit that changed anything under SHIPPED, and its date (the commit's, not the
 // build's clock). The first page's stamp ("Updated Nov 4, 2026 · b8f7b2d"), About's beside the Version, and
 // <meta name="build"> (the full hash: CI's deploy checks the live page carries the deployed build's). "dev" without

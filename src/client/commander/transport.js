@@ -1,0 +1,59 @@
+// The commander's link to the relay (ARCHITECTURE.md, "Commander", the protocol): JSON text frames over a WebSocket,
+// one socket per game. A transport is `{ send(msg), close(), listen(fn) }`; `fn` gets each relay frame as parsed here,
+// and `{t: 'open'}` / `{t: 'closed', clean}` for the socket itself. The in-page mock (mock.js) has the same shape.
+
+export const PROTO = 1;
+/** The relay's error codes, and what the player reads for each (kindly: what happened and what to do). */
+export const ERRORS = {
+  auth: 'Sign in again to use the commander: OPTIONS, Commander.',
+  limit: 'Daily limit reached: the commander is back tomorrow.',
+  cap: 'The commander is not available right now.',
+  off: 'The commander is not available right now.',
+  busy: 'Claude is still on your last order. Try again in a moment.',
+  proto: 'A newer version of Ebbfall is out: reload the page to use the commander.',
+  model: 'Claude could not answer just now. Your plan carries on.',
+  closed: 'The commander lost its connection. Your plan carries on.',
+};
+/** The codes after which this game's commander stops asking (reconnecting would get the same answer). */
+export const FINAL = new Set(['auth', 'limit', 'cap', 'off', 'proto']);
+
+const whole = (v) => Number.isInteger(v) && v >= 0;
+
+/** A relay frame (text) as an object the client knows, or null (not JSON, or not a frame of this protocol). */
+export function parseFrame(text) {
+  let m;
+  try { m = JSON.parse(text); } catch { return null; }
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+  switch (m.t) {
+    case 'ready': return { t: 'ready', mock: m.mock === true, today: m.today && typeof m.today === 'object' ? m.today : null };
+    case 'line': return whole(m.n) && m.line !== undefined && m.line !== null ? { t: 'line', n: m.n, line: m.line } : null;
+    case 'done': return whole(m.n) ? { t: 'done', n: m.n, ...(m.usage ? { usage: m.usage } : {}) } : null;
+    case 'error': return typeof m.code === 'string' ? { t: 'error', code: m.code, message: typeof m.message === 'string' ? m.message : '' } : null;
+    default: return null;
+  }
+}
+
+/** A client frame as text (the turn loop builds them: hello, turn, results, end). */
+export const frameText = (msg) => JSON.stringify(msg);
+
+/** A transport over a WebSocket at `url` (`WS`: the constructor, injectable for tests). Frames sent before the socket
+ *  opens wait for it, in order. */
+export function socketTransport(url, WS = WebSocket) {
+  const fns = [], early = [];
+  let ws = null, done = false;
+  const tell = (m) => { for (const fn of fns) fn(m); };
+  try { ws = new WS(url); } catch { queueMicrotask(() => tell({ t: 'closed', clean: false })); return { send() {}, close() {}, listen: (fn) => fns.push(fn) }; }
+  ws.onopen = () => { for (const t of early.splice(0)) ws.send(t); tell({ t: 'open' }); };
+  ws.onmessage = (e) => { const m = typeof e.data === 'string' ? parseFrame(e.data) : null; if (m) tell(m); };
+  ws.onclose = (e) => { if (!done) { done = true; tell({ t: 'closed', clean: !!e?.wasClean }); } };
+  ws.onerror = () => {}; // (a close follows)
+  return {
+    send(msg) {
+      if (done) return;
+      const t = frameText(msg);
+      if (ws.readyState === 1) ws.send(t); else early.push(t);
+    },
+    close() { if (done) return; done = true; try { ws.close(1000); } catch { /* closing already */ } },
+    listen: (fn) => fns.push(fn),
+  };
+}

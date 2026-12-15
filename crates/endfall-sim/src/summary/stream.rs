@@ -17,6 +17,8 @@ use crate::map::Id;
 use crate::world::commander::counted;
 use crate::world::{Task, World};
 
+/// The wake when the player hands control back.
+const HAND_BACK: &str = "your turn: Claude drives";
 /// A state line every 30 game-seconds.
 pub const STATE_EVERY: u32 = 30 * TICK_RATE;
 /// Losses of units are told together over this long.
@@ -24,6 +26,8 @@ const LOSS_GAP: u32 = 5 * TICK_RATE;
 /// An attack at one place, or idle army at one place, is told again only after this long.
 const ATTACK_GAP: u32 = 20 * TICK_RATE;
 const IDLE_GAP: u32 = 20 * TICK_RATE;
+/// How often the seat's view of the mines is refreshed.
+const MINES_EVERY: u32 = TICK_RATE / 2;
 /// How often attacks and idle army are looked for.
 const ATTACK_EVERY: u32 = TICK_RATE / 2;
 const IDLE_EVERY: u32 = 2 * TICK_RATE;
@@ -64,6 +68,10 @@ pub(super) struct Stream {
     /// Group names: (gN, ids).
     groups: Vec<(String, Vec<Id>)>,
     next_group: u32,
+    /// The player drove at the last look.
+    player_drove: bool,
+    /// Each mine's gold as the seat last saw it, by id (a mine never seen since the stream began: not here).
+    mines: Vec<(Id, i32)>,
 }
 
 /// Game time as "m:ss".
@@ -99,12 +107,20 @@ impl Stream {
             idle: Vec::new(),
             groups: Vec::new(),
             next_group: 1,
+            player_drove: w.commander_of(seat).is_some_and(|c| c.player_drives),
+            mines: Vec::new(),
         }
     }
 
     /// A line from outside the world's tick (an edit refused).
     pub fn note(&mut self, tick: u32, rank: u8, text: String) {
         self.push(tick, rank, text, Vec::new());
+    }
+
+    /// The player handed control back (a drive edit): the wake at once, even when the player took it in the same frame.
+    pub fn handed_back(&mut self, tick: u32) {
+        self.push(tick, 2, HAND_BACK.into(), Vec::new());
+        self.player_drove = false;
     }
 
     fn push(&mut self, tick: u32, rank: u8, text: String, groups: Named) {
@@ -230,8 +246,21 @@ impl Stream {
             }
             self.levels[i] = now;
         }
-        // plan items ended
+        if tick.is_multiple_of(MINES_EVERY) || self.mines.is_empty() {
+            self.look_at_mines(w);
+        }
+        // who drives: the player took control (news), or handed back (a wake: the model replans from here)
         let plan = w.commander_of(me);
+        let drives = plan.is_some_and(|c| c.player_drives);
+        if drives != self.player_drove {
+            out.push(if drives {
+                (1, "you drive".into())
+            } else {
+                (2, HAND_BACK.into())
+            });
+            self.player_drove = drives;
+        }
+        // plan items ended (an item failed when control was taken is news: the player chose it)
         let mut items = Vec::new();
         for r in plan.map_or(&[][..], |c| &c.items) {
             let code = r.state.code();
@@ -242,7 +271,11 @@ impl Stream {
                         out.push((1, format!("done: #{} {}", r.item.id, r.item.words())))
                     }
                     crate::world::commander::State::Failed(why) => out.push((
-                        2,
+                        if why == crate::world::commander::Why::ControlTaken {
+                            1
+                        } else {
+                            2
+                        },
                         format!("failed: #{} {}: {}", r.item.id, r.item.words(), why.words()),
                     )),
                     _ => {}
@@ -293,12 +326,11 @@ impl Stream {
         // the plan's army idle, by place
         if tick.is_multiple_of(IDLE_EVERY) {
             let mut idle: Vec<(String, Vec<Id>, [u32; NU])> = Vec::new();
-            for u in w.units.iter().filter(|u| {
-                u.team == me
-                    && !u.kind.def().worker
-                    && u.task == Task::Idle
-                    && plan.is_none_or(|c| c.owns(u.id))
-            }) {
+            for u in w
+                .units
+                .iter()
+                .filter(|u| u.team == me && !u.kind.def().worker && u.task == Task::Idle)
+            {
                 let p = place(u.x, u.y);
                 let i = match idle.iter().position(|g| g.0 == p) {
                     Some(i) => i,
@@ -386,6 +418,32 @@ impl Stream {
         }
     }
 
+    /// The mines in the seat's sight: their gold as it sees it now.
+    fn look_at_mines(&mut self, w: &World) {
+        let vis = &w.vis[self.seat as usize];
+        for n in &w.map.nodes {
+            let seen = (0..n.s).any(|y| {
+                (0..n.s).any(|x| {
+                    w.map.in_map(n.tx + x, n.ty + y) && vis[w.map.idx(n.tx + x, n.ty + y)] != 0
+                })
+            });
+            if seen {
+                match self.mines.binary_search_by_key(&n.id, |m| m.0) {
+                    Ok(i) => self.mines[i].1 = n.amount,
+                    Err(i) => self.mines.insert(i, (n.id, n.amount)),
+                }
+            }
+        }
+    }
+
+    /// Mine `id`'s gold as the seat last saw it (None: not seen since the stream began).
+    fn gold_seen(&self, id: Id) -> Option<i32> {
+        self.mines
+            .binary_search_by_key(&id, |m| m.0)
+            .ok()
+            .map(|i| self.mines[i].1)
+    }
+
     /// The header for the model's start and wakes, as JSON. Names the groups afresh (g1 on).
     pub fn header(&mut self, s: &Summary, w: &World) -> String {
         let me = self.seat;
@@ -418,28 +476,33 @@ impl Stream {
                 })
             })
         };
+        // (each explored mine with its gold as last seen: one seen empty left out, one not seen since the stream began
+        // null; nothing read through the fog)
+        self.look_at_mines(w);
         let mines = array(
             w.map
                 .nodes
                 .iter()
-                .filter(|n| n.amount > 0 && explored(n))
+                .filter(|n| explored(n) && self.gold_seen(n.id).is_none_or(|g| g > 0))
                 .map(|n| {
+                    let gold = self
+                        .gold_seen(n.id)
+                        .map_or("null".into(), |g| g.to_string());
                     Obj::new()
                         .num("id", n.id)
                         .str("at", &place(n.x, n.y))
                         .num("tx", n.tx)
                         .num("ty", n.ty)
-                        .num("gold", n.amount)
+                        .raw("gold", gold)
                         .done()
                 }),
         );
-        // groups: the plan's army by place, idle and busy apart
-        let plan = w.commander_of(me);
+        // groups: the army by place, idle and busy apart
         let mut groups: Vec<(String, bool, Vec<Id>, [u32; NU])> = Vec::new();
         for u in w
             .units
             .iter()
-            .filter(|u| u.team == me && !u.kind.def().worker && plan.is_none_or(|c| c.owns(u.id)))
+            .filter(|u| u.team == me && !u.kind.def().worker)
         {
             let (p, idle) = (place(u.x, u.y), u.task == Task::Idle);
             let i = match groups.iter().position(|g| g.0 == p && g.1 == idle) {
@@ -480,7 +543,7 @@ impl Stream {
             }
         }
         let sites = kinds.iter().fold(Obj::new(), |o, &k| {
-            let spots = w.plan_sites(me, k, 3);
+            let spots = w.plan_sites(me, k, 3, &|n| self.gold_seen(n.id).unwrap_or(0));
             if spots.is_empty() {
                 return o;
             }

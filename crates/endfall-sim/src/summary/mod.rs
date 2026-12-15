@@ -613,6 +613,13 @@ impl Summary {
         }
     }
 
+    /// The player handed control back to the commander: the stream's wake line.
+    pub fn stream_handed_back(&mut self, tick: u32) {
+        if let Some(s) = &mut self.stream {
+            s.handed_back(tick);
+        }
+    }
+
     /// The commander's header (stream.rs), as JSON; None without a stream.
     pub fn stream_header(&mut self, w: &World) -> Option<String> {
         let mut st = self.stream.take()?;

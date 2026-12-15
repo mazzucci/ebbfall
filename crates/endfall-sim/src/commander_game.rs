@@ -28,7 +28,8 @@ fn edit_words(e: &PlanEdit) -> String {
         PlanEdit::Clear => "clear".into(),
         PlanEdit::Pause => "pause".into(),
         PlanEdit::Resume => "resume".into(),
-        PlanEdit::Release { .. } => "release".into(),
+        PlanEdit::Drive { commander: true } => "drive: the commander".into(),
+        PlanEdit::Drive { commander: false } => "drive: the player".into(),
     }
 }
 
@@ -58,6 +59,11 @@ impl Game {
         };
         let tick = self.w.tick;
         match &result {
+            Ok(()) if *edit == PlanEdit::Drive { commander: true } => {
+                if let Some(s) = &mut self.summary {
+                    s.stream_handed_back(tick);
+                }
+            }
             Ok(()) if *edit == PlanEdit::On => {
                 let me = self.me;
                 self.summary

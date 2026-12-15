@@ -987,6 +987,7 @@ impl Game {
                 | Event::Toast { team, .. }
                 | Event::Ping { team, .. }
                 | Event::Attacked { team, .. }
+                | Event::CommanderAction { team, .. }
                     if team != me =>
                 {
                     None
@@ -1010,6 +1011,28 @@ fn event_json(e: &Event) -> String {
     let o = |t: &str| Obj::new().str("t", t);
     match e {
         Event::Sfx { name, .. } => o("sfx").str("name", name),
+        Event::CommanderAction {
+            item,
+            kind,
+            key,
+            units,
+            x,
+            y,
+            tile,
+            at,
+            ..
+        } => o("commander")
+            .num("item", item)
+            .str("kind", kind)
+            .str("key", key)
+            .raw("units", data::array(units.iter()))
+            .num("x", x)
+            .num("y", y)
+            .raw(
+                "tile",
+                tile.map_or("null".into(), |(tx, ty)| format!("[{tx},{ty}]")),
+            )
+            .num("at", at),
         Event::Toast { msg, bad, .. } => o("toast").str("msg", msg).num("bad", bad),
         Event::Placement {
             tx, ty, accepted, ..

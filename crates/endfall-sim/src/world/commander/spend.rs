@@ -33,8 +33,13 @@ impl World {
                 return State::Failed(Why::SiteLost);
             };
             if b.done {
-                self.back_to_work(seat, c, &run.given);
-                return State::Done;
+                // (done once its crew went back to mining: their action announced on this item's account)
+                let id = run.item.id;
+                return if self.back_to_work(seat, c, id, &run.given) {
+                    State::Active
+                } else {
+                    State::Done
+                };
             }
             let (bx, by) = (b.x, b.y);
             if !self
@@ -42,19 +47,14 @@ impl World {
                 .iter()
                 .any(|u| u.task == (Task::Build { b: site }))
             {
-                // (its builder fell or was taken: another of the plan's)
-                if let Some(w) = self.free_worker(seat, c, bx, by) {
-                    match self.plan_order(
-                        seat,
-                        c,
-                        &Command::Build {
-                            unit: w,
-                            bldg: site,
-                        },
-                    ) {
-                        Some(_) => run.given = vec![w],
-                        None => return State::Waiting(Why::Hands),
-                    }
+                // (its builder fell or went elsewhere: another worker)
+                if let Some(w) = self.free_worker(seat, bx, by) {
+                    let build = Command::Build {
+                        unit: w,
+                        bldg: site,
+                    };
+                    let id = run.item.id;
+                    self.announce(seat, c, id, vec![build], Outcome::Given(vec![w]));
                 }
             }
             return State::Active;
@@ -78,9 +78,8 @@ impl World {
         );
         let worker = match builder {
             Some(b) if self.unit(b).is_none() => return State::Failed(Why::BuilderLost),
-            Some(b) if !c.owns(b) => return State::Waiting(Why::Held),
             Some(b) => b,
-            None => match self.free_worker(seat, c, cx, cy) {
+            None => match self.free_worker(seat, cx, cy) {
                 Some(w) => w,
                 None => return State::Waiting(Why::NoWorker),
             },
@@ -91,36 +90,27 @@ impl World {
             ty,
             builder: Some(worker),
         };
-        match self.plan_order(seat, c, &place) {
-            None => State::Waiting(Why::Hands),
-            Some(Err(_)) => State::Failed(Why::Order),
-            Some(Ok(())) => {
-                run.site = self
-                    .bldgs
-                    .iter()
-                    .find(|b| b.team == seat && b.kind == kind && (b.tx, b.ty) == (tx, ty))
-                    .map(|b| b.id);
-                run.given = vec![worker];
-                if run.site.is_some() {
-                    State::Active
-                } else {
-                    State::Failed(Why::Order)
-                }
-            }
+        let site = Outcome::Site {
+            kind,
+            tx,
+            ty,
+            worker,
+        };
+        if self.announce(seat, c, run.item.id, vec![place], site) {
+            State::Active
+        } else {
+            State::Waiting(Why::Hands)
         }
     }
 
-    /// The plan's workers idle by a finished site go back to mining (one action).
-    fn back_to_work(&mut self, seat: u8, c: &mut Commander, crew: &[Id]) {
+    /// Workers idle by a finished site go back to mining (one action, announced for item `item`): whether it was.
+    fn back_to_work(&mut self, seat: u8, c: &mut Commander, item: u16, crew: &[Id]) -> bool {
         let orders: Vec<Command> = crew
             .iter()
             .filter_map(|&id| {
                 let u = self
                     .unit(id)
                     .filter(|u| u.team == seat && u.task == Task::Idle)?;
-                if !c.owns(id) {
-                    return None;
-                }
                 let node = u
                     .last_node
                     .filter(|&n| self.map.node(n).is_some_and(|n| n.amount > 0))
@@ -128,18 +118,17 @@ impl World {
                 Some(Command::Gather { unit: id, node })
             })
             .collect();
-        self.plan_orders(seat, c, &orders);
+        self.announce(seat, c, item, orders, Outcome::None)
     }
 
-    /// The plan's nearest free worker to (x, y): idle, or on its way to a mine with nothing carried; not inside a mine,
+    /// The seat's nearest free worker to (x, y): idle, or on its way to a mine with nothing carried; not inside a mine,
     /// building or repairing. Ties: the lower id.
-    pub(super) fn free_worker(&self, seat: u8, c: &Commander, x: f64, y: f64) -> Option<Id> {
+    pub(super) fn free_worker(&self, seat: u8, x: f64, y: f64) -> Option<Id> {
         self.units
             .iter()
             .filter(|u| {
                 u.team == seat
                     && u.kind.def().worker
-                    && c.owns(u.id)
                     && u.stun <= 0.0
                     && u.carry == 0
                     && u.no_build_until <= self.time
@@ -207,17 +196,14 @@ impl World {
         if !self.can_afford(seat, self.unit_cost(seat, kind)) {
             return State::Waiting(Why::Gold);
         }
-        match self.plan_order(seat, c, &Command::Queue { bldg: b, kind }) {
-            None => State::Waiting(Why::Hands),
-            Some(Err(_)) => State::Failed(Why::Order),
-            Some(Ok(())) => {
-                run.count += 1;
-                run.site = Some(b);
-                if run.count >= count {
-                    State::Done
-                } else {
-                    State::Active
-                }
+        let queue = Command::Queue { bldg: b, kind };
+        if self.announce(seat, c, run.item.id, vec![queue], Outcome::Queued(b)) {
+            State::Active
+        } else {
+            if run.count > 0 {
+                State::Active
+            } else {
+                State::Waiting(Why::Hands)
             }
         }
     }
@@ -265,14 +251,12 @@ impl World {
         if !self.can_afford(seat, up.cost(level + 1)) {
             return State::Waiting(Why::Gold);
         }
-        match self.plan_order(seat, c, &Command::Research { bldg: lab, up }) {
-            None => State::Waiting(Why::Hands),
-            Some(Err(_)) => State::Failed(Why::Order),
-            Some(Ok(())) => {
-                run.site = Some(lab);
-                run.count = level as u16 + 1;
-                State::Active
-            }
+        let research = Command::Research { bldg: lab, up };
+        let effect = Outcome::Research(lab, level + 1);
+        if self.announce(seat, c, run.item.id, vec![research], effect) {
+            State::Active
+        } else {
+            State::Waiting(Why::Hands)
         }
     }
 }

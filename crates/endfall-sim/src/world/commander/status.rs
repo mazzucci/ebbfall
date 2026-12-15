@@ -77,20 +77,26 @@ impl World {
                 .num("count", r.count)
                 .done()
         });
-        let claims = |standing: bool| {
-            ids(&c
-                .claims
-                .iter()
-                .filter(|cl| cl.standing == standing)
-                .map(|cl| cl.id)
-                .collect::<Vec<_>>())
-        };
+        let pending = c.pending.as_ref().map_or("null".into(), |p| {
+            Obj::new()
+                .num("item", p.item)
+                .num("at", p.at)
+                .num("orders", p.cmds.len())
+                .done()
+        });
         Obj::new()
             .num("on", true)
+            .str(
+                "driver",
+                if c.player_drives {
+                    "player"
+                } else {
+                    "commander"
+                },
+            )
             .num("paused", c.paused)
             .raw("items", array(items))
-            .raw("yours", claims(false))
-            .raw("yoursStanding", claims(true))
+            .raw("pending", pending)
             .raw(
                 "actions",
                 Obj::new()

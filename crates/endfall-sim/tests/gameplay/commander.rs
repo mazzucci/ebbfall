@@ -1,12 +1,14 @@
-//! The commander (world/commander/): a seat's plan of typed items, carried out by the runner as ordinary orders, with
-//! the player's direct orders taking units from it. Every item kind, `when`, spend order, ownership, refusals, the hands'
-//! cap, duties, off, the stream, lockstep and replays.
+//! The commander (world/commander/): a seat's plan of typed items, carried out by the runner as ordinary orders,
+//! announced `LEAD` ticks ahead, with one driver at a time. Every item kind, `when`, spend order, the driver, announced
+//! actions, refusals, the hands' cap, duties, off, pause, the stream, lockstep and replays.
 
 use super::common::*;
-use endfall_sim::world::Command;
 use endfall_sim::world::commander::*;
+use endfall_sim::world::{Command, Event};
 
 const ME: u8 = PLAYER;
+/// Ticks within which an item inserted now has its first action carried out: a runner's turn, then `LEAD`.
+const ACT: u32 = RUN_EVERY + LEAD + 1;
 
 fn edit(w: &mut World, edit: PlanEdit) -> Result<(), String> {
     w.apply(ME, &Command::Plan { owner: ME, edit })
@@ -88,13 +90,16 @@ fn near(w: &World, id: Id, (x, y): (f64, f64), tiles: f64) -> bool {
     let u = w.unit(id).unwrap();
     ((u.x - x).powi(2) + (u.y - y).powi(2)).sqrt() <= tiles * 32.0
 }
-fn claims(w: &World) -> Vec<Id> {
-    w.commander_of(ME)
-        .unwrap()
-        .claims
-        .iter()
-        .map(|c| c.id)
-        .collect()
+fn player_drives(w: &World) -> bool {
+    w.commander_of(ME).unwrap().player_drives
+}
+/// The commander's announcements this tick, taken out of the world's events.
+fn announced(w: &mut World) -> Vec<Event> {
+    let (mine, rest): (Vec<Event>, Vec<Event>) = std::mem::take(&mut w.events)
+        .into_iter()
+        .partition(|e| matches!(e, Event::CommanderAction { .. }));
+    w.events = rest;
+    mine
 }
 
 // ---------------- every item kind ----------------
@@ -134,7 +139,6 @@ fn a_build_item_places_its_building_with_the_nearest_free_worker_and_raises_it()
         assert!(run_until(&mut w, 5, |w| harvesters(w, ME).iter().all(
             |&h| matches!(w.unit(h).unwrap().task, Task::Gather { .. })
         )));
-        assert!(claims(&w).is_empty(), "no item takes a unit");
     }
 }
 
@@ -154,7 +158,7 @@ fn a_build_item_with_a_named_builder_uses_it_and_a_refused_spot_fails_the_item()
             builder: Some(h),
         },
     );
-    ticks(&mut w, 11);
+    ticks(&mut w, ACT);
     let site = run_of(&w, 1).unwrap().site.unwrap();
     assert_eq!(w.unit(h).unwrap().task, Task::Build { b: site });
     // On the site just placed: refused, and the item fails with the placement's words.
@@ -169,7 +173,7 @@ fn a_build_item_with_a_named_builder_uses_it_and_a_refused_spot_fails_the_item()
             builder: None,
         },
     );
-    ticks(&mut w, 10);
+    ticks(&mut w, ACT);
     assert_eq!(
         state(&w, 2),
         Some(State::Failed(Why::Refused(Refusal::Building)))
@@ -228,7 +232,7 @@ fn a_research_item_researches_the_next_level_at_a_free_building() {
     let (tx, ty) = spot_for(&w, ME, lab);
     w.make_building(lab, ME, tx, ty, true);
     add(&mut w, 1, None, Body::Research { up });
-    ticks(&mut w, 11);
+    ticks(&mut w, ACT);
     assert_eq!(state(&w, 1), Some(State::Active));
     assert!(run_until(&mut w, 300, |w| done(w, 1)));
     assert_eq!(w.upgrades[0][up.index()], 1);
@@ -272,7 +276,7 @@ fn an_attack_item_kills_its_target_or_clears_its_area() {
             target: Target::Unit(foe),
         },
     );
-    ticks(&mut w, 11);
+    ticks(&mut w, ACT);
     assert!(units.iter().any(|&u| w.unit(u).unwrap().task
         == Task::Attack {
             target: foe,
@@ -326,11 +330,14 @@ fn a_gather_item_sends_workers_to_its_mine() {
             mine,
         },
     );
-    ticks(&mut w, 11);
-    assert!(done(&w, 1));
-    for h in idle {
+    ticks(&mut w, ACT);
+    for &h in &idle {
         assert!(matches!(w.unit(h).unwrap().task, Task::Gather { node, .. } if node == mine));
     }
+    assert!(
+        run_until(&mut w, 20, |w| done(w, 1)),
+        "done once they got there"
+    );
 }
 
 #[test]
@@ -509,7 +516,7 @@ fn a_waiting_item_never_blocks_unrelated_items_and_starts_once_its_condition_hol
         Some(When::Done(5)),
         Body::Research { up: Upgrade::Armor },
     );
-    ticks(&mut w, 20);
+    ticks(&mut w, 30);
     assert!(matches!(state(&w, 5), Some(State::Failed(_))));
     assert_eq!(state(&w, 6), Some(State::Failed(Why::ItemFailed(5))));
 }
@@ -553,7 +560,7 @@ fn spend_items_keep_their_order_while_moves_go_past_a_build_waiting_for_gold() {
             y: to.1,
         },
     );
-    ticks(&mut w, 11);
+    ticks(&mut w, ACT);
     assert_eq!(state(&w, 1), Some(State::Waiting(Why::Gold)));
     assert_eq!(
         state(&w, 2),
@@ -568,89 +575,106 @@ fn spend_items_keep_their_order_while_moves_go_past_a_build_waiting_for_gold() {
     assert!(run_until(&mut w, 2, |w| done(w, 2)));
 }
 
-// ---------------- ownership ----------------
+// ---------------- the driver, and announced actions ----------------
 
 #[test]
-fn a_direct_order_takes_a_unit_the_runner_leaves_it_and_a_finished_move_comes_back_after_20_s() {
-    let mut w = world(23);
-    let at = ground(&w, BldgKind::Depot);
-    let units = troopers(&mut w, 1, at);
-    let u = units[0];
-    let theirs = (at.0 + 96.0, at.1);
-    let plans = ground(&w, BldgKind::Barracks);
-    add(
-        &mut w,
-        1,
-        None,
-        Body::Move {
-            group: Group::Units(units.clone()),
-            x: plans.0,
-            y: plans.1,
+fn the_commander_drives_once_on_and_any_ordinary_order_takes_control_failing_the_items_under_way() {
+    let orders: [fn(&World) -> Command; 5] = [
+        |w| Command::Move {
+            unit: harvesters(w, ME)[0],
+            x: 500.0,
+            y: 500.0,
         },
-    );
-    w.apply(
-        ME,
-        &Command::Move {
-            unit: u,
-            x: theirs.0,
-            y: theirs.1,
+        |_| Command::SetRetreat { on: false },
+        |w| Command::Rally {
+            bldg: w.bldgs.iter().find(|b| b.team == ME).unwrap().id,
+            x: 600.0,
+            y: 600.0,
+            node: None,
         },
-    )
-    .unwrap();
-    assert_eq!(claims(&w), vec![u], "the tap took it");
-    run(&mut w, 10);
-    assert_eq!(state(&w, 1), Some(State::Waiting(Why::Held)));
-    assert!(near(&w, u, theirs, 2.0), "where the player sent it");
-    run(&mut w, 9);
-    assert_eq!(claims(&w), vec![u], "still the player's before 20 s");
-    assert!(
-        run_until(&mut w, 2, |w| claims(w).is_empty()),
-        "back to the plan, idle 20 s after the order"
-    );
-    assert!(run_until(&mut w, 30, |w| done(w, 1)));
-    assert!(near(&w, u, plans, 2.0));
-}
-
-#[test]
-fn hold_and_stop_keep_a_unit_the_players_until_a_release_edit() {
-    for standing in [Command::Hold { unit: 0 }, Command::Stop { unit: 0 }] {
-        let mut w = world(24);
+        |w| Command::Queue {
+            bldg: w.bldgs.iter().find(|b| b.team == ME).unwrap().id,
+            kind: UnitKind::Knight, // (refused: a Castle trains Villagers; a refused order takes control all the same)
+        },
+        |_| Command::Stop { unit: 99_999 }, // (no such unit: ignored, and still the player's hand on the controls)
+    ];
+    for order in orders {
+        let mut w = world(40);
+        assert!(!player_drives(&w), "the commander drives once on");
         let at = ground(&w, BldgKind::Depot);
-        let u = troopers(&mut w, 1, at)[0];
-        let to = ground(&w, BldgKind::Barracks);
-        let cmd = match standing {
-            Command::Hold { .. } => Command::Hold { unit: u },
-            _ => Command::Stop { unit: u },
-        };
-        w.apply(ME, &cmd).unwrap();
+        let units = troopers(&mut w, 3, at);
+        let far = (w.map.ww() / 2.0, w.map.wh() / 2.0);
         add(
             &mut w,
             1,
             None,
             Body::Move {
-                group: Group::Units(vec![u]),
-                x: to.0,
-                y: to.1,
+                group: Group::Units(units.clone()),
+                x: far.0,
+                y: far.1,
             },
         );
-        run(&mut w, 45);
-        assert_eq!(claims(&w), vec![u], "{cmd:?}: no release by time");
-        assert_eq!(state(&w, 1), Some(State::Waiting(Why::Held)));
-        assert!(near(&w, u, at, 1.0));
-        edit(&mut w, PlanEdit::Release { units: vec![u] }).unwrap();
-        assert!(claims(&w).is_empty());
-        assert!(run_until(&mut w, 30, |w| done(w, 1)), "{cmd:?}");
+        add(
+            &mut w,
+            2,
+            Some(When::Time(30 * 3600)),
+            Body::Research { up: Upgrade::Armor },
+        );
+        add(
+            &mut w,
+            3,
+            None,
+            Body::Rules {
+                focus: None,
+                retreat_below: 30,
+                repairers: 0,
+            },
+        );
+        ticks(&mut w, ACT);
+        assert_eq!(state(&w, 1), Some(State::Active));
+        // A plan edit is not an order: the commander still drives.
+        add(
+            &mut w,
+            4,
+            Some(When::Time(30 * 3600)),
+            Body::Research {
+                up: Upgrade::Weapons,
+            },
+        );
+        assert!(!player_drives(&w));
+        let cmd = order(&w);
+        let _ = w.apply(ME, &cmd);
+        assert!(player_drives(&w), "{cmd:?} took control");
+        assert_eq!(
+            state(&w, 1),
+            Some(State::Failed(Why::ControlTaken)),
+            "{cmd:?}"
+        );
+        assert_eq!(
+            state(&w, 2),
+            Some(State::Waiting(Why::Condition)),
+            "waiting items stay"
+        );
+        assert_eq!(state(&w, 3), Some(State::Active), "standing rules stay");
+        assert!(
+            units
+                .iter()
+                .all(|&u| matches!(w.unit(u).unwrap().task, Task::Move { .. })),
+            "nothing stopped: units keep their orders"
+        );
     }
+    // Conceding gives up the game, not the controls.
+    let mut w = world(41);
+    w.apply(ME, &Command::Concede).unwrap();
+    assert!(!player_drives(&w));
 }
 
 #[test]
-fn plan_items_never_take_units_whoever_wrote_them_and_a_mixed_group_uses_its_plan_members() {
-    let mut w = world(25);
+fn an_announced_action_is_carried_out_exactly_lead_ticks_later() {
+    let mut w = world(42);
     let at = ground(&w, BldgKind::Depot);
     let units = troopers(&mut w, 3, at);
     let to = ground(&w, BldgKind::Barracks);
-    // (the player's: a hold)
-    w.apply(ME, &Command::Hold { unit: units[0] }).unwrap();
     add(
         &mut w,
         1,
@@ -659,39 +683,576 @@ fn plan_items_never_take_units_whoever_wrote_them_and_a_mixed_group_uses_its_pla
             group: Group::Units(units.clone()),
             x: to.0,
             y: to.1,
+        },
+    );
+    let mut seen = Vec::new();
+    while seen.is_empty() {
+        w.step();
+        seen = announced(&mut w);
+        assert!(w.tick < 60, "announced within a turn");
+    }
+    let t = w.tick;
+    match &seen[..] {
+        [
+            Event::CommanderAction {
+                team,
+                item,
+                kind,
+                units: us,
+                x,
+                y,
+                tile,
+                at,
+                ..
+            },
+        ] => {
+            assert_eq!(
+                (*team, *item, *kind, *tile, *at),
+                (ME, 1, "move", None, t + LEAD)
+            );
+            assert_eq!((*x, *y), to);
+            let mut us = us.clone();
+            us.sort();
+            assert_eq!(us, units);
+        }
+        e => panic!("{e:?}"),
+    }
+    assert_eq!(
+        w.commander_of(ME).unwrap().recent_actions(w.tick).0,
+        1,
+        "charged when announced"
+    );
+    for _ in 1..LEAD {
+        w.step();
+        assert!(
+            units.iter().all(|&u| w.unit(u).unwrap().task == Task::Idle),
+            "not before tick {}",
+            t + LEAD
+        );
+    }
+    w.step();
+    assert_eq!(w.tick, t + LEAD);
+    assert!(
+        units
+            .iter()
+            .all(|&u| matches!(w.unit(u).unwrap().task, Task::Move { .. }))
+    );
+    // A build's announcement names its kind and tile, and its worker.
+    let (tx, ty) = spot_for(&w, ME, BldgKind::Depot);
+    add(
+        &mut w,
+        2,
+        None,
+        Body::Build {
+            kind: BldgKind::Depot,
+            tx,
+            ty,
+            builder: None,
+        },
+    );
+    let mut seen = Vec::new();
+    while seen.is_empty() {
+        w.step();
+        seen = announced(&mut w);
+    }
+    assert!(
+        matches!(&seen[0], Event::CommanderAction { kind: "build", key: "depot", tile: Some(p), units, .. }
+        if *p == (tx, ty) && units.len() == 1)
+    );
+}
+
+#[test]
+fn taking_control_drops_the_announced_action_and_the_runner_then_gives_no_orders() {
+    let mut w = world(43);
+    let at = ground(&w, BldgKind::Depot);
+    let units = troopers(&mut w, 3, at);
+    let to = ground(&w, BldgKind::Barracks);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Move {
+            group: Group::Units(units.clone()),
+            x: to.0,
+            y: to.1,
+        },
+    );
+    while announced(&mut w).is_empty() {
+        w.step();
+    }
+    ticks(&mut w, 3);
+    w.apply(ME, &Command::SetRetreat { on: true }).unwrap();
+    assert!(w.commander_of(ME).unwrap().pending.is_none(), "dropped");
+    assert_eq!(state(&w, 1), Some(State::Failed(Why::ControlTaken)));
+    // While the player drives: edits are taken, nothing is announced, charged or given.
+    let charged = w.commander_of(ME).unwrap().acts.len();
+    add(
+        &mut w,
+        2,
+        None,
+        Body::Move {
+            group: Group::Units(units.clone()),
+            x: to.0,
+            y: to.1,
+        },
+    );
+    edit(&mut w, PlanEdit::Reorder { id: 2, to: 0 }).unwrap();
+    edit(
+        &mut w,
+        PlanEdit::Replace {
+            id: 2,
+            item: Item {
+                id: 3,
+                when: None,
+                body: Body::Move {
+                    group: Group::Units(units.clone()),
+                    x: to.0,
+                    y: to.1,
+                },
+            },
+        },
+    )
+    .unwrap();
+    for _ in 0..30 * 10 {
+        w.step();
+        assert!(announced(&mut w).is_empty());
+    }
+    assert!(
+        units.iter().all(|&u| w.unit(u).unwrap().task == Task::Idle),
+        "no orders given"
+    );
+    assert!(
+        w.commander_of(ME).unwrap().acts.len() <= charged,
+        "nothing charged"
+    );
+    assert_eq!(state(&w, 3), Some(State::Waiting(Why::Condition)));
+    // Handed back: the queue runs from where things stand.
+    edit(&mut w, PlanEdit::Drive { commander: true }).unwrap();
+    assert!(run_until(&mut w, 30, |w| done(w, 3)));
+    assert!(units.iter().all(|&u| near(&w, u, to, 3.0)));
+    // A selection's drive edit takes control as an order does.
+    add(
+        &mut w,
+        4,
+        None,
+        Body::Move {
+            group: Group::Units(units.clone()),
+            x: at.0,
+            y: at.1,
+        },
+    );
+    ticks(&mut w, ACT);
+    edit(&mut w, PlanEdit::Drive { commander: false }).unwrap();
+    assert!(player_drives(&w));
+    assert_eq!(state(&w, 4), Some(State::Failed(Why::ControlTaken)));
+}
+
+#[test]
+fn an_action_no_longer_valid_when_due_drops_harmlessly() {
+    // A build whose gold went before it was due: nothing placed, nothing spent; it goes up once paid for.
+    let mut w = world(44);
+    let (tx, ty) = spot_for(&w, ME, BldgKind::Depot);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Build {
+            kind: BldgKind::Depot,
+            tx,
+            ty,
+            builder: None,
+        },
+    );
+    while announced(&mut w).is_empty() {
+        w.step();
+    }
+    w.res[0] = [0, 0];
+    let spent = w.ledger[0].spent;
+    ticks(&mut w, LEAD);
+    assert!(
+        !w.bldgs.iter().any(|b| b.kind == BldgKind::Depot),
+        "not placed"
+    );
+    assert_eq!(w.ledger[0].spent, spent);
+    assert!(!matches!(state(&w, 1), Some(State::Failed(_))));
+    w.res[0] = [1000, 0];
+    assert!(run_until(&mut w, 60, |w| done(w, 1)));
+    // A move whose units all fell before it was due.
+    let at = ground(&w, BldgKind::Barracks);
+    let units = troopers(&mut w, 2, at);
+    add(
+        &mut w,
+        2,
+        None,
+        Body::Move {
+            group: Group::Units(units.clone()),
+            x: at.0 + 64.0,
+            y: at.1,
+        },
+    );
+    while announced(&mut w).is_empty() {
+        w.step();
+    }
+    for &u in &units {
+        w.damage(u, 1e9, None);
+    }
+    ticks(&mut w, LEAD + RUN_EVERY);
+    assert_eq!(state(&w, 2), Some(State::Failed(Why::Lost)));
+    // An item cancelled before its action was due.
+    let units = troopers(&mut w, 2, at);
+    add(
+        &mut w,
+        3,
+        None,
+        Body::Move {
+            group: Group::Units(units.clone()),
+            x: at.0 + 64.0,
+            y: at.1,
+        },
+    );
+    while announced(&mut w).is_empty() {
+        w.step();
+    }
+    edit(&mut w, PlanEdit::Cancel { id: 3 }).unwrap();
+    assert!(w.commander_of(ME).unwrap().pending.is_none());
+    ticks(&mut w, LEAD);
+    assert!(units.iter().all(|&u| w.unit(u).unwrap().task == Task::Idle));
+}
+
+#[test]
+fn handing_back_wakes_the_model_and_taking_control_is_news() {
+    let mut g = Game::new(45, 1);
+    g.disable_ai();
+    assert_eq!(g.plan_edit(&[0.]), "");
+    assert_eq!(
+        g.plan_edit(&[10., 0.]),
+        "",
+        "a selection: the player drives"
+    );
+    g.set_resources(ME, 1000, 0);
+    let f = g.world().factions[0];
+    let (tx, ty) = spot_for(g.world(), ME, f.supply);
+    let build = [
+        2.,
+        0.,
+        1.,
+        0.,
+        0.,
+        f.supply.index() as f64,
+        tx as f64,
+        ty as f64,
+        0.,
+    ];
+    assert_eq!(g.plan_edit(&build), "", "an edit while the player drives");
+    for _ in 0..30 * 5 {
+        g.step();
+    }
+    let lines = g.commander_stream();
+    assert!(lines.contains("! you drive"), "{lines}");
+    assert!(!g.commander_wake());
+    assert!(
+        !g.world()
+            .bldgs
+            .iter()
+            .any(|b| b.kind == f.supply && !b.done),
+        "nothing placed"
+    );
+    assert_eq!(g.plan_edit(&[10., 1.]), "");
+    let lines = g.commander_stream();
+    assert!(lines.contains("!! your turn: Claude drives"), "{lines}");
+    assert!(g.commander_wake());
+    for _ in 0..30 * 15 {
+        if g.world().bldgs.iter().any(|b| b.kind == f.supply) {
+            break;
+        }
+        g.step();
+    }
+    assert!(
+        g.world()
+            .bldgs
+            .iter()
+            .any(|b| b.kind == f.supply && (b.tx, b.ty) == (tx, ty)),
+        "the queue ran"
+    );
+    // A player's tap takes control: the item under way fails as news, not a wake.
+    let h = harvesters(g.world(), ME)[0];
+    g.move_to(h, 900.0, 900.0);
+    for _ in 0..3 {
+        g.step();
+    }
+    let lines = g.commander_stream();
+    assert!(
+        lines.contains("! you drive") && lines.contains(": control taken"),
+        "{lines}"
+    );
+    assert!(!lines.contains("!! failed"), "{lines}");
+    assert!(!g.commander_wake());
+}
+
+// ---------------- shared units, holds, targets, mines, rules ----------------
+
+#[test]
+fn the_newest_item_takes_its_units_for_good_and_an_emptied_one_fails() {
+    let mut w = world(50);
+    let at = ground(&w, BldgKind::Depot);
+    let units = troopers(&mut w, 3, at);
+    let a = inward(&w, at, 128.0, 0.0);
+    let b = inward(&w, at, 128.0, 96.0);
+    for (id, (x, y)) in [(1, a), (2, b)] {
+        add(
+            &mut w,
+            id,
+            None,
+            Body::Hold {
+                group: Group::Units(units.clone()),
+                x,
+                y,
+                r: 2.0,
+            },
+        );
+    }
+    run(&mut w, 2);
+    assert_eq!(
+        state(&w, 1),
+        Some(State::Failed(Why::Taken(2))),
+        "the newest word wins"
+    );
+    run(&mut w, 15);
+    let spots: Vec<(f64, f64)> = units
+        .iter()
+        .map(|&u| (w.unit(u).unwrap().x, w.unit(u).unwrap().y))
+        .collect();
+    let acts = w.commander_of(ME).unwrap().acts.len();
+    run(&mut w, 15);
+    assert!(
+        units.iter().all(|&u| w.unit(u).unwrap().task == Task::Hold),
+        "held where #2 wants them"
+    );
+    let still: Vec<(f64, f64)> = units
+        .iter()
+        .map(|&u| (w.unit(u).unwrap().x, w.unit(u).unwrap().y))
+        .collect();
+    assert_eq!(spots, still, "no walking back and forth");
+    assert!(
+        w.commander_of(ME).unwrap().acts.len() <= acts,
+        "no more hands spent"
+    );
+    // A selector never falls back to units another item holds.
+    add(
+        &mut w,
+        3,
+        None,
+        Body::Move {
+            group: Group::Pick {
+                kinds: vec![],
+                x: b.0,
+                y: b.1,
+                r: 10.0,
+                count: 0,
+            },
+            x: at.0,
+            y: at.1,
+        },
+    );
+    run(&mut w, 2);
+    assert_eq!(state(&w, 3), Some(State::Waiting(Why::NoUnits)));
+    assert!(units.iter().all(|&u| w.unit(u).unwrap().task == Task::Hold));
+}
+
+#[test]
+fn a_small_hold_settles_and_spends_no_more_hands() {
+    let mut w = world(51);
+    let at = ground(&w, BldgKind::Depot);
+    let units = troopers(&mut w, 3, at);
+    let to = inward(&w, at, 160.0, 0.0);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Hold {
+            group: Group::Units(units.clone()),
+            x: to.0,
+            y: to.1,
+            r: 0.0,
+        },
+    );
+    run(&mut w, 20);
+    assert!(units.iter().all(|&u| w.unit(u).unwrap().task == Task::Hold));
+    let acts = w.commander_of(ME).unwrap().acts.len();
+    run(&mut w, 60);
+    let c = w.commander_of(ME).unwrap();
+    assert_eq!(
+        c.recent_actions(w.tick).0,
+        0,
+        "a settled hold gives no orders (charged {acts} before)"
+    );
+    assert!(units.iter().all(|&u| w.unit(u).unwrap().task == Task::Hold));
+}
+
+#[test]
+fn an_attack_on_a_unit_is_done_only_for_a_death_the_seat_saw() {
+    for unseen in [false, true] {
+        let mut w = world(52);
+        let at = ground(&w, BldgKind::Depot);
+        let units = troopers(&mut w, 4, at);
+        let there = inward(&w, at, 160.0, 0.0);
+        let foe = w.make_unit(UnitKind::Trooper, ENEMY, there.0, there.1);
+        ticks(&mut w, 1);
+        add(
+            &mut w,
+            1,
+            None,
+            Body::Attack {
+                group: Group::Units(units.clone()),
+                target: Target::Unit(foe),
+            },
+        );
+        if unseen {
+            // (it slips out of sight before the order goes out, and falls there)
+            let far = (w.map.ww() - at.0, w.map.wh() - at.1);
+            let f = w.units.iter_mut().find(|u| u.id == foe).unwrap();
+            (f.x, f.y) = far;
+            ticks(&mut w, ACT);
+            w.damage(foe, 1e9, None);
+        }
+        assert!(run_until(&mut w, 30, |w| state(w, 1).is_none_or(|s| s.ended())));
+        if unseen {
+            assert_eq!(
+                state(&w, 1),
+                Some(State::Failed(Why::TargetGone)),
+                "a death it did not see"
+            );
+        } else {
+            assert!(done(&w, 1), "a death it saw");
+        }
+    }
+}
+
+#[test]
+fn mines_are_known_as_last_seen_and_a_gather_at_one_that_ran_out_unseen_fails_once_seen() {
+    let mut w = world(53);
+    let mut s = endfall_sim::summary::Summary::new(&w);
+    s.stream_for(&w, Some(ME));
+    let (cx, cy) = core(&w, ME);
+    // A far mine, explored but out of sight.
+    let far = w
+        .map
+        .nodes
+        .iter()
+        .max_by_key(|n| (n.tx - cx).abs() + (n.ty - cy).abs())
+        .unwrap()
+        .clone();
+    for y in 0..far.s {
+        for x in 0..far.s {
+            let i = w.map.idx(far.tx + x, far.ty + y);
+            w.explored[0][i] = 1;
+        }
+    }
+    let step = |w: &mut World, s: &mut endfall_sim::summary::Summary, n: u32| {
+        for _ in 0..n {
+            w.step();
+            s.observe(w);
+        }
+    };
+    let mine_in = |h: &str| h.contains(&format!("\"id\":{},", far.id));
+    step(&mut w, &mut s, 2);
+    let header = s.stream_header(&w).unwrap();
+    assert!(mine_in(&header), "{header}");
+    assert!(
+        header.contains("\"gold\":null"),
+        "never seen since: unknown, {header}"
+    );
+    // Seen once, then run dry out of sight: the header keeps what it saw, and a gather there is taken.
+    let scout = w.make_unit(UnitKind::Trooper, ME, far.x + 48.0, far.y);
+    step(&mut w, &mut s, 20);
+    let had = w.map.nodes.iter().find(|n| n.id == far.id).unwrap().amount;
+    w.damage(scout, 1e9, None);
+    step(&mut w, &mut s, 2);
+    w.map
+        .nodes
+        .iter_mut()
+        .find(|n| n.id == far.id)
+        .unwrap()
+        .amount = 0;
+    step(&mut w, &mut s, 20);
+    let header = s.stream_header(&w).unwrap();
+    assert!(
+        header.contains(&format!("\"gold\":{had}")),
+        "as last seen: {header}"
+    );
+    let worker = harvesters(&w, ME)[0];
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Gather {
+            group: Group::Units(vec![worker]),
+            mine: far.id,
+        },
+    );
+    // Once seen empty: the item fails, the header drops the mine, a new gather there is refused.
+    w.make_unit(UnitKind::Trooper, ME, far.x + 48.0, far.y);
+    step(&mut w, &mut s, 20);
+    assert_eq!(state(&w, 1), Some(State::Failed(Why::MineEmpty)));
+    assert!(!mine_in(&s.stream_header(&w).unwrap()));
+    let refused = edit(
+        &mut w,
+        PlanEdit::Insert {
+            at: 0,
+            item: Item {
+                id: 2,
+                when: None,
+                body: Body::Gather {
+                    group: Group::Units(vec![worker]),
+                    mine: far.id,
+                },
+            },
+        },
+    );
+    assert_eq!(refused, Err("That mine is empty".into()));
+}
+
+#[test]
+fn the_standing_rules_hold_for_items_queued_ahead_of_them() {
+    let mut w = world(54);
+    let at = ground(&w, BldgKind::Depot);
+    let units = troopers(&mut w, 3, at);
+    let hurt = units[0];
+    let maxhp = w.unit(hurt).unwrap().maxhp;
+    w.units.iter_mut().find(|u| u.id == hurt).unwrap().hp = maxhp * 0.3;
+    let spot = inward(&w, at, 250.0, 0.0);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Defend {
+            x: spot.0,
+            y: spot.1,
+            r: 6.0,
         },
     );
     add(
         &mut w,
         2,
         None,
-        Body::Hold {
-            group: Group::Units(vec![units[1]]),
-            x: to.0,
-            y: to.1,
-            r: 2.0,
+        Body::Rules {
+            focus: None,
+            retreat_below: 50,
+            repairers: 0,
         },
     );
-    assert_eq!(claims(&w), vec![units[0]], "an item takes nothing");
-    ticks(&mut w, 11);
-    assert_eq!(
-        run_of(&w, 1).unwrap().given,
-        vec![units[2]],
-        "the hold took #2's member; the player's was never given"
-    );
-    run(&mut w, 30);
-    assert_eq!(claims(&w), vec![units[0]]);
-    assert_eq!(
-        w.unit(units[0]).unwrap().task,
-        Task::Hold,
-        "the runner left it"
-    );
-    assert!(near(&w, units[0], at, 1.0));
+    w.make_unit(UnitKind::Trooper, ENEMY, spot.0, spot.1);
+    ticks(&mut w, ACT);
     assert!(
-        near(&w, units[1], to, 3.0) && near(&w, units[2], to, 3.0),
-        "its plan members went"
+        units[1..]
+            .iter()
+            .all(|&u| matches!(w.unit(u).unwrap().task, Task::AMove { .. }))
     );
-    assert!(done(&w, 1));
+    assert_eq!(
+        w.unit(hurt).unwrap().task,
+        Task::Idle,
+        "the hurt one is not sent, though #1 runs before #2"
+    );
 }
 
 // ---------------- refusals ----------------
@@ -760,7 +1321,8 @@ fn a_refused_edit_changes_nothing_and_says_why() {
         (vec![4., 7.], "No item #7"),
         (vec![5., 1., 3.], "No such place in the plan"),
         (vec![3., 7., 7., 0., 2., armor], "No item #7"),
-        (vec![9., 1., foe as f64], "Not your unit"),
+        (vec![9., 1., mine as f64], "Malformed plan edit"),
+        (vec![10., 2.], "Malformed plan edit"),
         (vec![2., 0.], "Malformed plan edit"),
         (vec![42.], "Malformed plan edit"),
         (vec![0., 0.], "Malformed plan edit"),
@@ -804,7 +1366,7 @@ fn a_refused_edit_changes_nothing_and_says_why() {
 // ---------------- the hands ----------------
 
 #[test]
-fn the_runner_is_held_to_the_master_hands_a_group_order_one_action_the_player_never_charged() {
+fn the_runner_is_held_to_the_master_hands_one_action_in_flight_a_group_order_one_action() {
     let mut w = world(27);
     let at = ground(&w, BldgKind::Depot);
     let to = ground(&w, BldgKind::Barracks);
@@ -832,25 +1394,16 @@ fn the_runner_is_held_to_the_master_hands_a_group_order_one_action_the_player_ne
         out + c.finished.len()
     };
     let mut most = (0, 0);
-    for tick in 1..=30 * 15 {
+    for tick in 1..=30 * 20 {
         w.step();
         let (m, s) = w.commander_of(ME).unwrap().recent_actions(w.tick);
         most = (most.0.max(m), most.1.max(s));
         if tick == 30 {
-            assert!(
-                given(&w) <= 3,
-                "three orders a second at most ({})",
-                given(&w)
-            );
-        }
-        // (the player's own orders, as many as wanted, are never charged)
-        if tick % 2 == 0 {
-            let h = harvesters(&w, ME)[0];
-            w.apply(ME, &Command::Stop { unit: h }).unwrap();
+            assert!(given(&w) <= 2, "one in flight at a time ({})", given(&w));
         }
     }
     assert!(most.1 <= 3 && most.0 <= 150, "{most:?}");
-    assert_eq!(given(&w), 32, "all given within 15 s");
+    assert_eq!(given(&w), 32, "all given within 20 s");
     // A group order is one action: 30 units sent by one item.
     let mut w = world(28);
     let units = troopers(&mut w, 30, at);
@@ -864,7 +1417,7 @@ fn the_runner_is_held_to_the_master_hands_a_group_order_one_action_the_player_ne
             y: to.1,
         },
     );
-    ticks(&mut w, 11);
+    ticks(&mut w, ACT);
     assert_eq!(w.commander_of(ME).unwrap().recent_actions(w.tick), (1, 1));
 }
 
@@ -950,9 +1503,8 @@ fn pause_stops_the_plans_moving_units_and_resume_sends_them_on() {
         units.iter().all(|&u| w.unit(u).unwrap().task == Task::Idle),
         "nothing given while paused"
     );
-    assert!(claims(&w).is_empty(), "the plan's units stay the plan's");
     edit(&mut w, PlanEdit::Resume).unwrap();
-    ticks(&mut w, 11);
+    ticks(&mut w, ACT);
     assert!(
         units
             .iter()

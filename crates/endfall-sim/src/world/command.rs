@@ -165,10 +165,15 @@ impl World {
             }
             return Err(String::new());
         }
+        // Any ordinary order of the seat's player, carried out or refused, takes control from its commander (one driver
+        // at a time: commander/). Runner orders use execute directly.
+        if !cmd.edits_a_plan()
+            && !matches!(cmd, Command::Concede)
+            && let Some(c) = self.commander[seat as usize].as_mut()
+        {
+            c.player_takes(self.tick);
+        }
         self.execute(seat, cmd)?;
-        // A direct order takes the units it names from the seat's commander plan (commander/owner.rs). Runner orders
-        // use execute directly.
-        self.claim_units(seat, cmd);
         // Only explicit player orders get this grace period. Duty work uses execute directly.
         let now = self.time;
         let mut mark = |id: Id| {

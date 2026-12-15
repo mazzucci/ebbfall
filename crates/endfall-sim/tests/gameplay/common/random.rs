@@ -222,7 +222,8 @@ pub fn random_plan_code(r: &mut Mulberry32, delta: bool) -> String {
     code
 }
 
-/// One random commander plan edit through `Game::plan_edit` (wire numbers, world/commander/codec.rs): mostly well formed,
+/// One random commander plan edit through `Game::plan_edit` (wire numbers, world/commander/codec.rs), the driver's
+/// included: mostly well formed,
 /// with ids that may be the seat's, another seat's, a mine, stale or garbage, kinds of either people and points on and
 /// off the map; now and then numbers that do not decode at all. The sim must refuse what it should and never break.
 pub fn random_plan(g: &mut Game, r: &mut Mulberry32) {
@@ -359,13 +360,14 @@ pub fn random_plan(g: &mut Game, r: &mut Mulberry32) {
         11 if r.below(3) == 0 => e.push(6.),
         12 => e.push(7.),
         13 => e.push(8.),
-        14 => {
-            let n = 1 + r.below(4);
-            e.extend([9., n as f64]);
-            for _ in 0..n {
-                e.push(pick(r));
-            }
-        }
+        // (the driver: handed back often, so the runner plays between the random orders that take control; now and
+        // then the reserved op 9 or a bad value)
+        14 | 15 => match r.below(6) {
+            0 => e.extend([10., 0.]),
+            1 => e.extend([9., 1., pick(r)]),
+            2 => e.extend([10., 2.]),
+            _ => e.extend([10., 1.]),
+        },
         _ => e.push(0.),
     }
     let _ = g.plan_edit(&e);

@@ -44,6 +44,7 @@ impl World {
                 mix(run.fell.map_or(0, |f| 1 + f as i32));
                 mix(run.saving.map_or(-1, |t| t as i32));
                 mix(run.mark);
+                mix(run.started_with as i32);
                 mix(run.skipped.len() as i32);
                 for &(b, t) in &run.skipped {
                     mix(b as i32);

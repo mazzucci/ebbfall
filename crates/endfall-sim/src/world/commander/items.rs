@@ -408,6 +408,8 @@ pub struct Run {
     /// gave up on for a while: (building, until tick).
     pub mark: i32,
     pub skipped: Vec<(Id, u32)>,
+    /// A raze: the size of the group it last started with (0: not started yet).
+    pub started_with: u16,
 }
 
 impl Run {
@@ -428,6 +430,7 @@ impl Run {
             saving: None,
             mark: -1,
             skipped: Vec::new(),
+            started_with: 0,
         }
     }
 }

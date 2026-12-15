@@ -9,9 +9,9 @@ lines that edit the plan.
 
 - **patches**: how each of your lines went: `#3 ok`, `#4 refused: <why>` (nothing changed: fix it and send it again),
   `line 2 error: <why>` (the line was malformed).
-- **stream**: one line per event, `m:ss rank text`. `!!` needs a decision (a fight, an item failed, control handed
-  back, the game over); `!` is news (a building or research done, an item done, idle army, production idle while
-  saving). Fight lines end with the attackers' ids.
+- **stream**: one line per event, `m:ss rank text`. `!!` needs a decision (losses or attacks, an item failed, control
+  handed back, the game over); `!` is news (kills alone, a building or research done, an item done, idle army,
+  production idle while saving). Fight lines tell each place apart and end with the attackers' ids.
 - **header**:
   - **you**: people, gold (+ mined over the last minute), places used/max, workers, army, the map's size.
   - **research** done; **starts**: every seat's start and people.
@@ -46,15 +46,16 @@ header and stream use (`"Guard"`, `"Recruiting post"`, `"Shield Wall"`).
 - `produce` ("keep making Knights"): keeps each of its buildings (`from`: a kind, an id, a list of ids; omitted: all
   that can) training one unit at a time, the mix kind furthest below its weight first. `supply: true` raises supply
   buildings at the header's sites before places run out. `cap` stops it at that many army places (0: none). It
-  spends outside the plan's order, yielding only to a spend item that has saved for gold 20 s (the stream says
-  "Barracks idle: saving for #5 ...").
+  spends outside the plan's order, yielding to a spend item that has waited 20 s for gold or a `train` item that has
+  waited 20 s for places (the stream says "Barracks idle: saving for #5 ...").
 - `wave` ("attack when we have 20"): when `n` idle army units are at home, the whole home group attack-moves at `to` (or
   `"target": enemy id`). With `repeat` it goes again for every next `n`; without, it is done after one. A `"pool":
   {"select":{...}}` waves from those instead of home.
 - `raze` ("burn their base"): every enemy building you know within `r` tiles of `at`, nearest first. Its group is your
-  idle army and the army near there (or `"group"`). Done when none is known there.
+  idle army and the army near there (or `"group"`); with none it waits. Done when none is known there. It takes
+  idle army a `wave` counts on; `"group":{"select":{}}` takes the army once instead.
 - `build` by `mine`: a headquarters at the best spot by that mine, found when it runs. A headquarters keeps 4 tiles from
-  any mine tile and 12 tiles from your other headquarters. On unexplored ground it sends one unit to look first.
+  any mine tile and 12 tiles from your other headquarters. On unexplored ground it scouts first by itself.
 
 Other items, for when you need exact control:
 
@@ -144,15 +145,15 @@ Lab 200 (researches Weapons, Energy efficiency) and Wind turbine 18 (five per Da
 
 - Workers are the economy: train them until about 8 Villagers or 6 Bots work each mine you hold (14-16 on one base).
 - A sound opening: workers, a supply building, two production buildings (Barracks or Recruiting post) by about 2:00,
-  then `produce` from them with `supply` on and a repeating `wave`. Add the tech building once the army flows.
-- Fight together: waves of about 20 early, never trickles. Small groups die one by one.
+  then `produce` from them with `supply` on and a repeating `wave`.
+- Fight together: waves of about 20 early, never trickles.
 - Expand to `your natural` with `build` by `mine` from about 6:00 if you are safe, then train more workers.
 - When their main falls, `raze` what you remember of them elsewhere.
-- Each turn costs the player's time: answer only with what changes. An empty answer is fine when the plan is right.
+- Answer only with what changes. An empty answer is fine when the plan is right.
 
 ## Lab play
 
-There is no player in the lab, and nobody takes control from you. Play to win against the Easy computer on your own:
+The lab has no player, and nobody takes control. Play to win against the Easy computer on your own:
 it attacks first around 8:00 with a handful of units, then every minute or so. You have 40 turns; after the last, the
-plan plays on as it stands until the game ends (30:00 at most, a timeout counts as a loss). A turn comes every 60
-game-seconds, sooner on a `!!` line.
+plan plays on as it stands until the game ends (30:00 at most, a timeout counts as a loss). Turns come every 60
+game-seconds, sooner on `!!`.

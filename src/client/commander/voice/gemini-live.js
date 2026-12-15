@@ -246,7 +246,9 @@ export class GeminiLiveSession extends VoiceSession {
   /** Gemini answers speech by itself (its voice detection ends the turn); for text, an answer is asked with
    *  sendContext's `respond`. Here a nudge: a text turn asking for the answer now. */
   respond({ audio = true, instructions } = {}) {
-    this.sendContext(instructions ?? (audio ? 'Answer the player now.' : 'Act on this if needed, silently.'), { respond: true });
+    // (after the player's speech the server answers by itself: a text turn would only cut that answer off)
+    if (audio && !instructions) return;
+    this.sendContext(instructions ?? 'Act on this if needed, silently.', { respond: true });
   }
 
   speak(text) { this.sendContext(`Say exactly this, nothing more: "${text}"`, { respond: true }); }

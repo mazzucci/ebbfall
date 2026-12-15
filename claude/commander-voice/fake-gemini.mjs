@@ -113,13 +113,14 @@ export function startFakeGemini({ port = 0, respond = defaultRespond, binary = t
         for (const x of pcm) sum += Math.abs(x);
         const ms = pcm.length * 1000 / rate;
         if (pcm.length && sum / pcm.length >= VOICED) {
-          if (!conn.voiced) { conn.voiced = true; conn.voicedMs = 0; interrupt(); }
+          if (!conn.voiced) { conn.voiced = true; conn.voicedMs = 0; send({ voiceActivity: { type: 'ACTIVITY_START' } }); interrupt(); }
           conn.voicedMs += ms;
           conn.silentMs = 0;
         } else if (conn.voiced) {
           conn.silentMs += ms;
           if (conn.silentMs >= conn.silenceMs) {
             conn.voiced = false;
+            send({ voiceActivity: { type: 'ACTIVITY_END' } });
             send({ serverContent: { inputTranscription: { text: '(speech)' } } });
             start({ kind: 'speech', ms: conn.voicedMs });
           }

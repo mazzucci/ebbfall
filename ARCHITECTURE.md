@@ -391,6 +391,13 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   the Wind turbine, as many as its cap still allows, up to 5; those kinds and the supply building listed first), from the AI's own placement (headquarters by its site scorer with Hard's numbers and the gold as last seen; only
   on explored ground, where a person's seat may build), apart from each other and from the builds planned.
 
+- The voice (a prototype, claude/commander-voice/README.md): a live speech session as the voice layer, with only
+  `stop`, `cancel_last` and `dispatch_order`, over the text commander as the brain, which makes every plan edit. Both
+  go through one gate (src/client/commander/voice/gate.js): an epoch bumped when the player starts speaking (older
+  work refused "superseded"), idempotency keys and a plan version. The app's speech policy decides what is said. The
+  providers sit behind one session interface (OpenAI Realtime first, Gemini Live second, a mock). Nothing in the
+  sim changes: the voice ends in `planEdit` like the text commander.
+
 | WASM method | Contract |
 | --- | --- |
 | `planEdit(edit)` | `edit` is a Float64Array of the edit's numbers without code and owner (`[op, ...]`). Returns "" or why not. |
@@ -591,6 +598,13 @@ claude/bots/league.mjs  the pipe bot league CLI. league-schedule.mjs builds cros
                       league.test.mjs suites with node --test claude/bots/test/. match.mjs writes each computer seat's
                       opening as drawn at its first turn into the log header once play is over (`openings`, from
                       `Game::aiOpenings`; null for a pipe bot, never sent to one); replay.mjs forces it (`setAiOpening`).
+claude/commander-voice/ the commander's voice prototype (README.md there): run.mjs (a real-time game against the computer:
+                      runner.mjs with the voice session, the mock brain, the gate and the speech policy; mouth.mjs
+                      speaks the order scripts in orders/ through local TTS, tts.mjs and tts_server.py; soundtrack.mjs;
+                      viewer.mjs and viewer.html), scenarios.mjs (the awkward cases), capture.mjs (the demo video),
+                      fake-openai.mjs and fake-gemini.mjs (local fakes of the protocols), server/realtime.mjs (the
+                      Worker's call creation and the Durable Object's sideband and cap, as stubs for the relay),
+                      key.mjs (the OpenAI key, read in code only) and spend.mjs (the live runs' spend ledger and cap)
 claude/commander-lab/lab.mjs  the commander's offline lab (README.md there): a model or the scripted mock (mock.mjs) plays
                       the player's seat through plan edits against the computer, a turn per wake; PROMPT.md is the
                       draft system prompt it tunes. Each game directory (target/commander-lab/) holds game.json (setup
@@ -1176,6 +1190,17 @@ src/client/           everything that touches the browser
                       "m:ss" to ticks, produce/wave/raze and build by a mine, an insert with no place last (`at` 255),
                       drive as op 10, shape and type checks with reasons; pure, shared by the client, the relay
                       and claude/commander-lab/ (test/commander-adapter.test.js)
+  commander/voice/    the commander's voice (claude/commander-voice/README.md):
+                      - session.js: the provider-neutral session.
+                      - openai-realtime.js, gemini-live.js, mock.js: the providers.
+                      - voice-tools.js: the voice layer's tools and instructions.
+                      - brain.js: the text brain's interface and the mock brain.
+                      - gate.js: epoch, idempotency, plan version.
+                      - policy.js: when the voice speaks.
+                      - headlines.js: the stream as short sentences.
+                      - details.js, tools.js, prompt.js: the one-model alternative's tools and prompt.
+                      - pcm.js.
+                      Pure apart from the providers' transports.
   claude.js           play against Claude in the game (claude/PROTOCOL.md): the plan applied to the first enemy AI seat
                       as a single-player game starts (watching: an AI-only duel, the plan on seat 0, no orders), and with
                       `?embed=1` in a frame, the message channel to an allowed parent (check-ins and the summary out;
@@ -1532,6 +1557,13 @@ test/plan.test.js     a plan link's code (src/client/plan.js): round-trips, stri
                       the link takes (WASM), plans and deltas refused in lockstep; the embed channel's checks
                       (src/client/embed.js): every message shape, the player's line, allowed origins only
 test/commander-adapter.test.js the commander's JSON adapter: every op, item and `when`, refusals, the sim decoding all
+test/commander-voice.test.js the voice's headlines, details, PCM, prompt, gate and speech policy, and the voice layer over
+                      the mock brain on a game (an order lands; a stop during a slow brain commits nothing after it)
+test/commander-voice-openai.test.js the OpenAI Realtime client against a local fake: the session config, audio, voice
+                      detection that never answers by itself, tool calls, silent and text-only context, barge-in
+                      and truncation, push-to-talk, one response at a time, a dropped session; the server stubs
+test/commander-voice-gemini.test.js the Gemini Live client against a local fake: setup, audio, tool calls, context,
+                      barge-in, resuming on goAway
 test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuilt game telling what the live one did
 test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (teams as they
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a

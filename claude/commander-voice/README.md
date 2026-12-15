@@ -1,0 +1,162 @@
+# Commander voice
+
+The voice prototype of the commander (the PRD, step 2): the player talks; a live speech model listens, answers in a few
+words and routes; the text commander (the brain) makes every plan edit. Everything here runs locally on the WASM build
+like the lab (`npm run build:wasm`), against the computer, in real time (30 ticks a second).
+
+## The design
+
+- **Voice layer** (`src/client/commander/voice/`, shared with the client): one open session per game, provider-neutral
+  (`session.js`). Its tools are only `stop`, `cancel_last` and `dispatch_order` (`voice-tools.js`): it can't invent
+  placements. OpenAI Realtime (`openai-realtime.js`, gpt-realtime-2.1-mini) is the default. Gemini Live
+  (`gemini-live.js`) sits behind the same interface and is tested against a fake only. `mock.js` routes from transcripts
+  for key-free runs.
+- **Brain** (`brain.js`): the text commander. A request carries the player's orders not yet carried out, in order, so a
+  correction reads with what it corrects. It also carries the news since the last request and, once, the refusals to
+  retry. The answer is the lab's JSON lines. `MockBrain` is the lab's phrase matcher and scripted play. `RelayBrain`
+  documents the relay's call (below).
+- **Gate** (`gate.js`): every edit passes it.
+  - An epoch bumps when the player starts speaking, stops or cancels. Older work is refused as "superseded", and edits
+    already applied stay (a cough never cancels standing orders).
+  - Idempotency keys (a request and the line's index): a retry can't train ten more Knights.
+  - A plan version (`edit_queue` with a stale version is refused).
+  - The "all" mode rolls back its own inserts.
+  - `cancelLast` takes back the last order's inserts.
+- **Speech policy** (`policy.js`): the app, not the prompt, decides when the voice speaks.
+  - No audio on autonomous decisions.
+  - One acknowledgment per order batch: the voice's own words when it dispatched count. Otherwise the app says one
+    line once the batch lands, or a short reason when it failed.
+  - Warnings once per place, with a 30 s cooldown; two places at once make one line.
+  - Spoken lines without tiles or ids.
+  - Ducking hooks for the game's sound, and push-to-talk as a session mode.
+- **Headlines** (`headlines.js`): the stream as short sentences. The brain gets them all. The voice gets only urgent
+  ones (silently, with a text-only response) and one-line summaries of what the commander did.
+
+OpenAI session control: voice detection with `create_response: false` and `interrupt_response: true`, so the game
+decides when the model runs (`respond`). Silent context is a `conversation.item.create` with no response. Urgent news
+asks for a `response.create` with text-only output. The app's lines use `speak` (audio, no tools). Only one response
+runs at a time: a second waits for the first's `response.done`. When the player finishes speaking during a response,
+that response is cut off first.
+
+## Running a game
+
+```sh
+node claude/commander-voice/run.mjs --out target/voice/g1 --seed 1 --vs easy [--people kingdom|expedition] \
+  [--provider mock|openai-realtime|gemini-live] [--fake | --live] [--minutes 30] [--brain-ms 800] [--silence-ms 350] \
+  [--push-to-talk] [--orders orders/kingdom.json] [--no-tts] [--viewer 8765 --wait-viewer] [--run-cap 1.5]
+```
+
+- **The player agent** (`mouth.mjs`) speaks the order script (`orders/*.json`: `{at: "m:ss", text}`) into the session
+  as a microphone does: continuous 20 ms PCM16 frames at the provider's rate, with silence between clips. Each clip's
+  last frame carries its transcript as a hint (the mock's ears; never sent over the wire). The end of speech is the
+  moment the clip's last frame was sent; clips are trimmed of the voice's own edge silence.
+- **The fakes** (`fake-openai.mjs`, `fake-gemini.mjs`) speak each protocol locally. Their "voice" routes the utterance
+  the runner logged as the instructions say. Long runs go under `flock /tmp/claude-1000/ebbfall-lab.lock nice -n 19`.
+- **Files** written to `--out`:
+  - `events.jsonl`: every event with its wall time.
+  - `turns.jsonl`: the lab's rows, so `measures.mjs` applies.
+  - `measures.json`.
+  - `soundtrack.wav`: both voices as heard.
+- **Measures**:
+  - The lab's play measures.
+  - The voice latencies, from the end of speech to: the first audio, the first tool call, the game accepting a command
+    (the gate's first accepted edit, or the stop applied), and the first announced action.
+  - The bake-off measures: valid first tool calls, duplicates, edits committed after a stop or cancel, spoken replies
+    to routine news, and cost.
+  - The brain's requests, aborts and retries.
+
+`scenarios.mjs [--provider mock|openai-realtime] [--fake|--live] [--only a,b]` runs the PM's awkward cases (the
+research page, Dec 15) with checks:
+- a correction ("no, the other mine");
+- a self-correcting order;
+- "stop!" during a three-step plan;
+- a site taken while the brain thinks;
+- two attacks at once;
+- the session dropped while a wave gathers;
+- game speech through the speakers.
+
+## Live runs (OpenAI only)
+
+- **The key**: `key.mjs` reads `OPENAI_API_KEY` from `~/.config/ebbfall/openai.env` (the owner's go-ahead, Dec 15) and
+  returns it to the client constructor. It is never printed, logged or written; nothing else there is read.
+- **The spend**: `spend.mjs` prices each `response.done` (and each transcription) with `server/realtime.mjs`'s
+  `usageCost`, at the prices on developers.openai.com/api/docs/pricing. gpt-realtime-2.1-mini, per 1M tokens:
+  - audio $10 in, $0.30 cached, $20 out;
+  - text $0.60 in, $0.06 cached, $2.40 out;
+  - gpt-4o-mini-transcribe at its own rates.
+- **The caps**: the ledger (`target/voice/spend.json`) keeps the running total. A run stops at once at the total cap
+  ($10) or its own cap (`--run-cap`).
+- **The brain** in these runs is the mock brain with no thinking time: the latencies exclude a model brain's time.
+
+## Server side (for the relay: site/commander/ is the relay agent's)
+
+`server/realtime.mjs` holds the pieces as plain functions, tested against the fake. The browser never holds a key, and
+no client secret is minted: a secret can open several sessions and override its config, so it is not a cap.
+
+- `createCall({sdp, session, apiKey})`: the Worker's half of the WebRTC handshake.
+  - It does `POST https://api.openai.com/v1/realtime/calls`, multipart with `sdp` (the browser's offer) and `session`
+    (`realtimeSession()`'s config), and the server key.
+  - It returns the answer SDP, and the call id from `Location`.
+- `Sideband({callId, apiKey, capUsd})`: the per-game Durable Object's socket on the call
+  (`wss://api.openai.com/v1/realtime?call_id=...`, server key).
+  - It meters every `response.done` and hangs up (`POST /v1/realtime/calls/{id}/hangup`) at the cap.
+  - Audio still flows browser to OpenAI directly.
+  - Reported pitfall: a call created with an ephemeral key can't be joined by a sideband (forum reports of 404
+    call_id_not_found). Creating the call server side avoids it.
+
+The interface the relay is asked to serve:
+- `POST /commander/voice/call`: an SDP offer in (`Content-Type: application/sdp`), the answer SDP out, `Location` the
+  call id.
+  - The Worker checks the game (single player, the commander on) and calls `createCall`.
+  - It then starts the game's Durable Object with the call id and the per-game cap; the DO opens the `Sideband`.
+  - The browser passes this URL as the session's `callUrl` (`transport: 'webrtc'`).
+- `POST /commander/think`: the brain (`RelayBrain`).
+  - In: `{orders: [{id, text}], news: [text], retry?: [text], turn}` (`turn`: the lab's rendered header and plan).
+  - Out: `{lines: [JSON line], says?: [text], usage?}`.
+  - Cancellable: a newer epoch aborts it.
+- The DO stores the running spend with the game and refuses a new call once a game, a player or a day is over its cap.
+
+## The demo capture
+
+`capture.mjs --out target/voice-demo [--minutes 1.75] [run.mjs options]`:
+- Xvfb, a headed Chromium (Playwright's) in kiosk mode on the viewer page (`viewer.mjs`, `viewer.html`: the map with
+  fog, units, buildings, action pings, both voices' captions, news and the plan), recorded by ffmpeg's x11grab with
+  wall-clock frame times.
+- There is no sound server here, so the run's soundtrack (both voices, mixed from the run's own times by
+  `soundtrack.mjs`) is muxed under the video, aligned by wall clock.
+- The output is `demo.mp4` (H.264 + AAC).
+
+## Local tools (setup-tts.sh; nothing committed)
+
+- **TTS**: piper-tts 1.9 (GPL-3.0-or-later, run as a separate process by `tts_server.py`, not linked into the repo's
+  code), in `target/tts/venv`, with two voices in `target/tts/voices`:
+  - the player: `en_US-ljspeech-medium` (LJ Speech, public domain);
+  - the mock commander: `en_GB-northern_english_male-medium` (OpenSLR 83, CC BY-SA 4.0).
+  - Without them, the clips are voiced-noise stand-ins with the transcripts alongside.
+- **ffmpeg**: 9.0.2 from the imageio-ffmpeg wheel (the wheel BSD-2-Clause, the binary a GPL-3 build; x11grab, libx264,
+  AAC), in `target/ffmpeg/`.
+- pip is bootstrapped from its own wheel (the system has no ensurepip). Downloads land in their own directories and run
+  from the worktree with `python -I`.
+
+## The baseline to beat: the browser's speech recognition and the text commander
+
+This needs a real Chrome with network speech recognition (Google's servers); it is a manual measurement for the owner.
+
+1. In Chrome on a desktop, open a local game page with the commander on and a small script on top: start
+   `webkitSpeechRecognition` (`continuous: true, interimResults: true, lang: 'en-US'`) on a push-to-talk key.
+2. Log `performance.now()` at the key's release (the end of speech) and at the `result` event with `isFinal`.
+3. Then log the text commander's reply (the relay's model), the first accepted `planEdit`, and the first `commander`
+   event for an item it added.
+4. Speak the same order script (`orders/kingdom.json`) from a phone or a second speaker playing the clips from
+   `target/voice/clips/` (the same TTS voice), with the game's sound on and off.
+5. Compare, from the end of speech: the final transcript, the first accepted edit and the first announced action, as
+   medians and p95 over the script. Note the recognizer's waits: Chrome finalizes after about 0.8 to 1.2 s of silence.
+   Also note its errors on game words ("Sellswords", "their natural") against the Realtime transcriber's.
+
+## Tests
+
+`npm test` runs:
+- test/commander-voice.test.js: headlines, details, PCM, the prompt, the gate, the policy, and the voice layer over the
+  mock brain on a game;
+- test/commander-voice-openai.test.js: the Realtime client and the server stubs against the fake;
+- test/commander-voice-gemini.test.js: the Gemini client against its fake.

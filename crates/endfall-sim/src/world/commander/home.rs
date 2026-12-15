@@ -2,6 +2,7 @@
 //! Units an attack, defend or raze sent (`Commander::sent`), left idle away from every base for `CALM_TICKS`, walk back
 //! to the nearest headquarters and join it; units given a move or a hold stay where the model put them.
 
+use super::units::DEFEND_GATHER;
 use super::*;
 
 impl World {
@@ -57,10 +58,26 @@ impl World {
                     && matches!(r.item.body, Body::Move { .. } | Body::Hold { .. })
             })
         };
+        // (units gathered at a defense's gathering point wait there for it: never walked home)
+        let gathers: Vec<(f64, f64)> = c
+            .items
+            .iter()
+            .filter(|r| r.started && !r.state.ended())
+            .filter_map(|r| match r.item.body {
+                Body::Defend { x, y, r: rad, .. } => Some(self.defend_gather(seat, (x, y, rad))),
+                _ => None,
+            })
+            .collect();
+        let gathering = |u: &Unit| {
+            gathers
+                .iter()
+                .any(|&(gx, gy)| dist(u.x, u.y, gx, gy) <= DEFEND_GATHER * TILE)
+        };
         let busy = |id: Id| {
             c.items
                 .iter()
                 .any(|r| !r.state.ended() && r.members.contains(&id))
+                || gathering(self.u(id))
         };
         let mut sent = std::mem::take(&mut c.sent);
         // (home again means idle at home: a unit just sent out is still there)
@@ -98,7 +115,7 @@ impl World {
                 y: base.1,
             }];
             // (on no item's account: none is under way for them)
-            self.announce(seat, c, 0, go, Outcome::None);
+            self.announce(c, 0, go, Outcome::None);
         }
     }
 }

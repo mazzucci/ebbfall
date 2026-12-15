@@ -15,6 +15,12 @@ impl Commander {
         (within(MINUTE_TICKS), within(SECOND_TICKS))
     }
 
+    /// Whether the budget would allow one more action at `tick`.
+    pub(super) fn can_charge(&self, tick: u32) -> bool {
+        let (minute, second) = self.recent_actions(tick);
+        minute < HANDS.apm && second < HANDS.burst
+    }
+
     /// Charge one action at `tick` if the budget allows: false when the minute's or the second's is spent.
     pub(super) fn charge(&mut self, tick: u32) -> bool {
         self.acts.retain(|&a| a + MINUTE_TICKS > tick);

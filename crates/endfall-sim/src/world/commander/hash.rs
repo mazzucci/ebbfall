@@ -46,6 +46,8 @@ impl World {
                 mix(run.mark);
                 mix(run.started_with as i32);
                 mix(run.calm.map_or(-1, |t| t as i32));
+                mix(run.seq as i32);
+                mix(run.acted as i32);
                 mix(run.skipped.len() as i32);
                 for &(b, t) in &run.skipped {
                     mix(b as i32);
@@ -53,6 +55,7 @@ impl World {
                 }
             }
             mix(c.player_drives as i32);
+            mix(c.next_seq as i32);
             mix(c.sent.len() as i32);
             for &(id, t) in &c.sent {
                 mix(id as i32);

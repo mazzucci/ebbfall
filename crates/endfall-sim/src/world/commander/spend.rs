@@ -69,7 +69,7 @@ impl World {
                         bldg: site,
                     };
                     let id = run.item.id;
-                    self.announce(seat, c, id, vec![build], Outcome::Given(vec![w]));
+                    self.announce(c, id, vec![build], Outcome::Given(vec![w]));
                 }
             }
             return State::Active;
@@ -111,7 +111,7 @@ impl World {
             ty,
             worker,
         };
-        if self.announce(seat, c, run.item.id, vec![place], site) {
+        if self.announce(c, run.item.id, vec![place], site) {
             State::Active
         } else {
             State::Waiting(Why::Hands)
@@ -166,7 +166,7 @@ impl World {
                 Some(Command::Gather { unit: id, node })
             })
             .collect();
-        self.announce(seat, c, item, orders, Outcome::None)
+        self.announce(c, item, orders, Outcome::None)
     }
 
     /// Why an item waits for building `k`: it, and what it needs in turn if that is missing too.
@@ -254,7 +254,7 @@ impl World {
             return State::Waiting(Why::Gold);
         }
         let queue = Command::Queue { bldg: b, kind };
-        if self.announce(seat, c, run.item.id, vec![queue], Outcome::Queued(b)) {
+        if self.announce(c, run.item.id, vec![queue], Outcome::Queued(b)) {
             State::Active
         } else {
             if run.count > 0 {
@@ -310,7 +310,7 @@ impl World {
         }
         let research = Command::Research { bldg: lab, up };
         let effect = Outcome::Research(lab, level + 1);
-        if self.announce(seat, c, run.item.id, vec![research], effect) {
+        if self.announce(c, run.item.id, vec![research], effect) {
             State::Active
         } else {
             State::Waiting(Why::Hands)

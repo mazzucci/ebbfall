@@ -122,7 +122,7 @@ impl World {
                 x,
                 y,
             }];
-            self.announce(seat, c, items[i].item.id, go, Outcome::Given(scouts));
+            self.announce(c, items[i].item.id, go, Outcome::Given(scouts));
         }
         true
     }

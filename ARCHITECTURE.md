@@ -491,6 +491,10 @@ claude/bots/league.mjs  the pipe bot league CLI. league-schedule.mjs builds cros
                       league.test.mjs suites with node --test claude/bots/test/. match.mjs writes each computer seat's
                       opening as drawn at its first turn into the log header once play is over (`openings`, from
                       `Game::aiOpenings`; null for a pipe bot, never sent to one); replay.mjs forces it (`setAiOpening`).
+claude/commander-lab/lab.mjs  the commander's offline lab (README.md there): a model or the scripted mock (mock.mjs) plays
+                      the player's seat through plan edits against the computer, a turn per wake; PROMPT.md is the
+                      draft system prompt it tunes. Each game directory (target/commander-lab/) holds game.json (setup
+                      and the wire edits by turn: rebuilt exactly, hashes checked), turns.jsonl and result.json.
 replay.html           the unlisted /replay page for local agent sparring logs. Under src/client/replay/, log.js reads
                       the JSONL and playback.js applies the seed, opening plan, the AI openings the header names
                       (`openings`, optional: each seat's as recorded, forced through `setAiOpening`; older logs draw
@@ -1047,6 +1051,10 @@ src/client/           everything that touches the browser
   plan.js             a plan link (`?plan=CODE`, `&watch=1`; play against Claude, claude/PLAN_VOCAB.md): the plan
                       code's grammar, strict, canonical in the vocabulary's order (`decode`/`encode`); the sim reads
                       the same grammar and validates and clamps every value; pure, no free text (test/plan.test.js)
+  commander/adapter.js the commander's model-facing JSON lines (an item is an insert; `op` edits; `say`) as plan-edit
+                      wire numbers for `Game.planEdit`: data keys (player names as aliases) to schema indices, tiles to
+                      px, "m:ss" to ticks, shape and type checks with reasons; pure, shared by the client, the relay
+                      and claude/commander-lab/ (test/commander-adapter.test.js)
   claude.js           play against Claude in the game (claude/PROTOCOL.md): the plan applied to the first enemy AI seat
                       as a single-player game starts (watching: an AI-only duel, the plan on seat 0, no orders), and with
                       `?embed=1` in a frame, the message channel to an allowed parent (check-ins and the summary out;
@@ -1402,6 +1410,8 @@ test/store.test.js    the player's name: `cleanName` (and that the relay names a
 test/plan.test.js     a plan link's code (src/client/plan.js): round-trips, strict, the sim taking exactly the codes
                       the link takes (WASM), plans and deltas refused in lockstep; the embed channel's checks
                       (src/client/embed.js): every message shape, the player's line, allowed origins only
+test/commander-adapter.test.js the commander's JSON adapter: every op, item and `when`, refusals, the sim decoding all
+test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuilt game telling what the live one did
 test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (teams as they
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a
                       fuzz too), a won game's setup (a RANDOM race as drawn), the card's and SHARE's words, plain text;

@@ -1,0 +1,16 @@
+{
+  "about": "The player agent's spoken orders for a Kingdom game, by game clock. Phrases the mock's matcher knows (mockOrder in claude/commander-lab/mock.mjs); a real model hears them as speech. The pair at 6:00 and 6:03 makes the second talk over the commander's reply (barge-in).",
+  "orders": [
+    { "at": "0:15", "text": "Build a barracks by the east mine." },
+    { "at": "0:50", "text": "Train 3 villagers." },
+    { "at": "2:00", "text": "Keep making archers." },
+    { "at": "3:30", "text": "Train 5 guards." },
+    { "at": "4:30", "text": "Stop." },
+    { "at": "4:45", "text": "Your turn." },
+    { "at": "6:00", "text": "Attack their natural." },
+    { "at": "6:03", "text": "Burn their natural." },
+    { "at": "9:00", "text": "Burn their base." },
+    { "at": "12:00", "text": "Train 5 knights." },
+    { "at": "15:00", "text": "Attack their main." }
+  ]
+}

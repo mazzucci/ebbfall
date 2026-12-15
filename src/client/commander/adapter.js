@@ -7,8 +7,8 @@
 //
 // `wire` is what `Game.planEdit` takes: the edit's numbers without the command code and owner (`[op, ...]`).
 // `ctx` is `{ vocab, plan?, groups? }`: `vocab` from `vocabulary(data, people)` (data: src/engine/pkg/data.js's default
-// export); `plan` the current `planStatus()` (an insert with no `pos` goes last, `before` finds its item); `groups` the
-// header's current group names (`{g1: [ids]}`).
+// export); `plan` the current `planStatus()`, refreshed after each applied edit (only `before` needs it); `groups` the
+// header's group labels (`{g1: [ids]}`, stable across header calls). An insert with no `pos` or `before` goes last.
 //
 // The format (claude/commander-lab/PROMPT.md teaches it):
 //   a line with an item is an insert:   {"id":3,"train":"trooper","n":5,"when":{"gold":200},"pos":0}
@@ -28,8 +28,8 @@ export const TICK_RATE = 30;
 export const LIMITS = { id: 65535, train: 50, units: 255, radius: 128, gold: 100000, retreat: 99, repairers: 16, pos: 255 };
 
 const OPS = { on: 0, off: 1, insert: 2, replace: 3, cancel: 4, reorder: 5, clear: 6, pause: 7, resume: 8 };
-/** The `drive` edit's op number once #515's one-driver change lands in codec.rs; null until then. */
-export const DRIVE_OP = null;
+/** The `drive` edit: `[10, 1]` the commander drives, `[10, 0]` the player. Op 9 is reserved (the old release). */
+export const DRIVE_OP = 10;
 const ITEM_KINDS = ['build', 'train', 'research', 'move', 'attack', 'gather', 'hold', 'defend', 'rules'];
 /** Keys each item kind may carry besides its own, `id`, `when` and (for an insert) `pos`/`before`. */
 const ITEM_KEYS = {
@@ -218,7 +218,8 @@ function item(ctx, o, extra, id = o.id) {
   return [whole(id, 'id', 1, LIMITS.id), ...when(ctx, o.when), ...body(ctx, o, k)];
 }
 
-/** A queue position from `pos` (0 first) or `before` (an item's id), else the end. */
+/** A queue position from `pos` (0 first) or `before` (an item's id), else the end: the sim reads a place past the end
+ *  as last, so an insert with neither sends the codec's largest (a u8). */
 function position(ctx, o, op) {
   if (o.pos !== undefined && o.before !== undefined) bad(`${op}: "pos" or "before", not both`);
   if (o.pos !== undefined) return whole(o.pos, op + '.pos', 0, LIMITS.pos);
@@ -226,15 +227,14 @@ function position(ctx, o, op) {
   if (o.before !== undefined) {
     const id = whole(o.before, op + '.before', 1, LIMITS.id);
     const i = items?.findIndex(it => it.id === id) ?? -1;
-    if (i < 0) bad(`${op}.before: no item #${id} in the plan`);
+    if (i < 0) bad(`${op}.before: no item #${id} in the plan${items ? '' : ' (no plan status)'}`);
     // a reorder takes its item out first: moving it later, the target sits one place nearer the front
     const from = op === 'reorder' ? items.findIndex(it => it.id === o.id) : -1;
     if (op === 'reorder' && from < 0) bad(`reorder: no item #${o.id} in the plan`);
     return from >= 0 && from < i ? i - 1 : i;
   }
   if (op === 'reorder') bad('reorder: needs "pos" (0 first) or "before":id');
-  if (!items) bad('insert: needs "pos" (no plan status to put it last)');
-  return Math.min(items.length, LIMITS.pos);
+  return LIMITS.pos;
 }
 
 function edit(ctx, o) {
@@ -257,7 +257,6 @@ function edit(ctx, o) {
     case 'drive': {
       only(o, ['op', 'commander'], 'drive');
       const c = o.commander === true ? 1 : o.commander === false ? 0 : whole(o.commander, 'drive.commander', 0, 1);
-      if (DRIVE_OP === null) bad('drive: not in this build of the game yet');
       return [DRIVE_OP, c];
     }
     case 'release': bad('release: gone (one driver at a time: the commander drives your units)');

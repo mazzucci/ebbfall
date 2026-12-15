@@ -33,24 +33,24 @@ const error = (o, c = ctx()) => {
 const px = (t) => (t + 0.5) * 32;
 
 test('every item kind becomes its wire body, inserted last by default', { skip }, () => {
-  assert.deepEqual(wire({ id: 3, build: 'barracks', at: [40, 52] }), [2, 2, 3, 0, 0, B('barracks'), 40, 52, 0]);
-  assert.deepEqual(wire({ id: 3, build: 'barracks', at: [40, 52], builder: 9 }), [2, 2, 3, 0, 0, B('barracks'), 40, 52, 9]);
-  assert.deepEqual(wire({ id: 3, train: 'trooper', n: 5 }), [2, 2, 3, 0, 1, U('trooper'), 5, 0]);
-  assert.deepEqual(wire({ id: 3, train: 'trooper', from: 40 }), [2, 2, 3, 0, 1, U('trooper'), 1, 40]);
-  assert.deepEqual(wire({ id: 3, research: 'weapons' }), [2, 2, 3, 0, 2, data.schema.upgrades.indexOf('weapons')]);
-  assert.deepEqual(wire({ id: 3, move: { units: [7, 9] }, to: [10, 20] }), [2, 2, 3, 0, 3, 0, 2, 7, 9, px(10), px(20)]);
-  assert.deepEqual(wire({ id: 3, attack: 'g1', to: [90, 30] }), [2, 2, 3, 0, 4, 0, 2, 7, 8, 1, px(90), px(30)]);
-  assert.deepEqual(wire({ id: 3, attack: { group: 'g1' }, target: 77 }), [2, 2, 3, 0, 4, 0, 2, 7, 8, 0, 77]);
-  assert.deepEqual(wire({ id: 3, gather: { select: {} }, mine: 43 }), [2, 2, 3, 0, 5, 1, 0, 0, 0, 0, 0, 43]);
-  assert.deepEqual(wire({ id: 3, hold: 'g1', to: [5, 6], r: 3 }), [2, 2, 3, 0, 6, 0, 2, 7, 8, px(5), px(6), 3]);
-  assert.deepEqual(wire({ id: 3, defend: [42, 117], r: 14 }), [2, 2, 3, 0, 7, px(42), px(117), 14]);
-  assert.deepEqual(wire({ id: 3, rules: { retreat: 30, repairers: 2, focus: 'knight' } }), [2, 2, 3, 0, 8, U('knight') + 1, 30, 2]);
-  assert.deepEqual(wire({ id: 3, rules: {} }), [2, 2, 3, 0, 8, 0, 0, 0]);
+  assert.deepEqual(wire({ id: 3, build: 'barracks', at: [40, 52] }), [2, 255, 3, 0, 0, B('barracks'), 40, 52, 0]);
+  assert.deepEqual(wire({ id: 3, build: 'barracks', at: [40, 52], builder: 9 }), [2, 255, 3, 0, 0, B('barracks'), 40, 52, 9]);
+  assert.deepEqual(wire({ id: 3, train: 'trooper', n: 5 }), [2, 255, 3, 0, 1, U('trooper'), 5, 0]);
+  assert.deepEqual(wire({ id: 3, train: 'trooper', from: 40 }), [2, 255, 3, 0, 1, U('trooper'), 1, 40]);
+  assert.deepEqual(wire({ id: 3, research: 'weapons' }), [2, 255, 3, 0, 2, data.schema.upgrades.indexOf('weapons')]);
+  assert.deepEqual(wire({ id: 3, move: { units: [7, 9] }, to: [10, 20] }), [2, 255, 3, 0, 3, 0, 2, 7, 9, px(10), px(20)]);
+  assert.deepEqual(wire({ id: 3, attack: 'g1', to: [90, 30] }), [2, 255, 3, 0, 4, 0, 2, 7, 8, 1, px(90), px(30)]);
+  assert.deepEqual(wire({ id: 3, attack: { group: 'g1' }, target: 77 }), [2, 255, 3, 0, 4, 0, 2, 7, 8, 0, 77]);
+  assert.deepEqual(wire({ id: 3, gather: { select: {} }, mine: 43 }), [2, 255, 3, 0, 5, 1, 0, 0, 0, 0, 0, 43]);
+  assert.deepEqual(wire({ id: 3, hold: 'g1', to: [5, 6], r: 3 }), [2, 255, 3, 0, 6, 0, 2, 7, 8, px(5), px(6), 3]);
+  assert.deepEqual(wire({ id: 3, defend: [42, 117], r: 14 }), [2, 255, 3, 0, 7, px(42), px(117), 14]);
+  assert.deepEqual(wire({ id: 3, rules: { retreat: 30, repairers: 2, focus: 'knight' } }), [2, 255, 3, 0, 8, U('knight') + 1, 30, 2]);
+  assert.deepEqual(wire({ id: 3, rules: {} }), [2, 255, 3, 0, 8, 0, 0, 0]);
 });
 
 test('selectors carry kinds, a center in px, a radius in tiles and a count', { skip }, () => {
   assert.deepEqual(wire({ id: 3, attack: { select: { kinds: ['trooper', 'lancer'], near: [10, 10], r: 6, count: 8 } }, to: [1, 1] }),
-    [2, 2, 3, 0, 4, 1, 2, U('trooper'), U('lancer'), px(10), px(10), 6, 8, 1, px(1), px(1)]);
+    [2, 255, 3, 0, 4, 1, 2, U('trooper'), U('lancer'), px(10), px(10), 6, 8, 1, px(1), px(1)]);
   // near without r: 8 tiles
   assert.deepEqual(wire({ id: 3, move: { select: { near: [0, 0] } }, to: [1, 1] }).slice(5, 11), [1, 0, px(0), px(0), 8, 0]);
 });
@@ -66,6 +66,11 @@ test('every when, and player names and plurals as kind aliases', { skip }, () =>
   assert.deepEqual(w({ at: '4:30' }), [5, 270 * 30]);
   assert.deepEqual(w(undefined), [0]);
   assert.equal(wire({ id: 3, train: 'Guards' })[5], U('trooper'));
+  // the names the stream and header use, upgrades too
+  assert.equal(wire({ id: 3, build: 'Stables', at: [1, 1] })[5], B('airfield'));
+  assert.equal(wire({ id: 3, research: 'Shield Wall' })[5], data.schema.upgrades.indexOf('entrenching'));
+  assert.equal(wire({ id: 3, research: 'Horseshoes' })[5], data.schema.upgrades.indexOf('afterburners'));
+  assert.equal(wire({ id: 3, build: 'Data center', at: [1, 1] }, { ...ctx(), vocab: A.vocabulary(data, 'expedition') })[5], B('conflux'));
   assert.equal(wire({ id: 3, train: 'siege tank' })[5], U('siegeTank'));
   // "factory" is the Kingdom's Workshop by key and the Expedition's Factory (kiln) by name: each people's own wins
   assert.equal(wire({ id: 3, build: 'factory', at: [1, 1] })[5], B('factory'));
@@ -83,6 +88,11 @@ test('every edit op', { skip }, () => {
   assert.deepEqual(wire({ op: 'reorder', id: 2, pos: 0 }), [5, 2, 0]);
   assert.deepEqual(wire({ op: 'reorder', id: 2, before: 1 }), [5, 2, 0]);
   for (const [op, code] of [['clear', 6], ['pause', 7], ['resume', 8], ['on', 0], ['off', 1]]) assert.deepEqual(wire({ op }), [code]);
+  assert.deepEqual(wire({ op: 'drive', commander: 1 }), [10, 1]);
+  assert.deepEqual(wire({ op: 'drive', commander: 0 }), [10, 0]);
+  assert.deepEqual(wire({ op: 'drive', commander: true }), [10, 1]);
+  assert.match(error({ op: 'drive', commander: 2 }), /drive.commander/);
+  assert.match(error({ op: 'drive' }), /drive.commander/);
   assert.deepEqual(A.adapt('{"say":"On it."}', ctx()), { say: 'On it.' });
 });
 
@@ -109,8 +119,9 @@ test('bad shapes are refused with a reason', { skip }, () => {
     [{ op: 'release' }, /release: gone/], [{ op: 'jump' }, /unknown "jump"/], [{ say: 3 }, /say: text/],
   ];
   for (const [line, re] of cases) assert.match(error(line), re, JSON.stringify(line));
-  // an insert with no place needs the plan
-  assert.match(error({ id: 3, train: 'trooper' }, { vocab: A.vocabulary(data, 'kingdom') }), /needs "pos"/);
+  // an insert with no place goes last without the plan (the sim reads a place past the end as last); `before` needs it
+  assert.deepEqual(wire({ id: 3, train: 'trooper' }, { vocab: A.vocabulary(data, 'kingdom') }).slice(0, 3), [2, 255, 3]);
+  assert.match(error({ id: 3, train: 'trooper', before: 1 }, { vocab: A.vocabulary(data, 'kingdom') }), /no plan status/);
   assert.equal(A.adapt(null, ctx()).error, 'a line is one JSON object');
 });
 
@@ -125,7 +136,9 @@ test('the sim decodes every wire the adapter makes (never "Malformed plan edit")
     { id: 6, gather: { select: {} }, mine: 1 }, { id: 7, hold: { select: {} }, to: [5, 5], r: 3, when: { ready: { kind: 'trooper', n: 2 } } },
     { id: 8, defend: [42, 117], r: 14 }, { id: 9, rules: { retreat: 30, repairers: 2, focus: 'knight' } },
     { id: 10, attack: { units: [1] }, target: 2 }, { op: 'replace', id: 1, train: 'harvester', n: 3 }, { op: 'reorder', id: 2, pos: 0 },
-    { op: 'cancel', id: 2 }, { op: 'pause' }, { op: 'resume' }, { op: 'clear' }, { op: 'off' }, { op: 'on' },
+    { op: 'cancel', id: 2 }, { op: 'pause' }, { op: 'resume' }, { op: 'drive', commander: 0 }, { op: 'drive', commander: 1 },
+    { id: 11, train: 'Guard', n: 2 }, { id: 12, build: 'Cottage', at: [40, 52] }, { id: 13, research: 'Shield Wall' },
+    { op: 'clear' }, { op: 'off' }, { op: 'on' },
   ];
   for (const l of lines) {
     c.plan = JSON.parse(g.planStatus());

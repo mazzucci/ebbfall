@@ -253,9 +253,9 @@ the client in src/client/commander/.
 The client (src/client/commander/; Notion: "PRD: the commander", "How it should feel" and "Sign-in"):
 
 - OPTIONS: "Commander (experimental)" beside the Lieutenant's toggle (account.js). Opening OPTIONS reads
-  `GET /api/commander/config` (once a page) to know whether to offer the toggle: with `allow: "owner"` (the owner's test
-  stage) only on a page opened with `?commander=1` (kept for the browser session) or while it is on; with `"all"` (or
-  none) for everyone. Turning it on is the only way to the sign-in (a device that signed in before also asks who it is
+  `GET /api/commander/config` (once a page) to know whether to offer the toggle: only where it is open to all (`allow`
+  `"all"`, or none) and listed (`listed` not false); never by a link, and never kept for a device that had it on (a
+  config that does not offer it turns it off, read at the page's load where it was on). Turning it on is the only way to the sign-in (a device that signed in before also asks who it is
   when OPTIONS opens, for its account rows); off (`enabled` false) or no client id, the row then says it isn't
   available yet and stays off; else `GET me`, and the sheet (signin.js) in the card in place of its list when
   nobody is signed in: Google Identity Services' button (the script loaded only then; dark, large, a pill, as wide as
@@ -668,9 +668,9 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   conversation in its storage (one key per message, appended); everything it stored is deleted when the game ends, at
   sign-out or delete (`POST https://do/close`, before the player's row changes, so a failure is retried with the same
   cookie), and two hours after its last change.
-- **The listing** (`COMMANDER_LISTED`, config `listed`): off by default, so OPTIONS shows the commander's toggle only on a
-  page opened with `?commander=1` (kept for the browser session) even when everyone may play; "on" lists it for
-  everyone ("enable for real"). It is a listing, not access. The Node server lists it.
+- **The listing** (`COMMANDER_LISTED`, config `listed`): off by default (production until "enable for real"), so OPTIONS
+  shows no commander toggle at all, and a device that had it on turns it off; "on" lists it for everyone (staging, where
+  Stelian tests behind Cloudflare Access, and "enable for real"). It is a listing, not access. The Node server lists it.
 - **The owner-only stage** (owner.js): `COMMANDER_ALLOW` is `owner` (the default) or `all` (the live site's since Stelian's test, Dec 16, with the listing off). Under
   `owner` anyone may sign in (the row is made, the flow can be tested), but a game's hello is refused with `notopen`
   ("The commander isn't open yet.") for everyone but the owner, before the game counts or any turn of any brain runs;

@@ -41,8 +41,8 @@ export function settings(env = {}) {
     // who may play: "owner" (the default: turns only for the owner, owner.js) or "all"; the owner a secret
     allow: env.COMMANDER_ALLOW === 'all' ? 'all' : 'owner',
     owner: env.COMMANDER_OWNER || '',
-    // whether OPTIONS shows the commander's toggle to everyone, or only on a ?commander=1 page (a client-side listing,
-    // not access: who may play is `allow`)
+    // whether OPTIONS shows the commander's toggle to everyone, or not at all (a client-side listing, not access: who
+    // may play is `allow`)
     listed: on(env.COMMANDER_LISTED),
     // a game's timing (config's numbers for the client, and the game object's checks): the client's ping, the silence
     // after which a game is abandoned, a hidden tab's and an idle player's parking (the client's), the commander's

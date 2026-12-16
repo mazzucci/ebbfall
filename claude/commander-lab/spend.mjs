@@ -1,45 +1,56 @@
-// The lab's spend on model calls: a ledger in target/commander-lab/spend.json (the voice agent's shape: {total, runs:
-// [{label, started, usd, responses}]}) and a runaway guard over it plus the voice agent's own ledger, so both count
-// against one limit.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// The commander's spend on model calls, shared by the lab and the voice agent: one append-only ledger outside any
+// worktree, `~/.local/state/ebbfall/commander-spend.jsonl`, a JSON line per charge `{at, who, run, usd, model}`, summed on
+// read. A line under 4 KB written by one `appendFileSync` is atomic on Linux, so concurrent writers need no lock. A
+// ledger that cannot be read (missing, unreadable, a malformed line) stops play: it is never counted as $0.
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
-export const LEDGER = join(root, 'target', 'commander-lab', 'spend.json');
-export const VOICE_LEDGER = '/home/mazzucci/projects/ebbfall-voice-commander/target/voice/spend.json';
+export const LEDGER = join(homedir(), '.local', 'state', 'ebbfall', 'commander-spend.jsonl');
 export const LIMIT_USD = 45;
 
-const read = (path) => {
-  if (!existsSync(path)) return { total: 0, runs: [] };
-  try { const j = JSON.parse(readFileSync(path, 'utf8')); return { total: Number(j.total) || 0, runs: j.runs ?? [] }; }
-  catch { return { total: 0, runs: [], unreadable: true }; }
-};
+/** The ledger's total, or throws why it cannot be read. */
+export function ledgerTotal(path = LEDGER) {
+  let text;
+  try { text = readFileSync(path, 'utf8'); } catch (e) {
+    throw Error(`spend ledger ${path} cannot be read (${e.code ?? e.message}): play stops rather than count it as $0`);
+  }
+  let total = 0;
+  for (const [i, line] of text.split('\n').entries()) {
+    if (!line.trim()) continue;
+    let usd;
+    try { usd = JSON.parse(line).usd; } catch { usd = NaN; }
+    if (typeof usd !== 'number' || !Number.isFinite(usd) || usd < 0) {
+      throw Error(`spend ledger ${path} line ${i + 1} is malformed: play stops rather than guess`);
+    }
+    total += usd;
+  }
+  return total;
+}
 
 export class Ledger {
-  constructor({ path = LEDGER, others = [VOICE_LEDGER], limit = LIMIT_USD } = {}) {
-    Object.assign(this, { path, others, limit });
+  constructor({ path = LEDGER, limit = LIMIT_USD, who = 'lab' } = {}) {
+    Object.assign(this, { path, limit, who });
   }
-  /** All spend counted against the limit: ours and the others' (read afresh each time). */
-  total() {
-    return read(this.path).total + this.others.reduce((s, p) => s + read(p).total, 0);
+  /** Everything charged, by the lab and the voice agent; throws if the ledger cannot be read. */
+  total() { return ledgerTotal(this.path); }
+  /** `{ok}` if a call costing up to `next` USD may go, else `{ok: false, why}`. */
+  check(next = 0) {
+    let total;
+    try { total = this.total(); } catch (e) { return { ok: false, why: e.message }; }
+    return total + next <= this.limit ? { ok: true, total }
+      : { ok: false, why: `spend guard: $${total.toFixed(4)} spent, a call of up to $${next.toFixed(4)} would pass $${this.limit}` };
   }
-  /** Whether a call costing up to `next` USD may go: false once it would pass the limit. A ledger that cannot be read
-   *  stops play (it may hide spend). */
-  allows(next = 0) {
-    if ([this.path, ...this.others].some(p => read(p).unreadable)) return false;
-    return this.total() + next <= this.limit;
-  }
-  /** A run's entry, created on its first spend. */
-  add(label, usd) {
-    const j = read(this.path);
-    let run = j.runs.find(r => r.label === label);
-    if (!run) { run = { label, started: new Date().toISOString(), usd: 0, responses: 0 }; j.runs.push(run); }
-    run.usd = Math.round((run.usd + usd) * 1e6) / 1e6;
-    run.responses++;
-    j.total = Math.round(j.runs.reduce((s, r) => s + r.usd, 0) * 1e6) / 1e6;
+  /** One charge, appended in a single write. */
+  add(run, usd, model) {
     mkdirSync(dirname(this.path), { recursive: true });
-    writeFileSync(this.path, JSON.stringify({ total: j.total, runs: j.runs }, null, 1) + '\n');
-    return run.usd;
+    appendFileSync(this.path, JSON.stringify({ at: new Date().toISOString(), who: this.who, run, usd: Math.round(usd * 1e6) / 1e6, model }) + '\n');
   }
+}
+
+/** Create the ledger with the spend counted before it existed (once: refuses if the file is there). */
+export function migrate(entries, path = LEDGER) {
+  mkdirSync(dirname(path), { recursive: true });
+  const lines = entries.map(e => JSON.stringify({ at: new Date().toISOString(), ...e }) + '\n').join('');
+  appendFileSync(path, lines, { flag: 'wx' });
 }

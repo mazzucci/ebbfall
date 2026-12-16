@@ -84,9 +84,14 @@ stopped. `report` adds the model's cost, latency per turn and tokens.
   output 0.50; gpt-6.1-terra input 1.00, cached 0.05, output 5.00 (the GPT-5.6 pair too). Cache writes bill at 1.25x
   input (30-minute lifetime, the default). Sources: https://developers.openai.com/api/docs/pricing and
   https://developers.openai.com/api/docs/guides/prompt-caching (read 2026-12-16). A model with no price does not play.
-- Spend (spend.mjs): every call's cost goes into `target/commander-lab/spend.json` (the voice agent's ledger shape), and
-  play stops before a call once ours plus the voice agent's ledger
-  (`/home/mazzucci/projects/ebbfall-voice-commander/target/voice/spend.json`) would pass $45.
+- Spend (spend.mjs): one ledger shared with the voice agent, outside any worktree:
+  `~/.local/state/ebbfall/commander-spend.jsonl`, a JSON line per charge `{at, who: "lab"|"voice", run, usd, model}`
+  appended in one write (atomic on Linux, no lock), summed on read. Before each call play checks the call's upper bound
+  (the request's size at the input price plus 16,000 output tokens at the output price) against $45 in all, and stops
+  if it would pass, or if the ledger is missing, unreadable or has a malformed line (never counted as $0). A call that
+  went out but reported no usage (a timeout, a broken stream, a failed response) is charged that estimate; an HTTP
+  error response costs nothing. The guard checks before each call and charges after it, so several processes at once
+  can overshoot the limit by about one call each.
 - Tracing (trace.mjs): Braintrust's HTTP API, project "ebbfall-commander" (made on first use). One span per game (a
   random game id, mode `lab`, the settings) and a child `llm` span per call: the turn, the reply, each line's result
   (refusals included), latency, tokens, cost and the model. Fire and forget with a 4 s timeout; a failure never stops a

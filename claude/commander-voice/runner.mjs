@@ -16,9 +16,10 @@ import { opponentLine } from '../commander-lab/opponents.mjs';
 import { usageCost } from '../../src/client/commander/voice/server.js';
 import { createVoiceSession, createTrimmer, HeadlinePump, readVoiceCall, CommandGate,
   MockBrain, SpeechPolicy, warningOf } from '../../src/client/commander/voice/index.js';
-import { isEcho, ackFor } from '../../src/client/commander/voice/policy.js';
+import { isEcho, ackFor, spoken } from '../../src/client/commander/voice/policy.js';
 export { ackFor };
 import { directLines, DIRECT_MAX } from '../../src/client/commander/voice/direct.js';
+import { wideLines } from '../../src/client/commander/voice/wide.js';
 import { voiceConfig } from '../../src/client/commander/voice/voice-tools.js';
 import { heard as plain } from '../../src/client/commander/voice/mock.js';
 import { loadEngine } from '../bots/game.mjs';
@@ -92,6 +93,23 @@ export function fourKinds(text) {
     || /^(train|make) (\d+|one|two|three|four|five|six|seven|eight|nine|ten) [a-z ]+$/.test(t);
 }
 
+/** An order's type, by the player's words (the second speed test's tables are per type). */
+export function orderType(text) {
+  const t = plain(text ?? '').toLowerCase();
+  if (/^(stop|halt|hold on|wait)\b/.test(t)) return 'stop';
+  if (/^hold\b/.test(t)) return 'hold';
+  if (/^(your turn|carry on|go ahead|resume)\b/.test(t)) return 'your_turn';
+  if (/^(train|make) (\d+|one|two|three|four|five|six|seven|eight|nine|ten) /.test(t)) return 'train';
+  if (/^keep (making|training)\b/.test(t)) return 'produce';
+  if (/^(build|put up|construct)\b/.test(t)) return 'build';
+  if (/^attack\b/.test(t)) return 'attack';
+  if (/^(burn|raze)\b/.test(t)) return 'raze';
+  if (/^scout\b/.test(t)) return 'scout';
+  if (/^defend\b/.test(t)) return 'defend';
+  if (/^(move|pull back|go)\b/.test(t)) return 'move';
+  return 'other';
+}
+
 /** End of speech to accepted, to the tool call and to the first audio, for a set of utterances. */
 function kindStats(us) {
   const since = (k) => us.filter(u => u[k] !== null).map(u => u[k] - u.end);
@@ -146,6 +164,9 @@ export class VoiceRun {
     this.reportedCosts = [];
     this.voiceOrders = [];
     this.directId = 60000;
+    this.refusals = [];
+    this.partials = new Map();
+    this.fastStops = { fired: 0, false: 0 };
     this.spokenLines = [];
   }
 
@@ -207,14 +228,14 @@ export class VoiceRun {
         this.log('voiceContext', { text, respond });
       } });
     if (o.spend?.over) throw Error(`runaway guard: $${o.spend.everything} of $${o.spend.guard} spent on the commander`);
-    const opts = o.provider === 'mock' ? { speak: o.speak ?? null, direct: !!o.direct, ...o.providerOpts } : { ...o.providerOpts };
+    const opts = o.provider === 'mock' ? { speak: o.speak ?? null, direct: !!o.direct, wide: !!o.wide, ...o.providerOpts } : { ...o.providerOpts };
     this.session = createVoiceSession(o.provider, opts);
     this.wire();
     this.log('connect', { provider: o.provider });
     // (a connect lost to the network is tried again, twice, 2 s apart; a refusal (quota, policy) is not)
     for (let attempt = 1; ; attempt++) {
       try {
-        await this.session.connect({ ...voiceConfig({ direct: o.direct }), voice: o.voice, model: o.model });
+        await this.session.connect({ ...voiceConfig({ direct: o.direct, wide: o.wide }), voice: o.voice, model: o.model });
         break;
       } catch (e) {
         if (attempt >= 3 || /1008|1013|quota|refused/.test(e.message)) throw e;
@@ -246,6 +267,7 @@ export class VoiceRun {
       if (!u) return;
       if (e.stage === 'delta' && u.trDeltaAt === null) u.trDeltaAt = this.now();
       if (e.stage === 'completed' && u.trDoneAt === null) u.trDoneAt = this.now();
+      if (this.o.fastStop) this.fastStop(u, e);
     });
     s.on('speechEnd', () => this.heardEnd());
     s.on('audio', (e) => {
@@ -384,8 +406,11 @@ export class VoiceRun {
     }
     this.calls[name] = (this.calls[name] ?? 0) + 1;
     let result;
-    if (c.kind === 'train' || c.kind === 'hold' || c.kind === 'your_turn') {
+    if (['train', 'hold', 'your_turn', 'build', 'produce', 'attack', 'move', 'defend', 'raze', 'scout'].includes(c.kind)) {
       result = this.direct(c, { id, name, args, u });
+    } else if (c.kind === 'stop' && u?.fastStop) {
+      result = { status: 'ok', results: ['already stopped'] };
+      if (this.voiceTurn) (this.voiceTurn.direct ??= []).push('Stopping.');
     } else if (c.kind === 'stop' || c.kind === 'cancel_last') {
       if (this.inFlight) { this.inFlight.ctrl.abort(); this.log('brainAbort', { key: this.inFlight.key, why: c.kind }); this.inFlight = null; }
       this.orders = [];
@@ -401,6 +426,37 @@ export class VoiceRun {
     }
     this.log('voiceTool', { id, name, args, result });
     this.session.sendToolResult(id, name, result);
+  }
+
+  /** The fast stop: "stop" acted on from the first partial transcript of the current speech, before the voice's own
+   *  tool call (about 0.4 s sooner). Only "stop"/"halt" at the start, never the commander's own words; a stop the
+   *  completed transcript does not bear out is a false trigger: counted, and undone with a resume. ("Hold" stays on
+   *  the normal path: a partial "hold" may yet be "hold on".) */
+  fastStop(u, e) {
+    if (u.end < (this.heardStartAt ?? 0) - 100) return; // (an earlier utterance's transcript)
+    const key = u.id;
+    const text = (this.partials.get(key) ?? '') + (e.stage === 'delta' ? e.text : '');
+    this.partials.set(key, e.stage === 'completed' ? e.text : text);
+    const says = (t) => /^\s*(stop|halt)\b/i.test(t ?? '');
+    if (e.stage === 'delta' && !u.fastStop && says(text) && !isEcho(text, this.spokenLines, this.now())) {
+      u.fastStop = this.now();
+      this.fastStops.fired++;
+      if (this.inFlight) { this.inFlight.ctrl.abort(); this.inFlight = null; }
+      this.orders = [];
+      this.stopsAt.push({ at: this.now(), epoch: this.gate.epoch + 1, kind: 'stop' });
+      const r = this.gate.stop(this.now());
+      if (u.acceptedAt === null && r.status === 'ok') u.acceptedAt = this.now();
+      if (u.linesAt === null) { u.brainAt = this.now(); u.linesAt = this.now(); }
+      this.log('fastStop', { utterance: key, partial: text });
+    }
+    if (e.stage === 'completed' && u.fastStop && !u.fastStopChecked) {
+      u.fastStopChecked = true;
+      if (!says(e.text)) {
+        this.fastStops.false++;
+        const r = this.gate.editQueue({ lines: ['{"op":"resume"}'], epoch: this.gate.epoch, key: `unstop-${key}`, at: this.now() });
+        this.log('fastStopFalse', { utterance: key, partial: text, final: e.text, undone: r.status });
+      }
+    }
   }
 
   /** The transcript of the speech being answered, if it has come: never the one before. */
@@ -420,16 +476,26 @@ export class VoiceRun {
    *  brain on its next call. */
   direct(c, { id, name, args, u }) {
     const heard = this.currentHeard();
-    if (!this.o.direct) return { status: 'refused', why: 'not available: use dispatch_order' };
+    const wideKind = !['train', 'hold', 'your_turn'].includes(c.kind);
+    if (!this.o.direct || (wideKind && !this.o.wide)) return { status: 'refused', why: 'not available: use dispatch_order' };
     const tiles = this.unitTiles();
-    const d = directLines(c, { header: this.lab.fresh(), unitTile: (uid) => tiles.get(uid) ?? null, nextId: () => ++this.directId });
+    const ctx = { header: this.lab.fresh(), unitTile: (uid) => tiles.get(uid) ?? null, nextId: () => ++this.directId };
+    const d = wideKind ? wideLines(c, ctx) : directLines(c, ctx);
     const r = d.error ? { status: 'error', results: [d.error], items: [] }
       : this.gate.editQueue({ lines: d.lines, epoch: this.respondEpoch ?? this.gate.epoch, key: `v-${id}`, order: true, at: this.now(), what: c.kind });
     if (u && u.acceptedAt === null && r.results.some(x => / ok$/.test(x))) { u.acceptedAt = this.now(); u.items.push(...r.items); }
     if (u && u.linesAt === null) { u.brainAt = this.now(); u.linesAt = this.now(); }
-    if (this.voiceTurn) (this.voiceTurn.direct ??= []).push(d.words);
+    // (what the player hears: the order's words, or a short refusal or failure rather than a guess)
+    const failed = d.error || r.status === 'error' || r.status === 'refused';
+    const why = d.error ? null : (r.results.find(x => / (refused|error): /.test(x)) ?? '').replace(/^line \d+ (refused|error): /, '');
+    const words = d.error ? (d.say ?? 'I can\'t do that.') : failed ? `Can't: ${spoken(why.split(/[.(:]/)[0]).toLowerCase() || 'refused'}.` : d.words;
+    if (failed) this.refusals.push({ at: this.now(), tool: name, args, why: d.error ?? why });
+    if (this.voiceTurn) (this.voiceTurn.direct ??= []).push(words);
+    // the instant feel: the cursor and camera head for the target as the edit is accepted, with the spoken words
+    if (!failed && d.target) this.log('preview', { tool: name, tx: d.target[0], ty: d.target[1] });
     this.voiceOrders.push({ heard, lines: d.lines ?? [], results: r.results });
-    this.log('directOrder', { id, tool: name, args, heard, utterance: u?.id ?? null, said: u?.text ?? null, lines: d.lines ?? [], status: r.status, results: r.results });
+    this.log('directOrder', { id, tool: name, args, heard, utterance: u?.id ?? null, said: u?.text ?? null, lines: d.lines ?? [], status: r.status, results: r.results,
+      target: d.target ?? null, refused: failed ? (d.error ?? why) : null });
     return { status: r.status, results: r.results };
   }
 
@@ -695,7 +761,10 @@ export class VoiceRun {
         perUtterance: us.map(u => ({ id: u.id, text: u.text, at: clock(u.endTick), tool: u.firstTool,
           audio: u.audioAt === null ? null : Math.round(u.audioAt - u.end), toolMs: u.toolAt === null ? null : Math.round(u.toolAt - u.end),
           accepted: u.acceptedAt === null ? null : Math.round(u.acceptedAt - u.end),
-          announced: u.announcedAt === null ? null : Math.round(u.announcedAt - u.end), stages: stageMs(u), items: u.items })),
+          announced: u.announcedAt === null ? null : Math.round(u.announcedAt - u.end), stages: stageMs(u), items: u.items,
+          type: orderType(u.text), fastStop: !!u.fastStop })),
+        refusals: this.refusals,
+        fastStops: this.fastStops,
       },
       bakeoff: {
         acceptedMedianMs: accepted.median, acceptedP95Ms: accepted.p95,

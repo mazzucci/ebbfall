@@ -49,6 +49,9 @@ const $ = (id) => document.getElementById(id);
 const cv = $('map'), cx = cv.getContext('2d');
 let map = null, base = null, frame = null, vis = null, explored = null, fog = null;
 const pings = [];
+// the instant feel: a cursor that glides to the target of an accepted voice order, and a camera frame easing there
+const cur = { x: null, y: null, fx: 0, fy: 0, tx: 0, ty: 0, t0: 0 };
+const cam = { x: null, y: null, tx: 0, ty: 0 };
 const unb64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const TEAM = ['#4da3ff', '#ff6b5b', '#c38bff', '#ffd36b'];
 
@@ -111,6 +114,17 @@ function draw() {
     cx.beginPath(); cx.arc(p.x / 32 * s, p.y / 32 * s, 4 + k * 18, 0, 7); cx.stroke();
   }
   while (pings.length && now - pings[0].t0 > 900) pings.shift();
+  if (cur.x !== null) {
+    const k = Math.min(1, (now - cur.t0) / 250), e = 1 - (1 - k) ** 3;
+    cur.x = cur.fx + (cur.tx - cur.fx) * e; cur.y = cur.fy + (cur.ty - cur.fy) * e;
+    cam.x += (cam.tx - cam.x) * 0.12; cam.y += (cam.ty - cam.y) * 0.12;
+    const W = 36;
+    cx.strokeStyle = 'rgba(255,255,255,0.55)'; cx.lineWidth = 1.5; cx.setLineDash([6, 4]);
+    cx.strokeRect((cam.x - W / 2) * s, (cam.y - W * 0.3) * s, W * s, W * 0.6 * s); cx.setLineDash([]);
+    const px = (cur.x + 0.5) * s, py = (cur.y + 0.5) * s;
+    cx.fillStyle = '#ffd36b'; cx.strokeStyle = '#000'; cx.lineWidth = 1.5;
+    cx.beginPath(); cx.moveTo(px, py); cx.lineTo(px + 14, py + 6); cx.lineTo(px + 6, py + 8); cx.lineTo(px + 4, py + 15); cx.closePath(); cx.fill(); cx.stroke();
+  }
 }
 requestAnimationFrame(draw);
 
@@ -165,6 +179,11 @@ function connect() {
     }
     else if (m.t === 'plan') $('plan').textContent = m.text;
     else if (m.t === 'ping') pings.push({ x: m.x, y: m.y, t0: performance.now() });
+    else if (m.t === 'cursor') {
+      if (cur.x === null) { cur.x = m.tx; cur.y = m.ty; cam.x = m.tx; cam.y = m.ty; }
+      Object.assign(cur, { fx: cur.x, fy: cur.y, tx: m.tx, ty: m.ty, t0: performance.now() });
+      Object.assign(cam, { tx: m.tx, ty: m.ty });
+    }
     else if (m.t === 'audio') play(m.who, m.rate, m.data);
     else if (m.t === 'stop') playAt.model = 0;
     else if (m.t === 'end') { $('end').textContent = m.text; $('end').style.display = 'block'; }

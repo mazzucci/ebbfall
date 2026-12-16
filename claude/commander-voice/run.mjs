@@ -33,7 +33,7 @@ function args(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i].replace(/^--/, '');
-    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet', 'push-to-talk', 'trace', 'no-trace', 'news-response', 'direct', 'no-direct'].includes(k)) o[k] = true;
+    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet', 'push-to-talk', 'trace', 'no-trace', 'news-response', 'direct', 'no-direct', 'wide', 'fast-stop'].includes(k)) o[k] = true;
     else o[k] = argv[++i];
   }
   return o;
@@ -48,7 +48,7 @@ function fakeVoice(run, provider, silent = false) {
       const line = quoted(response.instructions);
       if (line) { await api.speak(line, Math.min(3000, 60 * line.length)); return; }
       if (!(response.output_modalities ?? ['audio']).includes('audio') || !run.lastUtterance) return;
-      const [call, words] = route(run.lastUtterance.text, { direct: run.o.direct });
+      const [call, words] = route(run.lastUtterance.text, { direct: run.o.direct, wide: run.o.wide });
       api.call(call.name, call.args);
       if (!silent) await api.speak(words, Math.min(3000, 60 * words.length));
     };
@@ -159,7 +159,7 @@ export async function runGame(o) {
       seed: Number(o.seed ?? 1), vs: o.vs ?? 'easy', people, map: o.map === undefined ? undefined : Number(o.map), provider,
       brainMs: o['brain-ms'] === undefined ? 800 : Number(o['brain-ms']), spend, wrapBrain: o.wrapBrain, brain, brainName, trace,
       providerName: provider,
-      newsResponse: !!o['news-response'], direct: !o['no-direct'], secrets,
+      newsResponse: !!o['news-response'], direct: !o['no-direct'], wide: !!o.wide, fastStop: !!o['fast-stop'], secrets,
       providerOpts, capTicks, speak: cmdVoice ? (text) => cmdVoice.say(text, 24000) : null, model: o.model, voice: o.voice,
       onAudio: (e) => {
         speaker.play(e.pcm, e.rate);
@@ -176,6 +176,7 @@ export async function runGame(o) {
         else if (e.type === 'transcript' && e.role === 'model') { viewer.send({ t: 'say', who: 'commander', text: e.full ?? e.text, replace: modelText }); modelText = true; }
         else if (e.type === 'speechStart') viewer.send({ t: 'say', who: 'player', text: e.text });
         else if (e.type === 'commander' && e.x !== undefined) viewer.send({ t: 'ping', x: e.x, y: e.y });
+        else if (e.type === 'preview') viewer.send({ t: 'cursor', tx: e.tx, ty: e.ty });
         else if (e.type === 'end') viewer.send({ t: 'end', text: `${e.result === 'win' ? 'Won' : 'Lost'} at ${e.at}` });
       },
       onTick: (r) => {

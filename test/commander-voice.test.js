@@ -395,3 +395,34 @@ test('the browser entry imports none of the server side, Gemini, the mock or the
   for (const bad of ['server.js', 'gemini-live.js', 'mock.js', 'tools.js', 'details.js', 'brain.js', 'index.js']) assert.ok(!seen.has(bad), bad);
   assert.ok(seen.has('openai-realtime.js') && seen.has('gate.js') && seen.has('policy.js'));
 });
+
+test('widened orders: named places and groups resolve from the header, each order is one plan line with a target, and the unknown is refused', async () => {
+  const { placeOf, groupOf, wideLines, readWide } = await import('../src/client/commander/voice/wide.js');
+  const { route } = await import('../src/client/commander/voice/mock.js');
+  const { orderType } = await import('../claude/commander-voice/runner.mjs');
+  const h = { ...HEADER, mines: [...HEADER.mines, { id: 2, at: 'your main base', tx: 20, ty: 44, walk: 9, gold: 900 }, { id: 3, role: 'their natural', at: 'x', tx: 100, ty: 70, walk: 120, gold: null }] };
+  assert.deepEqual(placeOf(h, 'their natural'), { point: 'their natural', tile: [100, 70], mine: 'their natural', name: 'their natural' });
+  assert.equal(placeOf(h, 'the enemy base').point, 'their main');
+  assert.equal(placeOf(h, 'our base').point, 'your main');
+  assert.deepEqual(placeOf(h, 'the east mine').tile, [20, 44], 'the mine near our base furthest east');
+  assert.equal(placeOf(h, 'the moon').say, 'Which place?');
+  assert.deepEqual(groupOf(h, 'army'), { group: { select: {} } });
+  assert.deepEqual(groupOf(h, 'home'), { group: 'home' });
+  assert.deepEqual(groupOf(h, 'g1'), { group: 'g1' });
+  assert.deepEqual(groupOf(h, 'the knights'), { group: { select: { kinds: ['knights'] } } });
+  let id = 60000;
+  const ctx = { header: h, nextId: () => ++id };
+  const build = wideLines(readWide('build', { kind: 'barracks', near: 'the east mine' }), ctx);
+  assert.deepEqual([build.lines, build.target], [['{"id":60001,"build":"Barracks","at":[14,34]}'], [14, 34]], 'the candidate site nearest the place');
+  assert.deepEqual(wideLines(readWide('attack', { place: 'their natural' }), ctx).lines, ['{"id":60002,"attack":{"select":{}},"to":"their natural"}']);
+  assert.deepEqual(wideLines(readWide('raze', { place: 'their base' }), ctx).lines, ['{"id":60003,"raze":{"at":"their main","r":16}}']);
+  assert.deepEqual(wideLines(readWide('produce', { unit: 'Archer' }), ctx).lines, ['{"id":60004,"produce":{"mix":{"Archer":1}}}']);
+  assert.deepEqual(wideLines(readWide('defend', { place: 'our natural' }), ctx).error, 'place: "our natural" is not one I know', 'no mine with that role in this header');
+  assert.equal(wideLines(readWide('build', { kind: 'Stables', near: 'our base' }), ctx).say, 'No spot for a Stables.');
+  assert.equal(wideLines(readWide('attack', { place: 'over there' }), ctx).say, 'Which place?');
+  assert.deepEqual(route('Build a barracks by the east mine.', { wide: true })[0], { name: 'build', args: { kind: 'barracks', near: 'the east mine' } });
+  assert.deepEqual(route('Burn their base.', { wide: true })[0], { name: 'raze', args: { place: 'their base' } });
+  assert.equal(route('Take their natural and hold it.', { wide: true })[0].name, 'dispatch_order', 'more than one step: the brain');
+  assert.deepEqual(['Build a barracks by the east mine.', 'Keep making archers.', 'Stop.', 'Hold.', 'Your turn.', 'Train 5 knights.', 'Burn their base.', 'Attack their main.']
+    .map(orderType), ['build', 'produce', 'stop', 'hold', 'your_turn', 'train', 'raze', 'attack']);
+});

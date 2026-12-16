@@ -40,7 +40,7 @@ export function brainInput(req, nextId) {
   else out.push(`no order: ${req.why === 'clock' ? 'your minute' : req.why === 'news' ? 'urgent news' : 'the game starts'}`);
   if (req.retry?.length) out.push('refused last time (fix these):', ...req.retry.map(r => '  ' + r));
   if (req.voiceOrders?.length) {
-    out.push('the voice carried these out itself (check them against the words; replace or cancel if wrong):',
+    out.push('edits the voice made (review each against the player\'s words; amend with a replace or a cancel if wrong):',
       ...req.voiceOrders.map(v => `  "${v.heard}" -> ${v.lines.join(' ')} (${v.results.join('; ')})`));
   }
   if (req.news.length) out.push('news:', ...req.news.slice(-20).map(n => '  ' + n));

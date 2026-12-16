@@ -3,12 +3,13 @@
 // drop does): a pause through a long drop resumed, the order after it taken and the day's game count unchanged; a drop
 // mid-game shown amber "Reconnecting…", an order typed meanwhile landing once; the dot green, amber and red with each
 // refusal's own words; an absent player asked "Still there?", then set aside (no more turns) and picked up again as the
-// same game; a hidden tab set aside the same way. Phone and desktop.
+// same game; a hidden tab set aside the same way; a refresh carrying the game on uncounted (`prev`); the tab closed
+// leaving at once (the socket closed "leaving" and the bye sent, no more turns or model calls). Phone and desktop.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { test, start, stop, newGame, anyHere, site, DESKTOP, PHONE } from './harness.mjs';
+import { test, start, stop, newGame, anyHere, site, openBoard, DESKTOP, PHONE } from './harness.mjs';
 import { startCommanderServer } from '../../tools/commander-server.mjs';
 
 let relay;
@@ -194,5 +195,52 @@ test('Commander link: an absent player is asked "Still there?"; answered, the ga
     await press(page.locator('#btnResume'));
     await page.waitForFunction(() => document.getElementById('cmdNet').dataset.state === 'live', null, { timeout: 15000 });
     assert.equal(await gamesToday(page), games);
+  } finally { await d.close(); }
+});
+
+/** The relay's live game for the one socket open now (the local server's own state: its session, its socket). */
+const liveServerGame = () => [...relay.games.values()].find(g => g.ws?.readyState === 1);
+
+test('Commander link: a refresh mid-game carries the game on (its id as `prev`), not counted again', async () => {
+  const { d, page, press, frames } = await commanderGame(DESKTOP);
+  try {
+    const games = await gamesToday(page);
+    const first = frames.find(f => f.t === 'hello').game;
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
+    if (!(await page.locator('#menuSolo').isVisible())) await openBoard(page);
+    await press(page.locator('#btnStart'));
+    await page.waitForFunction(() => endfall.G.units.length > 0);
+    await page.evaluate(() => endfall.engine.disableAi());
+    // (the commander stays on, and signed in: it starts with the game)
+    await page.waitForFunction(() => endfall.commander().ready, null, { timeout: 20000 });
+    const hello = frames.filter(f => f.t === 'hello').at(-1);
+    assert.notEqual(hello.game, first, 'a new game for the sim');
+    assert.equal(hello.prev, first, 'the game this tab had live, said as prev');
+    assert.equal(await gamesToday(page), games, 'carried on: not counted again');
+    await order(page, press, 'train 2 archers');
+    await page.locator('.toast.claude').getByText(/Training 2/).waitFor();
+    assert.deepEqual(d.errors.filter(e => !/status of 401|WebSocket|ERR_CONNECTION/.test(e)), []);
+  } finally { await d.close(); }
+});
+
+test('Commander link: the tab closed leaves at once: the socket closed "leaving", the bye sent with the game, no more turns or model calls', async () => {
+  const { d, page, frames } = await commanderGame(DESKTOP);
+  try {
+    const id = frames.find(f => f.t === 'hello').game;
+    const g = liveServerGame();
+    assert.ok(g?.session?.meta, 'the relay holds the game');
+    let closed = null;
+    g.ws.once('close', (code, reason) => { closed = [code, String(reason)]; });
+    const byes = () => site.commanderRequests.filter(([m, p]) => m === 'POST' && p === '/api/commander/bye').map(r => r[2]);
+    site.commanderRequests.length = 0;
+    const calls = g.session.meta.calls ?? 0, turns = frames.filter(f => f.t === 'turn').length;
+    await page.close();
+    for (let i = 0; i < 100 && (!closed || !byes().length); i++) await new Promise(r => setTimeout(r, 50));
+    assert.deepEqual(closed, [1000, 'leaving'], 'closed as leaving (the relay takes it for a bye too)');
+    assert.deepEqual(byes().map(b => JSON.parse(b)), [{ game: id }], 'the bye beacon, with this game');
+    await new Promise(r => setTimeout(r, 3000));
+    assert.equal(g.session.meta.calls ?? 0, calls, 'no model call after the page left');
+    assert.equal(frames.filter(f => f.t === 'turn').length, turns, 'no turn after');
   } finally { await d.close(); }
 });

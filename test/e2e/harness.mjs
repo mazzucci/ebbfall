@@ -99,7 +99,9 @@ const RULES = parseHeaders(headersFile().replace(cspValue(), () => TEST_CSP));
  *  `deployed`: files a later deploy changed (a Map, path to bytes: '/sw.js'), served in their dist/ copies' place. */
 export const site = { blocked: false, worker: [], mail: [], mailFails: false, sent: [], deployed: null, commander: null,
   /** The commander's live proxied sockets: `cut()` drops them all, as a network blip or an idle timeout does. */
-  commanderSockets: new Set(), cutCommander() { for (const c of site.commanderSockets) c(); } };
+  commanderSockets: new Set(),
+  /** What reached the commander's server through the proxy, its sockets aside: [method, path, body]. */
+  commanderRequests: [], cutCommander() { for (const c of site.commanderSockets) c(); } };
 const env = {
   FEEDBACK_EMAIL: { async send(m) { if (site.mailFails) { const e = new Error('not sent'); e.code = 'E_DELIVERY_FAILED'; throw e; } site.mail.push(m); return { messageId: 'test' }; } },
   FEEDBACK_LIMIT: { async limit() { return { success: true }; } },
@@ -114,6 +116,9 @@ function toCommander(req, res, url) {
     res.writeHead(r.statusCode, r.headers); r.pipe(res);
   });
   out.on('error', (e) => { res.writeHead(502, { 'content-type': 'text/plain' }); res.end(String(e)); });
+  const seen = [req.method, url.pathname, ''];
+  site.commanderRequests.push(seen);
+  req.on('data', (c) => { if (seen[2].length < 4096) seen[2] += c; }); // (a copy, alongside the pipe)
   req.pipe(out);
 }
 function upgradeCommander(req, sock, head) {

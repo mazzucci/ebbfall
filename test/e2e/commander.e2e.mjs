@@ -54,12 +54,12 @@ async function ownerStage(fn) {
   try { return await fn(); } finally { site.commander = relayServer.url; await owner.server.close(); }
 }
 /** Sign in through the sheet: ON, the required box, the local server's sign-in button. */
-async function signIn(page, press) {
+async function signIn(page, press, then = 'Signed in as Local player') {
   await press(page.locator('[data-k="commander:on"]'));
   await page.locator('#cmdFakeGoogle').waitFor({ state: 'attached' });
   await press(page.locator('#cmdAdult'));
   await press(page.locator('#cmdFakeGoogle'));
-  await page.locator('[data-setting="commander"]').getByText('Signed in as Local player').waitFor();
+  await page.locator('[data-setting="commander"]').getByText(then).waitFor();
 }
 
 for (const [size, device, race, unit, prod] of [
@@ -302,10 +302,9 @@ test("Commander: a relay that is not open yet ('notopen') is told kindly and tur
   const page = d.page, press = (loc) => loc.click();
   try {
     await press(page.locator('#btnPause')); await press(page.locator('#btnPauseOptions'));
-    await signIn(page, press);
-    // (signed in, the commander starts in the game under the card: the relay refuses it, said in the card at once)
-    const row = page.locator('[data-setting="commander"]');
-    await row.getByText("The commander isn't open yet.").waitFor();
+    // (signed in, the commander starts in the game under the card: the relay refuses it, said in the card at once,
+    // often before "Signed in as" was ever drawn)
+    await signIn(page, press, "The commander isn't open yet.");
     assert.equal(await page.locator('[data-k="commander:off"]').getAttribute('aria-checked'), 'true', 'turned off');
     await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
     await page.locator('.toast').getByText("The commander isn't open yet.").waitFor();

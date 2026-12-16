@@ -35,7 +35,7 @@ async function setup(t, { calls = false, envOver = {} } = {}) {
     if (api.split) {
       // (one line out at once, the rest when released: a call caught mid-stream)
       api.split = false;
-      const line = '{"id":7,"train":"Knight","n":5}', rest = '{"say":"Five knights coming."}', enc = new TextEncoder();
+      const line = api.lineText ?? '{"id":7,"train":"Knight","n":5}', rest = '{"say":"Five knights coming."}', enc = new TextEncoder();
       let release;
       api.pending.push(() => release());
       return new Response(new ReadableStream({
@@ -326,6 +326,7 @@ test('a call that fails after its lines went out: the turn stands as answered th
   const g = x.make();
   await g.webSocketMessage(x.ws, hello());
   x.api.split = true; x.api.thenFail = true;
+  x.api.lineText = '{"id":7,"train":"Knight","n":5,"say":"for ada@example.com"}';
   const first = g.webSocketMessage(x.ws, turn(1, { why: 'typed', typed: 'train five knights' }));
   while (!x.ws.sent.some(m => m.t === 'line')) await new Promise(r => setTimeout(r, 5));
   x.api.release();
@@ -340,6 +341,8 @@ test('a call that fails after its lines went out: the turn stands as answered th
   const body = JSON.parse(x.api.bodies[1]);
   assert.ok(!JSON.stringify(body.input.at(-1)).includes('train five knights'), 'the order not carried into the next turn');
   assert.ok(JSON.stringify(body.input).includes('\\"train\\":\\"Knight\\"'), 'its partial reply in the history the model reads');
+  const kept = JSON.stringify([...(await x.storage.list({ prefix: 'h:' })).values()]);
+  assert.ok(kept.includes('Knight') && !kept.includes('ada@example.com'), 'kept scrubbed');
   // a call that fails before any line: its order carried, as ever
   const y = await setup(t, { calls: true });
   const h = y.make();

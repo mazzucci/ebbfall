@@ -454,7 +454,7 @@ export class Session {
       if (lines.length) {
         // lines went out before it failed: the client acted on them, so the turn stands as answered that far (its
         // partial reply in the history, the model knowing what it ordered) and its orders are not carried (given once)
-        const added = brain.mock ? [] : [user, { role: 'assistant', content: lines.map(l => JSON.stringify(l)).join('\n') }];
+        const added = brain.mock ? [] : [user, { role: 'assistant', content: scrub(lines.map(l => JSON.stringify(l)).join('\n')) }];
         this.history.push(...added);
         await this.save(added);
         return null;

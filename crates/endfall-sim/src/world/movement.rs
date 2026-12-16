@@ -149,9 +149,10 @@ impl World {
                 || self.march_target(uid, &self.live(uid)).is_none())
     }
 
-    /// How long a unit on a move or a march has made no way (`Unit::stuck`): within half its radius of `Unit::anchor`.
+    /// How long a unit on a move, a march or its gathering round has made no way (`Unit::stuck`): within half its radius
+    /// of `Unit::anchor`.
     /// Not while it cannot walk (packing up).
-    fn count_stuck(&mut self, uid: Id, dt: f64) {
+    pub(crate) fn count_stuck(&mut self, uid: Id, dt: f64) {
         let still = self.live_speed(uid) <= 0.0;
         let u = self.um(uid);
         if still || dist(u.x, u.y, u.anchor.0, u.anchor.1) > u.r * 0.5 {

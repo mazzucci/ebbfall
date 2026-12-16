@@ -535,6 +535,9 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   not an enemy's, one settling in pushed clear and never moved once settled),
   crowds (`crowd`: groups in formation passing a waypoint they crowd and arriving, groups sent to one point stopping
   round it, one held up far from its goal still on its way, a packing Cannon driving off, Balloons hanging a body apart),
+  the gathering round never freezing (`round`: two starting workers stopped on their way, a line holding along the
+  headquarters, the seat's own or an ally's or Cannons set up, an idle crowd against it, a Castle ringed by Cottages
+  but for a gap, never banking through a one-tile ring of rock or of deep water at high tide),
   construction that stalls without a builder and resumes, a builder waiting idle beside what it finished, a
   headquarters' rally on its nearest mine (a Castle or Data center built later too) and its new workers mining there by
   themselves while a builder, a mover and a repairer do as before, a rally cleared on the building itself, the
@@ -810,7 +813,10 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       multiplier, `Diff::income`, applies once, to each load banked, its rounding's fraction carried per
                       seat in `World::income_frac`, hashed, `bonus_load`, and to a paying building's rate); a main mine holds seven
                       `CRYSTAL_GOLD`, over 20 minutes at its full rate, so a normal game never runs it dry and expanding
-                      is a choice for rate; an empty mine stays, takes nobody in, its workers to the nearest other), construction (a finished building's crew waits idle beside it),
+                      is a choice for rate; an empty mine stays, takes nobody in, its workers to the nearest other; a
+                      worker held up by units `WORK_PATIENCE` on its route within two bodies of touching its mine or
+                      drop-off, the ground between walkable, is there, `reach_work`, so a crowd by the headquarters
+                      never freezes the round), construction (a finished building's crew waits idle beside it),
                       repair.rs (paid repairs for buildings and parked machines), ai/repair.rs (idle workers service the home rally),
                       wire.rs (commands as numbers for the network: encode, a total decode),
                       combat (the leash, `CHASE_LEASH` in data: a fight a unit picks up itself, idle, at a rally point,

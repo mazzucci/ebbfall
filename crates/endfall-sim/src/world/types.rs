@@ -169,8 +169,8 @@ pub struct Unit {
     pub repath: f64,
     pub flash: f64,
     pub aggro_cd: f64,
-    /// Seconds a builder has stayed within STUCK_RADIUS of `anchor` without reaching its site, or a unit on a move or a
-    /// march within half its radius of it (`World::count_stuck`).
+    /// Seconds a builder has stayed within STUCK_RADIUS of `anchor` without reaching its site, or a unit on a move, a
+    /// march or its gathering round within half its radius of it (`World::count_stuck`).
     pub stuck: f64,
     pub anchor: (f64, f64),
     /// Game time before which this harvester is not picked as a builder again (it just failed to reach a site).
@@ -233,6 +233,10 @@ pub const STUCK_RADIUS: f64 = 12.0;
 pub const WAYPOINT_PATIENCE: f64 = 2.0;
 /// ... and held up this long (s) within two bodies of where it is sent, it has arrived (`World::crowded_out`).
 pub const ARRIVE_PATIENCE: f64 = 3.0;
+/// ... and a worker on its gathering round held up this long (s) by units within two bodies of touching its mine or
+/// drop-off is there (`World::reach_work`): stopped workers or units on hold standing against it never freeze the
+/// round. Never through ground it may not walk (`World::crowded_at_work`).
+pub const WORK_PATIENCE: f64 = 1.0;
 /// How far (px) a worker that has stopped at its work (a field, a drop-off, a site) may be nudged out of reach and
 /// still count as there: it stays put instead of stepping back in and turning to and fro (movement.rs
 /// `approach_settled`).

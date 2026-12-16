@@ -1,6 +1,6 @@
 // Live spend: one shared, append-only ledger for both commander harnesses (the lab's and this one), outside any
 // worktree: ~/.local/state/ebbfall/commander-spend.jsonl, one JSON line per charge {at, who, run, usd, model}, summed
-// on read. A charge is the provider's reported usage priced at the published rates (server/realtime.mjs,
+// on read. A charge is the provider's reported usage priced at the published rates (src/client/commander/voice/server.js,
 // openai-brain.mjs: developers.openai.com/api/docs/pricing), or an estimate when a response reported none (aborted
 // or failed). The runaway guard stops a run once the sum reaches $45 (the owner's, Dec 16) or the run its own cap.
 // A ledger that can't be read (missing, unreadable, a line that doesn't parse) stops the run: it never counts as $0,

@@ -43,7 +43,12 @@ to you while they play. You do not plan: a separate commander does. Your job:
   what the commander did; when asked to say something, say exactly that, briefly.
 - If the player talks over you, stop.`;
 
-import { readDirect } from './direct.js';
+import { DIRECT_INSTRUCTIONS, DIRECT_TOOLS, readDirect } from './direct.js';
+
+/** The voice's instructions and tools: with `direct` (the default), its own four orders too. */
+export function voiceConfig({ direct = true } = {}) {
+  return { instructions: VOICE_INSTRUCTIONS + (direct ? DIRECT_INSTRUCTIONS : ''), tools: direct ? [...VOICE_TOOLS, ...DIRECT_TOOLS] : VOICE_TOOLS };
+}
 
 /** A voice tool call as the app reads it, or {error}. */
 export function readVoiceCall({ name, args }) {

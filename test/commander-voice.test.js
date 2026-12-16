@@ -133,6 +133,14 @@ test('the model\'s words join cleanly: streamed pieces as they come, whole lines
   assert.deepEqual(got, ['On', 'On it', 'On it.', 'Stopping.']);
 });
 
+test('an order handed to the brain is acknowledged at once, by its gist', async () => {
+  const { ackFor } = await import('../claude/commander-voice/runner.mjs');
+  assert.equal(ackFor('Build a barracks by the east mine.'), 'On it: Barracks by the east mine.');
+  assert.equal(ackFor('Attack their natural.'), 'On it: Attack their natural.');
+  assert.equal(ackFor('Send everything to 40, 52 and burn the whole base right now please'), 'On it: Send everything to and burn the whole base.');
+  assert.equal(ackFor(''), 'On it.');
+});
+
 test('pcm helpers round-trip and resample', () => {
   const pcm = Int16Array.from([0, 1, -1, 32767, -32768, 1234]);
   assert.deepEqual(base64ToPcm(pcmToBase64(pcm)), pcm);
@@ -246,7 +254,7 @@ test('the speech policy: one acknowledgment per batch, none for autonomous work,
 
 test('the voice layer routes, the brain plans: an order lands; a stop during a slow brain commits nothing after it', { skip }, async () => {
   const { VoiceRun } = await import('../claude/commander-voice/runner.mjs');
-  const run = new VoiceRun({ seed: 11, vs: 'easy', provider: 'mock', speed: 0, brainMs: 0 });
+  const run = new VoiceRun({ seed: 11, vs: 'easy', provider: 'mock', speed: 0, brainMs: 0, direct: false });
   await run.start();
   await run.settle();
   run.stepTicks(30 * 30);

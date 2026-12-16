@@ -1,7 +1,9 @@
-// Server-side pieces of the OpenAI Realtime voice, as stubs for the relay (site/commander/ is the relay agent's: these
-// are written to the interface in ../README.md, "Server side", and tested here against the local fake). Plain
-// functions over fetch and a WebSocket class, so a Cloudflare Worker and a Durable Object can call them as they are.
+// The server side of the OpenAI Realtime voice, shared: the relay's Worker and Durable Object (site/commander/) import
+// it, and so does the local runner (claude/commander-voice/). Plain JavaScript over fetch and an injected WebSocket class,
+// no DOM, so a Cloudflare Worker runs it as it is.
 //
+// - voiceSessionConfig: the session config every call is created with (the same instructions, tools and audio settings
+//   the runner tested: voice-tools.js and direct.js, openai-realtime.js `realtimeSession`).
 // - createCall: the Worker's half of the WebRTC handshake. The browser posts its SDP offer to the Worker; the Worker
 //   creates the call with the server key (POST /v1/realtime/calls, multipart: sdp and session) and returns the answer
 //   SDP; the call id comes from the Location header. The browser never sees a key, and no client secret is minted (a
@@ -10,6 +12,14 @@
 //   meters usage from each response.done and hangs up at the game's cap (POST /v1/realtime/calls/{id}/hangup). Audio
 //   still flows browser to OpenAI directly.
 // - Prices: per 1M tokens, from developers.openai.com/api/docs/pricing (Dec 15, 2026).
+import { realtimeSession } from './openai-realtime.js';
+import { voiceConfig } from './voice-tools.js';
+
+/** The Realtime session config for a voice commander call: `direct` (default on) gives the voice its own four
+ *  orders; the rest as realtimeSession takes them (vad, eagerness, noise, silenceMs; voice and model). */
+export function voiceSessionConfig({ direct = true, voice, model, ...opts } = {}) {
+  return realtimeSession({ ...voiceConfig({ direct }), voice, model }, opts);
+}
 
 export const API = 'https://api.openai.com';
 export const PRICES = {

@@ -1,5 +1,5 @@
 // A local fake of OpenAI's Realtime API, for testing src/client/commander/voice/openai-realtime.js and the server
-// stubs (server/realtime.mjs) without OpenAI. One HTTP server:
+// pieces (src/client/commander/voice/server.js) without OpenAI. One HTTP server:
 // - POST /v1/realtime/calls (multipart sdp + session, server key): a fake answer SDP and Location /v1/realtime/calls/<id>
 // - POST /v1/realtime/calls/<id>/hangup: closes that call's sockets
 // - WebSocket /v1/realtime?model=... or ?call_id=<id> (a sideband, or a test standing in for a WebRTC call): the event

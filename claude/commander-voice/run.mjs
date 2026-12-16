@@ -31,7 +31,7 @@ function args(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i].replace(/^--/, '');
-    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet', 'push-to-talk', 'trace', 'no-trace', 'news-response', 'direct'].includes(k)) o[k] = true;
+    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet', 'push-to-talk', 'trace', 'no-trace', 'news-response', 'direct', 'no-direct'].includes(k)) o[k] = true;
     else o[k] = argv[++i];
   }
   return o;
@@ -46,7 +46,7 @@ function fakeVoice(run, provider, silent = false) {
       const line = quoted(response.instructions);
       if (line) { await api.speak(line, Math.min(3000, 60 * line.length)); return; }
       if (!(response.output_modalities ?? ['audio']).includes('audio') || !run.lastUtterance) return;
-      const [call, words] = route(run.lastUtterance.text, { direct: !!run.o.direct });
+      const [call, words] = route(run.lastUtterance.text, { direct: run.o.direct });
       api.call(call.name, call.args);
       if (!silent) await api.speak(words, Math.min(3000, 60 * words.length));
     };
@@ -152,7 +152,7 @@ export async function runGame(o) {
       seed: Number(o.seed ?? 1), vs: o.vs ?? 'easy', people, map: o.map === undefined ? undefined : Number(o.map), provider,
       brainMs: o['brain-ms'] === undefined ? 800 : Number(o['brain-ms']), spend, wrapBrain: o.wrapBrain, brain, brainName, trace,
       providerName: provider,
-      newsResponse: !!o['news-response'], direct: !!o.direct,
+      newsResponse: !!o['news-response'], direct: !o['no-direct'],
       providerOpts, capTicks, speak: cmdVoice ? (text) => cmdVoice.say(text, 24000) : null, model: o.model, voice: o.voice,
       onAudio: (e) => {
         speaker.play(e.pcm, e.rate);

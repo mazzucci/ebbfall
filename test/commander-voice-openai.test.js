@@ -1,5 +1,5 @@
 // The OpenAI Realtime voice provider (src/client/commander/voice/openai-realtime.js, WebSocket transport) and the
-// server stubs (claude/commander-voice/server/realtime.mjs) against a local fake of the protocol
+// server pieces (src/client/commander/voice/server.js) against a local fake of the protocol
 // (claude/commander-voice/fake-openai.mjs). Never connects to OpenAI.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { WebSocket } from 'ws';
 import { OpenAIRealtimeSession, realtimeSession } from '../src/client/commander/voice/openai-realtime.js';
 import { VOICE_TOOLS, VOICE_INSTRUCTIONS } from '../src/client/commander/voice/voice-tools.js';
 import { startFakeOpenAI } from '../claude/commander-voice/fake-openai.mjs';
-import { createCall, Sideband, usageCost } from '../claude/commander-voice/server/realtime.mjs';
+import { createCall, Sideband, usageCost } from '../src/client/commander/voice/server.js';
 
 const CONFIG = { instructions: VOICE_INSTRUCTIONS, tools: VOICE_TOOLS };
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
@@ -213,4 +213,15 @@ test('one response at a time: an ask while one runs waits for it; cut-off argume
   assert.match(realtimeSession(CONFIG).max_output_tokens.toString(), /^1000$/);
   s.close();
   await fake.close();
+});
+
+test('the shared session config: the voice tools and instructions, its own four orders by default', async () => {
+  const { voiceSessionConfig } = await import('../src/client/commander/voice/server.js');
+  const on = voiceSessionConfig(), off = voiceSessionConfig({ direct: false });
+  assert.deepEqual(on.tools.map(t => t.name), ['stop', 'cancel_last', 'dispatch_order', 'train', 'hold', 'your_turn']);
+  assert.deepEqual(off.tools.map(t => t.name), ['stop', 'cancel_last', 'dispatch_order']);
+  assert.match(on.instructions, /Orders you carry out yourself/);
+  assert.equal(on.audio.input.turn_detection.type, 'semantic_vad');
+  assert.equal(on.audio.input.turn_detection.eagerness, 'auto');
+  assert.equal(on.model, 'gpt-realtime-2.1-mini');
 });

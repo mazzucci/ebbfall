@@ -766,8 +766,7 @@ claude/commander-voice/ the commander's voice prototype (README.md there): run.m
                       runner.mjs with the voice session, the mock brain, the gate and the speech policy; mouth.mjs
                       speaks the order scripts in orders/ through local TTS, tts.mjs and tts_server.py; soundtrack.mjs;
                       viewer.mjs and viewer.html), scenarios.mjs (the awkward cases), capture.mjs (the demo video),
-                      fake-openai.mjs and fake-gemini.mjs (local fakes of the protocols), server/realtime.mjs (the
-                      Worker's call creation and the Durable Object's sideband and cap, as stubs for the relay),
+                      fake-openai.mjs and fake-gemini.mjs (local fakes of the protocols),
                       key.mjs (the OpenAI and Braintrust keys, read in code only), spend.mjs (live charges to the
                       shared commander ledger and the $45 runaway guard), trace.mjs (Braintrust spans per game),
                       openai-brain.mjs (an OpenAI text model as the brain, the Responses API) and sfx.mjs (a battle's
@@ -1370,6 +1369,8 @@ src/client/           everything that touches the browser
                       - voice-tools.js: the voice layer's tools and instructions.
                       - brain.js: the text brain's interface and the mock brain.
                       - direct.js: the four orders the voice may carry out itself (the speed test).
+                      - server.js: the Realtime call's server side, shared with the relay (site/commander/): the
+                        session config (`voiceSessionConfig`), `createCall`, the `Sideband` and its cap, prices.
                       - gate.js: epoch, idempotency, plan version.
                       - policy.js: when the voice speaks.
                       - headlines.js: the stream as short sentences.

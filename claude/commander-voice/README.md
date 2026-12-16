@@ -125,7 +125,7 @@ research page, Dec 15) with checks:
 
 - **The key**: `key.mjs` reads `OPENAI_API_KEY` from `~/.config/ebbfall/openai.env` (the owner's go-ahead, Dec 15) and
   returns it to the client constructor. It is never printed, logged or written; nothing else there is read.
-- **The spend**: `spend.mjs` prices each `response.done` (and each transcription) with `server/realtime.mjs`'s
+- **The spend**: `spend.mjs` prices each `response.done` (and each transcription) with `src/client/commander/voice/server.js`'s
   `usageCost`, at the prices on developers.openai.com/api/docs/pricing. gpt-realtime-2.1-mini, per 1M tokens:
   - audio $10 in, $0.30 cached, $20 out;
   - text $0.60 in, $0.06 cached, $2.40 out;
@@ -144,7 +144,7 @@ research page, Dec 15) with checks:
 
 ## Server side (for the relay: site/commander/ is the relay agent's)
 
-`server/realtime.mjs` holds the pieces as plain functions, tested against the fake. The browser never holds a key, and
+`src/client/commander/voice/server.js` holds the pieces as plain functions (no DOM), shared: the relay imports it, as does the runner; tested against the fake. The browser never holds a key, and
 no client secret is minted: a secret can open several sessions and override its config, so it is not a cap.
 
 - `createCall({sdp, session, apiKey})`: the Worker's half of the WebRTC handshake.

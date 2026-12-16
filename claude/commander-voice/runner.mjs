@@ -13,11 +13,12 @@ import { LabGame, LEAD, newFile, clock } from '../commander-lab/game.mjs';
 import { mockOrder, mockTurn } from '../commander-lab/mock.mjs';
 import { measures } from '../commander-lab/measures.mjs';
 import { opponentLine } from '../commander-lab/opponents.mjs';
-import { usageCost } from './server/realtime.mjs';
-import { createVoiceSession, createTrimmer, HeadlinePump, VOICE_TOOLS, VOICE_INSTRUCTIONS, readVoiceCall, CommandGate,
+import { usageCost } from '../../src/client/commander/voice/server.js';
+import { createVoiceSession, createTrimmer, HeadlinePump, readVoiceCall, CommandGate,
   MockBrain, SpeechPolicy, warningOf } from '../../src/client/commander/voice/index.js';
 import { isEcho } from '../../src/client/commander/voice/policy.js';
-import { DIRECT_TOOLS, DIRECT_INSTRUCTIONS, directLines } from '../../src/client/commander/voice/direct.js';
+import { directLines } from '../../src/client/commander/voice/direct.js';
+import { voiceConfig } from '../../src/client/commander/voice/voice-tools.js';
 import { heard as plain } from '../../src/client/commander/voice/mock.js';
 import { loadEngine } from '../bots/game.mjs';
 
@@ -80,6 +81,16 @@ function transcriptTiming(us) {
   };
 }
 
+/** The acknowledgment for an order handed to the brain, said at once so speech fills the brain's wait: "On it: Barracks
+ *  by the east mine." (the order's words, its leading "build a" dropped, at most 8 words, no tiles or numbers read). */
+export function ackFor(order) {
+  const words = plain(String(order ?? '').replace(/\[?\b\d+\s*,\s*\d+\b\]?/g, ' ')).toLowerCase()
+    .replace(/^(please )?(build|make|construct|put up) (a |an |the )?/, '').split(' ').filter(Boolean);
+  if (!words.length) return 'On it.';
+  const gist = words.slice(0, 8).join(' ');
+  return `On it: ${gist.charAt(0).toUpperCase()}${gist.slice(1)}.`;
+}
+
 /** The four kinds the voice may do itself (stop, hold, train N <unit>, your turn), told by the player's words, so the
  *  arms of the speed test compare the same orders. */
 export function fourKinds(text) {
@@ -117,7 +128,7 @@ export class VoiceRun {
    * @param {Function} [o.onLog] @param {Function} [o.onTick] @param {Function} [o.onAudio] @param {Function} [o.onEnd]
    */
   constructor(o) {
-    this.o = { vs: 'easy', people: 'kingdom', speed: 1, capTicks: 30 * 60 * 30, brainMs: 800, ...o };
+    this.o = { vs: 'easy', people: 'kingdom', speed: 1, capTicks: 30 * 60 * 30, brainMs: 800, direct: true, ...o };
     this.events = [];
     this.utterances = new Map();
     this.lastUtterance = null;
@@ -209,8 +220,7 @@ export class VoiceRun {
     // (a connect lost to the network is tried again, twice, 2 s apart; a refusal (quota, policy) is not)
     for (let attempt = 1; ; attempt++) {
       try {
-        await this.session.connect({ instructions: VOICE_INSTRUCTIONS + (o.direct ? DIRECT_INSTRUCTIONS : ''),
-          tools: o.direct ? [...VOICE_TOOLS, ...DIRECT_TOOLS] : VOICE_TOOLS, voice: o.voice, model: o.model });
+        await this.session.connect({ ...voiceConfig({ direct: o.direct }), voice: o.voice, model: o.model });
         break;
       } catch (e) {
         if (attempt >= 3 || /1008|1013|quota|refused/.test(e.message)) throw e;
@@ -284,7 +294,8 @@ export class VoiceRun {
         // the voice routed without a word (it mostly does): the app says the acknowledgment now, the batch's one
         else if (t.cause === 'utterance' && !e.interrupted && t.tools.length) {
           const kind = t.tools.find(x => !x.error)?.name;
-          const words = kind === 'stop' ? 'Stopping.' : kind === 'cancel_last' ? 'Cancelled.' : kind === 'dispatch_order' ? 'On it.'
+          const words = kind === 'stop' ? 'Stopping.' : kind === 'cancel_last' ? 'Cancelled.'
+            : kind === 'dispatch_order' ? ackFor(t.tools.find(x => x.name === 'dispatch_order')?.args?.order)
             : t.direct?.[0] ?? null;
           for (const o of t.orderObjs ?? []) o.acked = true;
           if (words) this.sayAfterTurn = { text: words, why: 'ack' };

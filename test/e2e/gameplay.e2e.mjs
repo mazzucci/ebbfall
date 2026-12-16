@@ -4913,7 +4913,7 @@ test('desktop: OPTIONS on the menu\'s first page; the choice is remembered acros
     await page.goto(baseUrl(), { waitUntil: 'networkidle' });
     await page.locator('#btnOptions').click();
     assert.ok(await page.locator('#options').isVisible() && await page.locator('#cornerSound').isVisible(), 'OPTIONS over the menu, the corner whole');
-    assert.deepEqual(await page.locator('#options .setting .lbl').allTextContents(), ['CONTROLS', 'MOUSE', 'GAME COUNTS', 'LIEUTENANT (EXPERIMENTAL)', 'COMMANDER (EXPERIMENTAL)']);
+    assert.deepEqual((await page.locator('#options .setting .lbl').allTextContents()).filter(l => l !== 'COMMANDER (EXPERIMENTAL)'), ['CONTROLS', 'MOUSE', 'GAME COUNTS', 'LIEUTENANT (EXPERIMENTAL)']); // (the commander's row as the relay's config offers it: commander.e2e.mjs)
     assert.equal(await page.locator('[data-k="lieutenant:off"]').getAttribute('aria-checked'), 'true');
     await page.locator('[data-k="lieutenant:on"]').click();
     await page.locator('#options [data-k="controls:wasd"]').click();

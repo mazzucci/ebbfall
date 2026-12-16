@@ -46,6 +46,14 @@ function watchRelay(page) {
   });
   return relay;
 }
+/** The relay's stage for this page: `allow` "owner" or "all" on the server's own config answer (until the server takes
+ *  the stage itself: #521). */
+async function stage(page, allow) {
+  await page.route(/\/api\/commander\/config$/, async (r) => {
+    const res = await r.fetch();
+    return r.fulfill({ response: res, json: { ...(await res.json()), allow } });
+  });
+}
 /** Sign in through the sheet: ON, the required box, the local server's sign-in button. */
 async function signIn(page, press) {
   await press(page.locator('[data-k="commander:on"]'));
@@ -78,7 +86,7 @@ for (const [size, device, race, unit, prod] of [
       const row = page.locator('[data-setting="commander"]');
       await row.waitFor();
       assert.equal(await row.locator('.line').count(), 0, 'off: no line, as the Lieutenant');
-      assert.deepEqual(relay.calls, [], 'nothing asked before it is turned on');
+      assert.deepEqual(relay.calls, ['GET config'], 'only the config (whether to offer it) before it is turned on');
       await press(chip('commander:on'));
       // the sheet, in the card: Google's button locked until the required box is ticked; updates unticked
       await page.locator('#cmdSignin').waitFor();
@@ -242,7 +250,7 @@ test('Commander: the toggle says it is not available yet when the relay says it 
     await page.locator('#btnOptions').click();
     const row = page.locator('[data-setting="commander"]');
     await row.waitFor();
-    assert.deepEqual(relay.calls, [], 'nothing asked on a device that never used it');
+    assert.deepEqual(relay.calls, ['GET config'], 'only the config on a device that never used it');
     await page.locator('[data-k="commander:on"]').click();
     await row.getByText("isn't available yet").waitFor();
     assert.equal(await page.locator('[data-k="commander:off"]').getAttribute('aria-checked'), 'true', 'stays off');
@@ -251,5 +259,62 @@ test('Commander: the toggle says it is not available yet when the relay says it 
   } finally {
     site.commander = relayServer.url;
     await ctx.close(); await off.server.close();
+  }
+});
+
+test("Commander, the owner's stage: the toggle only on a page opened with ?commander=1, kept for the session; open to all, for everyone", async () => {
+  const ctx = await browserContext(DESKTOP), page = await ctx.newPage();
+  try {
+    const relay = watchRelay(page);
+    await stage(page, 'owner');
+    const options = async (url) => {
+      await page.goto(url, { waitUntil: 'networkidle' });
+      await page.locator('#btnOptions').click();
+      await eventually(() => relay.answers.filter(a => a === 'config 200').length >= 1, 'the config read');
+      await page.locator('[data-setting="lieutenant"]').waitFor();
+      await page.waitForTimeout(300); // (the config's answer drawn)
+      const shown = await page.locator('[data-setting="commander"]').count() > 0;
+      relay.answers.length = 0;
+      return shown;
+    };
+    assert.equal(await options(baseUrl()), false, 'the owner stage: no toggle on a plain page');
+    assert.equal(await options(`${baseUrl()}?commander=1`), true, 'the owner page');
+    assert.equal(await options(baseUrl()), true, 'kept for this browser session');
+    const other = await ctx.browser().newContext(DESKTOP), fresh = await other.newPage();
+    try {
+      const watch = watchRelay(fresh);
+      await stage(fresh, 'all');
+      await fresh.goto(baseUrl(), { waitUntil: 'networkidle' });
+      await fresh.locator('#btnOptions').click();
+      await fresh.locator('[data-setting="commander"]').waitFor();
+      assert.ok(watch.calls.includes('GET config'));
+    } finally { await other.close(); }
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("Commander: a relay that is not open yet ('notopen') is told kindly and turns the commander off", async () => {
+  const d = await newGame(DESKTOP, 0, 17, { ai: false, race: 'humans', nativeView: true });
+  const page = d.page, press = (loc) => loc.click();
+  try {
+    await stage(page, 'all');
+    // (the game's socket refused at hello as the relay does for a player it is not open to yet)
+    await page.routeWebSocket(/\/api\/commander\/ws$/, (ws) => {
+      ws.onMessage((text) => { if (JSON.parse(String(text)).t === 'hello') { ws.send(JSON.stringify({ t: 'error', code: 'notopen', message: 'Not yet.' })); ws.close({ code: 4007, reason: 'notopen' }); } });
+    });
+    await press(page.locator('#btnPause')); await press(page.locator('#btnPauseOptions'));
+    await signIn(page, press);
+    // (signed in, the commander starts in the game under the card: the relay refuses it, said in the card at once)
+    const row = page.locator('[data-setting="commander"]');
+    await row.getByText("The commander isn't open yet.").waitFor();
+    assert.equal(await page.locator('[data-k="commander:off"]').getAttribute('aria-checked'), 'true', 'turned off');
+    await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
+    await page.locator('.toast').getByText("The commander isn't open yet.").waitFor();
+    await page.locator('#cmdBar').waitFor({ state: 'hidden' });
+    assert.equal(await d.eval(() => endfall.engine.planStatus().on), false, 'the plan off: the seat is the player\'s');
+    assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
+  } finally {
+    await d.close();
   }
 });

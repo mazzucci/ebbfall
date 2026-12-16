@@ -529,12 +529,13 @@ test('no model call while either guard is closed: calls off, a cap of 0, or no k
     assert.equal(settings(o.env).mock, !calls);
     if (!calls) assert.ok(out.some(m => m.t === 'line' && /^Opening/.test(m.line.say ?? '')), 'the mock answered');
   }
-  // the live site's vars: both guards closed
+  // the live site's vars (Stelian's test, Dec 16): calls on under a $20 monthly cap, no more; the mock without the key
   const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
   const v = (k) => new RegExp(`^${k} = "([^"]*)"`, 'm').exec(toml)?.[1];
-  assert.equal(v('COMMANDER_CALLS'), 'off');
-  assert.equal(v('COMMANDER_MONTHLY_USD'), '0');
-  assert.equal(settings({ COMMANDER_SECRET: 's', OPENAI_API_KEY: 'sk', COMMANDER_CALLS: v('COMMANDER_CALLS'), COMMANDER_MONTHLY_USD: v('COMMANDER_MONTHLY_USD') }).mock, true);
+  assert.equal(v('COMMANDER_CALLS'), 'on');
+  assert.ok(Number(v('COMMANDER_MONTHLY_USD')) > 0 && Number(v('COMMANDER_MONTHLY_USD')) <= 20, 'a monthly cap of at most $20');
+  assert.equal(settings({ COMMANDER_SECRET: 's', OPENAI_API_KEY: 'sk', COMMANDER_CALLS: v('COMMANDER_CALLS'), COMMANDER_MONTHLY_USD: v('COMMANDER_MONTHLY_USD') }).mock, false);
+  assert.equal(settings({ COMMANDER_SECRET: 's', COMMANDER_CALLS: v('COMMANDER_CALLS'), COMMANDER_MONTHLY_USD: v('COMMANDER_MONTHLY_USD') }).mock, true, 'no key: the mock');
 });
 
 test('the secrets are never vars: no deploy defines COMMANDER_SECRET, OPENAI_API_KEY, BRAINTRUST_API_KEY, ANTHROPIC_API_KEY or COMMANDER_OWNER', () => {
@@ -835,7 +836,9 @@ test('the owner: plain or hashed, trimmed and case-insensitive; no secret, no ow
   assert.equal(settings({}).listed, false, 'the toggle unlisted by default (only on a ?commander=1 page)');
   assert.equal(settings({ COMMANDER_LISTED: 'on' }).listed, true);
   const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
-  assert.match(toml.slice(toml.indexOf('[vars]')), /^COMMANDER_ALLOW = "owner"$/m, 'owner-only on the live site, under [vars]');
+  // the live site (Stelian's test, Dec 16): everyone signed in may play, but the toggle is not listed (only ?commander=1)
+  assert.match(toml.slice(toml.indexOf('[vars]')), /^COMMANDER_ALLOW = "all"$/m, 'everyone on the live site, under [vars]');
+  assert.match(toml.slice(toml.indexOf('[vars]')), /^COMMANDER_LISTED = "off"$/m, 'not listed on the live site, under [vars]');
 });
 
 test('owner-only: anyone else is refused (notopen) before any turn or count; the owner plays; all lets everyone', async () => {

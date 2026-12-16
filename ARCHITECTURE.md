@@ -559,7 +559,7 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
 - **The listing** (`COMMANDER_LISTED`, config `listed`): off by default, so OPTIONS shows the commander's toggle only on a
   page opened with `?commander=1` (kept for the browser session) even when everyone may play; "on" lists it for
   everyone ("enable for real"). It is a listing, not access. The Node server lists it.
-- **The owner-only stage** (owner.js): `COMMANDER_ALLOW` is `owner` (the default, the live site's) or `all`. Under
+- **The owner-only stage** (owner.js): `COMMANDER_ALLOW` is `owner` (the default) or `all` (the live site's since Stelian's test, Dec 16, with the listing off). Under
   `owner` anyone may sign in (the row is made, the flow can be tested), but a game's hello is refused with `notopen`
   ("The commander isn't open yet.") for everyone but the owner, before the game counts or any turn of any brain runs;
   the owner plays the normal path (the mock while the call guards are closed, the model when they are open). The
@@ -605,7 +605,7 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   snapshot's name). **Model calls go out only
   with both guards open**:
   `COMMANDER_CALLS` on and `COMMANDER_MONTHLY_USD` above 0, and the provider's key set (config.js `mock`); otherwise
-  the mock answers, whatever keys exist (the live site: both closed until Stelian opens them; a test plays a game
+  the mock answers, whatever keys exist (the live site: both open since Dec 16, under a $20 monthly cap; a test plays a game
   through every closed combination with fetch spied and sees no call).
   - **openai.js**: the Responses API over fetch, streamed, `store: false`. The system prompt goes as `instructions`,
     first, and the conversation as input messages appended turn by turn (each reply's text), so OpenAI's implicit

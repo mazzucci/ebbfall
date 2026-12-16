@@ -296,6 +296,7 @@ test('direct orders: the four kinds become plan lines; the rest is not theirs', 
   assert.match(readDirect('train', { unit: 'Guard', n: 99 }).error, /1 to 50/);
   assert.equal(readDirect('dispatch_order', {}), null);
   assert.deepEqual(directLines({ kind: 'train', unit: 'Guard', n: 5 }, ctx).lines, ['{"id":60001,"train":"Guard","n":5,"pos":0}']);
+  assert.equal(directLines({ kind: 'train', unit: 'Guard', n: 5 }, { ...ctx, nextId: () => 1 }).words, 'Training 5 Guards.');
   assert.deepEqual(directLines({ kind: 'hold' }, ctx).lines, ['{"id":60002,"hold":"home","to":[11,10],"r":4}', '{"id":60003,"hold":"g1","to":[40,41],"r":3}']);
   assert.deepEqual(directLines({ kind: 'your_turn' }, ctx).lines, ['{"op":"drive","commander":1}', '{"op":"resume"}']);
   assert.match(directLines({ kind: 'hold' }, { ...ctx, header: { groups: {} } }).error, /no army/);

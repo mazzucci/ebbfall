@@ -46,13 +46,12 @@ function watchRelay(page) {
   });
   return relay;
 }
-/** The relay's stage for this page: `allow` "owner" or "all" on the server's own config answer (until the server takes
- *  the stage itself: #521). */
-async function stage(page, allow) {
-  await page.route(/\/api\/commander\/config$/, async (r) => {
-    const res = await r.fetch();
-    return r.fulfill({ response: res, json: { ...(await res.json()), allow } });
-  });
+/** A local relay at the owner's test stage (its own COMMANDER_ALLOW): turns for the owner only, who is not the local
+ *  test account; the harness proxies to it while `fn` runs. */
+async function ownerStage(fn) {
+  const owner = await relayAt({ COMMANDER_ALLOW: 'owner', COMMANDER_OWNER: 'owner@example.com' });
+  site.commander = owner.url;
+  try { return await fn(); } finally { site.commander = relayServer.url; await owner.server.close(); }
 }
 /** Sign in through the sheet: ON, the required box, the local server's sign-in button. */
 async function signIn(page, press) {
@@ -266,7 +265,6 @@ test("Commander, the owner's stage: the toggle only on a page opened with ?comma
   const ctx = await browserContext(DESKTOP), page = await ctx.newPage();
   try {
     const relay = watchRelay(page);
-    await stage(page, 'owner');
     const options = async (url) => {
       await page.goto(url, { waitUntil: 'networkidle' });
       await page.locator('#btnOptions').click();
@@ -277,13 +275,14 @@ test("Commander, the owner's stage: the toggle only on a page opened with ?comma
       relay.answers.length = 0;
       return shown;
     };
-    assert.equal(await options(baseUrl()), false, 'the owner stage: no toggle on a plain page');
-    assert.equal(await options(`${baseUrl()}?commander=1`), true, 'the owner page');
-    assert.equal(await options(baseUrl()), true, 'kept for this browser session');
+    await ownerStage(async () => {
+      assert.equal(await options(baseUrl()), false, 'the owner stage: no toggle on a plain page');
+      assert.equal(await options(`${baseUrl()}?commander=1`), true, 'the owner page');
+      assert.equal(await options(baseUrl()), true, 'kept for this browser session');
+    });
     const other = await ctx.browser().newContext(DESKTOP), fresh = await other.newPage();
     try {
-      const watch = watchRelay(fresh);
-      await stage(fresh, 'all');
+      const watch = watchRelay(fresh); // (the default relay: open to all)
       await fresh.goto(baseUrl(), { waitUntil: 'networkidle' });
       await fresh.locator('#btnOptions').click();
       await fresh.locator('[data-setting="commander"]').waitFor();
@@ -295,14 +294,11 @@ test("Commander, the owner's stage: the toggle only on a page opened with ?comma
 });
 
 test("Commander: a relay that is not open yet ('notopen') is told kindly and turns the commander off", async () => {
-  const d = await newGame(DESKTOP, 0, 17, { ai: false, race: 'humans', nativeView: true });
+  // (the owner's stage, and the local test account is not the owner: its game's hello is refused, `notopen`, 4007)
+  await ownerStage(async () => {
+  const d = await newGame(DESKTOP, 0, 17, { ai: false, race: 'humans', nativeView: true, query: '&commander=1' });
   const page = d.page, press = (loc) => loc.click();
   try {
-    await stage(page, 'all');
-    // (the game's socket refused at hello as the relay does for a player it is not open to yet)
-    await page.routeWebSocket(/\/api\/commander\/ws$/, (ws) => {
-      ws.onMessage((text) => { if (JSON.parse(String(text)).t === 'hello') { ws.send(JSON.stringify({ t: 'error', code: 'notopen', message: 'Not yet.' })); ws.close({ code: 4007, reason: 'notopen' }); } });
-    });
     await press(page.locator('#btnPause')); await press(page.locator('#btnPauseOptions'));
     await signIn(page, press);
     // (signed in, the commander starts in the game under the card: the relay refuses it, said in the card at once)
@@ -317,4 +313,5 @@ test("Commander: a relay that is not open yet ('notopen') is told kindly and tur
   } finally {
     await d.close();
   }
+  });
 });

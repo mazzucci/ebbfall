@@ -155,6 +155,7 @@ fn a_produce_rally_holds_new_units_at_their_producer_while_an_enemy_is_by_it() {
             supply: false,
             cap: 0,
             rally: Some(rally),
+            share: None,
         },
     );
     assert!(run_until(&mut w, 5, |w| w
@@ -363,7 +364,7 @@ fn status_says_what_a_hold_saves_for_whether_a_when_is_met_and_refuses_an_unseen
         .unwrap()
         .id;
     let h = harvesters(&w, ME)[0];
-    let refused = edit(
+    let waits = edit(
         &mut w,
         item(
             3,
@@ -375,7 +376,11 @@ fn status_says_what_a_hold_saves_for_whether_a_when_is_met_and_refuses_an_unseen
             false,
         ),
     );
-    assert_eq!(refused, Err(format!("mine #{unseen} not seen yet")));
+    assert_eq!(
+        waits,
+        Ok(()),
+        "a mine not seen yet: the gather waits (commander_batch4.rs)"
+    );
     assert_eq!(
         Why::Hands.words(),
         "acting",
@@ -402,6 +407,7 @@ fn produce_raises_supply_ten_places_ahead() {
             supply: true,
             cap: 0,
             rally: None,
+            share: None,
         },
     );
     assert!(
@@ -488,7 +494,7 @@ fn a_wave_with_a_strength_check_waits_for_enough_against_the_army_last_seen() {
     );
     let status = w.plan_json(ME);
     assert!(
-        status.contains("waiting: 3 vs their ~4 last seen"),
+        status.contains("waiting: 150 vs their ~200 (4 units)"),
         "{status}"
     );
     let more = troopers(&mut w, 4, at);
@@ -578,6 +584,7 @@ fn produce_on_four_barracks_yields_to_a_cheap_market_saving_for_20_s() {
                 supply: false,
                 cap: 0,
                 rally: None,
+                share: None,
             },
             false,
         ),

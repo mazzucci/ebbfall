@@ -134,8 +134,10 @@ pub(super) fn encode_item(item: &Item, out: &mut Vec<f64>) {
             supply,
             cap,
             rally,
+            share,
         } => {
-            out.push(10.);
+            // (16: with a share, after the rest)
+            out.push(if share.is_some() { 16. } else { 10. });
             match at {
                 Producers::Every => out.push(0.),
                 Producers::Kind(k) => out.extend([1., k.index() as f64]),
@@ -152,6 +154,9 @@ pub(super) fn encode_item(item: &Item, out: &mut Vec<f64>) {
             match rally {
                 None => out.push(0.),
                 Some((x, y)) => out.extend([1., *x, *y]),
+            }
+            if let Some(s) = share {
+                out.push(*s as f64);
             }
         }
         Body::Wave {
@@ -278,7 +283,8 @@ impl Reader<'_> {
             4 => Some(When::Done(self.small_id()?)),
             _ => Some(When::Time(self.id()?)),
         };
-        let body = match self.whole(15)? {
+        let code = self.whole(16)?;
+        let body = match code {
             0 => Body::Build {
                 kind: self.bldg_kind()?,
                 tx: self.int()?,
@@ -351,7 +357,7 @@ impl Reader<'_> {
                 mine: self.id()?,
                 builder: self.opt_id()?,
             },
-            10 => {
+            10 | 16 => {
                 let at = match self.whole(2)? {
                     0 => Producers::Every,
                     1 => Producers::Kind(self.bldg_kind()?),
@@ -367,12 +373,17 @@ impl Reader<'_> {
                     0 => None,
                     _ => Some((self.num()?, self.num()?)),
                 };
+                let share = match code {
+                    16 => Some(self.whole(u8::MAX as u64)? as u8),
+                    _ => None,
+                };
                 Body::Produce {
                     at,
                     mix,
                     supply,
                     cap,
                     rally,
+                    share,
                 }
             }
             11 => Body::Wave {

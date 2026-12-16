@@ -209,11 +209,21 @@ impl World {
                 run.saving = None; // (bought)
             }
             Outcome::Queued(b) => {
+                let cost = match p.cmds[0] {
+                    Command::Queue { kind, .. } => self.unit_cost(seat, kind)[0],
+                    _ => 0,
+                };
                 if self.execute(seat, &p.cmds[0]).is_ok() {
+                    let tick = self.tick;
                     let run = &mut c.items[i];
                     run.count += 1;
                     run.site = Some(b);
                     run.saving = None;
+                    if matches!(run.item.body, Body::Produce { .. }) {
+                        run.spent.push((tick, cost));
+                        run.bought = Some(tick);
+                        run.starved = None;
+                    }
                 }
             }
             Outcome::Wave(ref units) => {

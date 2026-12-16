@@ -979,7 +979,10 @@ fn handing_back_wakes_the_model_and_taking_control_is_news() {
     );
     assert_eq!(g.plan_edit(&[10., 1.]), "");
     let lines = g.commander_stream();
-    assert!(lines.contains("!! your turn: Claude drives"), "{lines}");
+    assert!(
+        lines.contains("!! your turn: the commander drives"),
+        "{lines}"
+    );
     assert!(g.commander_wake());
     for _ in 0..30 * 15 {
         if g.world().bldgs.iter().any(|b| b.kind == f.supply) {

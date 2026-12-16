@@ -330,7 +330,9 @@ pub fn random_plan(g: &mut Game, r: &mut Mulberry32) {
             }
             9 => out.extend([9., r.below(BLDG_KINDS.len() as u32) as f64, pick(r), 0.]),
             10 => {
-                out.push(10.);
+                // (16: with a share, some out of range)
+                let shared = r.below(2) == 0;
+                out.push(if shared { 16. } else { 10. });
                 match r.below(3) {
                     0 => out.push(0.),
                     1 => out.extend([1., r.below(BLDG_KINDS.len() as u32) as f64]),
@@ -347,6 +349,9 @@ pub fn random_plan(g: &mut Game, r: &mut Mulberry32) {
                 } else {
                     out.push(1.);
                     out.extend(point(r));
+                }
+                if shared {
+                    out.push(r.below(120) as f64);
                 }
             }
             11 => {

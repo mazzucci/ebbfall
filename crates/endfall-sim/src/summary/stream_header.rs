@@ -159,23 +159,65 @@ impl Stream {
                 .str("seen", &if now { "now".into() } else { clock(b.tick) })
                 .done()
         }));
-        // the largest enemy army seen at once in the last 2 minutes (else the last seen): the plan's own memory (army.rs)
-        let foe_army = w
-            .commander_of(me)
-            .and_then(|c| c.army.peak())
-            .map_or("null".into(), |a| {
-                let units = a
-                    .kinds
-                    .iter()
-                    .fold(Obj::new(), |o, &(k, n)| o.num(k.def().name, n));
-                Obj::new()
-                    .num("count", a.count)
-                    .num("value", a.value)
-                    .raw("units", units.done())
-                    .str("at", &place(a.x, a.y))
-                    .str("seen", &clock(a.tick))
-                    .done()
-            });
+        // the enemy army, the plan's own memory (army.rs): the largest seen at once in the last 2 minutes (else the last
+        // seen) and its age in seconds; the largest ever seen (`peak`: a floor, an army seen does not vanish); and the
+        // enemy production buildings the seat knows of, by kind (sight only: their income is never shown)
+        let foe_army = w.commander_of(me).map_or("null".into(), |c| {
+            let age = |t: u32| (w.tick.saturating_sub(t) / crate::TICK_RATE) as i64;
+            let mut production: Vec<(BldgKind, u32)> = Vec::new();
+            for k in c
+                .known
+                .iter()
+                .filter(|k| k.kind.def().trains.iter().any(|u| !u.def().worker))
+            {
+                match production.iter_mut().find(|p| p.0 == k.kind) {
+                    Some(p) => p.1 += 1,
+                    None => production.push((k.kind, 1)),
+                }
+            }
+            production.sort_by_key(|p| p.0.index());
+            let recent = c.army.recent();
+            if recent.is_none() && production.is_empty() {
+                return "null".into();
+            }
+            let mut o = match recent {
+                Some(a) => {
+                    let units = a
+                        .kinds
+                        .iter()
+                        .fold(Obj::new(), |o, &(k, n)| o.num(k.def().name, n));
+                    Obj::new()
+                        .num("count", a.count)
+                        .num("value", a.value)
+                        .raw("units", units.done())
+                        .str("at", &place(a.x, a.y))
+                        .str("seen", &clock(a.tick))
+                        // (since an army of theirs was last seen: what a wave's strength check reads)
+                        .num("age", age(w.tick - c.army.age(w.tick).unwrap_or(0)))
+                }
+                None => Obj::new()
+                    .num("count", 0)
+                    .num("value", 0)
+                    .raw("units", "{}")
+                    .raw("seen", "null")
+                    .raw("age", "null"),
+            };
+            o = o.raw(
+                "peak",
+                c.army.top.as_ref().map_or("null".into(), |t| {
+                    Obj::new()
+                        .num("count", t.count)
+                        .num("value", t.value)
+                        .str("seen", &clock(t.tick))
+                        .num("age", age(t.tick))
+                        .done()
+                }),
+            );
+            let made = production
+                .iter()
+                .fold(Obj::new(), |o, &(k, n)| o.num(k.def().name, n));
+            o.raw("production", made.done()).done()
+        });
         // groups: the army clustered by distance, labels kept while a group lives
         self.labels.prune(w);
         let home = w.home_army(me);

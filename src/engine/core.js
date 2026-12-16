@@ -294,6 +294,16 @@ export const dutyStatus = kind => JSON.parse(game.dutyStatus(kind));
 export const dutyPreset = name => JSON.parse(game.dutyPreset(name));
 /** Tests and tools only. */
 export const disableAi = () => game.disableAi();
+// The commander (ARCHITECTURE.md, "Commander"; src/client/commander/): this seat's plan, its stream and header.
+/** A plan edit's wire numbers (`[op, ...]`, commander/adapter.js): null when applied, else why not. */
+export const planEdit = (wire) => touch(err(game.planEdit(Float64Array.from(wire))));
+/** The plan as the debug view and the driver chip read it: `{on, driver, paused, items, pending, ...}` or `{on: false}`. */
+export const planStatus = () => JSON.parse(game.planStatus());
+/** The stream's lines since the last call (`[{tick, rank, line, groups?}]`); `commanderWake`: whether they held a `!!`. */
+export const commanderStream = () => JSON.parse(game.commanderStream());
+export const commanderWake = () => game.commanderWake();
+/** The header for the model's turn (it labels the groups: call it only for a turn); null before the commander was on. */
+export const commanderHeader = () => JSON.parse(game.commanderHeader());
 /** A plan for AI seat `seat` before the first step (play against Claude: claude/PLAN_VOCAB.md): null when set, else why
  *  not (refused in an online game). What it clamped: `planNotes`. */
 export const setPlan = (seat, code) => err(game.setPlan(seat, code));

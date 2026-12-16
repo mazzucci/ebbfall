@@ -1,0 +1,58 @@
+/* The commander (commander/commander.js): the chip and the order box at the top right with the other tools, the drawn
+   cursor and selection box over the map, the debug panel (its OPTIONS rows and sign-in sheet: account.css). Plain
+   cross-browser CSS in the HUD's colors; nothing fills the screen, and nothing here sizes a height by the width. */
+#cmdBar { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; max-width: calc(100vw - 24px); }
+#cmdBar[hidden], #cmdForm[hidden] { display: none; }
+#cmdForm { display: flex; gap: 4px; align-items: center; }
+#cmdText {
+  width: 14em; max-width: 42vw; min-width: 0; box-sizing: border-box; min-height: 30px; padding: 4px 8px;
+  background: rgba(11, 15, 22, .9); color: var(--fg); border: 1px solid var(--ally); border-radius: 4px;
+  font: 13px var(--mono);
+}
+#cmdText:focus { outline: 2px solid var(--ally2); outline-offset: 0; }
+#cmdBar .tb { min-height: 30px; }
+#btnOrder .ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+#btnOrder[aria-expanded="true"] { border-color: var(--ally); color: var(--ally2); }
+#cmdChip { border-color: var(--ally); color: var(--ally2); white-space: nowrap; }
+#cmdChip.you { border-color: var(--line2); color: var(--fg); border-style: dashed; }
+#cmdChip.held { opacity: .75; }
+@media (any-pointer: coarse) {
+  #cmdBar .tb { min-height: 40px; min-width: 44px; justify-content: center; }
+  #cmdText { min-height: 40px; font-size: 16px; } /* (16 px: a phone's browser does not zoom into the field) */
+  #btnOrder span { display: none; }
+}
+
+/* Visible play: over the canvas, never in the way of a tap. */
+#cmdFx { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; z-index: 2; }
+#cmdFx [hidden] { display: none; }
+.cmd-box {
+  position: absolute; left: 0; top: 0; box-sizing: border-box;
+  border: 1.5px solid #eaf6ff; border-radius: 2px; background: rgba(234, 246, 255, .07);
+  box-shadow: 0 0 0 1px rgba(11, 15, 22, .55);
+}
+.cmd-cursor { position: absolute; left: 0; top: 0; width: 20px; height: 24px; transition: opacity .4s; }
+.cmd-cursor svg { display: block; width: 100%; height: 100%; transform-origin: 2px 2px; transition: transform .08s; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
+.cmd-cursor path { fill: #fff; stroke: #0b0f16; stroke-width: 1.5; stroke-linejoin: round; }
+.cmd-cursor.press svg { transform: scale(.8); }
+.cmd-cursor.idle { opacity: .4; }
+.cmd-cap {
+  display: none; position: absolute; left: 18px; top: 22px; white-space: nowrap;
+  font: 600 11px var(--display); letter-spacing: .04em; color: var(--ally2);
+  background: rgba(11, 15, 22, .82); border: 1px solid var(--line2); border-radius: 3px; padding: 1px 5px;
+}
+@media (pointer: fine) { .cmd-cursor.cap .cmd-cap:not(:empty) { display: block; } }
+@media (pointer: coarse) {
+  .cmd-cursor { width: 15px; height: 18px; } /* (a phone: smaller, no caption, a thinner box) */
+  .cmd-box { border-width: 1px; }
+}
+@media (prefers-reduced-motion: reduce) { .cmd-cursor, .cmd-cursor svg { transition: none; } }
+
+/* ?commander=debug: the plan's queue, small, at the top right under the chip (clear of the toasts at the left). */
+#cmdDebug {
+  position: absolute; right: 8px; top: 104px; z-index: 3; margin: 0; max-width: min(380px, 50%); max-height: 220px; overflow: hidden;
+  white-space: pre-wrap; font: 11px/1.35 var(--mono); color: var(--fg); pointer-events: none;
+  background: rgba(11, 15, 22, .82); border: 1px solid var(--line2); border-radius: 4px; padding: 6px 8px;
+}
+@media (pointer: coarse) { #cmdDebug { top: 64px; max-height: 120px; font-size: 9px; padding: 3px 5px; } }
+#helpCommander h3 { margin: 8px 0 2px; font-size: 14px; color: var(--fg); }
+#helpCommander p { margin: 0; }

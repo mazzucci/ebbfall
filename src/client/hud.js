@@ -6,7 +6,7 @@ const beingRepaired = (b) => G.units.some(u => u.task.t === 'repair' && u.task.b
 import { sfx } from './audio.js';
 import { icon, glyph } from './icons.js';
 import { portrait } from './gl/render.js';
-import { $, ui, toast, playerSel, touchUi, setBox, setHint, clearMode, setSelection } from './ui.js';
+import { $, ui, toast, playerSel, touchUi, setBox, setHint, clearMode, setSelection, playerSelected } from './ui.js';
 import { buildCard, invalidateCard, cardItems, doCommand, holdForDetail } from './card.js';
 import { myFaction, moneyDot, buildersOf, ROMAN, upName, unitUpgradeLevels, duration } from './cards.js';
 import { builderLine, siteLine, pausedToast, PAUSED_GAP, NO_BUILDER, pct } from './construct.js';
@@ -189,7 +189,7 @@ const byKind = (a, b) => (KIND_ORDER.get(a.type) ?? 1e9) - (KIND_ORDER.get(b.typ
 // A type tile (phones): a tap keeps only that type, a long-press drops it. A unit tile (wider screens): a click keeps
 // that unit alone, Shift+click drops it (and on a touch screen a long-press drops its type).
 const strip = { timer: 0, held: false };
-function narrow(keep) { const next = ui.sel.filter(keep); if (next.length && next.length < ui.sel.length) { setSelection(next); updateHud(); sfx('select'); } }
+function narrow(keep) { const next = ui.sel.filter(keep); if (next.length && next.length < ui.sel.length) { setSelection(next); updateHud(); sfx('select'); playerSelected(); } }
 function tileOf(ev) { return ev.target.closest?.('#group .gi'); }
 function bindStrip() {
   const grp = $('group');

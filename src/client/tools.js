@@ -3,7 +3,7 @@
 // (tap to recall, long-press or Ctrl+click to save). The pause card is pause.js.
 import { G, UNITS, TILE, visibleEnt, enemies } from '../engine/index.js';
 import { updateHud } from './hud.js';
-import { $, ui, toast, setSelection } from './ui.js';
+import { $, ui, toast, setSelection, playerSelected } from './ui.js';
 import { sfx, say } from './audio.js';
 import { centerOn, ping, clearPings, cam, view } from './gl/render.js';
 import { setIconButton } from './icons.js';
@@ -39,7 +39,7 @@ export function goHome() {
 /** Forget alerts and pings from a previous game. */
 export function resetTools() { ui.box = false; $('btnBox')?.classList.remove('on'); $('stage')?.classList.remove('boxing'); alerts.last = null; alerts.list = []; alerts.at = 0; clearPings(); capitals.clear(); news.flyer = false; news.army = 0; news.idleSince.clear(); prodIndex = 0; groupsKey = ''; closePause(); updateTools(); }
 
-function choose(list) { setSelection(list); updateHud(); if (list.length) sfx('select', { unit: list.find(e => e.kind === 'unit')?.type }); }
+function choose(list) { setSelection(list); updateHud(); if (list.length) sfx('select', { unit: list.find(e => e.kind === 'unit')?.type }); playerSelected(); }
 const centre = (list) => { const c = list.reduce((a, e) => ({ x: a.x + e.x / list.length, y: a.y + e.y / list.length }), { x: 0, y: 0 }); centerOn(c.x, c.y); };
 
 const idleHarvesters = () => G.units.filter(u => u.team === G.me && u.d.worker && u.task.t === 'idle');

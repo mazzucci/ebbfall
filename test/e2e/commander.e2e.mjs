@@ -1,0 +1,318 @@
+// The commander through the real UI (src/client/commander/), on a landscape phone and a desktop, against the relay's own
+// local server (tools/commander-server.mjs with its fake sign-in; the harness proxies /api/commander to it, socket and
+// all, as Vite's dev server does): turned on in OPTIONS, the sign-in sheet with its required box, the Lieutenant hidden
+// meanwhile; an order typed in the box, Claude's acknowledgment (the relay's mock model), the plan changing (read through
+// the debug handle) and the units acting, the drawn cursor at work; a unit selected takes control ("You drive"), the
+// chip hands it back; the updates choice, sign out and delete my data in OPTIONS; and the toggle explaining that the
+// commander is not available yet. Screenshots of each size go to target/commander-shots/.
+import { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { test, start, stop, newGame, browserContext, baseUrl, anyHere, site, DESKTOP, PHONE } from './harness.mjs';
+import { startCommanderServer } from '../../tools/commander-server.mjs';
+
+let relayServer;
+/** A local relay (`env`: the Worker's vars), its address for the harness's proxy. */
+async function relayAt(env = {}) {
+  const s = startCommanderServer({ port: 0, fakeGoogle: true, env: { COMMANDER_DAILY_GAMES: '50', ...env } });
+  const port = await s.ready;
+  return { server: s, url: `http://127.0.0.1:${port}` };
+}
+before(async () => {
+  await start();
+  if (!(await anyHere())) return; // (none of its tests in this shard: no relay)
+  relayServer = await relayAt();
+  site.commander = relayServer.url;
+});
+after(async () => { site.commander = null; await relayServer?.server.close(); await stop(); });
+const shots = new URL('../../target/commander-shots/', import.meta.url);
+/** Wait until `fn()` (here, in Node: what the page sent the relay) holds, `what` in the failure. */
+async function eventually(fn, what, ms = 15000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 50))) if (fn()) return;
+  assert.fail(`timed out: ${what}`);
+}
+
+/** What the page asks of the relay: `calls` ("POST signin {...}"), `answers` ("signin 200"), `frames` (the client's
+ *  socket frames, parsed). */
+function watchRelay(page) {
+  const relay = { calls: [], answers: [], frames: [] };
+  const api = (u) => { const p = new URL(u).pathname; return p.startsWith('/api/commander/') && !p.endsWith('/ws') ? p.split('/').pop() : null; };
+  page.on('request', (r) => { const k = api(r.url()); if (k) relay.calls.push(`${r.method()} ${k}${r.postData() ? ' ' + r.postData() : ''}`); });
+  page.on('response', (r) => { const k = api(r.url()); if (k) relay.answers.push(`${k} ${r.status()}`); });
+  page.on('websocket', (ws) => {
+    if (!ws.url().endsWith('/api/commander/ws')) return;
+    ws.on('framesent', (f) => { try { relay.frames.push(JSON.parse(String(f.payload))); } catch { /* not JSON */ } });
+  });
+  return relay;
+}
+/** A local relay at the owner's test stage (its own COMMANDER_ALLOW): turns for the owner only, who is not the local
+ *  test account; the harness proxies to it while `fn` runs. */
+async function ownerStage(fn) {
+  const owner = await relayAt({ COMMANDER_ALLOW: 'owner', COMMANDER_OWNER: 'owner@example.com' });
+  site.commander = owner.url;
+  try { return await fn(); } finally { site.commander = relayServer.url; await owner.server.close(); }
+}
+/** Sign in through the sheet: ON, the required box, the local server's sign-in button. */
+async function signIn(page, press, then = 'Signed in as Local player') {
+  await press(page.locator('[data-k="commander:on"]'));
+  await page.locator('#cmdFakeGoogle').waitFor({ state: 'attached' });
+  await press(page.locator('#cmdAdult'));
+  await press(page.locator('#cmdFakeGoogle'));
+  await page.locator('[data-setting="commander"]').getByText(then).waitFor();
+}
+
+for (const [size, device, race, unit, prod] of [
+  ['phone', PHONE, 'vael', 'sellswords', 'recruiting post'],
+  ['desktop', DESKTOP, 'humans', 'archers', 'barracks'],
+]) {
+  const capture = async (page, name) => {
+    await mkdir(shots, { recursive: true });
+    await page.screenshot({ path: fileURLToPath(new URL(`${size}-${name}.png`, shots)) });
+  };
+
+  test(`Commander on ${size}: on in OPTIONS through the sign-in's required box, the Lieutenant hidden, then sign out and delete my data`, async () => {
+    const d = await newGame(device, 0, 17, { ai: false, race, nativeView: true, init: () => { Element.prototype.requestFullscreen = async function () {}; localStorage.setItem('endfall.lieutenant', 'on'); } });
+    const page = d.page, press = (loc) => (d.touch ? loc.tap() : loc.click());
+    const relay = watchRelay(page);
+    const chip = (k) => page.locator(`[data-k="${k}"]`);
+    const options = async () => { await press(page.locator('#btnPause')); await press(page.locator('#btnPauseOptions')); };
+    const back = async () => { await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume')); };
+    try {
+      assert.ok(await page.locator('#btnLieutenant').isVisible(), 'the Lieutenant, on in OPTIONS');
+      assert.equal(await page.locator('#cmdBar').isVisible(), false, 'the commander: off by default');
+      await options();
+      const row = page.locator('[data-setting="commander"]');
+      await row.waitFor();
+      assert.equal(await row.locator('.line').count(), 0, 'off: no line, as the Lieutenant');
+      assert.deepEqual(relay.calls, ['GET config'], 'only the config (whether to offer it) before it is turned on');
+      await press(chip('commander:on'));
+      // the sheet, in the card: Google's button locked until the required box is ticked; updates unticked
+      await page.locator('#cmdSignin').waitFor();
+      assert.equal(await page.locator('#optionsList').isVisible(), false);
+      await page.locator('#cmdFakeGoogle').waitFor({ state: 'attached' });
+      assert.equal(await page.locator('#cmdUpdates').isChecked(), false, 'updates: unticked');
+      // the approved wording: the required box with its two links, the optional one, the small print; no provider but
+      // in the small print, and no name for the commander but "the commander"
+      assert.equal((await page.locator('label:has(#cmdAdult)').innerText()).trim(), "I'm 18 or older, I agree to the Terms, and I've read the Privacy notice.");
+      assert.equal((await page.locator('label:has(#cmdUpdates)').innerText()).trim(), 'Send me occasional updates about Ebbfall by email.');
+      assert.match(await page.locator('#cmdTermsLink').getAttribute('href'), /\/docs\/terms\/commander\/$/);
+      assert.equal(await page.locator('#cmdPrivacyLink').getAttribute('href'), './docs/about/#privacy');
+      assert.match(await page.locator('#cmdSignin .cmd-small').innerText(), /^The commander is an AI\..*\(today OpenAI\)\..*don't share personal details with it\.$/s);
+      assert.doesNotMatch(await page.locator('#cmdSignin').innerText(), /Claude/);
+      assert.equal(await page.locator('#cmdAdult').isChecked(), false);
+      assert.equal(await page.locator('#cmdGoogle').getAttribute('aria-disabled'), 'true');
+      await capture(page, 'signin');
+      // a press on the locked button says what is missing, and sends nothing
+      const g = await page.locator('#cmdGoogle').boundingBox();
+      if (d.touch) await d.tapAt(g.x + 20, g.y + g.height / 2); else await page.mouse.click(g.x + 20, g.y + g.height / 2);
+      await page.locator('#cmdSigninError').getByText('18 or older').waitFor();
+      assert.equal(relay.calls.some(c => c.startsWith('POST signin')), false);
+      await press(page.locator('#cmdAdult'));
+      assert.equal(await page.locator('#cmdGoogle').getAttribute('aria-disabled'), 'false');
+      await press(page.locator('#cmdFakeGoogle'));
+      await row.getByText('Signed in as Local player').waitFor();
+      assert.ok(relay.calls.some(c => /^POST signin \{"credential":"fake:\{.*\}","adult":true,"terms":.+,"updates":false\}$/.test(c)), relay.calls.join('\n'));
+      assert.ok(relay.answers.includes('signin 200'), relay.answers.join(' '));
+      assert.equal(await chip('commander:on').getAttribute('aria-checked'), 'true');
+      assert.equal(await page.locator('#cmdSignin').isVisible(), false);
+      assert.match(await page.locator('[data-setting="lieutenant"]').innerText(), /Hidden while the commander is on/);
+      await capture(page, 'options-on');
+      await back();
+      await page.locator('#cmdChip').waitFor();
+      assert.equal(await page.locator('#btnLieutenant').isVisible(), false, 'the Lieutenant hidden while the commander is on');
+      await page.waitForFunction(() => endfall.commander().ready);
+      assert.equal(relay.frames[0].t, 'hello');
+      assert.equal(relay.frames[0].people, race === 'vael' ? 'expedition' : 'kingdom');
+      assert.match(relay.frames[0].game, /^[0-9a-f]{16}$/);
+      assert.ok(Number.isInteger(relay.frames[0].level) && relay.frames[0].level >= 0 && relay.frames[0].level <= 3, `level ${relay.frames[0].level}`);
+      assert.ok(Number.isInteger(relay.frames[0].map) && relay.frames[0].map >= 0 && relay.frames[0].map <= 63, `map ${relay.frames[0].map}`);
+      // off again: the bar goes, the Lieutenant comes back
+      await options();
+      await press(chip('commander:off'));
+      await back();
+      await page.locator('#cmdBar').waitFor({ state: 'hidden' });
+      assert.ok(await page.locator('#btnLieutenant').isVisible());
+      assert.equal(await d.eval(() => endfall.engine.planStatus().on), false, 'the plan off in the sim');
+      // the account: the updates choice, delete my data asked twice (KEEP), sign out
+      await options();
+      await press(chip('commanderUpdates:on'));
+      await page.waitForFunction(() => document.querySelector('[data-k="commanderUpdates:on"]')?.getAttribute('aria-checked') === 'true');
+      assert.ok(relay.calls.includes('POST updates {"updates":true}'));
+      await capture(page, 'account');
+      await press(page.locator('#btnCmdDelete'));
+      await row.getByText(/for good/).waitFor();
+      await press(page.locator('#btnCmdDeleteNo'));
+      assert.equal(relay.calls.some(c => c.startsWith('POST delete')), false, 'KEEP: nothing deleted');
+      await press(page.locator('#btnCmdSignOut'));
+      await row.getByText('Signed out.').waitFor();
+      assert.ok(relay.answers.includes('signout 200'));
+      assert.equal(await page.locator('#btnCmdDelete').count(), 0, 'signed out: no account controls');
+      // on again: signed in again through the sheet, then the data deleted for good
+      await signIn(page, press);
+      await press(page.locator('#btnCmdDelete'));
+      await row.getByText(/for good/).waitFor();
+      await press(page.locator('#btnCmdDeleteYes'));
+      await row.getByText('Your commander data is deleted.').waitFor();
+      assert.ok(relay.calls.includes('POST delete {}') && relay.answers.includes('delete 200'));
+      assert.equal(await chip('commander:off').getAttribute('aria-checked'), 'true', 'off once deleted');
+      assert.equal(await page.locator('#btnCmdDelete').count(), 0);
+      await back();
+      // (the browser logs the relay's 401 for /me before anyone signed in: the protocol's answer, not a fault)
+      assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
+    } finally {
+      await d.close();
+    }
+  });
+
+  test(`Commander on ${size}: a typed order acknowledged and acted on, the cursor at work, a selected unit takes control and the chip hands it back`, async () => {
+    const debug = size === 'desktop'; // (the queue's panel on the desktop; the phone's shots show the game alone)
+    const d = await newGame(device, 0, 17, { ai: false, race, nativeView: true, query: debug ? '&commander=debug' : '', init: () => { Element.prototype.requestFullscreen = async function () {}; } });
+    const page = d.page, press = (loc) => (d.touch ? loc.tap() : loc.click());
+    const relay = watchRelay(page);
+    const turns = () => relay.frames.filter(m => m.t === 'turn');
+    try {
+      await press(page.locator('#btnPause')); await press(page.locator('#btnPauseOptions'));
+      await signIn(page, press);
+      await page.waitForFunction(() => document.querySelector('[data-k="commander:on"]')?.getAttribute('aria-checked') === 'true');
+      await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
+      await page.waitForFunction(() => endfall.commander().ready);
+      await d.grant(3000, 0); // (gold to spend: the opening's builds go out at once, each with a builder to box)
+      await page.locator('#cmdChip').getByText('Commander drives').waitFor();
+      // the opening: the start turn, the mock's lines applied, its say shown as Claude's
+      await page.locator('.toast.claude').getByText('Opening').waitFor();
+      assert.equal(turns()[0].why, 'start'); assert.ok(turns()[0].header?.starts, 'the header with the turn');
+      await eventually(() => relay.frames.some(m => m.t === 'results' && m.n === 1), 'the start turn\'s results');
+      assert.ok(await d.eval(() => endfall.engine.planStatus().items.length >= 5), 'the opening in the plan');
+      if (debug) {
+        await page.locator('#cmdDebug').waitFor();
+        assert.match(await page.locator('#cmdDebug').innerText(), /commander drives/);
+      } else assert.equal(await page.locator('#cmdDebug').count(), 0, 'no queue on screen without ?commander=debug');
+      // the cursor mid-action, in real time as a player sees it: a build's selection box round its builder when one is
+      // caught (a builder waits for a free worker: timing), else the cursor at work on any action
+      const caught = (box) => page.waitForFunction((box) => { const p = endfall.commander().play; return p?.acting && p.cursor && (!box || p.box); }, box, { timeout: box ? 45000 : 30000 });
+      await caught(true).catch(() => caught(false));
+      await capture(page, 'cursor');
+      // (a build's ghost on its tile as the cursor carries it there: a moment of 0.2 s, shot when it is caught)
+      if (await page.waitForFunction(() => endfall.commander().play?.ghost, null, { timeout: 20000 }).then(() => true, () => false)) await capture(page, 'ghost');
+      await press(page.locator('#btnHelp'));
+      assert.ok(await page.locator('#helpCommander').isVisible(), 'the help says how to talk to it');
+      await press(page.locator('#btnHelpClose'));
+      // an order typed in the box
+      await press(page.locator('#btnOrder'));
+      await page.locator('#cmdText').waitFor();
+      await page.locator('#cmdText').fill(`train 2 ${unit}`);
+      await capture(page, 'order-box');
+      await page.locator('#cmdText').press('Enter');
+      await page.locator('#cmdForm').waitFor({ state: 'hidden' });
+      await eventually(() => turns().at(-1)?.why === 'typed', 'the typed turn');
+      const typed = turns().at(-1);
+      assert.equal(typed.why, 'typed'); assert.equal(typed.typed, `train 2 ${unit}`);
+      await page.locator('.toast.claude').getByText(/Training 2/).waitFor();
+      await page.waitForFunction((u) => endfall.engine.planStatus().items.some(i => i.kind === 'train' && i.what.toLowerCase().includes(u.slice(0, 5))), unit);
+      await eventually(() => relay.frames.some(m => m.t === 'results' && m.n === typed.n && m.results.length >= 2), 'the typed turn\'s results back to the relay');
+      // the units act: the opening's production building goes up, by the commander's orders
+      assert.ok(await d.skipUntil((p) => endfall.G.bldgs.some(b => b.team === endfall.G.me && b.d.name.toLowerCase() === p), prod, { seconds: 240, step: 2 }), `a ${prod} raised by the plan`);
+      await capture(page, 'acting');
+      // a unit of ours selected through the UI takes control
+      const worker = await d.eval(() => endfall.G.units.find(u => u.team === endfall.G.me && u.d.worker && !u.inside)?.id ?? endfall.G.units.find(u => u.team === endfall.G.me && u.d.worker).id);
+      await d.clickEntity(worker);
+      await page.locator('#cmdChip').getByText('You drive').waitFor();
+      assert.equal(await d.eval(() => endfall.engine.planStatus().driver), 'player');
+      await capture(page, 'you-drive');
+      // the chip hands it back: the drive edit and a handback turn
+      const before = turns().length;
+      await press(page.locator('#cmdChip'));
+      await page.locator('#cmdChip').getByText('Commander drives').waitFor();
+      assert.equal(await d.eval(() => endfall.engine.planStatus().driver), 'commander');
+      await eventually(() => turns().length === before + 1, 'the handback turn');
+      assert.equal(turns().at(-1).why, 'handback');
+      // a pan by the player: noticed, and the camera left where the player put it while the commander keeps acting
+      const userAt = await d.eval(() => endfall.commander().camera.userAt);
+      await d.eval(() => { const h = endfall.G.bldgs.find(b => b.team === endfall.G.me && b.d.hq); endfall.centerOn(h.x + 900, h.y + 600); });
+      await page.waitForFunction((t) => endfall.commander().camera.userAt > t, userAt);
+      const cam = await d.eval(() => ({ x: endfall.cam.x, y: endfall.cam.y }));
+      await d.grant(3000, 0);
+      await page.waitForTimeout(2000);
+      assert.deepEqual(await d.eval(() => ({ x: endfall.cam.x, y: endfall.cam.y })), cam, 'hands off for a while after the player moved it');
+      assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
+    } finally {
+      await d.close();
+    }
+  });
+}
+
+test('Commander: the toggle says it is not available yet when the relay says it is off', async () => {
+  const ctx = await browserContext(DESKTOP), page = await ctx.newPage(), off = await relayAt({ COMMANDER_OFF: '1' });
+  site.commander = off.url;
+  try {
+    const relay = watchRelay(page);
+    await page.goto(baseUrl(), { waitUntil: 'networkidle' });
+    await page.locator('#btnOptions').click();
+    const row = page.locator('[data-setting="commander"]');
+    await row.waitFor();
+    assert.deepEqual(relay.calls, ['GET config'], 'only the config on a device that never used it');
+    await page.locator('[data-k="commander:on"]').click();
+    await row.getByText("isn't available yet").waitFor();
+    assert.equal(await page.locator('[data-k="commander:off"]').getAttribute('aria-checked'), 'true', 'stays off');
+    assert.equal(await page.locator('#cmdSignin').isVisible(), false, 'no sign-in');
+    assert.deepEqual(relay.calls, ['GET config'], 'only the config asked');
+  } finally {
+    site.commander = relayServer.url;
+    await ctx.close(); await off.server.close();
+  }
+});
+
+test("Commander, the owner's stage: the toggle only on a page opened with ?commander=1, kept for the session; open to all, for everyone", async () => {
+  const ctx = await browserContext(DESKTOP), page = await ctx.newPage();
+  try {
+    const relay = watchRelay(page);
+    const options = async (url) => {
+      await page.goto(url, { waitUntil: 'networkidle' });
+      await page.locator('#btnOptions').click();
+      await eventually(() => relay.answers.filter(a => a === 'config 200').length >= 1, 'the config read');
+      await page.locator('[data-setting="lieutenant"]').waitFor();
+      await page.waitForTimeout(300); // (the config's answer drawn)
+      const shown = await page.locator('[data-setting="commander"]').count() > 0;
+      relay.answers.length = 0;
+      return shown;
+    };
+    await ownerStage(async () => {
+      assert.equal(await options(baseUrl()), false, 'the owner stage: no toggle on a plain page');
+      assert.equal(await options(`${baseUrl()}?commander=1`), true, 'the owner page');
+      assert.equal(await options(baseUrl()), true, 'kept for this browser session');
+    });
+    const other = await ctx.browser().newContext(DESKTOP), fresh = await other.newPage();
+    try {
+      const watch = watchRelay(fresh); // (the default relay: open to all)
+      await fresh.goto(baseUrl(), { waitUntil: 'networkidle' });
+      await fresh.locator('#btnOptions').click();
+      await fresh.locator('[data-setting="commander"]').waitFor();
+      assert.ok(watch.calls.includes('GET config'));
+    } finally { await other.close(); }
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("Commander: a relay that is not open yet ('notopen') is told kindly and turns the commander off", async () => {
+  // (the owner's stage, and the local test account is not the owner: its game's hello is refused, `notopen`, 4007)
+  await ownerStage(async () => {
+  const d = await newGame(DESKTOP, 0, 17, { ai: false, race: 'humans', nativeView: true, query: '&commander=1' });
+  const page = d.page, press = (loc) => loc.click();
+  try {
+    await press(page.locator('#btnPause')); await press(page.locator('#btnPauseOptions'));
+    // (signed in, the commander starts in the game under the card: the relay refuses it, said in the card at once,
+    // often before "Signed in as" was ever drawn)
+    await signIn(page, press, "The commander isn't open yet.");
+    assert.equal(await page.locator('[data-k="commander:off"]').getAttribute('aria-checked'), 'true', 'turned off');
+    await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
+    await page.locator('.toast').getByText("The commander isn't open yet.").waitFor();
+    await page.locator('#cmdBar').waitFor({ state: 'hidden' });
+    assert.equal(await d.eval(() => endfall.engine.planStatus().on), false, 'the plan off: the seat is the player\'s');
+    assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
+  } finally {
+    await d.close();
+  }
+  });
+});

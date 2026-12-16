@@ -1,7 +1,7 @@
 // Single-player standing orders. Fields are drafts until Assign or Update.
 import { G, BUILDINGS, UNITS, RADIO, dutyStatus, dutyPreset, setDuty, pauseDuty, clearDuty } from '../engine/index.js';
 import { $ } from './ui.js';
-import { lieutenantOn } from './options.js';
+import { lieutenantOn, commanderOn } from './options.js';
 import { myFaction, aName } from './hud.js';
 import './lieutenant.css';
 
@@ -141,7 +141,7 @@ export function resetLieutenant(eligible) {
 }
 
 export function syncLieutenant() {
-  enabled = available && lieutenantOn();
+  enabled = available && lieutenantOn() && !commanderOn(); // (hidden while the commander is on)
   nextRead = 0;
   if ($('dutyPanel').open) $('dutyPanel').close();
   $('btnLieutenant').hidden = !enabled;

@@ -124,11 +124,11 @@ class_name = "CommanderGame"
 tag = "v3"
 new_sqlite_classes = ["CommanderPlayer", "CommanderBudget", "CommanderGame"]
 
-# Sign-ins per address a minute (before Google's keys or any object is touched).
+# Sign-ins and their nonces per address a minute (before Google's keys or any object is touched; a sign-in takes both).
 [[ratelimits]]
 name = "COMMANDER_LIMIT"
 namespace_id = "1105"
-simple = { limit = 10, period = 60 }
+simple = { limit = 20, period = 60 }
 
 # Secrets, set in the Cloudflare dashboard on ebbfall-site (never in this file, never logged, never a var of the same
 # name: a var would shadow the secret; test/commander-relay.test.js fails if one appears here): COMMANDER_SECRET (the

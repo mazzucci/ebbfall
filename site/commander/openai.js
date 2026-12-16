@@ -96,10 +96,10 @@ export function openaiBrain({ apiKey, model, effort, system, fetch: get = (...a)
               refused = true;
             } else if (type === 'response.completed' || type === 'response.incomplete') {
               finished = true;
-              usage = openaiUsage(data.response?.usage);
+              usage = data.response?.usage ? openaiUsage(data.response.usage) : null; // (no usage told: the estimate, below)
               served = priceModel(data.response?.model, model) ?? served;
             } else if (type === 'response.failed') {
-              usage = openaiUsage(data.response?.usage);
+              usage = data.response?.usage ? openaiUsage(data.response.usage) : null;
               throw new ModelError(`the model failed: ${data.response?.error?.code ?? 'error'}`);
             } else if (type === 'error') {
               throw new ModelError(`the model failed: ${data.code ?? data.error?.code ?? 'error'}`);
@@ -111,6 +111,8 @@ export function openaiBrain({ apiKey, model, effort, system, fetch: get = (...a)
         } catch (e) {
           throw fail(e);
         }
+        // (a last event without its usage: charged the estimate, never at nothing)
+        usage ??= estimateUsage({ system, messages, streamed: text });
         if (refused) throw new ModelError('the model declined this turn', { usage, served });
         yield { done: { content: text.trim(), usage, usd: costUsd(served, usage), model: served } };
       } finally {

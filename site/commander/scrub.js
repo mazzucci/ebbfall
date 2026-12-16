@@ -36,7 +36,7 @@ const texts = (v) => (Array.isArray(v) ? v : []).map(x => (typeof x === 'string'
  */
 export function gameRecord({ game, setup, turns, result }) {
   return {
-    game: String(game), setup: { people: setup.people, level: setup.level, map: setup.map, size: setup.size }, // (no client label)
+    game: String(game), setup: { people: setup.people, level: setup.level, map: setup.map, size: setup.size }, // (the game's numbers only)
     turns: turns.map(t => ({ n: t.n, at: t.at, why: t.why, typed: texts(t.typed), said: texts(t.said),
       lines: texts(t.lines), reply: texts(t.reply) })),
     result: ['won', 'lost', 'left'].includes(result) ? result : null,

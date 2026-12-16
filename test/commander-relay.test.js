@@ -974,14 +974,16 @@ test('review 8: a whole frame is checked before it changes anything; waiting tur
 
 test('review 9 and 11: the scrubber stays cheap on long words; phones side by side and long runs go; edit labels from a list', async () => {
   const { scrub } = await import('../site/commander/scrub.js');
-  const long = 'a'.repeat(200000), t0 = Date.now();
-  scrub(long + ' ' + long.replace(/a/g, 'b.') + ' at x dot');
-  assert.ok(Date.now() - t0 < 200, `scrubbed in ${Date.now() - t0} ms`);
+  // (800 KB of worst cases: the old patterns took seconds on a fraction of it, these take tens of milliseconds; the
+  // bound leaves room for a busy machine)
+  const long = 'a'.repeat(400000), t0 = Date.now();
+  scrub(long + '@x ' + long.replace(/a/g, 'b.') + '@x at x dot');
+  assert.ok(Date.now() - t0 < 1500, `scrubbed in ${Date.now() - t0} ms`);
   assert.equal(scrub('call 617 555 0142 617 555 0143 now'), 'call [phone] now');
   assert.equal(scrub('id 1234567890123456789'), 'id [phone]');
   const brain = heldBrain(), { s } = session(brain);
-  await s.receive(hello({ build: 'Ada Lovelace +1 617 555 0142' }));
-  assert.equal(s.meta.setup.build, '', 'a client label that is not plain words is dropped');
+  await s.receive(hello({ build: 'Ada Lovelace +1 617 555 0142', level: '+1 617 555 0142', map: 6175550142 }));
+  assert.deepEqual(s.meta.setup, { game: GAME, people: 'kingdom', level: null, map: null, size: 128 }, 'no client label kept; the level and map only as the game\'s numbers');
   await s.receive(turn(1));
   await tick(); brain.release(); await s.idle();
   await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { op: 'ada@example.com', id: 2 }, ok: false, reason: 'r' }] }));
@@ -1026,4 +1028,87 @@ test('review 3: deleting keeps the day\'s game count to the end of the UTC day, 
 test('review 14: the dev server refuses a fake sign-in with paid calls, however it is started', async () => {
   const { startCommanderServer } = await import('../tools/commander-server.mjs');
   assert.throws(() => startCommanderServer({ port: 0, fakeGoogle: true, env: { COMMANDER_CALLS: 'on', OPENAI_API_KEY: 'sk', COMMANDER_MONTHLY_USD: '5' } }), /do not go together/);
+});
+
+// The security recheck (Codex, at 91001ce2), each kept fixed. (Items about state saved before a fix do not apply: the
+// commander never ran in production, so no such state exists.)
+
+test('recheck 1 and 2: the owner rule holds on every turn (a switch from all to owner reaches a live game); the owner pinned by sub', async () => {
+  const { isOwner } = await import('../site/commander/owner.js');
+  assert.equal(await isOwner('sub:1234567', { sub: '1234567', email: 'x@example.com' }), true);
+  assert.equal(await isOwner(' sub:1234567 ', { sub: '7654321', email: 'x@example.com' }), false);
+  assert.equal(await isOwner('sub:1234567', { email: 'x@example.com' }), false, 'a sub rule never matches by email');
+  assert.equal(await isOwner('sub:', { sub: '' }), false);
+  const o = objects({ COMMANDER_ALLOW: 'all', COMMANDER_OWNER: 'sub:owner-sub' });
+  await call(o.player, 'signin', { sub: 'someone', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  let turns = 0;
+  const brain = { ...mockBrain, async *turn(x) { turns++; yield* mockBrain.turn(x); } };
+  const out = [], closed = [], s = new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: { ...o.ports(), brain } });
+  await s.receive(hello());
+  await s.receive(turn(1));
+  await s.idle();
+  assert.equal(turns, 1);
+  o.env.COMMANDER_ALLOW = 'owner'; // (a new deploy's vars: the next ports read them)
+  const s2 = new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: { ...o.ports(), brain }, state: { meta: s.meta, history: [] } });
+  await s2.receive(turn(2));
+  await s2.idle();
+  assert.equal(turns, 1, 'no turn for a non-owner once the mode is owner');
+  assert.ok(out.some(m => m.code === 'notopen'));
+  assert.deepEqual(closed, [4007]);
+  // the owner by sub plays on
+  const own = objects({ COMMANDER_ALLOW: 'owner', COMMANDER_OWNER: 'sub:owner-sub' });
+  await call(own.player, 'signin', { sub: 'owner-sub', name: 'O', email: 'o@example.com', terms: TERMS_VERSION, updates: false });
+  const o2 = [], s3 = new Session({ send: (m) => o2.push(m), ports: own.ports() });
+  await s3.receive(hello());
+  assert.equal(o2[0].t, 'ready');
+});
+
+test('recheck 8: an expired or revoked socket can send nothing more: no results, no end', async () => {
+  const o = objects();
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const auth = { g: (await call(o.player, 'get')).gen, e: Date.now() / 1000 + 3600 };
+  const out = [], closed = [], s = new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: o.ports({ auth: () => auth }) });
+  await s.receive(hello());
+  await s.receive(turn(1));
+  await s.idle();
+  auth.e = Date.now() / 1000 - 1;
+  out.length = 0;
+  await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { id: 1 }, ok: false, reason: 'x' }] }));
+  assert.deepEqual(out.map(m => m.code), ['auth']);
+  assert.deepEqual(closed, [4001]);
+  assert.equal(s.meta.results.length, 0, 'the report changed nothing');
+});
+
+test('recheck 6 and 7: a reservation covers any one call (2.5 characters a token, the whole reply); a last event without usage charges the estimate', async () => {
+  const { reservation } = await import('../site/commander/ports.js');
+  const s = settings({});
+  assert.equal(reservation(s, 25000), costUsd('gpt-6.1-terra', { input: Math.ceil((25000 + SYSTEM.length) / 2.5), cacheRead: 0, cacheWrite: 0, output: 16000 }));
+  const noUsage = oev({ type: 'response.output_text.delta', delta: '{"say":"x"}\n' }) + oev({ type: 'response.completed', response: { model: 'gpt-6.1-terra', status: 'completed' } });
+  const brain = openaiBrain({ apiKey: 'k', model: 'gpt-6.1-terra', effort: 'none', system: 'S', fetch: fakeApi([noUsage]).fetch });
+  let done;
+  for await (const x of brain.turn({ messages: [{ role: 'user', content: 'x'.repeat(4000) }] })) if (x.done) done = x.done;
+  assert.ok(done.usage.input >= 1000 && done.usage.output >= 2000, 'the estimate, not zero');
+  assert.ok(done.usd > 0);
+  const failedNoUsage = oev({ type: 'response.failed', response: { error: { code: 'server_error' } } });
+  const b2 = openaiBrain({ apiKey: 'k', model: 'gpt-6.1-terra', effort: 'none', system: 'S', fetch: fakeApi([failedNoUsage]).fetch });
+  await assert.rejects(async () => { for await (const x of b2.turn({ messages: [{ role: 'user', content: 'x' }] })) void x; }, (e) => e.usage.output >= 2000);
+});
+
+test('recheck 3: the day\'s count and the used nonces expire each at its own time; midnight never clears a live nonce', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16, 23, 55) });
+  const o = objects({ COMMANDER_DAILY_GAMES: '3' });
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  await o.ports().hello({});
+  const exp = Math.floor(Date.now() / 1000) + 600; // (ten minutes: past midnight)
+  assert.equal(await call(o.player, 'useNonce', { id: 'n1', exp }), true);
+  await call(o.player, 'remove');
+  assert.equal(await o.player.storage.getAlarm(), Date.UTC(2026, 11, 17), 'midnight first');
+  t.mock.timers.tick(5 * 60 * 1000 + 1000);
+  await o.player.alarm();
+  assert.deepEqual([...o.player.storage.data.keys()], ['nonces'], 'the day\'s count gone, the nonce kept');
+  assert.equal(await call(o.player, 'useNonce', { id: 'n1', exp }), false, 'still used');
+  assert.equal(await o.player.storage.getAlarm(), exp * 1000 + 1000, 'next: the nonce\'s own expiry');
+  t.mock.timers.tick(6 * 60 * 1000);
+  await o.player.alarm();
+  assert.equal(o.player.storage.data.size, 0);
 });

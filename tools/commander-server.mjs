@@ -8,7 +8,7 @@
 //   npm run commander-server   (with --fake-google)
 //
 // --fake-google: sign-in takes a made-up credential, `fake:{"sub":"1","email":"a@example.com","name":"A","nonce":N}`
-// (N from GET /api/commander/nonce, as a real sign-in's: good once), instead of
+// (N from GET /api/commander/nonce, as a real sign-in's: good once, with that request's `ebn` cookie), instead of
 // a Google ID token (config says `fakeGoogle: true` and, with no --client-id, the client id "fake"). Only here, only
 // with this flag; the Worker always checks Google's signature. The mock answers unless --real-model is given (model
 // calls on) with the provider's key in the environment (OPENAI_API_KEY, or ANTHROPIC_API_KEY with
@@ -73,7 +73,9 @@ export function startCommanderServer({ port = PORT, fakeGoogle = false, env: giv
       const r = new Request(`http://${req.headers.host || 'localhost'}${req.url}`, { method: req.method, headers, body, duplex: 'half' });
       const out = new URL(r.url).pathname.startsWith(PREFIX) ? await commander(r, env, deps) : new Response('Not found\n', { status: 404 });
       const h = {};
-      for (const [k, v] of out.headers) h[k] = v;
+      for (const [k, v] of out.headers) if (k !== 'set-cookie') h[k] = v;
+      const cookies = out.headers.getSetCookie();
+      if (cookies.length) h['set-cookie'] = cookies; // (each cookie its own header)
       res.writeHead(out.status, h);
       res.end(Buffer.from(await out.arrayBuffer()));
     } catch {

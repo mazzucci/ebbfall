@@ -1,4 +1,4 @@
-// The commander's model, Anthropic's provider: the Claude Messages API over fetch (no SDK in the Worker), streamed.
+// The commander's model, Anthropic's provider: its Messages API over fetch (no SDK in the Worker), streamed.
 // (OpenAI's, the default, is openai.js; `brainFor` below picks by COMMANDER_PROVIDER.) The system prompt
 // (prompt.js: claude/commander-lab/PROMPT.md's text) and the conversation so far are cached: an explicit breakpoint on
 // the system prompt and the request's automatic one on the conversation's last block, which moves forward as turns
@@ -7,7 +7,7 @@
 // client at once. The reply's content blocks are kept whole (thinking blocks with their signatures, a fallback's) for
 // the next request's history. Unused while no ANTHROPIC_API_KEY is set: the session answers from the mock and nothing
 // calls out.
-import { costUsd } from './prices.js';
+import { costUsd, estimateUsage, priceModel, REASONING_MARGIN } from './prices.js';
 
 export const API_URL = 'https://api.anthropic.com/v1/messages';
 export const API_VERSION = '2026-10-21';
@@ -18,15 +18,17 @@ const TIMEOUT_MS = 90000;
 
 export { PRICES, costUsd } from './prices.js';
 
-/** The request body for a turn: `messages` is the whole conversation, the new user turn last. */
+/** The request body for a turn: `messages` is the whole conversation, the new user turn last; `effort` this call's
+ *  (the new turn's). A change of effort between calls costs this provider's message cache its reuse (the system
+ *  prompt's breakpoint still holds); the live brain is OpenAI's, which switches effort without that (openai.js). */
 export function requestBody({ model, effort, system, messages }) {
   return {
     model, max_tokens: MAX_TOKENS, stream: true,
     system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
     cache_control: { type: 'ephemeral' },
-    output_config: { effort },
+    output_config: { effort: messages.at(-1)?.effort ?? effort },
     fallbacks: 'default',
-    messages,
+    messages: messages.map(({ role, content }) => ({ role, content })),
   };
 }
 
@@ -46,7 +48,10 @@ export async function* sse(body) {
         if (l.startsWith('event:')) event = l.slice(6).trim();
         else if (l.startsWith('data:')) data += l.slice(5).trim();
       }
-      if (data) yield { event, data: JSON.parse(data) };
+      if (!data || data === '[DONE]') continue;
+      let parsed;
+      try { parsed = JSON.parse(data); } catch { continue; } // (a partial or foreign line: skipped, as the lab's client does)
+      yield { event, data: parsed };
     }
     if (done) return;
   }
@@ -108,24 +113,33 @@ const usageOf = (u = {}) => ({ input: u.input_tokens ?? 0, cacheRead: u.cache_re
 export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (...a) => fetch(...a), timeoutMs = TIMEOUT_MS }) {
   return {
     mock: false,
-    async *turn({ messages }) {
+    async *turn({ messages, signal }) {
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), timeoutMs);
+      const cancel = () => abort.abort();
+      signal?.addEventListener('abort', cancel);
       try {
-        const res = await get(API_URL, {
+        let res;
+        try {
+          res = await get(API_URL, {
           method: 'POST', signal: abort.signal,
           headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': API_VERSION, 'anthropic-beta': FALLBACK_BETA },
           body: JSON.stringify(requestBody({ model, effort, system, messages })),
-        });
+          });
+        } catch (e) {
+          if (signal?.aborted) throw new ModelError('the turn was cut short', { cancelled: true, usage: estimateUsage({ system, messages }), served: model });
+          throw e;
+        }
         if (!res.ok || !res.body) throw new ModelError(`the model answered ${res.status}`);
         const blocks = [], split = lineSplitter();
-        let usage = usageOf(), served = model, stop = null, fellBack = false;
+        let usage = usageOf(), served = model, stop = null, fellBack = false, said = false;
         try {
           for await (const { event, data } of sse(res.body)) {
             if (event === 'error' || data.type === 'error') throw new ModelError(`the model failed: ${data.error?.type ?? 'error'}`);
             if (data.type === 'message_start') {
-              served = data.message?.model ?? served;
+              served = priceModel(data.message?.model, model) ?? served;
               usage = usageOf(data.message?.usage);
+              said = true;
             } else if (data.type === 'content_block_start') {
               blocks[data.index] = structuredClone(data.content_block);
               if (data.content_block?.type === 'fallback') fellBack = true;
@@ -144,9 +158,14 @@ export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (..
             }
           }
         } catch (e) {
-          // billed all the same, as far as it got
-          const err = e instanceof ModelError ? e : new ModelError(e.name === 'AbortError' ? 'the model took too long' : 'the model stopped');
-          err.usage = usage; err.served = fellBack ? null : served;
+          // billed all the same, as far as it got (cut short: what message_start said, else an estimate)
+          const cancelled = !!signal?.aborted;
+          const err = cancelled ? new ModelError('the turn was cut short', { cancelled: true })
+            : e instanceof ModelError ? e : new ModelError(e.name === 'AbortError' ? 'the model took too long' : 'the model stopped');
+          const streamed = blocks.map(b => (b?.text ?? '') + (b?.thinking ?? '')).join('');
+          err.usage = said ? { ...usage, output: Math.max(usage.output, Math.ceil(streamed.length / 4)) + (cancelled ? REASONING_MARGIN : 0) }
+            : estimateUsage({ system, messages, streamed });
+          err.served = fellBack ? null : served;
           throw err;
         }
         // (a fallback's tokens priced at the dearest known: which model served which part is not told here)
@@ -155,6 +174,7 @@ export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (..
         yield { done: { content: echoed(blocks.filter(Boolean)), usage, usd: costUsd(served, usage), model: served } };
       } finally {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
       }
     },
   };
@@ -163,7 +183,7 @@ export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (..
 /** A model failure the player may be told of (its message names no key, id or personal data). `usage`: what the call
  *  used all the same (a refusal is billed), when known. */
 export class ModelError extends Error {
-  constructor(message, { usage, served } = {}) { super(message); this.usage = usage; this.served = served; }
+  constructor(message, { usage, served, cancelled = false } = {}) { super(message); this.usage = usage; this.served = served; this.cancelled = cancelled; }
 }
 
 /** The default export of the old name (the Anthropic brain). */

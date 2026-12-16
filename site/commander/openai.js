@@ -5,19 +5,35 @@
 // stored at OpenAI (`store: false`). The reply's text is split into lines as it streams, each complete JSON line sent to
 // the client at once; its text is what the history keeps. Unused while calls are off (config.js `mock`).
 import { ModelError, lineSplitter, sse } from './model.js';
-import { costUsd } from './prices.js';
+import { costUsd, estimateUsage, priceModel } from './prices.js';
 
 export const OPENAI_URL = 'https://api.openai.com/v1/responses';
 const MAX_TOKENS = 16000;
 const TIMEOUT_MS = 90000;
 
-/** The request body for a turn: `messages` the whole conversation ({role, content: text}), the new turn last. */
+/**
+ * The request body for a turn: `messages` the whole conversation ({role, content, effort?}), the new turn last. The
+ * reasoning effort may change turn by turn (an urgent turn at less than a background one): the top-level effort stays
+ * the first turn's for the whole game (changing it would rewrite the hidden instructions and so the cached prefix), and
+ * each change is a `configuration_update` item before the turn that makes it, as OpenAI's caching guide asks. Every
+ * item comes from the history alone, so the input only ever grows by appending.
+ */
 export function openaiBody({ model, effort, system, messages }) {
+  const first = messages.find(m => m.role === 'user' && m.effort)?.effort ?? effort;
+  const input = [];
+  let current = first;
+  for (const m of messages) {
+    if (m.role === 'user' && m.effort && m.effort !== current) {
+      input.push({ type: 'configuration_update', reasoning: { effort: m.effort } });
+      current = m.effort;
+    }
+    input.push({ role: m.role, content: typeof m.content === 'string' ? m.content : textOf(m.content) });
+  }
   return {
     model, instructions: system, stream: true, store: false, max_output_tokens: MAX_TOKENS,
-    reasoning: { effort },
+    reasoning: { effort: first },
     prompt_cache_options: { mode: 'implicit', ttl: '30m' },
-    input: messages.map(m => ({ role: m.role, content: typeof m.content === 'string' ? m.content : textOf(m.content) })),
+    input,
   };
 }
 /** An Anthropic reply's blocks as text (a history begun on the other provider). */
@@ -37,10 +53,21 @@ export function openaiUsage(u = {}) {
 export function openaiBrain({ apiKey, model, effort, system, fetch: get = (...a) => fetch(...a), timeoutMs = TIMEOUT_MS }) {
   return {
     mock: false,
-    async *turn({ messages }) {
+    async *turn({ messages, signal }) {
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), timeoutMs);
-      let usage = openaiUsage(), served = model;
+      const cancel = () => abort.abort();
+      signal?.addEventListener('abort', cancel);
+      let usage = null, served = model, text = '';
+      // (cut short: the usage the provider never sent, estimated; any other failure: what it said, else the estimate)
+      const fail = (e) => {
+        const cancelled = !!signal?.aborted;
+        const err = cancelled ? new ModelError('the turn was cut short', { cancelled: true })
+          : e instanceof ModelError ? e : new ModelError(e?.name === 'AbortError' ? 'the model took too long' : 'the model stopped');
+        err.usage = usage ?? estimateUsage({ system, messages, streamed: text });
+        err.served = served;
+        return err;
+      };
       try {
         let res;
         try {
@@ -49,14 +76,17 @@ export function openaiBrain({ apiKey, model, effort, system, fetch: get = (...a)
             headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
             body: JSON.stringify(openaiBody({ model, effort, system, messages })),
           });
-        } catch (e) { throw new ModelError(e.name === 'AbortError' ? 'the model took too long' : 'the model could not be reached'); }
+        } catch (e) {
+          if (signal?.aborted) throw fail(e);
+          throw new ModelError(e.name === 'AbortError' ? 'the model took too long' : 'the model could not be reached');
+        }
         if (!res.ok || !res.body) throw new ModelError(`the model answered ${res.status}`);
         const split = lineSplitter();
-        let text = '', refused = false;
+        let refused = false;
         try {
           for await (const { event, data } of sse(res.body)) {
             const type = data.type ?? event;
-            if (type === 'response.output_text.delta') {
+            if (type === 'response.output_text.delta' && typeof data.delta === 'string') {
               text += data.delta;
               yield* split.push(data.delta);
             } else if (type === 'response.output_text.done') {
@@ -66,24 +96,24 @@ export function openaiBrain({ apiKey, model, effort, system, fetch: get = (...a)
               refused = true;
             } else if (type === 'response.completed' || type === 'response.incomplete') {
               usage = openaiUsage(data.response?.usage);
-              served = data.response?.model ?? served;
+              served = priceModel(data.response?.model, model) ?? served;
             } else if (type === 'response.failed') {
               usage = openaiUsage(data.response?.usage);
               throw new ModelError(`the model failed: ${data.response?.error?.code ?? 'error'}`);
             } else if (type === 'error') {
-              throw new ModelError(`the model failed: ${data.code ?? 'error'}`);
+              throw new ModelError(`the model failed: ${data.code ?? data.error?.code ?? 'error'}`);
             }
           }
           yield* split.end();
         } catch (e) {
-          const err = e instanceof ModelError ? e : new ModelError(e.name === 'AbortError' ? 'the model took too long' : 'the model stopped');
-          err.usage = usage; err.served = served;
-          throw err;
+          throw fail(e);
         }
+        usage ??= openaiUsage();
         if (refused) throw new ModelError('the model declined this turn', { usage, served });
         yield { done: { content: text.trim(), usage, usd: costUsd(served, usage), model: served } };
       } finally {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
       }
     },
   };

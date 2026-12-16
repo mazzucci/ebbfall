@@ -300,8 +300,14 @@ test('the system prompt is PROMPT.md\'s (node site/commander/prompt-build.mjs), 
   assert.equal(/^COMMANDER_TERMS_VERSION = "([^"]+)"/m.exec(toml)?.[1], TERMS_VERSION);
   assert.equal(settings({}).termsVersion, TERMS_VERSION);
   assert.equal(/^COMMANDER_MODEL = "([^"]+)"/m.exec(toml)?.[1], settings({}).model);
-  assert.equal(settings({}).model, 'gpt-6-luna');
+  assert.equal(settings({}).model, 'gpt-6.1-terra');
   assert.equal(settings({}).provider, 'openai');
+  assert.deepEqual(settings({}).efforts, { urgent: 'none', background: 'none' }, 'none for every turn (the lab\'s games)');
+  assert.equal(/^COMMANDER_EFFORT_URGENT = "([^"]+)"/m.exec(toml)?.[1], 'none');
+  assert.equal(/^COMMANDER_EFFORT_BACKGROUND = "([^"]+)"/m.exec(toml)?.[1], 'none');
+  assert.deepEqual(settings({ COMMANDER_PROVIDER: 'anthropic', COMMANDER_EFFORT_URGENT: 'none' }).efforts, { urgent: 'low', background: 'low' }, 'Anthropic\'s provider has no none');
+  assert.deepEqual(settings({ COMMANDER_EFFORT_URGENT: 'medium', COMMANDER_EFFORT_BACKGROUND: 'bogus' }).efforts, { urgent: 'medium', background: 'none' });
+  assert.equal(settings({ COMMANDER_PROVIDER: 'anthropic' }).model, 'claude-sonnet-5-5');
 });
 
 // The review's findings, each kept fixed.
@@ -438,15 +444,15 @@ test('a fallback: its attempts\' usage summed at the dearest price, the declined
 const oev = (data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
 function oreply(lines, usage = { input_tokens: 5000, input_tokens_details: { cached_tokens: 3000, cache_write_tokens: 1500 }, output_tokens: 80 }) {
   const text = lines.join('\n');
-  return oev({ type: 'response.created', response: { model: 'gpt-6-luna' } })
+  return oev({ type: 'response.created', response: { model: 'gpt-6.1-terra' } })
     + oev({ type: 'response.output_text.delta', delta: text.slice(0, 9) })
     + oev({ type: 'response.output_text.delta', delta: text.slice(9) })
     + oev({ type: 'response.output_text.done', text })
-    + oev({ type: 'response.completed', response: { model: 'gpt-6-luna', status: 'completed', usage } });
+    + 'data: [DONE]\n\n' + oev({ type: 'response.completed', response: { model: 'gpt-6.1-terra', status: 'completed', usage } });
 }
 const OPENAI = { OPENAI_API_KEY: 'sk-test', COMMANDER_CALLS: 'on', COMMANDER_MONTHLY_USD: '5' };
 
-test('OpenAI: the Responses API streamed, instructions first, the history appended, usage at gpt-6-luna\'s prices', async () => {
+test('OpenAI: the Responses API streamed, instructions first, the history appended, usage at the default model\'s prices', async () => {
   const api = fakeApi([oreply(['{"say":"Opening."}', '{"id":1,"train":"Villager","n":4}']), oreply(['{"op":"pause"}'])]);
   const o = objects(OPENAI);
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
@@ -460,10 +466,10 @@ test('OpenAI: the Responses API streamed, instructions first, the history append
   assert.equal(first.url, OPENAI_URL);
   assert.equal(first.init.headers.authorization, 'Bearer sk-test');
   assert.deepEqual(Object.keys(first.body).sort(), ['input', 'instructions', 'max_output_tokens', 'model', 'prompt_cache_options', 'reasoning', 'store', 'stream']);
-  assert.equal(first.body.model, 'gpt-6-luna');
+  assert.equal(first.body.model, 'gpt-6.1-terra', 'the bake-off\'s pick');
   assert.equal(first.body.instructions, SYSTEM, 'the stable prefix first');
   assert.deepEqual(first.body.prompt_cache_options, { mode: 'implicit', ttl: '30m' });
-  assert.deepEqual(first.body.reasoning, { effort: 'low' });
+  assert.deepEqual(first.body.reasoning, { effort: 'none' }, 'the start: an urgent turn, at none');
   assert.equal(first.body.store, false);
   await s.receive(turn(2));
   await s.idle();
@@ -471,7 +477,7 @@ test('OpenAI: the Responses API streamed, instructions first, the history append
   assert.deepEqual(second.slice(0, 1), first.body.input, 'append-only');
   assert.deepEqual(second[1], { role: 'assistant', content: '{"say":"Opening."}\n{"id":1,"train":"Villager","n":4}' });
   // 5000 input: 3000 read, 1500 written, 500 plain; 80 out
-  const usd = (500 * 0.10 + 3000 * 0.01 + 1500 * 0.125 + 80 * 0.50) / 1e6;
+  const usd = (500 * 1.00 + 3000 * 0.05 + 1500 * 1.25 + 80 * 5.00) / 1e6; // ($1 in, $0.05 cached, writes 1.25x input, $5 out)
   assert.ok(Math.abs((await call(o.budget, 'status')).usd - 2 * usd) < 1e-12);
   assert.deepEqual(out.at(-1), { t: 'done', n: 2, usage: { input: 2000, cached: 3000, output: 80 } });
   assert.ok(Math.abs(costUsd('gpt-6.1-terra', { input: 5e4, cacheRead: 5e4, cacheWrite: 5e4, output: 1e6 }) - (0.05 + 0.0025 + 0.0625 + 5)) < 1e-12);
@@ -565,7 +571,7 @@ test('tracing: off by default; on, a span per game and per turn, results merged,
   assert.equal(game.span_id, game.root_span_id);
   assert.deepEqual(turnRow.span_parents, [game.span_id]);
   assert.equal(turnRow.root_span_id, game.span_id);
-  assert.equal(turnRow.metadata.model, 'gpt-6-luna');
+  assert.equal(turnRow.metadata.model, 'gpt-6.1-terra');
   assert.deepEqual(turnRow.input.player, ['my email is [email], train villagers'], 'the player\'s words scrubbed');
   assert.match(turnRow.output.lines[0], /\[email\], call \[phone\]/, 'the model\'s own words scrubbed');
   assert.ok(turnRow.metrics.end >= turnRow.metrics.start && turnRow.metrics.tokens === 5080 && turnRow.metrics.estimated_cost > 0);
@@ -627,4 +633,169 @@ test('fact (e): the scrub runs before storage on every path, the model\'s own re
   for (const pii of ['ada@example.com', '7946', 'bob@example.org', 'carol@example.net', 'dan@example.com', '555-0142']) assert.ok(!all.includes(pii), `${pii} stored or sent`);
   assert.match(all, /reach me at \[email\] or \[phone\]/);
   assert.match(JSON.stringify(s.history.at(-1)), /Noted: \[email\] and \[phone\]/, 'the model\'s reply scrubbed before the history keeps it');
+});
+
+test('neutral naming: nothing the relay says to a player, nor its live-play note or turn text, names Claude', async () => {
+  const { MESSAGES } = await import('../site/commander/session.js');
+  for (const m of Object.values(MESSAGES)) assert.doesNotMatch(m, /Claude/);
+  const live = SYSTEM.slice(SYSTEM.indexOf('## Live play'));
+  assert.doesNotMatch(live, /Claude/);
+  const brain = heldBrain(), { s, out } = session(brain);
+  await s.receive(hello());
+  await s.receive(turn(0, { why: 'handback' }));
+  await tick();
+  assert.doesNotMatch(brain.turns[0].messages.at(-1).content.split('\n')[0], /Claude/);
+  assert.match(brain.turns[0].messages.at(-1).content, /the player handed back: you drive/);
+  brain.release();
+  await s.idle();
+  for (const m of out) assert.doesNotMatch(JSON.stringify(m), /Claude/);
+});
+
+test('effort by urgency: a background turn at its effort, an urgent one switching by an appended item; the history append-only', async () => {
+  const api = fakeApi([oreply(['{"say":"a"}']), oreply(['{"say":"b"}']), oreply(['{"say":"c"}'])]);
+  const o = objects({ ...OPENAI, COMMANDER_EFFORT_BACKGROUND: 'low' }); // (the default is none for both: this shows the switch)
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const s = new Session({ send: () => {}, ports: o.ports({ fetch: api.fetch }) });
+  await s.receive(hello());
+  for (const [n, why, typed] of [[1, 'minute'], [2, 'typed', 'stop'], [3, 'minute']]) {
+    await s.receive(turn(n, { why, ...(typed ? { typed } : {}) }));
+    await s.idle();
+  }
+  const bodies = api.calls.map(c => c.body);
+  assert.ok(bodies.every(b => b.reasoning.effort === 'low'), 'the top-level effort never changes (the cached prefix holds)');
+  const kinds = (b) => b.input.map(i => i.type === 'configuration_update' ? `effort:${i.reasoning.effort}` : i.role);
+  assert.deepEqual(kinds(bodies[0]), ['user']);
+  assert.deepEqual(kinds(bodies[1]), ['user', 'assistant', 'effort:none', 'user'], 'the urgent turn at none');
+  assert.deepEqual(kinds(bodies[2]), ['user', 'assistant', 'effort:none', 'user', 'assistant', 'effort:low', 'user']);
+  for (let i = 1; i < bodies.length; i++) assert.deepEqual(bodies[i].input.slice(0, bodies[i - 1].input.length), bodies[i - 1].input, 'append-only');
+});
+
+/** A fetch whose first call (the background one) reasons silently until aborted (or, `line`: streams a line first and
+ *  answers when `release()` is called); later calls answer at once. */
+function heldModel({ line = false } = {}) {
+  const calls = [];
+  let release;
+  const fetch = async (url, init) => {
+    calls.push(JSON.parse(init.body));
+    if (calls.length === 1) {
+      return new Response(new ReadableStream({
+        start(c) {
+          if (line) c.enqueue(new TextEncoder().encode(oev({ type: 'response.output_text.delta', delta: '{"say":"slow thought"}\n' })));
+          release = () => { c.enqueue(new TextEncoder().encode(oev({ type: 'response.completed', response: { model: 'gpt-6.1-terra-2026-12-01', usage: { input_tokens: 10, output_tokens: 5 } } }))); c.close(); };
+          init.signal.addEventListener('abort', () => c.error(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+        },
+      }), { status: 200 });
+    }
+    return fakeApi([oreply(['{"say":"right away"}'])]).fetch(url, init);
+  };
+  return { fetch, calls, release: () => release() };
+}
+
+test('an urgent turn cuts a background call short while it reasons: aborted, an estimate charged, nothing of it in the history', async () => {
+  const o = objects({ ...OPENAI, COMMANDER_EFFORT_BACKGROUND: 'low' });
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const m = heldModel();
+  const out = [], s = new Session({ send: (x) => out.push(x), ports: o.ports({ fetch: m.fetch }) });
+  await s.receive(hello());
+  await s.receive(turn(1, { why: 'minute', lines: ['1:00 . state'] }));
+  while (!m.calls.length) await tick();
+  const t0 = Date.now();
+  await s.receive(turn(2, { why: 'typed', typed: 'attack now', lines: ['1:05 !! attacked'] }));
+  await s.idle();
+  assert.ok(Date.now() - t0 < 1000, 'answered at once, not after the background call');
+  assert.equal(m.calls.length, 2);
+  assert.deepEqual(m.calls[0].reasoning, { effort: 'low' }, 'the background call was at the background effort');
+  assert.deepEqual(m.calls[1].input.map(i => i.type ?? i.role), ['user'], 'the cut call left nothing in the history');
+  assert.deepEqual(m.calls[1].reasoning, { effort: 'none' }, 'the urgent effort (the conversation\'s first turn now)');
+  assert.match(m.calls[1].input.at(-1).content, /^== turn 1 /, 'the urgent turn takes the cut one\'s number');
+  assert.match(m.calls[1].input.at(-1).content, /player: "attack now"/);
+  assert.ok(m.calls[1].input.at(-1).content.indexOf('1:05 !! attacked') > 0);
+  assert.deepEqual(out.filter(x => x.t === 'done').map(x => x.n), [1, 2], 'a done for both turns, after the urgent answer');
+  assert.ok(!out.some(x => x.t === 'error'), 'no error for the cut call');
+  assert.equal(s.history.length, 2, 'the urgent turn and its reply only');
+  const st = await call(o.budget, 'status');
+  assert.equal(st.calls, 2);
+  assert.ok(st.usd > (2000 * 5) / 1e6, 'the cut call\'s estimate charged, its unseen reasoning included');
+});
+
+test('once a background call\'s first line is out it is never cut: the urgent turn waits for it, and the model knows its reply', async () => {
+  const o = objects({ ...OPENAI, COMMANDER_EFFORT_BACKGROUND: 'low' });
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const m = heldModel({ line: true });
+  const out = [], s = new Session({ send: (x) => out.push(x), ports: o.ports({ fetch: m.fetch }) });
+  await s.receive(hello());
+  await s.receive(turn(1, { why: 'minute' }));
+  while (!out.some(x => x.t === 'line')) await tick();
+  await s.receive(turn(2, { why: 'typed', typed: 'attack now' }));
+  await tick();
+  assert.equal(m.calls.length, 1, 'not cut');
+  m.release();
+  await s.idle();
+  assert.equal(m.calls.length, 2);
+  assert.deepEqual(m.calls[1].input.slice(0, 2).map(i => i.role), ['user', 'assistant'], 'the first reply is in the history');
+  assert.equal(m.calls[1].input[1].content, '{"say":"slow thought"}');
+  // priced by the requested model though the provider named a dated snapshot
+  assert.ok(Math.abs((await call(o.budget, 'status')).usd - (costUsd('gpt-6.1-terra', { input: 10, cacheRead: 0, cacheWrite: 0, output: 5 })
+    + costUsd('gpt-6.1-terra', { input: 500, cacheRead: 3000, cacheWrite: 1500, output: 80 }))) < 1e-12);
+});
+
+test('an urgent turn arriving during the budget check cuts the background turn before any call; prices by snapshot names', async () => {
+  const { priceModel } = await import('../site/commander/prices.js');
+  assert.equal(priceModel('gpt-6.1-terra-2026-12-01', 'gpt-6-luna'), 'gpt-6.1-terra');
+  assert.equal(priceModel('gpt-6.1-terra', 'x'), 'gpt-6.1-terra');
+  assert.equal(priceModel('something-new', 'gpt-6-luna'), 'gpt-6-luna');
+  assert.equal(priceModel('something-new', 'unknown'), null);
+  const o = objects(OPENAI);
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const api = fakeApi([oreply(['{"say":"urgent"}'])]);
+  let openGate;
+  const gate = new Promise(r => { openGate = r; });
+  const ports = o.ports({ fetch: api.fetch });
+  const allow = ports.allow;
+  let checks = 0;
+  ports.allow = async () => { if (checks++ === 0) await gate; return allow(); };
+  const out = [], s = new Session({ send: (x) => out.push(x), ports });
+  await s.receive(hello());
+  await s.receive(turn(1, { why: 'minute' }));
+  await tick();
+  await s.receive(turn(2, { why: 'wake', lines: ['1:05 !! attacked'] }));
+  openGate();
+  await s.idle();
+  assert.equal(api.calls.length, 1, 'only the urgent call went out');
+  assert.match(api.calls[0].body.input.at(-1).content, /1:05 !! attacked/);
+  assert.deepEqual(out.filter(x => x.t === 'done').map(x => x.n), [1, 2]);
+});
+
+test('results the client sends before a turn\'s trace row exists go into that row', async () => {
+  const bt = fakeBraintrust();
+  const o = objects({ ...OPENAI, COMMANDER_TRACE: 'on', BRAINTRUST_API_KEY: 'bt-key', BRAINTRUST_PROJECT: 'p' });
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const tr = tracer(settings(o.env), { fetch: bt.fetch });
+  const m = heldModel({ line: true });
+  const s = new Session({ send: () => {}, ports: o.ports({ fetch: m.fetch, trace: tr }) });
+  await s.receive(hello());
+  await s.receive(turn(1, { why: 'minute' }));
+  while (!m.calls.length) await tick();
+  await tick();
+  await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { say: 'x' }, ok: true }, { line: { id: 3 }, ok: false, reason: 'no gold' }] }));
+  m.release();
+  await s.idle();
+  await tr.flush();
+  const row = bt.rows.find(r => r.span_attributes?.name === 'commander turn');
+  assert.deepEqual(row.output.results, [{ line: '{"say":"x"}', ok: true }, { line: '{"id":3}', ok: false, reason: 'no gold' }]);
+});
+
+test('the start is urgent: it cuts nothing short itself but is never cut, and with the defaults every turn runs at none', async () => {
+  const { URGENT } = await import('../site/commander/session.js');
+  assert.deepEqual(URGENT.sort(), ['handback', 'start', 'typed', 'wake']);
+  const api = fakeApi([oreply(['{"say":"a"}']), oreply(['{"say":"b"}'])]);
+  const o = objects(OPENAI);
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const s = new Session({ send: () => {}, ports: o.ports({ fetch: api.fetch }) });
+  await s.receive(hello());
+  await s.receive(turn(1, { why: 'start' }));
+  await s.idle();
+  await s.receive(turn(2, { why: 'minute' }));
+  await s.idle();
+  assert.ok(api.calls.every(c => c.body.reasoning.effort === 'none' && !c.body.input.some(i => i.type === 'configuration_update')));
 });

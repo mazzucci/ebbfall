@@ -465,7 +465,7 @@ must carry this origin's Origin):
 
 | Endpoint | Answer |
 | --- | --- |
-| `GET config` | `{clientId, termsVersion, termsUrl, mock, enabled}` (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
+| `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled}` (`privacyUrl`: About's privacy section, `/docs/about/#privacy`, the privacy notice) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
 | `POST signin {credential, adult: true, terms, updates}` | 200 `{player}` and the cookie; 400 without `adult` or with another terms version; 401 when Google's ID token fails; 503 with no client id. |
 | `GET me` | `{player}` or 401. `player` = `{name, email, updates, termsVersion, termsCurrent, today: {games, limit}}`. |
 | `POST terms {terms, adult: true}` | `{player}`: the new version accepted. |
@@ -517,23 +517,35 @@ never run. A game id used again after its end is a new game, counted again.
   `email` and `name` are kept. **token.js**: the player key and the signed cookie. `COMMANDER_SECRET` must never
   rotate: every player's object is named by a key derived from it. **routes.js**: the endpoints (the Worker's objects
   by `workerDeps`); `COMMANDER_LIMIT` (10 a minute an address) on sign-ins.
-- **The brain** (ports.js `brainFor`): `COMMANDER_PROVIDER` (`openai`, the default, or `anthropic`) and its model,
-  `COMMANDER_MODEL` (`gpt-6-luna`, OpenAI's cheap one, until a bake-off picks between it and `gpt-6.1-terra`; Anthropic's
-  default `claude-sonnet-5-5`), at `COMMANDER_EFFORT` (`low`). **Model calls go out only with both guards open**:
+- **The brain** (ports.js `brainFor`, one interface whatever the provider): `COMMANDER_PROVIDER` (`openai`, the
+  default, or `anthropic`) and its model, `COMMANDER_MODEL` (`gpt-6.1-terra`, the lab's bake-off pick; Anthropic's
+  default `claude-sonnet-5-5`). Reasoning effort by urgency: the start, a typed order, a wake or a hand-back at
+  `COMMANDER_EFFORT_URGENT`, each minute at `COMMANDER_EFFORT_BACKGROUND`, both `none` by default (the lab's games, Dec
+  16, found none for every turn best; Anthropic's provider: `low` at least). A background turn never delays an urgent
+  one: an urgent turn arriving while a background turn is in its budget check or its call is still reasoning cuts it
+  short (the call aborted, its usage charged, estimated on the dear side when the provider never said), nothing of it
+  enters the history, and its turn (number, lines, orders, reports) goes with the urgent one at once. Once a background
+  call's first line is out (the client acts on each line at once) it runs to its end and the urgent turn follows, so
+  the model always knows what it said. A reply is priced by the model asked for (a provider may answer with a dated
+  snapshot's name). **Model calls go out only
+  with both guards open**:
   `COMMANDER_CALLS` on and `COMMANDER_MONTHLY_USD` above 0, and the provider's key set (config.js `mock`); otherwise
   the mock answers, whatever keys exist (the live site: both closed until Stelian opens them; a test plays a game
   through every closed combination with fetch spied and sees no call).
   - **openai.js**: the Responses API over fetch, streamed, `store: false`. The system prompt goes as `instructions`,
     first, and the conversation as input messages appended turn by turn (each reply's text), so OpenAI's implicit
     prompt caching (`prompt_cache_options: {mode: "implicit", ttl: "30m"}`) reads the prefix so far each turn and writes
-    only what the turn added. Usage: `input_tokens` less `input_tokens_details.cached_tokens` and `cache_write_tokens`,
+    only what the turn added. The top-level `reasoning.effort` stays the first turn's; each change of effort is a
+    `{type: "configuration_update", reasoning: {effort}}` item before the turn that makes it (changing the top-level
+    one would rewrite the cached prefix), derived from the history, so the input stays append-only. Usage: `input_tokens` less `input_tokens_details.cached_tokens` and `cache_write_tokens`,
     those two, and `output_tokens`.
-  - **model.js**: Anthropic's: the Messages API, adaptive thinking, the API's default refusal fallback; a cache
+  - **model.js**: Anthropic's: the Messages API, adaptive thinking, the API's default refusal fallback, the effort per
+    call (a change costs its message cache's reuse: the system prompt's breakpoint still holds); a cache
     breakpoint on the system prompt and the request's automatic one on the conversation, which only ever grows by
     appending (each reply's content blocks kept whole, thinking signatures included). After a fallback, the declined
     attempt's thinking is left out of the echo, as the API asks.
-  - **prices.js**: the published prices a million tokens (input, cache read, cache write, output). `gpt-6-luna` $0.10,
-    $0.01, $0.125, $0.50; `gpt-6.1-terra` $1, $0.05, $1.25, $5 (and the GPT-5.6 pair); past 272,000 input tokens
+  - **prices.js**: the published prices a million tokens (input, cache read, cache write, output). `gpt-6.1-terra` $1,
+    $0.05, $1.25, $5; `gpt-6-luna` $0.10, $0.01, $0.125, $0.50 (and the GPT-5.6 pair); past 272,000 input tokens
     OpenAI's long-context rates (https://developers.openai.com/api/docs/pricing, read 2026-12-16). Sonnet 5.5 $2, $0.10,
     $2.50, $10; Opus 5.5 $4, $0.20, $5, $20. Another model, or a reply a fallback served, at the dearest.
   - Either way: a failed call adds nothing to the history and counts what it used; an empty reply adds no assistant
@@ -563,8 +575,10 @@ never run. A game id used again after its end is a new game, counted again.
   if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
   id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16`, which the terms page
   /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the commander goes public; a
-  new version asks every player to accept again), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
-  `COMMANDER_EFFORT`, `COMMANDER_CALLS`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`, `BRAINTRUST_PROJECT`,
+  new version asks every player to accept again; the privacy notice is About's privacy section, `/docs/about/#privacy`,
+  terms.js PRIVACY_URL; test/docs.test.js checks every anchor link in the docs lands on an id), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
+  `COMMANDER_EFFORT_URGENT`, `COMMANDER_EFFORT_BACKGROUND`, `COMMANDER_CALLS`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,
+  `BRAINTRUST_PROJECT`,
   `COMMANDER_OFF`. Nothing logs personal data, a key or a Google id.
 
 ### The gameplay tests' rules in detail

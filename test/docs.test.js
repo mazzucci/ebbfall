@@ -378,7 +378,8 @@ test('the copy: American English, no em dashes, the About page names Stelian, th
     for (const w of ['colour', 'armour', 'centre', 'licence', 'favourite', 'grey']) assert.ok(!new RegExp(`\\b${w}`, 'i').test(html), `${p.path}: ${w}`);
   }
   assert.match(page('/docs/about/'), /<p class="fine">Made by Stelian Matei · <a href="https:\/\/github\.com\/mazzucci\/ebbfall">Source on GitHub<\/a> \(<a href="https:\/\/github\.com\/mazzucci\/ebbfall\/blob\/main\/LICENSE">MIT<\/a>\)<\/p>/, 'About: one quiet line, the author, the source and the license');
-  assert.equal((page('/docs/about/').match(/Stelian Matei/g) || []).length, 1, 'About: named once, in that line (structured data aside)');
+  const outsidePrivacy = page('/docs/about/').replace(/<h2 id="privacy">[\s\S]*?<h2>Credits/, '');
+  assert.equal((outsidePrivacy.match(/Stelian Matei/g) || []).length, 1, 'About: named once, in that line (structured data aside; the privacy notice names the operator)');
   assert.doesNotMatch(page('/docs/about/'), /for fun/, 'About: no "made for fun" segment');
   assert.match(page('/docs/about/'), /Version abc \(last game update def\)/);
   assert.doesNotMatch(page('/docs/'), /Made by/, 'no "Made by" in the footer');
@@ -612,8 +613,47 @@ test('the account and commander terms: final, with the Worker\'s terms version a
   assert.doesNotMatch(html, /[Dd]raft|\[[a-z ]+\]/, 'final: no draft banner, no placeholders');
   assert.equal((html.match(/<li><b>/g) ?? []).length, 12, 'twelve clauses');
   assert.match(html, /OPTIONS \(DELETE MY DATA\)/, 'the client\'s button by its label');
+  const { PRIVACY_URL } = await import('../site/commander/terms.js');
+  assert.equal(PRIVACY_URL, '/docs/about/#privacy');
+  assert.ok(html.includes(`<a href="${PRIVACY_URL}">privacy notice</a>`), 'the terms link the privacy notice');
+  assert.doesNotMatch(html, /Anthropic;|today Anthropic|\(today Anthropic\)/, 'OpenAI named as today\'s provider');
+  assert.match(html, /Today that is OpenAI/);
+  assert.doesNotMatch(html, /Claude/, 'neutral naming');
   assert.doesNotMatch(html, /\u2014/, 'no em dashes');
   assert.ok(!pages.some(p => p.path === TERMS_URL), 'not one of the listed pages');
   for (const f of ['sitemap.xml', 'llms.txt']) assert.ok(!readFileSync(join(out, f), 'utf8').includes(TERMS_URL), `not in ${f}`);
   for (const p of pages) assert.ok(!readFileSync(join(out, p.path, 'index.html'), 'utf8').includes(TERMS_URL), `${p.path} links nothing to it`);
+});
+
+test('About\'s privacy section: the approved notice (2026-12-16), OpenAI and Braintrust named, at its stable anchor', { skip }, async () => {
+  const about = page('/docs/about/');
+  const privacy = about.split('<h2 id="privacy">')[1].split('<h2>Credits')[0];
+  assert.match(privacy, /^Privacy<\/h2>\n<p>Last updated: 2026-12-16<\/p>/);
+  assert.doesNotMatch(privacy, /No account, no ads, no cookies, no trackers/);
+  for (const phrase of ['No account needed to play, now or later', 'adults (18+) and needs a Google sign-in', 'One cookie keeps you signed in',
+    'an AI provider (today OpenAI)', 'train game-playing AI', 'Turning off GAME COUNTS does not turn this off', '<b>Who and where:</b>',
+    'our monitoring service (Braintrust)', '<b>How long:</b>', '<b>Your rights:</b>', 'complain to your data protection authority',
+    'Your game settings stay in your browser, on your device.', 'Cloudflare counts visits', 'feedback form']) assert.ok(privacy.includes(phrase), phrase);
+  assert.doesNotMatch(privacy, /Anthropic|Claude/);
+  const { PRIVACY_URL } = await import('../site/commander/terms.js');
+  assert.equal(PRIVACY_URL, '/docs/about/#privacy', 'the client\'s link');
+});
+
+test('every anchor link in the docs lands on an id of its page (the pages, the terms too)', { skip }, async () => {
+  const { TERMS_URL } = await import('../site/commander/terms.js');
+  const paths = [...pages.map(p => p.path), TERMS_URL];
+  const html = Object.fromEntries(paths.map(p => [p, readFileSync(join(out, p, 'index.html'), 'utf8')]));
+  const ids = (h) => new Set([...h.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
+  let checked = 0;
+  for (const p of paths) {
+    for (const [, href] of html[p].matchAll(/href="([^"]*#[^"]*)"/g)) {
+      const [path, id] = href.split('#');
+      const target = path === '' ? p : path;
+      if (!html[target]) continue; // (the game's page, outside the docs)
+      assert.ok(ids(html[target]).has(id), `${p}: ${href} lands nowhere`);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 2, `anchors checked: ${checked}`);
+  assert.ok(ids(html['/docs/about/']).has('privacy'));
 });

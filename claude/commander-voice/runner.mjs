@@ -352,6 +352,7 @@ export class VoiceRun {
     this.session.respond({ audio: true });
     this.log('respond', { epoch: this.gate.epoch });
     // a cough: no dispatch follows, so orders still waiting go to the brain again shortly
+    clearTimeout(this.coughTimer); // (one at a time: an earlier one left set would outlive close())
     this.coughTimer = setTimeout(() => { if (this.orders.length && !this.inFlight && !this.hearing && !this.stopped) this.think('resume'); }, 1500);
   }
 

@@ -579,6 +579,10 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   Three more columns are reserved for a future access-by-request flow (a waitlist once the commander is listed):
   `status` ('approved' for now; 'pending' and 'denied' later), `requested_at`, `approved_at`, set at the row's first
   insert (approved, both at the first sign-up) and never changed by an upsert; nothing reads or enforces them yet.
+  The plan they serve: only new sign-ups will wait (a first sign-in makes a 'pending' row: that player signs in, sees
+  that it waits for approval, may sign out or delete the data, and starts no game until approved); an approved player
+  signs in as ever and is never asked again; rows from before the waitlist stay approved. Sign-in never reads the
+  status: it gates games, never a sign-in, a sign-out or a deletion.
   Written at sign-in, at a change of the updates choice, at a terms acceptance, and on `/me` when missing (once an
   isolate); deleted by DELETE MY DATA in the same request, before the player's object (a failed write or delete fails
   the request: the player tries again, so no opt-out is lost and no row outlives a deletion). The table makes itself

@@ -517,7 +517,7 @@ must carry this origin's Origin):
 
 | Endpoint | Answer |
 | --- | --- |
-| `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow}` (`allow`: `owner` or `all`, the mode only, never who the owner is) (`privacyUrl`: About's privacy section, `/docs/about/#privacy`, the privacy notice) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
+| `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow, voice}` (`voice`: a voice call may start, every voice guard open and on the site's Worker; the player's own checks come at the call) (`allow`: `owner` or `all`, the mode only, never who the owner is) (`privacyUrl`: About's privacy section, `/docs/about/#privacy`, the privacy notice) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
 | `GET nonce` | `{nonce, expiresIn: 600}` and the cookie `ebn` (HttpOnly; Secure; SameSite=Strict; Path=/api/commander; ten minutes): for Google's sign-in, passed as its `nonce` option (`google.accounts.id.initialize({client_id, nonce, callback})`); the ID token carries it back. Signed here; its id is the SHA-256 of the cookie's random value, so it works only in the browser that asked, for ten minutes, once. Rate-limited with the sign-ins. |
 | `POST signin {credential, adult: true, terms, updates}` | 200 `{player}` and the cookie; 400 without `adult` or with another terms version; 401 when Google's ID token fails, its email is not verified, or its `nonce` is missing, not made here, not this browser's (its `ebn` cookie), expired or used already (a copied credential signs in nobody again); every answer clears `ebn`; 503 with no client id. |
 | `GET me` | `{player}` or 401. `player` = `{name, email, updates, termsVersion, termsCurrent, today: {games, limit}}`. |
@@ -643,29 +643,33 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   WebRTC between the browser and OpenAI, made here with the server key (`OPENAI_API_KEY`) and watched here over a
   sideband socket on the call. The browser's SDP offer (`application/sdp`) in, OpenAI's answer SDP and `Location:
   /api/commander/voice/call/<call id>` out. Checked as the game socket is (on, this origin, signed in, the terms, the
-  owner-only stage), then the call guards (`COMMANDER_CALLS` on, `COMMANDER_MONTHLY_USD` above 0, OpenAI's key: 503
-  `off` "Voice needs the commander's model calls, which are switched off for now." otherwise), rate-limited with the
+  owner-only stage), then the call guards (the voice's own switch `COMMANDER_VOICE` "on", off by default and on the
+  live site; `COMMANDER_CALLS` on, `COMMANDER_MONTHLY_USD` above 0, OpenAI's key: 503 `off` "Voice is switched off for
+  now." otherwise; config's `voice` says whether all are open), rate-limited with the
   sign-ins, and needing the player's live game on its game object (409 `nogame`). The session, the call's creation, its
   hang-up and the prices are the voice's shared server side (src/client/commander/voice/server.js: `voiceSessionConfig`,
   `gpt-realtime-2.1-mini`, semantic voice detection at the default eagerness, far-field noise reduction, the tools stop,
   cancel_last, dispatch_order and the direct orders train, hold, your_turn, and their instructions; `workerConnect`, the
   sideband's upgrade over fetch carrying the key; `usageCost` and `priceOf`, which refuse a model with no price). Its
   `Sideband` class is the local runner's: the game object's (voice.js) keeps its state in storage, to survive an
-  eviction, and also traces transcripts, hangs up on a change of model and checks the switches and the owner. The browser handles the tool calls (its gate): a dispatched order goes to the
+  eviction, and also traces transcripts, hangs up on a session priced differently and checks the switches and the owner. The browser handles the tool calls (its gate): a dispatched order goes to the
   game socket as a turn's `typed` text with `spoken: true` (the model reads `player (spoken): "..."`), a direct order
   becomes plan lines there. The game object reserves the call's allowance (`COMMANDER_VOICE_GAME_USD`, 0.5, or what is
   left of the player's day under `COMMANDER_VOICE_DAY_USD`, 2) in the month's budget before OpenAI is asked; the
   sideband meters each `response.done` and each transcription's usage at the Realtime prices into the call's record
   (in storage) and hangs up (`POST /v1/realtime/calls/{id}/hangup`) at the allowance, at the game's end or a new game,
   at sign-out or delete, on the kill switch, when the owner-only stage refuses the player, when the browser asks for
-  another model, and at the call's deadline (`COMMANDER_VOICE_MINUTES`, 30: OpenAI documents no session-length
+  a session priced differently (another model, transcription model or modalities, more output tokens), and at the call's deadline (`COMMANDER_VOICE_MINUTES`, 30: OpenAI documents no session-length
   setting at creation, so the deadline is ours, kept by the alarm); the reservation is then settled at the spend and
   the player's day grows by it (kept, as the day's games, to the end of the day). The sideband is the voice's own
   (server.js `Sideband`, `connect: workerConnect()`): it meters, reconnects once when its socket closes or fails and
-  then hangs up (no reply goes unmetered), and retries a hang-up with a back-off; voice.js's `GameSideband` adds the
-  stored spend, the traces, the model guard and the switch and gate checks. The record survives an eviction: the alarm
-  comes every 30 s while a call lives and opens a sideband again with what is left of the allowance (one that will not
-  open: hung up); a call whose game socket is gone is hung up. A hang-up OpenAI never takes is kept (its call id, through
+  then hangs up (no reply goes unmetered), retries a hang-up with a back-off, and gives a response the hang-up cut short
+  up to 2 s to report its usage before it closes; voice.js's `GameSideband` adds the
+  stored spend, the traces, the model guard and the switch and gate checks. One start at a time: a start holds a lock (in memory, and a
+  marker in storage), a second is refused (409 `busy`), a hang-up waits for it. The record survives an eviction: the
+  alarm comes every 30 s while a call lives (marking its sideband alive), and a new instance's first event rejoins at
+  once, the time since the sideband was last alive charged at a rate above any real call's, then a sideband opened
+  again with what is left of the allowance (one that will not open, or a gap that spends it: hung up); a call whose game socket is gone is hung up. A hang-up OpenAI never takes is kept (its call id, through
   a sign-out's wipe) and tried again by the alarm. A voice model with no price is refused before anything is spent. With tracing on, a `voice call` span under the game's, and its `voice heard` and `voice
   reply` transcripts (scrubbed, never audio) with each response's cost.
 - **mock.js**: the scripted mock, shared with the lab (claude/commander-lab/mock.mjs looks typed buildings up in the

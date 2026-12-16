@@ -368,32 +368,34 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   wanting to buy at once (a building free, a unit to queue) take turns, "#n's turn": a unit each, the one that bought
   longest ago or never first, ties to queue order; with `share` (percent of the produce items' spending, 1..100; any
   item having one; items without one split what the shares leave, at least 1% each) the one furthest below its share of
-  their spending over the last 2 minutes first, and an item spends only the gold above the next unit (its mix's
-  cheapest) of each item further below its share whose buildings are all busy), `wave {pool?, n, target, repeat, vs?,
-  stay?}` (when n idle army units are in its pool, the home pool by default or a selector, and, with `vs`, the pool's
-  value (gold) is at least `vs` percent of the enemy estimate (army.rs): the largest enemy army seen at once in the last
-  2 minutes (else the last seen) or 70% of the largest ever seen, whichever is more, refused while an army of theirs was
-  last seen over 60 s ago (an empty look, one of their headquarters or army buildings in sight with no army about,
-  lowers the recent army to none and never the age) ("waiting: estimate 1:40 old, scout first") or never ("no estimate
-  yet, scout first"), the whole pool group attack-moves at the target; its units out are its members until home again;
-  once every one of them is idle with no enemy seen within 12 tiles for 10 s, they walk to the nearest base and rejoin
-  the pool (with `stay`, they are let go where they are); again for the next n while `repeat`, else done once its units
-  are home), `scout {group?, places?}` (visits its places, or the mines the seat has not seen, nearest first, each kept
-  in hand until seen or its scouts stop; by default one free unit, the fastest idle army unit, else a free worker, never
-  one another item holds nor the home pool while a wave draws on it; done once all are seen; a headquarters by a mine
-  scouts its ground the same way, its status "scouting with a Villager") and `raze {group?, x, y, r}` (every enemy
-  building the plan knows of within r tiles, seen now or remembered until its spot is seen empty (`Commander::known`,
-  hashed), nearest the group first: an attack-move to it, an attack on it once within 10 tiles and in sight; a target it
-  got nowhere with three times running (its group idle again, no damage done) skipped for 60 s, and with only such
-  targets left it waits "can't reach"; the group, by default the idle army and the army within r + 8 tiles, taken once
-  when it starts, never from the home pool while a wave draws on it and never a lone unit (but explicit ids); done when
-  none is known there; with too few units it waits "no units": at the start fewer than 2, after its group fell fewer
-  than 6 or half the group it last started with, whichever is more (a selector's count caps that), then goes again as
-  one group; explicit units that all fell fail it). Points are world pixels, radii tiles, building spots tiles. A group
-  is explicit ids (the seat's own; dead members dropped; unknown or foreign ids refuse the edit) or a selector `{kinds,
-  x, y, r, count}`, resolved once, when the item starts; a selector never takes a unit another item under way holds. The
-  newest word wins: units an item takes leave earlier items for good, and an item left with none fails "units taken by
-  #n".
+  their spending over the last 2 minutes first; one first but short of gold holds the others only while it could pay
+  within 10 s at the seat's income (`Commander::mined`, the last minute) and for 10 s at most, then they buy while it
+  saves and it takes its turn again once it can pay: no gold sits idle for a share; status "N queued so far, M in the
+  last minute", the count and the spending kept when a produce item replaces a produce item), `wave {pool?, n, target,
+  repeat, vs?, stay?}` (when n idle army units are in its pool, the home pool by default or a selector, and, with `vs`,
+  the pool's value (gold) is at least `vs` percent of the enemy estimate (army.rs): the largest enemy army seen at once
+  in the last 2 minutes (else the last seen) or 70% of the largest ever seen, whichever is more, refused while an army
+  of theirs was last seen over 60 s ago (an empty look, one of their headquarters or army buildings in sight with no
+  army about, lowers the recent army to none and never the age) ("waiting: estimate 1:40 old, scout first") or never
+  ("no estimate yet, scout first"), the whole pool group attack-moves at the target; its units out are its members until
+  home again; once every one of them is idle with no enemy seen within 12 tiles for 10 s, they walk to the nearest base
+  and rejoin the pool (with `stay`, they are let go where they are); again for the next n while `repeat`, else done once
+  its units are home), `scout {group?, places?}` (visits its places, or the mines the seat has not seen, nearest first,
+  each kept in hand until seen or its scouts stop; by default one free unit, the fastest idle army unit, else a free
+  worker, never one another item holds nor the home pool while a wave draws on it; done once all are seen; a
+  headquarters by a mine scouts its ground the same way, its status "scouting with a Villager") and `raze {group?, x, y,
+  r}` (every enemy building the plan knows of within r tiles, seen now or remembered until its spot is seen empty
+  (`Commander::known`, hashed), nearest the group first: an attack-move to it, an attack on it once within 10 tiles and
+  in sight; a target it got nowhere with three times running (its group idle again, no damage done) skipped for 60 s,
+  and with only such targets left it waits "can't reach"; the group, by default the idle army and the army within r + 8
+  tiles, taken once when it starts, never from the home pool while a wave draws on it and never a lone unit (but
+  explicit ids); done when none is known there; with too few units it waits "no units": at the start fewer than 2, after
+  its group fell fewer than 6 or half the group it last started with, whichever is more (a selector's count caps that),
+  then goes again as one group; explicit units that all fell fail it). Points are world pixels, radii tiles, building
+  spots tiles. A group is explicit ids (the seat's own; dead members dropped; unknown or foreign ids refuse the edit) or
+  a selector `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector never takes a unit another item
+  under way holds. The newest word wins: units an item takes leave earlier items for good, and an item left with none
+  fails "units taken by #n".
 - `when` (optional): gold ≥ n, n of a unit kind, a building kind finished, item n done (its failing fails this one), the
   game at tick n. Items start in queue order once their condition holds; a waiting item never blocks the others, except
   that once a spend item (build, train, research) waits for gold no later spend item spends ("after #n"). There is no
@@ -428,24 +430,30 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   `[1, x, y]`.
 - The stream (summary/stream.rs, on the Game with the summary, started by turning the commander on): one line per
   update, "3:42 !! lost: 3 Guards at your main base; attacked: ~25 tiles SE of your main base by 6 Knights", in the
-  seat's own coarse place words, its player-facing names and its sight, ranked `!!` (a fight, an item failed, control
-  handed back: wake the model), `!` (buildings and research done, an item done, idle army with a group label, the player
-  taking control, an item failed "control taken", production idle while a spend item saves: "Barracks idle: saving for
-  #3 build Blacksmith ..."), `.` (a state line every 30 s), and a last `!!` when the game ends ("game over: you won (the
-  enemy: every building razed)", lost, conceded, nothing left to fight with). A fight's first attack or loss wakes at
-  once; after that its news (its losses and "killed: ..." what of the enemy fell in its sight, each by place, one clause
-  a place; attacks) is gathered into one line at most every 20 s (`FIGHT_GAP`), its attackers' ids in the line's
-  `enemies`: `!!` with its own losses or an attack, `!` for kills alone; an attack counts every attacker seen near its
-  place over the window, each once. A `!` "spending held 40 s by #27 research Weapons II (needs 150, have 60)" once a
-  foreground spend item waiting for gold has held a later one 20 s, and again each minute it lasts. A `!` "#5 produce
-  Knight bought nothing in 45 s (needs gold) while #3 produce Guard bought 6" once a produce item has wanted to buy for
-  45 s while another bought. A `!` "their largest army seen, ~2400 (18 units) at 4:10, is out of sight: the last 2 min
-  show at most 600" once the 2 minutes' largest falls under half the largest ever (once each largest). A `!!` "18 enemy
-  units (2580) near g11 at the enemy's natural" when enemies seen within 12 tiles of a group out (not the home pool) are
-  worth at least 80% of it, once a group a minute. Idle army: the home pool (idle army within 16 tiles of any finished
-  headquarters, `World::home_army`) under its standing label `home`, the rest by cluster (units within 8 tiles,
-  groups.rs: a unit joining a group folds into its label); each group told at most every 20 s, one line a place, each
-  line's `groups` naming its groups' ids.
+  seat's own coarse place words, its player-facing names and its sight, ranked `!!` (what needs the model: a fight with
+  a building lost, 3 units lost or an enemy side seen at once worth 150 or more, an item failed for any reason but its
+  units lost, a large enemy group near one of ours, production stalled, control handed back; a `!!` within 10 s of the
+  last wake joins it as `!`, the hand-back and the end always wake), `!` (buildings and research done, an item done,
+  idle army with a group label, the player taking control, an item failed "control taken" or its units lost (lost,
+  taken, its builder or target lost), a smaller fight (a poke, stragglers picked off), production idle while a spend
+  item saves: "Barracks idle: saving for #3 build Blacksmith ..."), `.` (a state line every 30 s), and a last `!!` when
+  the game ends ("game over: you won (the enemy: every building razed)", lost, conceded, nothing left to fight with). A
+  fight's first attack or loss is told at once, and again at once when it grows to a wake (none told in 20 s); after
+  that its news (its losses and "killed: ..." what of the enemy fell in its sight, each by place, one clause a place;
+  attacks) is gathered into one line at most every 20 s (`FIGHT_GAP`), its attackers' ids in the line's `enemies`:
+  ranked as above, `!` for kills alone; an attack counts every attacker seen near its place over the window, each once.
+  A `!` "spending held 40 s by #27 research Weapons II (needs 150, have 60)" once a foreground spend item waiting for
+  gold has held a later one 20 s, and again each minute it lasts. A `!` "#5 produce Knight bought nothing in 45 s (needs
+  gold) while #3 produce Guard bought 6" once a produce item has wanted to buy for 45 s while another bought. A `!!`
+  "production stalled: 260 gold banked, nothing bought for 20 s (#1 needs places, #2 #1's turn)" once produce items have
+  waited 20 s (for gold, places, their turn or a hand) with gold banked for one of their units and none bought. A `!`
+  "their largest army seen, ~2400 (18 units) at 4:10, is out of sight: the last 2 min show at most 600" once the 2
+  minutes' largest falls under half the largest ever (once each largest). A `!!` "18 enemy units (2580) near g11 at the
+  enemy's natural" when enemies seen within 12 tiles of a group out (not the home pool) are worth at least 80% of it,
+  once a group a minute. Idle army: the home pool (idle army within 16 tiles of any finished headquarters,
+  `World::home_army`) under its standing label `home`, the rest by cluster (units within 8 tiles, groups.rs: a unit
+  joining a group folds into its label); each group told at most every 20 s, one line a place, each line's `groups`
+  naming its groups' ids.
 - The header (summary/stream_header.rs), for the model's start and wakes: `{seat, at, tick, people, money, gold, places,
   income, workers, army, research: [level names], map: {w, h}, starts: [{seat, who: you|ally|enemy, people, tx, ty}],
   landmarks: [{name, tx, ty}], mines: [{id, role?, at, tx, ty, walk, gold, workers?}], buildings: [{id, name, tx, ty,
@@ -972,6 +980,9 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
   tests/gameplay/commander_batch4.rs the enemy estimate (its floor, staleness, production in the header), produce taking
                       turns and shares (a starved one told), a gather at a mine not seen yet, a defense's leash, train
                       unit by unit, a large enemy group near ours waking the model
+  tests/gameplay/commander_batch5.rs produce never idle with gold banked (Knights at half with Guards and Archers),
+                      production stalled told, produce's status and a replace keeping its count, pokes and stragglers
+                      as news, a real attack waking at once, wakes 5 s apart merged
   tests/gameplay/commander_review3.rs a defense's gathering never walked home, its gathering point on open ground, the
                       saving clock only while saving, the background floor, taking control forgetting units sent, a new
                       order's first action ahead of the standing items' upkeep

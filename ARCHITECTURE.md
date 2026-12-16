@@ -476,11 +476,11 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   income, workers, army, research: [level names], map: {w, h}, starts: [{seat, who: you|ally|enemy, people, tx, ty}],
   landmarks: [{name, tx, ty}], mines: [{id, role?, at, tx, ty, walk, gold, workers?}], buildings: [{id, name, tx, ty,
   done, progress?, queue}], enemy: {units: [{id, name, seat, tx, ty}], buildings: [{id, name, seat, tx, ty, done, seen:
-  "now" | "m:ss"}], army: {count, value, units: {Name: n}, at, seen: "m:ss", now, age, partial, peak: {count, value,
-  seen, age} | null, production: {Name: n}} | null}, groups: {home?: ..., g1: {units, what, at, idle}}, sites: {Name:
-  [{tx, ty, at}]}, plan}`. `income` is the gold mined over the last minute. Starts, peoples and mine positions are
-  public (the menu, the bot adapter's static map). Mine roles are fixed (mines.rs): each start's main its nearest mine
-  and its natural the second, by a worker's walk over the terrain alone (rock, deep water, mines' tiles; never
+  "now" | "m:ss"}], army: {count, value, units: {Name: n}, at, seen: "m:ss", now, ago, age, partial, peak: {count,
+  value, seen, age} | null, production: {Name: n}} | null}, groups: {home?: ..., g1: {units, what, at, idle}}, sites:
+  {Name: [{tx, ty, at}]}, plan}`. `income` is the gold mined over the last minute. Starts, peoples and mine positions
+  are public (the menu, the bot adapter's static map). Mine roles are fixed (mines.rs): each start's main its nearest
+  mine and its natural the second, by a worker's walk over the terrain alone (rock, deep water, mines' tiles; never
   buildings, which the seat may not have seen; straight-line where it cannot walk), ties to the lower id: "your main",
   "your natural", "their main", "their natural" ("seat 2's" with several enemies); `walk` is each mine's walk in tiles
   from your start, from the first turn; `workers` your workers gathering there. A mine's gold is as the seat last saw it
@@ -488,14 +488,14 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   those remembered until their spot is seen empty. Groups cluster the army by distance and keep their labels while they
   live, new groups numbered on. `enemy.army` is the largest enemy army seen at once over the last 2 minutes (else the
   last seen; `age` the seconds since an army of theirs was last seen), `now` whether the army shown is in sight now
-  (sampled this second), `partial` whether part of their base is known but none of their army buildings (a
-  low-confidence estimate), `peak` the largest ever seen (a floor: an army seen does not vanish), and `production` the
-  enemy buildings it knows of that train an army, by kind (with none seen yet, a count of 0 and seen and age null; never
-  their income, which the seat cannot see), from the plan's own memory (army.rs: sight only, hashed while on; a wave's
-  strength check reads it). Sites: up to 3 per building kind it can raise now (a kind limited per headquarters, the Wind
-  turbine, as many as its cap still allows, up to 5; those kinds and the supply building listed first), from the AI's
-  own placement (headquarters by its site scorer with Hard's numbers and the gold as last seen; only on explored ground,
-  where a person's seat may build), apart from each other and from the builds planned.
+  (sampled this second), `ago` the seconds since it was, `partial` whether part of their base is known but none of their
+  army buildings (a low-confidence estimate), `peak` the largest ever seen (a floor: an army seen does not vanish), and
+  `production` the enemy buildings it knows of that train an army, by kind (with none seen yet, a count of 0 and seen
+  and age null; never their income, which the seat cannot see), from the plan's own memory (army.rs: sight only, hashed
+  while on; a wave's strength check reads it). Sites: up to 3 per building kind it can raise now (a kind limited per
+  headquarters, the Wind turbine, as many as its cap still allows, up to 5; those kinds and the supply building listed
+  first), from the AI's own placement (headquarters by its site scorer with Hard's numbers and the gold as last seen;
+  only on explored ground, where a person's seat may build), apart from each other and from the builds planned.
 
 - The voice (a prototype, claude/commander-voice/README.md): a live speech session as the voice layer, with only
   `stop`, `cancel_last` and `dispatch_order`, over the text commander as the brain, which makes every plan edit. Both

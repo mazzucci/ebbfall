@@ -1,0 +1,209 @@
+// The commander's HTTP endpoints under /api/commander/ (ARCHITECTURE.md "Commander", the relay protocol), the same in
+// the site's Worker (worker.js, its objects through `workerDeps`) and the Node server (its objects in memory):
+//   GET  config     {clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow: "owner"|"all"}
+//   GET  nonce      {nonce, expiresIn: 600}: for Google's sign-in (its `nonce`); the ID token must carry it, once
+//   POST signin     {credential, adult: true, terms, updates} -> {player} and the cookie (token.js)
+//   GET  me         {player}, or 401
+//   POST terms      {terms, adult: true} -> {player} (accepting a new version)
+//   POST updates    {updates} -> {player}
+//   POST signout    clears the cookie (and every copy of it: the player's generation moves on), ends a live game
+//   POST delete     deletes the player's row and counters, ends a live game and its conversation, clears the cookie
+//   GET  ws         the game's WebSocket (cookie required): to the player's game object (do.js)
+// Off (the kill switch, or no COMMANDER_SECRET): everything but config answers 503 `off`; signing out and deleting still
+// work under the kill switch while the secret is set. No client id: sign-in answers 503. Nothing here logs.
+import { settings } from './config.js';
+import { call } from './rpc.js';
+import { playerKey, sign, verify, readCookie, setCookie, clearCookie, makeNonce, checkNonce, NONCE_S, NONCE_COOKIE, setNonceCookie, clearNonceCookie } from './token.js';
+import { TokenError, googleVerifier } from './google.js';
+import { playerView } from './players.js';
+import { MESSAGES } from './session.js';
+import { isOwner } from './owner.js';
+import { readCapped } from '../body.js';
+import { addressKey } from '../../relay/limits.js';
+
+export const PREFIX = '/api/commander/';
+const MAX_BODY = 16 * 1024;
+
+const json = (status, body, headers = {}) => new Response(JSON.stringify(body), {
+  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers },
+});
+const error = (status, code, message) => json(status, { error: code, message });
+const off = () => error(503, 'off', MESSAGES.off);
+
+/** A same-origin request: its Origin (sent with every POST and WebSocket) is this site's, scheme, host and port. */
+function sameOrigin(req) {
+  const origin = req.headers.get('Origin');
+  if (!origin) return false;
+  try { return new URL(origin).origin === new URL(req.url).origin; } catch { return false; }
+}
+
+async function body(req) {
+  const raw = await readCapped(req, MAX_BODY).catch(() => null);
+  if (raw === null) return null;
+  try { const o = JSON.parse(raw); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch { return null; }
+}
+
+/** At most this many sign-ins (and their nonces) a minute from one address (the binding, where there is one; sockets
+ *  need a signed-in player already, and many players share an address behind a carrier's NAT). */
+async function limited(req, env) {
+  if (!env.COMMANDER_LIMIT) return false;
+  const key = addressKey(req.headers.get('CF-Connecting-IP')) || 'unknown';
+  return !(await env.COMMANDER_LIMIT.limit({ key })).success;
+}
+
+/** The signed-in player: `{key, row}` from the cookie, or null (none, tampered, expired, signed out or deleted). */
+export async function signedIn(req, s, deps) {
+  const c = await verify(s.secret, readCookie(req));
+  if (!c) return null;
+  const row = await call(deps.players(c.k), 'get');
+  if (!row || row.gen !== c.g) return null;
+  return { key: c.k, row, g: c.g, e: c.e };
+}
+
+/** The response to a request under PREFIX. `deps`: `{players(key), budget(), verify(token), games(key)?}`. */
+export async function commander(req, env, deps) {
+  const s = settings(env), path = new URL(req.url).pathname.slice(PREFIX.length);
+  const method = req.method;
+  if (path === 'config' && (method === 'GET' || method === 'HEAD')) {
+    return json(200, { clientId: s.clientId, termsVersion: s.termsVersion, termsUrl: s.termsUrl, privacyUrl: s.privacyUrl, mock: s.mock, enabled: s.enabled,
+      allow: s.allow, ...deps.extraConfig }); // (the mode only, never who the owner is)
+  }
+  if (path === 'ws') return socket(req, env, s, deps);
+  // a sign-in's nonce: for Google's sign-in (`nonce`), back in its ID token, good once, for ten minutes, and only in
+  // this browser (its `ebn` cookie)
+  if (path === 'nonce' && method === 'GET') {
+    if (!s.secret || s.off) return off();
+    if (await limited(req, env)) return error(429, 'busy', 'Too many sign-ins: try again in a minute.');
+    const { nonce, binding } = await makeNonce(s.secret);
+    return json(200, { nonce, expiresIn: NONCE_S }, { 'Set-Cookie': setNonceCookie(binding) });
+  }
+  // (own entries only: a path naming an inherited property, "constructor", "__proto__", "toString", is not a route)
+  const route = ROUTES.get(path);
+  if (!route || method !== (path === 'me' ? 'GET' : 'POST')) return error(404, 'not-found', 'Not found');
+  if (method === 'POST' && !sameOrigin(req)) return error(403, 'origin', 'Not from this site');
+  const leaving = path === 'signout' || path === 'delete';
+  if (!s.secret || (s.off && !leaving)) return off();
+  return route(req, env, s, deps);
+}
+
+/** A sign-in's answer, whatever it is, clears the nonce's browser cookie (one sign-in per nonce). */
+async function signin(req, env, s, deps) {
+  const res = await signinAnswer(req, env, s, deps);
+  res.headers.append('Set-Cookie', clearNonceCookie());
+  return res;
+}
+
+async function signinAnswer(req, env, s, deps) {
+  if (!s.clientId) return error(503, 'unconfigured', 'Sign-in is not set up yet (no Google client id).');
+  if (await limited(req, env)) return error(429, 'busy', 'Too many sign-ins: try again in a minute.');
+  const b = await body(req);
+  if (!b) return error(400, 'bad-request', 'A JSON body');
+  if (b.adult !== true) return error(400, 'adult', 'You must be 18 or older.');
+  if (b.terms !== s.termsVersion) return error(400, 'terms', 'Accept the current commander terms.');
+  let who;
+  try { who = await deps.verify(b.credential); } catch (e) {
+    if (e instanceof TokenError) return error(401, 'auth', 'Google sign-in did not check out: try again.');
+    throw e;
+  }
+  // the token must carry a nonce this server made, unexpired and never used: a copied credential signs in nobody again
+  const nonce = await checkNonce(s.secret, who.nonce, readCookie(req, NONCE_COOKIE));
+  if (!nonce) return error(401, 'auth', 'Google sign-in did not check out: try again.');
+  const key = await playerKey(s.secret, who.sub);
+  if (!(await call(deps.players(key), 'useNonce', nonce))) return error(401, 'auth', 'That sign-in was used already: sign in again.');
+  const row = await call(deps.players(key), 'signin', { sub: who.sub, email: who.email, name: who.name, terms: s.termsVersion, updates: b.updates === true });
+  return json(200, { player: playerView(row, s) }, { 'Set-Cookie': setCookie(await sign(s.secret, key, row.gen)) });
+}
+
+async function me(req, env, s, deps) {
+  const p = await signedIn(req, s, deps);
+  return p ? json(200, { player: playerView(p.row, s) }) : error(401, 'auth', MESSAGES.auth);
+}
+
+async function terms(req, env, s, deps) {
+  const p = await signedIn(req, s, deps);
+  if (!p) return error(401, 'auth', MESSAGES.auth);
+  const b = await body(req);
+  if (!b || b.adult !== true) return error(400, 'adult', 'You must be 18 or older.');
+  if (b.terms !== s.termsVersion) return error(400, 'terms', 'Accept the current commander terms.');
+  return json(200, { player: playerView(await call(deps.players(p.key), 'accept', { terms: s.termsVersion }), s) });
+}
+
+async function updates(req, env, s, deps) {
+  const p = await signedIn(req, s, deps);
+  if (!p) return error(401, 'auth', MESSAGES.auth);
+  const b = await body(req);
+  if (!b || typeof b.updates !== 'boolean') return error(400, 'bad-request', '{updates: true or false}');
+  return json(200, { player: playerView(await call(deps.players(p.key), 'setUpdates', { updates: b.updates }), s) });
+}
+
+async function signout(req, env, s, deps) {
+  const p = await signedIn(req, s, deps);
+  if (p) {
+    // (the live game first: should it fail, the cookie still works and signing out again finishes the job)
+    await deps.endGame?.(p.key);
+    await call(deps.players(p.key), 'signout');
+  }
+  return json(200, {}, { 'Set-Cookie': clearCookie() });
+}
+
+async function remove(req, env, s, deps) {
+  const p = await signedIn(req, s, deps);
+  if (p) {
+    await deps.endGame?.(p.key); // (first, as for signing out: retryable with the same cookie)
+    await call(deps.players(p.key), 'remove');
+  }
+  return json(200, {}, { 'Set-Cookie': clearCookie() });
+}
+
+/**
+ * Who may open the game's socket: `{key}`, or `{code, message}` (auth, off, busy). Shared with the Node server, which
+ * holds its sockets itself.
+ */
+export async function socketAuth(req, env, s = settings(env), deps) {
+  if (!s.enabled) return { code: 'off', message: MESSAGES.off };
+  if (!sameOrigin(req)) return { code: 'auth', message: 'Not from this site.' };
+  const p = await signedIn(req, s, deps);
+  if (!p) return { code: 'auth', message: MESSAGES.auth };
+  if (p.row.terms.version !== s.termsVersion) return { code: 'auth', message: 'Accept the new commander terms first.' };
+  // the owner-only stage, at every attach (a reconnect to a live game included)
+  if (s.allow !== 'all' && !(await isOwner(s.owner, p.row))) return { code: 'notopen', message: MESSAGES.notopen };
+  return { key: p.key, g: p.g, e: p.e };
+}
+
+async function socket(req, env, s, deps) {
+  if (req.headers.get('Upgrade') !== 'websocket') return error(426, 'upgrade', 'A WebSocket');
+  const a = await socketAuth(req, env, s, deps);
+  if (a.code) return refusedSocket(a);
+  const headers = new Headers(req.headers);
+  headers.set('X-Commander-Player', a.key); // (the Worker's own: any the client sent is overwritten)
+  headers.set('X-Commander-Sign-In', `${a.g}.${a.e}`);
+  return deps.games(a.key).fetch(new Request(req.url, { headers }));
+}
+
+/** A refusal the client can read: the socket opened, the error said, the socket closed. */
+function refusedSocket({ code, message }) {
+  if (typeof WebSocketPair === 'undefined') return error(code === 'off' ? 503 : 401, code, message); // (Node: no pair)
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  server.send(JSON.stringify({ t: 'error', code, message }));
+  server.close(4001, code);
+  return new Response(null, { status: 101, webSocket: client });
+}
+
+let verifier = null;
+/** The Worker's objects: each player's, the budget, each player's game; Google's keys cached per isolate. */
+export function workerDeps(env) {
+  const s = settings(env);
+  if (verifier?.clientId !== s.clientId) verifier = { clientId: s.clientId, verify: googleVerifier({ clientId: s.clientId }) };
+  return {
+    players: (key) => env.COMMANDER_PLAYER.get(env.COMMANDER_PLAYER.idFromName(key)),
+    budget: () => env.COMMANDER_BUDGET.get(env.COMMANDER_BUDGET.idFromName('global')),
+    games: (key) => env.COMMANDER_GAME.get(env.COMMANDER_GAME.idFromName(key)),
+    // (signed out or deleted: the live game closed and its conversation deleted)
+    endGame: (key) => env.COMMANDER_GAME.get(env.COMMANDER_GAME.idFromName(key)).fetch(new Request('https://do/close', { method: 'POST' })),
+    verify: (token) => verifier.verify(token),
+  };
+}
+
+/** The POST routes and `me`, by path: a Map, so only these names route. */
+const ROUTES = new Map([['signin', signin], ['me', me], ['terms', terms], ['updates', updates], ['signout', signout], ['delete', remove]]);

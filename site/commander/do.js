@@ -13,6 +13,7 @@ import { sessionPorts } from './ports.js';
 import { settings } from './config.js';
 import { tracer } from './trace.js';
 import { VoiceCalls, voiceAnswer } from './voice.js';
+import { logLine, errorFields, who, clean } from './log.js';
 
 const FORGET_MS = 2 * 3600 * 1000;
 const pad = (i) => String(i).padStart(6, '0');
@@ -24,6 +25,19 @@ export class CommanderGame {
     this.env = env || {};
     this.session = null;
     this.voiceDeps = {}; // (the tests' fake OpenAI)
+    // (a new instance: the first, or after a sleep, an eviction, a reset or a deploy; with the sockets it inherits)
+    let sockets = 0, key = null;
+    try { for (const ws of state.getWebSockets?.() ?? []) { sockets++; key ??= ws.deserializeAttachment?.()?.key ?? null; } } catch { /* none */ }
+    logLine('game object up', { p: who(key), sockets });
+  }
+
+  /** One line and one trace row for a socket's close: its code and reason, who closed it (`client`, or the server's
+   *  path), and the game's age and turns. */
+  closed(side, code, reason, meta = this.session?.meta ?? null) {
+    const att = this.att ?? null;
+    const ageS = Number.isFinite(meta?.started) ? Math.round((Date.now() - meta.started) / 1000) : null, turns = meta?.turns ?? null;
+    logLine('socket closed', { p: who(att?.key), side, code: Number.isInteger(code) ? code : null, reason: reason ?? '', ageS, turns });
+    if (this.tracer && meta?.trace?.root) this.tracer.closed(meta.trace.root, { game: meta.setup?.game, code, reason: clean(reason, 60), side, ageS, turns });
   }
 
   /** The upgrade, from the Worker (routes.js) once the cookie checked out: the player's key in X-Commander-Player. Or
@@ -38,7 +52,7 @@ export class CommanderGame {
     if (path === '/voice' && req.method === 'POST') return this.voiceCall(req, att);
     if (req.headers.get('Upgrade') !== 'websocket') return new Response(null, { status: 426 });
     for (const old of this.state.getWebSockets()) {
-      try { old.send(JSON.stringify({ t: 'error', code: 'busy', message: MESSAGES.busy })); old.close(4005, 'busy'); } catch { /* gone */ }
+      try { old.send(JSON.stringify({ t: 'error', code: 'busy', message: MESSAGES.busy })); old.close(4005, 'busy'); this.closed('server:replaced', 4005, 'busy'); } catch { /* gone */ }
     }
     const [client, server] = Object.values(new WebSocketPair());
     this.state.acceptWebSocket(server);
@@ -121,7 +135,7 @@ export class CommanderGame {
   /** The player signed out or was deleted: the socket closed, the voice hung up, the game dropped, nothing kept. */
   async closeAll() {
     for (const ws of this.state.getWebSockets()) {
-      try { ws.send(JSON.stringify({ t: 'error', code: 'auth', message: MESSAGES.auth })); ws.close(4001, 'auth'); } catch { /* gone */ }
+      try { ws.send(JSON.stringify({ t: 'error', code: 'auth', message: MESSAGES.auth })); ws.close(4001, 'auth'); this.closed('server:signout', 4001, 'auth'); } catch { /* gone */ }
     }
     await this.voiceCalls?.starting; // (a call being made: made first, then hung up below, never missed)
     if (await this.state.storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('signout');
@@ -146,7 +160,7 @@ export class CommanderGame {
     const session = new Session({
       send: (m) => { try { this.socket?.send(JSON.stringify(m)); } catch { /* closed */ } },
       close: (code, reason) => {
-        try { this.socket?.close(code, reason); } catch { /* closed */ }
+        try { this.socket?.close(code, reason); this.closed('server:refused', code, reason); } catch { /* closed */ }
         // (the player refused, signed out or no longer the owner: no voice either)
         if (reason === 'auth' || reason === 'notopen') this.voice()?.hangup(reason).catch(() => {});
       },
@@ -158,14 +172,32 @@ export class CommanderGame {
 
   async webSocketMessage(ws, data) {
     this.wake();
-    const session = await this.sessionFor(ws);
-    await session.receive(typeof data === 'string' ? data : '');
-    await session.idle(); // (the object stays awake while a turn runs)
-    await this.tracer?.flush(); // (and while its trace rows go, each within its timeouts, after the client has its answer)
+    try {
+      const session = await this.sessionFor(ws);
+      await session.receive(typeof data === 'string' ? data : '');
+      await session.idle(); // (the object stays awake while a turn runs)
+      await this.tracer?.flush(); // (and while its trace rows go, each within its timeouts, after the client has its answer)
+    } catch (e) {
+      logLine('exception', { where: 'webSocketMessage', p: who(this.att?.key), ...errorFields(e) }, 'error');
+      throw e;
+    }
   }
 
-  webSocketClose(ws) { if (this.socket === ws) this.socket = null; }
-  webSocketError(ws) { this.webSocketClose(ws); }
+  async webSocketClose(ws, code, reason) {
+    try { if (!this.att) this.att = ws.deserializeAttachment?.() ?? null; } catch { /* none */ }
+    if (this.socket === ws || !this.socket) {
+      // (after a sleep: the game read back for its age and turns, and a tracer made for the row)
+      const meta = this.session?.meta ?? (await this.state.storage.get('meta').catch(() => null)) ?? null;
+      this.tracer ??= tracer(settings(this.env));
+      this.closed('client', code, reason, meta);
+      await this.tracer?.flush();
+    }
+    if (this.socket === ws) this.socket = null;
+  }
+  webSocketError(ws, error) {
+    logLine('socket error', { p: who(this.att?.key), ...errorFields(error) }, 'error');
+    if (this.socket === ws) this.socket = null;
+  }
 
   /** One alarm for both: the conversation's forgetting (two hours after its last change) and a voice call's check. */
   async schedule(next = null) {
@@ -176,6 +208,7 @@ export class CommanderGame {
   }
 
   async alarm() {
+    logLine('game object alarm', { p: who(this.attachment()?.key), live: !!this.session });
     const storage = this.state.storage;
     // a voice call's check: its deadline, the switches, the player's gate, its sideband (joined again after an
     // eviction); a call whose game socket is gone (the player left) ends

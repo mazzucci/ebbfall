@@ -558,6 +558,14 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   come (the object may sleep before the next turn), the turn as the model reads it
   (render.js: the lab's own rendering of the stream, header and plan, so the model reads what it was tuned on; the
   first turn names the people, the computer's level and the map; typed orders as `player: "..."` lines).
+- **log.js**: the commander's diagnostic lines for Workers observability (`[observability]` on in wrangler.toml, every
+  invocation sampled; `wrangler tail` or the dashboard), one line each, `commander <event> k=v ...`: `game object up`
+  (each new instance: the first, after a sleep, an eviction, a reset or a deploy, with the sockets it inherits),
+  `socket closed` (the code, the reason, the side: `client`, or the server's `server:replaced` by another tab,
+  `server:signout`, `server:refused`; the game's age in seconds and its turns; also a `commander socket closed` row
+  under the game's Braintrust span), `socket error`, `exception` (where, the error's name and message) and `proto` (a
+  client frame refused). The player at most as `p`, the player key's first 8 hex digits; free text scrubbed (emails,
+  phones, IP addresses, anything key-like) and cut short.
 - **do.js** `CommanderGame`: one Durable Object per player's live game (named by the player's key; a new game id starts
   afresh, the same one carries on after a reconnect; a second socket closes the first with `busy`), its socket through
   the WebSocket Hibernation API (the player's key and its sign-in in the socket's attachment, never in storage), one
@@ -692,7 +700,8 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   test/site-commander.test.js): (a) speech is kept as text, never audio (the record's shape); (b) nothing links a game
   to an account (no game id in the player's row or counters); (c) from Google only name, email and sub are kept; (d)
   the commander logs nothing about a player on any path, so no IP is kept beyond Cloudflare's own, and none is stored
-  (its one log line is a voice call OpenAI refused: the status, OpenAI's code, type and message, below); (e) the scrub
+  (its diagnostic lines, log.js, and a voice call OpenAI refused, below, carry no address, name, email, Google id, key
+  or player words); (e) the scrub
   runs before anything holds the text: what the player typed (at once, so the model, the history, storage and the
   trace see it scrubbed), the turn's text, the client's reasons and the model's own replies.
 - Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`, `OPENAI_API_KEY`,
@@ -1923,6 +1932,9 @@ test/commander-relay.test.js the commander's relay (site/commander/): one turn i
                       games, the cap and the kill switch, the model's call on a fake API (streamed lines, the request's
                       cache and effort, the history append-only, thinking blocks kept, the cost), the game object waking
                       from storage, prompt.js and the terms version in step
+test/commander-drop-logs.test.js the commander's diagnostic lines (site/commander/log.js): a new instance, every
+                      socket close with its side, code, reason, age and turns (after a sleep too) and its trace row, a
+                      socket error, a handler's and the session's exceptions; nothing personal in any of them
 test/commander-voice-relay.test.js the voice commander's server side against the voice prototype's fake OpenAI
                       Realtime (no network): the call made with the server key and the voice's session, its replies
                       and transcriptions metered, hang-ups at the cap, the game's end, sign-out, the kill switch, the

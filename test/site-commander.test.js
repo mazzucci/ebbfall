@@ -304,7 +304,7 @@ test('fact (c): from Google only the name, email and sub are kept; the picture a
   assert.doesNotMatch(stored, /picture|p\.png|given_name/);
 });
 
-test('fact (d): the commander logs nothing, so its requests leave no IP beyond Cloudflare\'s own; none is stored', async t => {
+test('fact (d): the commander logs nothing about a player, so its requests leave no IP beyond Cloudflare\'s own; none is stored', async t => {
   const key = await workerKey, realFetch = globalThis.fetch;
   globalThis.fetch = jwks([key]);
   t.after(() => { globalThis.fetch = realFetch; });
@@ -334,7 +334,13 @@ test('fact (d): the commander logs nothing, so its requests leave no IP beyond C
   await s.receive('not json');
   await s.idle();
   await call('signout', { method: 'POST', cookie });
-  assert.deepEqual(logged, [], 'nothing logged on any commander path');
+  // (the diagnostic lines, log.js: a bad frame here; never an address, a name, an email, a Google id or a key)
+  const lines = logged.map(l => l.slice(1).join(' '));
+  for (const line of lines) {
+    assert.match(line, /^commander /, line);
+    assert.ok(!line.includes(IP) && !line.includes('@') && !line.includes('1098765') && !line.includes(await playerKey('test secret', '1098765')), line);
+  }
+  assert.deepEqual(lines.map(l => l.split(' ')[1]), ['proto'], 'one line: the bad frame');
   const everything = JSON.stringify([...env.players.values()].flatMap(p => [...p.storage.data.values()]));
   assert.ok(!everything.includes(IP), 'no address stored');
 });

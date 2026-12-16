@@ -71,6 +71,12 @@ export function setHint() {
 /** Disarm: no order waiting for a tap, nothing being placed. */
 export function clearMode() { ui.mode = null; ui.place = null; setHint(); }
 
+/** Who listens for the player's own selections (the commander: selecting a unit of ours takes control, commander.js).
+ *  The player's ways to select call `playerSelected` (input.js `select`, tools.js `choose`, hud.js `narrow`); a
+ *  selection set by code (a game's start, the end card) does not. */
+export const selectWatch = { fn: null };
+export const playerSelected = () => selectWatch.fn?.();
+
 /** Select `list` (and disarm). The caller redraws the HUD (updateHud) when it needs to at once. */
 export function setSelection(list) { ui.sel = list; clearMode(); }
 

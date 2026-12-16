@@ -33,12 +33,16 @@ export const CSP_REPORT = '/csp-report';
 /** The published relay's host (relay/wrangler.toml's custom domain; CI's RELAY_URL, baked into the build). */
 export const RELAY_HOST = 'relay.ebbfall.com';
 
+/** Google Identity Services, for the commander's sign-in only (commander/signin.js loads it once the player turns the
+ *  commander on): its script, and the /gsi/ path for its button's frame, its styles and its calls; nothing broader. */
+export const GIS_SCRIPT = 'https://accounts.google.com/gsi/client', GIS = 'https://accounts.google.com/gsi/';
 /**
  * The Content-Security-Policy, directive by directive: what the site's pages may load and run, each source the one
  * thing that needs it. Scripts: the site's own files, WebAssembly (the sim), the one inline script of index.html (the
  * page's origin check and error log, by its hash: test/site-csp.test.js checks every inline script of the built pages
  * has one here), the one of a room's or a challenge's card page (site/preview.js CARD_SCRIPT, on to the game's page) and Cloudflare Web
- * Analytics' beacon (build.mjs `beacon`, written into index.html at deploy, or the zone's own injection), never eval (PixiJS runs on its
+ * Analytics' beacon (build.mjs `beacon`, written into index.html at deploy, or the zone's own injection), and Google
+ * Identity Services' script for the commander's sign-in (GIS: its /gsi/ frames, styles and calls too), never eval (PixiJS runs on its
  * eval-free polyfills: gl/render.js imports pixi.js/unsafe-eval) nor any other inline script. Connections: the site,
  * the relay (its websocket, and https for the bench's report, bench.js), the beacon's reports and data: (PixiJS's
  * worker probes createImageBitmap on a data: PNG); the site includes the docs' feedback form's POST (site/feedback.js). Images: the site's
@@ -51,11 +55,12 @@ export const RELAY_HOST = 'relay.ebbfall.com';
  */
 export const CSP = {
   'default-src': ["'self'"],
-  'script-src': ["'self'", "'wasm-unsafe-eval'", "'sha256-eTFFCJaHNJbfy3UVnqjXQWHE3gXUWU3wY8kNv9vSwVU='", "'sha256-CSABZqiwwT9jm4APBFe+Q35/+VMiIcIzPgirR5zacko='", 'https://static.cloudflareinsights.com'],
-  'connect-src': ["'self'", 'data:', `wss://${RELAY_HOST}`, `https://${RELAY_HOST}`, 'https://cloudflareinsights.com'],
+  'script-src': ["'self'", "'wasm-unsafe-eval'", "'sha256-eTFFCJaHNJbfy3UVnqjXQWHE3gXUWU3wY8kNv9vSwVU='", "'sha256-CSABZqiwwT9jm4APBFe+Q35/+VMiIcIzPgirR5zacko='", 'https://static.cloudflareinsights.com', GIS_SCRIPT],
+  'connect-src': ["'self'", 'data:', `wss://${RELAY_HOST}`, `https://${RELAY_HOST}`, 'https://cloudflareinsights.com', GIS],
+  'frame-src': ["'self'", GIS],
   'img-src': ["'self'", 'data:', 'blob:'],
   'media-src': ["'self'", 'blob:'],
-  'style-src': ["'self'"],
+  'style-src': ["'self'", GIS],
   'font-src': ["'self'"],
   'worker-src': ["'self'", 'blob:'],
   'manifest-src': ["'self'"],

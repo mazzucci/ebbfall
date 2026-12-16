@@ -78,7 +78,7 @@ loading.then((g) => { const go = pending; pending = null; startButtons(null, fal
 initLoadLine(BENCH); if (BENCH) loadLine(true);
 initCorner();
 initMenu({ onStart: BENCH ? () => {} : () => play(g => g.newGame()) });
-initOptions(() => game?.syncLieutenant());
+initOptions(() => game?.syncOptions());
 initOnline({ game: loading });
 initTrailer(); // (the first page's trailer: its poster, the video only on a tap)
 

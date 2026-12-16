@@ -18,6 +18,7 @@ import { initPause, gamePaused, paused, closePause, roomPaused, roomResumed } fr
 import { updateClock } from './client/clock.js';
 import { launchPage, showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
 import { initLieutenant, resetLieutenant, syncLieutenant, updateLieutenant } from './client/lieutenant.js';
+import { initCommander, resetCommander, syncCommander, updateCommander, commanderFrame, commanderAction, endCommander, commanderSel, commanderGhost, commanderShown } from './client/commander/commander.js';
 import { initHelp, closeHelp } from './client/help.js';
 import { initShare, showShare } from './client/share.js';
 import { MAP_KINDS, onlineMap } from './client/maps.js';
@@ -84,6 +85,10 @@ function begin(reset) {
   closeHelp(); $('options').hidden = true; ended = false; outSaid = false;
   reset();
   resetLieutenant(!online.playing && !watching());
+  // The commander: solo games against the computer only (not online, the guided game, a watched or planned game, the
+  // device test); off unless OPTIONS turned it on.
+  const solo = !online.playing && !watching() && !menu.tutorial && !BENCH && !currentPlan();
+  resetCommander(solo, solo ? { map: setup().map, size: setup().size } : {});
   audio.voice = G.factions[G.me]; // (the announcer speaks in this side's race's voice)
   setSelection([]); ui.groups = {}; fx.list = []; invalidateCard(); resetTools(); resetMemory(); stopGlide();
   renderTerrain();
@@ -106,7 +111,7 @@ function begin(reset) {
 /** Leave the current game for the title screen (the next back gesture then really leaves the page). */
 /** Leaving (or restarting) a game in progress gives it up: a defeat on this device's record (the pause card says so). */
 function giveUp() {
-  counters.stop();
+  counters.stop(); endCommander('left');
   if (online.playing) { if (started && !G.over) online.net?.leave(); return; } // (an online game: the relay concedes for us at once; not on the vs-AI record)
   const gaveUp = started && !ended && !G.over && !menu.tutorial && !BENCH && !watching();
   endClaude(); // (a planned game left: its summary to the page)
@@ -120,7 +125,7 @@ function quitToTitle() {
   disarmLeaveGuard();
   const solo = !online.playing && !menu.tutorial;
   giveUp(); stopOnline(); // (a leaving Net closes itself once its leave is out)
-  resetLieutenant(false);
+  resetLieutenant(false); resetCommander(false);
   started = false; closePause(); $('end').hidden = true; closeHelp(); $('options').hidden = true; showMenu(solo ? launchPage : 'menuHome');
 }
 
@@ -189,6 +194,7 @@ function drainEvents() {
     else if (e.t === 'cast') { sfx(e.ability, e); castFx(e.x, e.y, e.ability); }
     else if (e.t === 'heal') healFx(e.x, e.y, e.tx, e.ty, e.mend);
     else if (e.t === 'attacked') onAttacked(e);
+    else if (e.t === 'commander') commanderAction(e); // (an action the commander announced: visible play)
   }
   G.events.length = 0;
 }
@@ -220,6 +226,7 @@ function endLine(win) {
 
 function endGame() {
   resetLieutenant(false);
+  endCommander(G.outWhy[G.me] === 'conceded' || G.conceded === G.me ? 'conceded' : G.over && G.winner === G.teams[G.me] ? 'won' : 'lost');
   const watched = watching(); endClaude(); // (a planned game's summary to the page)
   closePause(); setSelection([]); updateHud(); // (a console frozen mid-"Training" would sit under the result)
   const win = G.over && G.winner === G.teams[G.me]; // (the winner is a team; out of a game that goes on: lost)
@@ -256,11 +263,11 @@ function rematchButton(theyWant, iWant) {
 // ---- screens ----
 $('btnAgain').addEventListener('click', () => { const solo = !online.playing && !menu.tutorial; $('end').hidden = true; started = false; if (online.playing) online.net?.leave(); stopOnline(); showMenu(solo ? launchPage : 'menuHome'); }); // back to the menu: a new map, or the same opponent again (online: the room is left, and the friend told)
 $('btnRematch').addEventListener('click', () => { sfx('select'); if (online.playing) rematchButton(theyWantRematch, wantRematch()); else { enterFullscreen(); newGame(); } }); // (alone: full screen again on a touch screen, as START; online, READY does) the same map, seed, races and difficulty; online, another game in the room
-initLeaveDialog(); initTools(); initShare(); initLieutenant();
+initLeaveDialog(); initTools(); initShare(); initLieutenant(); initCommander();
 initPause();
 /** What the menu (menu.js) and the lobby (online.js) call, through src/boot.js, once this module has loaded. */
 export const game = {
-  newGame, newOnlineGame, quitToTitle, syncLieutenant, started: () => started, // (in a game: a new version waits, src/boot.js)
+  newGame, newOnlineGame, quitToTitle, syncOptions: () => { syncLieutenant(); if (started) syncCommander(); }, started: () => started, // (in a game: a new version waits, src/boot.js)
   room: () => { counters.stop(); $('end').hidden = true; started = false; }, // (a rematch: from the end card back to the room)
   pause: roomPaused, resume: roomResumed, // (a room pause: the pause card on every side)
   rematch: (they, iWant) => {
@@ -318,13 +325,14 @@ function loop(now) {
   if (online.playing && G.over) online.net?.pump(); // (the game is over, the room is not: still here, for a rematch)
   finishGameIfDue();
   updateFx(el);
+  if (started) commanderFrame(now); // (the commander's turns, its camera and its drawn cursor)
   if (probe.on) probe.lap('events');
   // At most 60 frames a second (a 120 Hz phone would draw every frame twice as often for nothing: the world moves 30
   // times a second), and 20 under a card that stops the game (pause, leave, help, end).
   const draw = started && now - drawn >= (running() ? 12 : 50);
-  if (draw) { drawn = now; render(ui.sel, ui.place, drag); }
+  if (draw) { drawn = now; render(commanderSel(ui.sel), commanderGhost(ui.place), drag); }
   if (probe.on) probe.lap('render', draw);
-  hudTimer += el; if (hudTimer > 0.12) { hudTimer = 0; if (started) { updateHud(); updateClock(); updateTools(); updateLieutenant(); updateTutorial(); } }
+  hudTimer += el; if (hudTimer > 0.12) { hudTimer = 0; if (started) { updateHud(); updateClock(); updateTools(); updateLieutenant(); updateCommander(); updateTutorial(); } }
   if (probe.on) probe.lap('end');
   requestAnimationFrame(loop);
 }
@@ -336,6 +344,7 @@ window.endfall = { G, map: engine.map, ui, cam, view, get zoomMin() { return zoo
   // in seat 1's color and seat 1 in ours), the pieces drawn again in them.
   paint: (spots) => { setSpots(spots); renderTerrain(); },
   draw: () => { updateHud(); updateClock(); updateTools(); render(ui.sel, ui.place, drag); },
+  commander: () => commanderShown(), // (what the commander shows now: tests read it; the plan itself is engine.planStatus())
   hud: () => updateHud(), // (the console and the card for the selection now, nothing drawn on the map: the tests' reads of the HUD, which queue no GPU work) // (tools/view-capture.mjs: one frame now; under a held clock the same instant again)
   skip: (seconds) => { for (let i = 0; i < seconds * 30 && !G.over; i++) step(DT); },
   // What a device check reads back (tools/devices, the cross-engine e2e): sound, full screen, the page's errors.

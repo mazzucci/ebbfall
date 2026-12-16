@@ -54,7 +54,7 @@ function session(brain, ports = {}) {
 test('one turn in flight: what arrives meanwhile goes as one turn, every typed order kept, lines in order', async () => {
   const brain = heldBrain(), { s, out } = session(brain);
   await s.receive(hello());
-  assert.deepEqual(out.shift(), { t: 'ready', mock: true, today: { games: 1, limit: 5 }, turn: 0 });
+  assert.deepEqual(out.shift(), { t: 'ready', mock: true, today: { games: 1, limit: 5 }, turn: 0, seq: 0, resumed: false });
   await s.receive(turn(0, { why: 'start', lines: ['0:00 ! a'] }));
   await tick();
   assert.equal(brain.turns.length, 1, 'the first turn runs');
@@ -215,7 +215,7 @@ test('the model: streamed JSON lines, the request cached and keyed, the reply ke
   const out = [], s = new Session({ send: (m) => out.push(plain(m)), ports: o.ports({ fetch: api.fetch }) });
   assert.equal(s.ports.brain.mock, false);
   await s.receive(hello());
-  assert.deepEqual(out.shift(), { t: 'ready', mock: false, today: { games: 1, limit: 2 }, turn: 0 });
+  assert.deepEqual(out.shift(), { t: 'ready', mock: false, today: { games: 1, limit: 2 }, turn: 0, seq: 0, resumed: false });
   await s.receive(turn(1, { why: 'start' }));
   await s.idle();
   assert.deepEqual(out.filter(m => m.t === 'line').map(m => m.line), [{ say: 'Opening.' }, { id: 1, train: 'Villager', n: 4 }]);
@@ -1135,7 +1135,7 @@ test('a reconnect: lines and dones numbered, the turn the relay last took told, 
   // the client had frame 1 only: the rest again, in order, after `ready` (which says turn 1 was taken)
   await s.receive(hello({ seen: 1 })); await s.idle();
   const again = out.splice(0);
-  assert.deepEqual(again[0], { t: 'ready', mock: true, today: { games: 1, limit: 5 }, turn: 1 });
+  assert.deepEqual(again[0], { t: 'ready', mock: true, today: { games: 1, limit: 5 }, turn: 1, seq: 3, resumed: true });
   assert.deepEqual(again.slice(1).map(f => [f.t, f.s]), [['line', 2], ['done', 3]]);
   // a turn number already taken is answered done, numbered, never run again
   await s.receive(turn(1, { why: 'start' })); await s.idle();

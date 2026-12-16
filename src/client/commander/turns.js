@@ -5,7 +5,7 @@
 // `done`. Pure: the game, the transport and the clock come in (`game`: the WASM Game's commander methods, parsed), so
 // the unit tests drive it with fakes.
 import { adapt as adaptLine, DRIVE_OP } from './adapter.js';
-import { PROTO, FINAL, refused } from './transport.js';
+import { PROTO, FINAL, refused, CLOSE_CODES } from './transport.js';
 
 export const TICK_RATE = 30;
 /** A turn at least this often (ticks) while nothing wakes the model. */
@@ -197,7 +197,14 @@ export class TurnLoop {
     if (this.stopped) return;
     if (m.t !== 'closed' && m.t !== 'open') this.heard = this.now();
     // (a numbered frame already had: sent again after a reconnect; applied once)
-    if ((m.t === 'line' || m.t === 'done') && Number.isInteger(m.s)) { if (m.s <= this.seen) return; this.seen = m.s; }
+    if ((m.t === 'line' || m.t === 'done') && Number.isInteger(m.s)) {
+      // (a resumed link before its `ready`: the relay may send a running turn's next frames on it before the replay of
+      // what was missed; they are in that replay too, after `ready`, so taking them now would skip the missed ones)
+      if (this.started && !this.ready) return;
+      if (m.s <= this.seen) return; // (had already: sent again after a reconnect; applied once)
+      if (m.s > this.seen + 1 && this.seen > 0) console.warn(`commander: frames ${this.seen + 1}-${m.s - 1} missed`);
+      this.seen = m.s;
+    }
     switch (m.t) {
       case 'open':
         this.transport.send({ t: 'hello', proto: PROTO, game: this.id, ...this.hello, ...(this.started ? { seen: this.seen } : {}) });
@@ -205,6 +212,9 @@ export class TurnLoop {
       case 'ready': {
         const again = this.started;
         this.ready = true; this.tries = 0;
+        // (the relay started this game afresh, not resumed: its numbering and its turns begin again)
+        if (again && m.resumed === false) { this.seen = 0; this.unanswered.clear(); this.typedOpen.clear(); this.results.clear(); }
+        else if (again && Number.isInteger(m.seq)) this.seen = Math.min(this.seen, m.seq);
         this.onReady(m);
         this.drain();
         if (again) {
@@ -230,6 +240,7 @@ export class TurnLoop {
         this.unanswered.delete(m.n);
         break;
       case 'error':
+        this.said = { code: m.code, message: m.message };
         // (a refusal before the relay was ever ready, at hello: final, as the relay closes the socket after it)
         this.onError(m.code, m.message, this.started);
         if (FINAL.has(m.code) || !this.started) this.stop();
@@ -238,7 +249,14 @@ export class TurnLoop {
         this.ready = false;
         this.heartbeat(false);
         if (this.parked) break; // (put aside on purpose: tried again when unparked)
-        if (refused(m.code)) { this.stop(); break; } // (the relay's own refusal, told in its error frame before)
+        if (refused(m.code)) {
+          // (the relay's own refusal, told in its error frame before: a `busy` only once this close follows, another
+          // tab having taken the game; told with that frame's words)
+          const code = CLOSE_CODES[m.code] ?? 'off', words = this.said?.code === code ? this.said.message : '';
+          this.stop();
+          this.onError(code, words, this.started, true);
+          break;
+        }
         // (the start never answered: the seat handed back after a few tries; a game under way: tried again for good)
         if (!this.started && this.tries >= FIRST_TRIES) { this.onError('closed', '', false); this.stop(); break; }
         this.retry?.();

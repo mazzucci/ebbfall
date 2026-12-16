@@ -161,11 +161,17 @@ export class Session {
       await this.ports.clear?.();
       await this.save([]);
     }
-    // (`turn`: the last turn this game took, so a resumed client sends again only what never arrived)
-    this.send({ t: 'ready', mock: !!this.ports.brain.mock, today: r.today, turn: this.meta.lastN ?? 0 });
+    // (never number below what the client had: frames numbered since the last save, lost with the object, are past it)
+    if (resume && Number.isInteger(m.seen) && m.seen > (this.meta.seq ?? 0)) this.meta.seq = m.seen;
+    // (`turn`: the last turn this game took, so a resumed client sends again only what never arrived; `seq` the last
+    // frame number, `resumed` whether this is the game it had: a fresh one numbers from 1 again)
+    this.send({ t: 'ready', mock: !!this.ports.brain.mock, today: r.today, turn: this.meta.lastN ?? 0, seq: this.meta.seq ?? 0, resumed: resume });
     // a resumed client says the last numbered frame it had (`seen`): what it missed meanwhile goes again, in order, so
-    // every line reaches it, and only once (it skips any number it had)
-    if (resume && Number.isInteger(m.seen) && m.seen >= 0) for (const f of this.meta.outbox ?? []) if (f.s > m.seen) this.send(f);
+    // every line reaches it, and only once (it skips any number it had); as sent while this object kept it, else the
+    // stored (scrubbed) copy
+    if (resume && Number.isInteger(m.seen) && m.seen >= 0) {
+      for (const f of this.meta.outbox ?? []) if (f.s > m.seen) this.send(this.sentLately?.get(f.s) ?? f);
+    }
   }
 
   /** A line or a done, numbered (`s`) and kept a while (`outbox`, saved with the game) for a client that resumes. */
@@ -175,6 +181,10 @@ export class Session {
     const f = { ...frame, s: (meta.seq = (meta.seq ?? 0) + 1) };
     // (the copy kept is stored with the game: scrubbed as everything stored is, the model's lines may echo the player)
     meta.outbox = [...(meta.outbox ?? []), f.line === undefined ? f : { ...f, line: scrubbedLine(f.line) }].slice(-LIMITS.outbox);
+    // (the frame as sent, in memory only while this object lives: a replay sends it unchanged)
+    this.sentLately ??= new Map();
+    this.sentLately.set(f.s, f);
+    for (const k of this.sentLately.keys()) if (k <= f.s - LIMITS.outbox) this.sentLately.delete(k);
     this.send(f);
   }
 
@@ -213,7 +223,7 @@ export class Session {
     if (m.header !== undefined && m.header !== null && (!isObj(m.header) || JSON.stringify(m.header).length > LIMITS.header)) bad('header: the commander header');
     if (m.typed !== undefined && m.typed !== null && (typeof m.typed !== 'string' || m.typed.length > LIMITS.typed)) bad(`typed: at most ${LIMITS.typed} characters`);
     // a turn number already taken (a client's retry, a replay) buys no second answer: its done again, nothing more
-    if (m.n <= (this.meta.lastN ?? -1)) { this.sendNumbered({ t: 'done', n: m.n }); return; }
+    if (m.n <= (this.meta.lastN ?? -1)) { this.sendNumbered({ t: 'done', n: m.n }); await this.save([]); return; }
     const w = this.waiting;
     if (w && w.ns.length >= LIMITS.waitingTurns) bad(`at most ${LIMITS.waitingTurns} turns waiting at once`);
     if (w && w.typed.length + (m.typed?.trim?.() ? 1 : 0) > LIMITS.waitingTyped) bad(`at most ${LIMITS.waitingTyped} orders waiting at once`);
@@ -281,6 +291,7 @@ export class Session {
       // (cut short: its turns go with the urgent one, whose answer covers them)
       if (epoch === this.epoch && usage !== REQUEUED) {
         t.ns.forEach((k, i) => this.sendNumbered(i === t.ns.length - 1 && usage ? { t: 'done', n: k, usage } : { t: 'done', n: k }));
+        await this.save([]); // (the dones' numbers kept: an object that sleeps before the client's results never reuses them)
       }
     }
   }

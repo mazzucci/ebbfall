@@ -89,7 +89,9 @@ function start() {
   const map = Number.isInteger(info.map) && info.map >= 0 && info.map <= 63 ? info.map : null;
   // (a refresh of a game this tab had live: `prev`, so the relay can take it for the same play, not a new game)
   const id = gameId(), prev = liveGame.get();
-  const hello = { build: typeof __SIM_BUILD__ === 'string' ? __SIM_BUILD__ : 'dev', people: PEOPLE[me] ?? me, level, map, size: info.size ?? engine.MW,
+  // (`them`: the first foe's people, so a mirror game names both sides right)
+  const them = PEOPLE[G.factions[foes()[0]]];
+  const hello = { build: typeof __SIM_BUILD__ === 'string' ? __SIM_BUILD__ : 'dev', people: PEOPLE[me] ?? me, ...(them ? { them } : {}), level, map, size: info.size ?? engine.MW,
     ...(prev && /^[0-9a-f]{16}$/.test(prev) ? { prev } : {}) };
   net = { status: 'connecting', refused: null, lastLive: 0, queued: 0 };
   guard = new Guard(GUARD, Date.now());
@@ -111,7 +113,7 @@ function start() {
         if (state === 'live') { net.lastLive = Date.now(); net.refused = null; liveGame.set(id); }
         drawNet();
       },
-      onError: (code, message, started) => {
+      onError: (code, message, started, closed = false) => {
         if (l !== loop) return; // (an earlier game's)
         // (a malformed frame once the game runs is this client's fault, not the player's: nothing to tell them)
         if (code === 'proto' && started) { console.warn('commander relay:', message); return; }
@@ -119,6 +121,11 @@ function start() {
         if (code === 'model') { toast(ERRORS.model, true, true, '', 5000); return; }
         // (the relay set an unattended game aside, 4100: not a refusal; the link resumes it, amber meanwhile)
         if (code === 'abandoned') return;
+        // (a busy with no close: the relay could not check or reserve just then; the link holds: told only. Another tab
+        // taking the game is the 4005 close that follows it)
+        if (code === 'busy' && !closed) { toast(message || 'The commander is busy just now: try again soon.', true, true, '', 5000); return; }
+        // (a game's own turn cap, mid-game: not the day's games)
+        if (code === 'limit' && started) code = 'gamelimit';
         // a refusal (or a start that never answered): the dot goes red with its own reason, never "not connected"
         net.refused = { code, message: code === 'closed' ? '' : message };
         toast(refusal(code, message).detail, true, true, '', 5000);

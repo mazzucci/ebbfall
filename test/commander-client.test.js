@@ -271,7 +271,35 @@ test("turn loop: the relay's own close (4000-4099) is final; a busy without a cl
   link.deliver({ t: 'error', code: 'busy', message: 'The commander is playing in another tab.' });
   link.deliver({ t: 'closed', clean: true, code: 4005 });
   assert.equal(loop.stopped, true); assert.equal(later.length, 0, 'no reconnect to take the game back');
-  assert.equal(errors.length, 2);
+  assert.deepEqual(errors.at(-1), ['busy', 'The commander is playing in another tab.', true], 'the close names it final, with its words');
+  assert.equal(errors.length, 3);
+});
+
+test('transport: a numbered line and done keep their `s`, a ready its turn, seq and resumed; a pong is read', () => {
+  const made = [];
+  class WS { constructor() { this.readyState = 0; made.push(this); } send() {} close() {} }
+  const got = [], t = socketTransport('ws://x', WS);
+  t.listen((m) => got.push(m));
+  const ws = made[0]; ws.readyState = 1; ws.onopen();
+  for (const f of [{ t: 'ready', mock: true, turn: 4, seq: 9, resumed: true }, { t: 'line', n: 2, s: 7, line: { id: 1 } }, { t: 'done', n: 2, s: 8 }, { t: 'pong' }]) ws.onmessage({ data: JSON.stringify(f) });
+  assert.deepEqual(got.slice(1), [{ t: 'ready', mock: true, today: null, turn: 4, seq: 9, resumed: true }, { t: 'line', n: 2, line: { id: 1 }, s: 7 }, { t: 'done', n: 2, s: 8 }, { t: 'pong' }]);
+});
+
+test("turn loop: a resumed link's frames before its ready wait for the replay; a game the relay began afresh starts the numbering again", () => {
+  const { game, link, loop, later } = ready();
+  link.deliver({ t: 'line', n: 1, s: 1, line: { id: 3, train: 'Guard' } });
+  link.deliver({ t: 'closed', clean: false }); later.at(-1)[0](); link.deliver({ t: 'open' });
+  link.deliver({ t: 'line', n: 1, s: 3, line: { id: 5, train: 'Guard' } }); // (a running turn's next frame, before ready)
+  assert.equal(game.edits.length, 1, 'not taken before ready');
+  link.deliver({ t: 'ready', turn: 1, seq: 3, resumed: true });
+  link.deliver({ t: 'line', n: 1, s: 2, line: { id: 4, train: 'Guard' } });
+  link.deliver({ t: 'line', n: 1, s: 3, line: { id: 5, train: 'Guard' } });
+  assert.equal(game.edits.length, 3, 'the missed one and the next, each once');
+  // the relay lost the game (another tab took it, its memory forgotten): a fresh start, numbered from 1 again
+  link.deliver({ t: 'closed', clean: false }); later.at(-1)[0](); link.deliver({ t: 'open' });
+  link.deliver({ t: 'ready', turn: 0, seq: 0, resumed: false });
+  link.deliver({ t: 'line', n: 1, s: 1, line: { id: 9, train: 'Guard' } });
+  assert.equal(game.edits.length, 4, 'not skipped as had');
 });
 
 test('turn loop: the model may not turn the plan on or off, nor take control back unless asked in a typed order', () => {

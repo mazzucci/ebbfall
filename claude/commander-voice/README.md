@@ -106,10 +106,12 @@ research page, Dec 15) with checks:
   - audio $10 in, $0.30 cached, $20 out;
   - text $0.60 in, $0.06 cached, $2.40 out;
   - gpt-4o-mini-transcribe at its own rates.
-- **The caps**: the ledger (`target/voice/spend.json`, per run) keeps the running total, the brain's responses
-  included. A runaway guard stops a run at once when ours and the commander lab's ledger
-  (`ebbfall-commander-lab/target/commander-lab/spend.json`, read only) reach $45 together (the owner's, Dec 16), or at
-  the run's own cap (`--run-cap`).
+- **The ledger**: one shared, append-only file for both commander harnesses, outside any worktree:
+  `~/.local/state/ebbfall/commander-spend.jsonl`, one line per charge `{at, who: "voice", run, usd, model}` (plus
+  `estimated: true` for a response that reported no usage: an aborted or failed brain request, a Realtime response
+  cut off before its usage), summed on read. The runaway guard stops a run once the sum reaches $45 (the owner's,
+  Dec 16), or at the run's own cap (`--run-cap`). A ledger that can't be read stops the run: never $0. This code never
+  creates it. `target/voice/spend.json` is only a per-run report.
 - **The OpenAI brain** (`--brain openai:gpt-6-luna`, the lab's bake-off decides between luna and terra): the
   Responses API with strict structured output `{lines, say}`. gpt-6-luna is $0.10 in / $0.01 cached / $0.50 out per
   1M; gpt-6.1-terra $1 / $0.05 / $5.

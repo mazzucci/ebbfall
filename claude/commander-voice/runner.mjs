@@ -87,6 +87,22 @@ export class VoiceRun {
     this.audioIn = 0;
     this.audioOut = 0;
     this.sayQueue = [];
+    this.reportedCosts = [];
+  }
+
+  voiceModel() { return this.o.provider === 'openai-realtime' ? (this.o.model ?? 'gpt-realtime-2.1-mini') : this.o.provider; }
+
+  /** Realtime responses that never reported usage (cut off, the socket gone): each charged the average reported cost
+   *  so far ($0.004 before any), never assumed free. */
+  chargeUnreported() {
+    const st = this.session?.stats;
+    if (!st || !this.o.spend || this.charged) return;
+    this.charged = true;
+    const missing = st.created - st.reported;
+    if (missing <= 0) return;
+    const avg = this.reportedCosts.length ? this.reportedCosts.reduce((a, b) => a + b, 0) / this.reportedCosts.length : 0.004;
+    this.o.spend.add(missing * avg, { model: this.voiceModel(), estimated: true });
+    this.log('estimated', { responses: missing, usd: missing * avg });
   }
 
   now() { return performance.now() - this.t0; }
@@ -122,7 +138,7 @@ export class VoiceRun {
     this.voicePump = new HeadlinePump({ gapMs: 0, pulse: null, trim: (t) => t,
       // (a cause already waiting, a warning or the player's words, keeps its turn: news asks for text only)
       send: (text) => { this.cause ??= 'news'; this.session.sendContext(text, { respond: true }); this.log('voiceContext', { text, respond: true }); } });
-    if (o.spend?.over) throw Error(`runaway guard: $${o.spend.everything} of $${o.spend.guard} spent (ours and the lab's)`);
+    if (o.spend?.over) throw Error(`runaway guard: $${o.spend.everything} of $${o.spend.guard} spent on the commander`);
     const opts = o.provider === 'mock' ? { speak: o.speak ?? null, ...o.providerOpts } : { ...o.providerOpts };
     this.session = createVoiceSession(o.provider, opts);
     this.wire();
@@ -189,7 +205,8 @@ export class VoiceRun {
       if (this.voiceTurn && !e.transcription) this.voiceTurn.usage = e;
       this.log('usage', e);
       // live runs: every response priced into the ledger; the cap stops the run at once
-      if (this.o.spend && this.o.spend.add(usageCost(e, this.o.model)) && !this.capped) this.capOut();
+      if (!e.transcription) this.reportedCosts.push(usageCost(e, this.o.model));
+      if (this.o.spend && this.o.spend.add(usageCost(e, this.o.model), { model: this.voiceModel() }) && !this.capped) this.capOut();
     });
     s.on('error', (e) => this.log('error', e));
     s.on('close', (e) => this.log('close', e));
@@ -275,6 +292,8 @@ export class VoiceRun {
     this.boundary();
     this.log('brainRequest', { key: req.key, why, orders: req.orders.map(o => o.text), news: req.news.length, epoch: req.epoch });
     this.brain.think(req, ctrl.signal).then((res) => this.land(req, res), (e) => {
+      // an aborted or failed request is charged its estimate: it may have been billed
+      if (e.costUsd && this.o.spend && this.o.spend.add(e.costUsd, { model: e.model, estimated: true }) && !this.capped) this.capOut();
       if (e.name !== 'AbortError') this.log('error', { message: 'brain: ' + e.message });
     });
   }
@@ -292,7 +311,7 @@ export class VoiceRun {
       return / refused: /.test(x) ? { line, refused: x.replace(/^line \d+ refused: /, '') } : / error: /.test(x) ? { line, error: x } : { line };
     }));
     this.log('brainLand', { key: req.key, why: req.why, status: r.status, results: r.results, items: r.items, ms: Math.round(this.now() - req.at), lines });
-    if (res.costUsd && this.o.spend && this.o.spend.add(res.costUsd) && !this.capped) this.capOut();
+    if (res.costUsd && this.o.spend && this.o.spend.add(res.costUsd, { model: res.model, estimated: !!res.estimated }) && !this.capped) this.capOut();
     this.traceBrain(req, res, r);
     if (r.status === 'superseded') {
       // the orders stay waiting; the next order (or the cough timer) sends them again
@@ -334,7 +353,9 @@ export class VoiceRun {
   /** The runaway guard or the run's cap: stop at once. */
   capOut() {
     this.capped = true;
-    this.log('capReached', { ours: this.o.spend.total, everything: this.o.spend.everything, run: this.o.spend.run.usd });
+    let shared = null;
+    try { shared = this.o.spend.everything; } catch { /* unreadable: that is why */ }
+    this.log('capReached', { ledger: shared, run: this.o.spend.run.usd });
     this.stopped = true;
     try { this.session.close(); } catch { /* closed */ }
   }
@@ -461,6 +482,7 @@ export class VoiceRun {
     this.time();
     this.boundary();
     this.done = { ...this.lab.result(), at: clock(this.lab.tick), settings: this.file.settings };
+    this.chargeUnreported();
     this.log('end', this.done);
     this.traceEnd();
     this.o.onEnd?.(this);
@@ -554,6 +576,7 @@ export class VoiceRun {
   }
 
   close() {
+    this.chargeUnreported();
     this.stopped = true;
     clearTimeout(this.timer);
     clearTimeout(this.coughTimer);

@@ -3,10 +3,10 @@
 // each against a fake fetch or files under target/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { Tracer } from '../claude/commander-voice/trace.mjs';
 import { OpenAIBrain, brainInput, textCost } from '../claude/commander-voice/openai-brain.mjs';
-import { Spend, ledgerTotal } from '../claude/commander-voice/spend.mjs';
+import { Spend, ledgerSum } from '../claude/commander-voice/spend.mjs';
 
 /** A fetch that records requests and answers from `reply(url, body)`. */
 function fakeFetch(reply) {
@@ -85,22 +85,27 @@ test('the OpenAI brain: one Responses request with strict output, the orders, he
   assert.match(brainInput({ orders: [], news: [], why: 'clock', header: HEADER, status: STATUS }, 5), /^no order: your minute/);
   const failing = new OpenAIBrain({ model: 'gpt-6-luna', apiKey: 'k', rules: '#', api: 'http://oa',
     fetch: fakeFetch(() => ({ status: 429, json: { error: { code: 'insufficient_quota' } } })) });
-  await assert.rejects(failing.think(req), /429 insufficient_quota/);
+  await assert.rejects(failing.think(req), (e) => /429 insufficient_quota/.test(e.message) && e.estimated && e.costUsd > 0);
 });
 
-test('the runaway guard counts the lab\'s ledger with ours', () => {
+test('the shared ledger: summed on read, appended per charge, estimates marked, and an unreadable one stops', () => {
   const dir = new URL('../target/voice/test-spend-' + process.pid + '/', import.meta.url).pathname;
   mkdirSync(dir, { recursive: true });
   try {
-    writeFileSync(dir + 'lab.json', JSON.stringify({ runs: [{ usd: 20 }, { usd: 4.5 }] }));
-    assert.equal(ledgerTotal(dir + 'lab.json'), 24.5);
-    assert.equal(ledgerTotal(dir + 'missing.json'), 0);
-    const s = new Spend({ file: dir + 'ours.json', shared: [dir + 'lab.json'], guard: 45, runCap: 100 });
-    assert.equal(s.add(10), false);
-    assert.equal(s.everything, 34.5);
-    assert.equal(s.add(10.5), true, 'ours 20.5 + the lab 24.5 reach 45');
-    const again = new Spend({ file: dir + 'ours.json', shared: [dir + 'lab.json'] });
-    assert.equal(again.over, true);
-    assert.equal(again.prev.runs.length, 2);
+    const ledger = dir + 'ledger.jsonl', report = dir + 'report.json';
+    assert.throws(() => new Spend({ ledger, report }), /unreadable/, 'a missing ledger is not $0');
+    writeFileSync(ledger, JSON.stringify({ at: 'x', who: 'lab', run: 'pre-migration', usd: 0.034, model: null }) + '\n');
+    assert.equal(ledgerSum(ledger), 0.034);
+    const s = new Spend({ ledger, report, label: 'g1', guard: 45, runCap: 100 });
+    assert.equal(s.add(10, { model: 'gpt-realtime-2.1-mini' }), false);
+    assert.equal(s.add(0.5, { model: 'gpt-6-luna', estimated: true }), false);
+    const lines = readFileSync(ledger, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.deepEqual(lines.slice(1).map(l => [l.who, l.run, l.usd, l.model, !!l.estimated]),
+      [['voice', 'g1', 10, 'gpt-realtime-2.1-mini', false], ['voice', 'g1', 0.5, 'gpt-6-luna', true]]);
+    appendFileSync(ledger, JSON.stringify({ who: 'lab', usd: 34.5 }) + '\n');
+    assert.equal(s.over, true, '0.034 + 10.5 + 34.5 reach 45');
+    writeFileSync(ledger, 'not json\n');
+    assert.equal(s.over, true, 'a line that does not parse stops');
+    assert.equal(JSON.parse(readFileSync(report, 'utf8')).runs[0].estimated, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

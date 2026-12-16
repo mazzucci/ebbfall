@@ -110,7 +110,7 @@ export async function runGame(o) {
       // the owner's go-ahead (Dec 15): OpenAI only, the key read in code from its one file, a spend cap per run and in all
       providerOpts = { apiKey: openaiKey(), WebSocket };
       spend = new Spend({ runCap: Number(o['run-cap'] ?? 1.5), label: `${out} ${o.vs ?? 'easy'} ${o.minutes ?? 30} min` });
-      if (spend.over) throw Error(`runaway guard: $${spend.everything} of $${spend.guard} spent (ours and the lab's)`);
+      if (spend.over) throw Error(`runaway guard: $${spend.everything} of $${spend.guard} spent on the commander`);
     } else throw Error(`${provider}: --fake, or --live (OpenAI only: live runs need the owner's go-ahead)`);
     if (o['push-to-talk']) providerOpts.pushToTalk = true;
     if (o['silence-ms']) providerOpts.silenceMs = Number(o['silence-ms']);
@@ -209,7 +209,11 @@ export async function runGame(o) {
   await new Promise(r => setTimeout(r, 1500)); // (the last words finish)
   const m = run.measures();
   m.clips = kind;
-  if (spend) m.spend = { run: spend.run.usd, ours: spend.total, withLab: spend.everything, guard: spend.guard };
+  if (spend) {
+    let shared = null;
+    try { shared = spend.everything; } catch { /* unreadable: reported as null */ }
+    m.spend = { run: spend.run.usd, estimatedCharges: spend.run.estimated, ledger: shared, guard: spend.guard };
+  }
   if (trace) { await trace.close(); m.trace = { sent: trace.sent, failed: trace.failed, gameId: run.root?.gameId ?? null }; }
   m.commanderVoice = cmdVoice ? VOICES.commander : null;
   const files = { events: join(out, 'events.jsonl'), turns: join(out, 'turns.jsonl'), measures: join(out, 'measures.json'),

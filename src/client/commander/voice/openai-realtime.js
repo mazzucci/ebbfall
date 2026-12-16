@@ -87,6 +87,8 @@ export class OpenAIRealtimeSession extends VoiceSession {
     this.seq = 0;
     this.resumes = 0;
     this.closing = false;
+    /** Responses created, and those whose usage came back (the rest are charged an estimate by the app). */
+    this.stats = { created: 0, reported: 0 };
   }
 
   /** Open the session; resolves once the session config is applied (session.updated). */
@@ -173,6 +175,7 @@ export class OpenAIRealtimeSession extends VoiceSession {
         if (m.usage) this.emit('usage', { transcription: m.usage });
         break;
       case 'response.created':
+        this.stats.created++;
         this.creating = false;
         this.response = m.response?.id ?? null;
         this.modelOutput();
@@ -195,7 +198,7 @@ export class OpenAIRealtimeSession extends VoiceSession {
       }
       case 'response.done': {
         const r = m.response ?? {};
-        if (r.usage) this.emit('usage', r.usage);
+        if (r.usage) { this.stats.reported++; this.emit('usage', r.usage); }
         this.response = null;
         this.turnEnded(r.status === 'cancelled');
         // a response asked for while this one ran goes now (only one runs at a time)

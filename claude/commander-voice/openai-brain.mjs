@@ -56,6 +56,13 @@ export function textCost(model, u) {
   return ((u.input_tokens - cached) * p.in + cached * p.cached + u.output_tokens * p.out) / 1e6;
 }
 
+/** A request's cost when no usage came back (aborted or failed): its text as tokens at the full input price (about
+ *  4 characters a token) and 300 output tokens. Charged, never assumed free. */
+export function estimateCost(model, body) {
+  const p = TEXT_PRICES[model] ?? TEXT_PRICES['gpt-6.2-sol'];
+  return ((body.instructions.length + body.input.length) / 4 * p.in + 300 * p.out) / 1e6;
+}
+
 export class OpenAIBrain {
   /**
    * @param {object} o  @param {string} o.model e.g. gpt-6-luna  @param {string} o.apiKey (server side)
@@ -75,15 +82,21 @@ export class OpenAIBrain {
     const body = { model: this.model, instructions: this.instructions, input: brainInput(req, this.nextId), store: false,
       max_output_tokens: 4000, text: { format: { type: 'json_schema', name: 'plan_edits', strict: true, schema: SCHEMA } } };
     if (this.effort) body.reasoning = { effort: this.effort };
-    const r = await this.fetchFn(`${this.api}/v1/responses`, { method: 'POST', signal, body: JSON.stringify(body),
-      headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' } });
-    const j = await r.json();
-    if (!r.ok) throw Error(`openai brain: ${r.status} ${String(j?.error?.code ?? j?.error?.type ?? '').slice(0, 60)}`);
+    // (aborted or failed: the error carries the estimate, for the ledger)
+    const charged = (e) => Object.assign(e, { costUsd: estimateCost(this.model, body), estimated: true, model: this.model });
+    let r, j;
+    try {
+      r = await this.fetchFn(`${this.api}/v1/responses`, { method: 'POST', signal, body: JSON.stringify(body),
+        headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' } });
+      j = await r.json();
+    } catch (e) { throw charged(e); }
+    if (!r.ok) throw charged(Error(`openai brain: ${r.status} ${String(j?.error?.code ?? j?.error?.type ?? '').slice(0, 60)}`));
     let out;
     try { out = JSON.parse(outputText(j)); } catch { out = { lines: [], say: '' }; }
     const lines = Array.isArray(out.lines) ? out.lines.filter(l => typeof l === 'string') : [];
     // ids the model used are taken from here on, even if refused
     for (const l of lines) { try { const id = JSON.parse(l).id; if (Number.isInteger(id)) this.nextId = Math.max(this.nextId, id + 1); } catch { /* not JSON */ } }
-    return { lines, says: out.say ? [out.say] : [], usage: j.usage ?? null, model: this.model, costUsd: textCost(this.model, j.usage) };
+    return { lines, says: out.say ? [out.say] : [], usage: j.usage ?? null, model: this.model,
+      costUsd: j.usage ? textCost(this.model, j.usage) : estimateCost(this.model, body), estimated: !j.usage };
   }
 }

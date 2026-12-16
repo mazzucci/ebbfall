@@ -7,7 +7,8 @@
 // span per brain turn (an `llm` row: the turn's text and the player's words in, the reply's lines out, its tokens, cost,
 // latency and model), the lines' results (refusals included) merged into it when the client reports them. Every string
 // of its input and output goes through the scrubber first; no name, email, Google id or player key is ever in a row. Fire and forget: each call
-// has a 2-second timeout and its failure is dropped; nothing waits on it but the object's idle time (`flush`).
+// request has a 2-second timeout (a first row also looks the project up: two) and its failure is dropped; rows go one
+// after another; nothing waits on them but the object's idle time, after the client has its answer (`flush`).
 import { scrub } from './scrub.js';
 
 export const BRAINTRUST_API = 'https://api.braintrust.dev/v1';
@@ -40,13 +41,15 @@ export function tracer(s, { fetch: get = (...a) => fetch(...a), now = () => Date
     }
     return projects.get(s.traceProject);
   };
+  // (one after another: a results merge never lands before the row it merges into)
+  let queue = Promise.resolve();
   const send = (events) => {
-    const p = (async () => {
+    const p = queue = queue.then(async () => {
       const id = await project();
       if (!id) return;
       // (the free text scrubbed: input and output; ids and figures as they are)
       await post(`/project_logs/${encodeURIComponent(id)}/insert`, { events: events.map(e => ({ ...e, ...('input' in e ? { input: scrubDeep(e.input) } : {}), ...('output' in e ? { output: scrubDeep(e.output) } : {}) })) });
-    })().catch(() => { /* dropped: tracing never breaks a game */ }).finally(() => pending.delete(p));
+    }).catch(() => { /* dropped: tracing never breaks a game */ }).finally(() => pending.delete(p));
     pending.add(p);
   };
   const secs = (ms) => ms / 1000;
@@ -61,11 +64,12 @@ export function tracer(s, { fetch: get = (...a) => fetch(...a), now = () => Date
       return span;
     },
     /** A brain turn under the game's span; returns its id (the results are merged into it). */
-    turn(root, { game, ns, why, text, typed, lines, bad, error, usage, usd, model, start, end }) {
+    turn(root, { game, ns, why, text, typed, lines, bad, error, usage, usd, model, start, end, results = [] }) {
       const span = newId();
       send([{ id: span, span_id: span, root_span_id: root, span_parents: [root],
         span_attributes: { name: 'commander turn', type: 'llm' },
-        input: { turn: text, player: typed }, output: { lines: lines.map(l => JSON.stringify(l)), notJson: bad, ...(error ? { error } : {}) },
+        input: { turn: text, player: typed }, output: { lines: lines.map(l => JSON.stringify(l)), notJson: bad, ...(error ? { error } : {}),
+          ...(results.length ? { results } : {}) },
         metadata: { game, mode: 'live', n: ns, why, model, provider: model === 'mock' ? 'mock' : s.provider },
         metrics: { start: secs(start), end: secs(end), ...(usage ? { prompt_tokens: usage.input + usage.cacheRead + usage.cacheWrite,
           prompt_cached_tokens: usage.cacheRead, prompt_cache_creation_tokens: usage.cacheWrite, completion_tokens: usage.output,

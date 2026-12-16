@@ -7,7 +7,7 @@
 // client at once. The reply's content blocks are kept whole (thinking blocks with their signatures, a fallback's) for
 // the next request's history. Unused while no ANTHROPIC_API_KEY is set: the session answers from the mock and nothing
 // calls out.
-import { costUsd, estimateUsage } from './prices.js';
+import { costUsd, estimateUsage, priceModel, REASONING_MARGIN } from './prices.js';
 
 export const API_URL = 'https://api.anthropic.com/v1/messages';
 export const API_VERSION = '2026-10-21';
@@ -137,7 +137,7 @@ export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (..
           for await (const { event, data } of sse(res.body)) {
             if (event === 'error' || data.type === 'error') throw new ModelError(`the model failed: ${data.error?.type ?? 'error'}`);
             if (data.type === 'message_start') {
-              served = data.message?.model ?? served;
+              served = priceModel(data.message?.model, model) ?? served;
               usage = usageOf(data.message?.usage);
               said = true;
             } else if (data.type === 'content_block_start') {
@@ -162,8 +162,9 @@ export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (..
           const cancelled = !!signal?.aborted;
           const err = cancelled ? new ModelError('the turn was cut short', { cancelled: true })
             : e instanceof ModelError ? e : new ModelError(e.name === 'AbortError' ? 'the model took too long' : 'the model stopped');
-          const streamed = blocks.filter(b => b?.type === 'text').map(b => b.text ?? '').join('');
-          err.usage = said ? { ...usage, output: Math.max(usage.output, Math.ceil(streamed.length / 4)) } : estimateUsage({ system, messages, streamed });
+          const streamed = blocks.map(b => (b?.text ?? '') + (b?.thinking ?? '')).join('');
+          err.usage = said ? { ...usage, output: Math.max(usage.output, Math.ceil(streamed.length / 4)) + (cancelled ? REASONING_MARGIN : 0) }
+            : estimateUsage({ system, messages, streamed });
           err.served = fellBack ? null : served;
           throw err;
         }

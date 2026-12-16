@@ -3,10 +3,11 @@
 import { TERMS_VERSION, TERMS_URL, PRIVACY_URL } from './terms.js';
 
 /** The model while COMMANDER_MODEL is unset, per provider (OpenAI's: the lab's bake-off pick, Dec 16); the reasoning
- *  efforts each takes, and the defaults by urgency: an urgent turn (typed, wake, handback) at the least, a background
- *  one (start, minute) at `low` (COMMANDER_EFFORT_URGENT, COMMANDER_EFFORT_BACKGROUND). */
+ *  efforts each takes, and the defaults by urgency (COMMANDER_EFFORT_URGENT for start, typed, wake and handback;
+ *  COMMANDER_EFFORT_BACKGROUND for each minute): the least for both, as the lab's games found best (Dec 16); Anthropic's
+ *  provider takes `low` at least. */
 export const DEFAULT_MODELS = { openai: 'gpt-6.1-terra', anthropic: 'claude-sonnet-5-5' };
-const DEFAULT_EFFORTS = { openai: { urgent: 'none', background: 'low' }, anthropic: { urgent: 'low', background: 'low' } };
+const DEFAULT_EFFORTS = { openai: { urgent: 'none', background: 'none' }, anthropic: { urgent: 'low', background: 'low' } };
 const PROVIDER_EFFORTS = { openai: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], anthropic: ['low', 'medium', 'high', 'xhigh', 'max'] };
 const PROVIDERS = Object.keys(DEFAULT_MODELS);
 const KEYS = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY' };

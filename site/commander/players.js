@@ -56,7 +56,7 @@ export class CommanderPlayer {
   async game({ limit, resume = false }) {
     const row = await this.row();
     if (!row) return { ok: false, code: 'auth' };
-    const today = row.today?.day === day() ? row.today : { day: day(), games: 0 };
+    const today = row.today?.day === day() && typeof row.today.games === 'number' ? row.today : { day: day(), games: 0 };
     if (resume) return { ok: true, today: { games: today.games, limit } };
     if (today.games >= limit) return { ok: false, code: 'limit', today: { games: today.games, limit } };
     await this.put({ ...row, today: { day: today.day, games: today.games + 1 } });

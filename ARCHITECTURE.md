@@ -471,11 +471,15 @@ never run. A game id used again after its end is a new game, counted again.
   by `workerDeps`); `COMMANDER_LIMIT` (10 a minute an address) on sign-ins.
 - **The brain** (ports.js `brainFor`, one interface whatever the provider): `COMMANDER_PROVIDER` (`openai`, the
   default, or `anthropic`) and its model, `COMMANDER_MODEL` (`gpt-6.1-terra`, the lab's bake-off pick; Anthropic's
-  default `claude-sonnet-5-5`). Reasoning effort by urgency: a typed order, a wake or a hand-back at
-  `COMMANDER_EFFORT_URGENT` (`none`; Anthropic's provider: `low` at least), the start and each minute at
-  `COMMANDER_EFFORT_BACKGROUND` (`low`). A background turn never delays an urgent one: an urgent turn arriving while a
-  background call runs aborts it (its usage charged, estimated when the provider never said), nothing of it enters the
-  history, and its turn (number, lines, orders, reports) goes with the urgent one at once. **Model calls go out only
+  default `claude-sonnet-5-5`). Reasoning effort by urgency: the start, a typed order, a wake or a hand-back at
+  `COMMANDER_EFFORT_URGENT`, each minute at `COMMANDER_EFFORT_BACKGROUND`, both `none` by default (the lab's games, Dec
+  16, found none for every turn best; Anthropic's provider: `low` at least). A background turn never delays an urgent
+  one: an urgent turn arriving while a background turn is in its budget check or its call is still reasoning cuts it
+  short (the call aborted, its usage charged, estimated on the dear side when the provider never said), nothing of it
+  enters the history, and its turn (number, lines, orders, reports) goes with the urgent one at once. Once a background
+  call's first line is out (the client acts on each line at once) it runs to its end and the urgent turn follows, so
+  the model always knows what it said. A reply is priced by the model asked for (a provider may answer with a dated
+  snapshot's name). **Model calls go out only
   with both guards open**:
   `COMMANDER_CALLS` on and `COMMANDER_MONTHLY_USD` above 0, and the provider's key set (config.js `mock`); otherwise
   the mock answers, whatever keys exist (the live site: both closed until Stelian opens them; a test plays a game

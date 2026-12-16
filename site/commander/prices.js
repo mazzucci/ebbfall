@@ -23,14 +23,24 @@ export const LONG_ABOVE = 272000;
 export const DEAREST = PRICES['claude-opus-5-5'];
 
 /**
- * The usage of a call cancelled before the provider said (an urgent turn cut a background one short): about four
- * characters a token, the history so far as read from the cache, the new turn as written to it, what streamed back as
- * output plus a margin for its reasoning. An estimate on the dear side, never nothing.
+ * The usage of a call cut short before the provider said (an urgent turn cut a background one short, a dropped game):
+ * about four characters a token, every input token as uncached input (the cache may have been cold), what streamed back
+ * as output plus a margin for reasoning it never showed. On the dear side, so the cap is never passed by a guess.
  */
+export const REASONING_MARGIN = 2000;
 export function estimateUsage({ system = '', messages = [], streamed = '' }) {
   const chars = (m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')).length;
-  const before = system.length + messages.slice(0, -1).reduce((n, m) => n + chars(m), 0), last = messages.length ? chars(messages.at(-1)) : 0;
-  return { input: 0, cacheRead: Math.ceil(before / 4), cacheWrite: Math.ceil(last / 4), output: Math.ceil(streamed.length / 4) + 500 };
+  const all = system.length + messages.reduce((n, m) => n + chars(m), 0);
+  return { input: Math.ceil(all / 4), cacheRead: 0, cacheWrite: 0, output: Math.ceil(streamed.length / 4) + REASONING_MARGIN };
+}
+
+/** The price list's name for a reply `served` by a model (a provider may name a dated snapshot, "gpt-6.1-terra-2026-..."),
+ *  else the model `requested`; null (the dearest) for neither. */
+export function priceModel(served, requested) {
+  if (served && PRICES[served]) return served;
+  const prefix = served && Object.keys(PRICES).filter(k => served.startsWith(k + '-')).sort((a, b) => b.length - a.length)[0];
+  if (prefix) return prefix;
+  return PRICES[requested] ? requested : null;
 }
 
 /** A reply's usage (`{input, cacheRead, cacheWrite, output}` tokens) in USD at `model`'s prices. */

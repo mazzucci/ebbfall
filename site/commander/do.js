@@ -92,7 +92,7 @@ export class CommanderGame {
     const session = await this.sessionFor(ws);
     await session.receive(typeof data === 'string' ? data : '');
     await session.idle(); // (the object stays awake while a turn runs)
-    await this.tracer?.flush(); // (and while its trace rows go: two seconds at most, after the client has its answer)
+    await this.tracer?.flush(); // (and while its trace rows go, each within its timeouts, after the client has its answer)
   }
 
   webSocketClose(ws) { if (this.socket === ws) this.socket = null; }

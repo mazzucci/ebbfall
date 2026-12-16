@@ -5,7 +5,7 @@
 // stored at OpenAI (`store: false`). The reply's text is split into lines as it streams, each complete JSON line sent to
 // the client at once; its text is what the history keeps. Unused while calls are off (config.js `mock`).
 import { ModelError, lineSplitter, sse } from './model.js';
-import { costUsd, estimateUsage } from './prices.js';
+import { costUsd, estimateUsage, priceModel } from './prices.js';
 
 export const OPENAI_URL = 'https://api.openai.com/v1/responses';
 const MAX_TOKENS = 16000;
@@ -96,7 +96,7 @@ export function openaiBrain({ apiKey, model, effort, system, fetch: get = (...a)
               refused = true;
             } else if (type === 'response.completed' || type === 'response.incomplete') {
               usage = openaiUsage(data.response?.usage);
-              served = data.response?.model ?? served;
+              served = priceModel(data.response?.model, model) ?? served;
             } else if (type === 'response.failed') {
               usage = openaiUsage(data.response?.usage);
               throw new ModelError(`the model failed: ${data.response?.error?.code ?? 'error'}`);

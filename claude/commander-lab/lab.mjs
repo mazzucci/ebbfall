@@ -6,7 +6,8 @@
 //   lab.mjs auto <dir> --mock [--turns N] [--orders "turn:text;..."] [new's options when <dir> is new]
 //   lab.mjs report [--json] <dir>...
 //   lab.mjs samples [--n 5] <dir>...
-//   lab.mjs play <dir> --model openai:<id> [--effort low|medium] [--no-trace] [--turns N] [new's options when <dir> is new]
+//   lab.mjs play <dir> --model openai:<id> [--effort E | --effort-urgent E --effort-background E] [--no-trace] [--turns N]
+//     [new's options when <dir> is new]; E: none, low, medium, high (unset: none)
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adapt } from '../../src/client/commander/adapter.js';
@@ -137,7 +138,7 @@ const USAGE = `usage:
   lab.mjs auto <dir> --mock [--turns N] [--orders "turn:text;..."] [--seed N ...]
   lab.mjs report [--json] <dir>...
   lab.mjs samples [--n 5] <dir>...
-  lab.mjs play <dir> --model openai:<id> [--effort low|medium] [--no-trace] [--turns N] [--seed N ...]
+  lab.mjs play <dir> --model openai:<id> [--effort E | --effort-urgent E --effort-background E] [--no-trace] [--turns N] [--seed N ...]
 `;
 
 async function main() {
@@ -161,9 +162,12 @@ async function main() {
   } else if (cmd === 'play') {
     const dir = o._[0];
     if (!dir || !o.model) throw Error('play needs <dir> and --model openai:<id>');
-    if (o.effort !== undefined && !['none', 'low', 'medium', 'high'].includes(o.effort)) throw Error('--effort low|medium');
+    for (const k of ['effort', 'effort-urgent', 'effort-background']) {
+      if (o[k] !== undefined && !['none', 'low', 'medium', 'high'].includes(o[k])) throw Error(`--${k} none|low|medium|high`);
+    }
     const { play } = await import('./play.mjs');
-    const r = await play(dir, { model: o.model, effort: o.effort, trace: !o['no-trace'],
+    const r = await play(dir, { model: o.model, effort: o.effort, effortUrgent: o['effort-urgent'],
+      effortBackground: o['effort-background'], trace: !o['no-trace'],
       turns: o.turns === undefined ? undefined : Number(o.turns), ...newOpts(o) });
     if (r.stopped) process.exitCode = 2;
   } else if (cmd === 'samples') {

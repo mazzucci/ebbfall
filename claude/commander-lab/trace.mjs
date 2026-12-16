@@ -52,11 +52,11 @@ export class Tracer {
   }
 
   /** A model call's span under the game's. */
-  call({ turn, model, effort, input, reply, results, latency, tokens, cost, error, start, end }) {
+  call({ turn, model, effort, why, input, reply, results, latency, tokens, cost, error, start, end }) {
     const id = randomUUID();
     this.send([{ id, span_id: id, root_span_id: this.root, span_parents: [this.root],
       span_attributes: { name: `turn ${turn}`, type: 'llm' }, input, output: reply, error: error ?? undefined,
-      metadata: { game_id: this.gameId, mode: 'lab', model, effort: effort ?? 'default', turn, results,
+      metadata: { game_id: this.gameId, mode: 'lab', model, effort: effort ?? 'default', why, turn, results,
         latency_first_line_ms: latency.first, latency_last_line_ms: latency.last, latency_total_ms: latency.total,
         cost_usd: cost, cached_tokens: tokens.cached, cache_write_tokens: tokens.written, reasoning_tokens: tokens.reasoning },
       metrics: { start, end, prompt_tokens: tokens.input, completion_tokens: tokens.output, tokens: tokens.input + tokens.output } }]);

@@ -65,9 +65,15 @@ with new items, game seconds from its patches applied to the first announcement 
 ## A model as the commander
 
 ```sh
-node claude/commander-lab/lab.mjs play target/commander-lab/luna-k51 --model openai:gpt-6-luna [--effort low|medium] \
+node claude/commander-lab/lab.mjs play target/commander-lab/luna-k51 --model openai:gpt-6-luna [--effort none|low|medium] \
   [--no-trace] [--turns N] --seed 51 --map 8 --vs hard --people kingdom
 ```
+
+`--effort` sets the reasoning effort for every turn (default `none`: terra at `none` won both Easy games of the bake-off
+with a first line at about 1.1 s); `--effort-urgent` and `--effort-background` split it: a turn with a
+`!!` line (attacks, losses, failures, the hand-back) is urgent, the heartbeat and `!`-only turns background, and each
+call records its `why` and effort (the report gives latency per urgency). The model sits behind a provider-neutral brain
+(brain.mjs: `estimate`, `reply`), so a Claude brain can come back.
 
 `play` (play.mjs) plays a whole game with an OpenAI text model in place of an agent: PROMPT.md is the system prompt
 (`instructions`), each turn's text the next user message (without the CLI's `rules:` and `answer:` lines), the

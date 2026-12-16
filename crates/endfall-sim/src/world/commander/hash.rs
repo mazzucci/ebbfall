@@ -58,6 +58,11 @@ impl World {
                 mix(run.starved.map_or(-1, |t| t as i32));
                 mix(run.short.map_or(-1, |t| t as i32));
                 mix(run.want);
+                if let Some((x, y)) = run.from {
+                    mix(jsmath::to_i32(x * 16.0));
+                    mix(jsmath::to_i32(y * 16.0));
+                }
+                mix(run.leashed as i32);
                 mix(run.skipped.len() as i32);
                 for &(b, t) in &run.skipped {
                     mix(b as i32);
@@ -93,6 +98,17 @@ impl World {
                 army(mix, a);
             }
             mix(c.army.looked.map_or(-1, |t| t as i32));
+            mix(c.pulled.len() as i32);
+            for &(id, t) in &c.pulled {
+                mix(id as i32);
+                mix(t as i32);
+            }
+            mix(c.reflex.len() as i32);
+            for &(id, (x, y)) in &c.reflex {
+                mix(id as i32);
+                mix(jsmath::to_i32(x * 16.0));
+                mix(jsmath::to_i32(y * 16.0));
+            }
             mix(c.mined.len() as i32);
             for &(t, g) in &c.mined {
                 mix(t as i32);

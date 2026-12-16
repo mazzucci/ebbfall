@@ -13,6 +13,8 @@ const PROVIDERS = Object.keys(DEFAULT_MODELS);
 const KEYS = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY' };
 
 const on = (v) => v !== undefined && v !== null && !['', '0', 'false', 'no', 'off'].includes(String(v).trim().toLowerCase());
+// (a switch that spends money: on for exactly "on", any case, trimmed; "disabled", "1" or "yes" leave it off)
+const paid = (v) => String(v ?? '').trim().toLowerCase() === 'on';
 const number = (v, dflt) => { const n = Number(v); return v === undefined || v === '' || !Number.isFinite(n) || n < 0 ? dflt : n; };
 
 export function settings(env = {}) {
@@ -23,7 +25,7 @@ export function settings(env = {}) {
   const monthlyUsd = number(env.COMMANDER_MONTHLY_USD, 0);
   // model calls: only with the switch on, the provider's key set and a monthly cap above 0; else the mock answers (two
   // guards closed on the live site until Stelian opens them: COMMANDER_CALLS unset, COMMANDER_MONTHLY_USD 0)
-  const calls = on(env.COMMANDER_CALLS) && !!apiKey && monthlyUsd > 0;
+  const calls = paid(env.COMMANDER_CALLS) && !!apiKey && monthlyUsd > 0;
   return {
     secret, clientId: env.COMMANDER_CLIENT_ID || '',
     termsVersion: env.COMMANDER_TERMS_VERSION || TERMS_VERSION, termsUrl: TERMS_URL, privacyUrl: PRIVACY_URL,
@@ -45,6 +47,16 @@ export function settings(env = {}) {
     // the whole feature: off with the kill switch or with no secret (no sign-in, no game)
     enabled: !off && !!secret,
     mock: !calls,
+    // the voice (voice.js): always OpenAI Realtime, behind its own switch (COMMANDER_VOICE, off unless "on"), the same
+    // two guards as the text model's calls and the voice's own key; a call's and a player's day's spend capped
+    voice: {
+      allowed: paid(env.COMMANDER_VOICE) && paid(env.COMMANDER_CALLS) && monthlyUsd > 0 && !!env.OPENAI_API_KEY,
+      key: env.OPENAI_API_KEY || '',
+      model: env.COMMANDER_VOICE_MODEL || 'gpt-realtime-2.1-mini',
+      gameUsd: number(env.COMMANDER_VOICE_GAME_USD, 0.5),
+      dayUsd: number(env.COMMANDER_VOICE_DAY_USD, 2),
+      minutes: number(env.COMMANDER_VOICE_MINUTES, 30),
+    },
     // Braintrust tracing (trace.js): its switch and project; the key a secret
     trace: on(env.COMMANDER_TRACE) && !!env.BRAINTRUST_API_KEY,
     traceKey: env.BRAINTRUST_API_KEY || '',

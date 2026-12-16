@@ -68,8 +68,13 @@ pub enum Body {
     Research { up: Upgrade },
     /// Move a group to (x, y). Done once its units are there.
     Move { group: Group, x: f64, y: f64 },
-    /// Attack an enemy, or attack-move into an area. Done once the target falls or the units are there.
-    Attack { group: Group, target: Target },
+    /// Attack an enemy, or attack-move into an area. Done once the target falls or the units are there. An enemy
+    /// target is chased no further than `r` tiles (default `ATTACK_LEASH`) from where the order was given.
+    Attack {
+        group: Group,
+        target: Target,
+        r: Option<f64>,
+    },
     /// Send a group to mine at `mine`. Done once sent.
     Gather { group: Group, mine: Id },
     /// Keep a group holding within `r` tiles of (x, y). Standing until cancelled.
@@ -140,6 +145,8 @@ pub enum Body {
         x: f64,
         y: f64,
         r: f64,
+        /// The fewest units it sends where enemy defenses are known (default `RAZE_MIN`).
+        min: Option<u16>,
     },
 }
 
@@ -299,6 +306,10 @@ pub enum Why {
     Unseen(Id),
     /// A produce item: produce item `id` buys first (taking turns, or by shares).
     Turn(u16),
+    /// Its target fled past its leash.
+    Fled,
+    /// A raze: it waits for this many units, enemy defenses being known there.
+    Fewer(u16),
 }
 
 impl Why {
@@ -336,6 +347,8 @@ impl Why {
             Why::Unreachable => 28,
             Why::Unseen(mine) => 29 + 64 * mine as i32,
             Why::Turn(id) => 30 + 64 * id as i32,
+            Why::Fled => 31,
+            Why::Fewer(n) => 32 + 64 * n as i32,
         }
     }
 
@@ -375,6 +388,8 @@ impl Why {
             Why::Unreachable => "can't reach".into(),
             Why::Unseen(mine) => format!("mine #{mine} not seen yet"),
             Why::Turn(id) => format!("#{id}'s turn"),
+            Why::Fled => "target fled past the leash".into(),
+            Why::Fewer(n) => format!("needs {n} units, defenses there"),
         }
     }
 }
@@ -453,6 +468,9 @@ pub struct Run {
     pub bought: Option<u32>,
     pub hungry: bool,
     pub starved: Option<u32>,
+    /// An attack on an enemy: where its order was given (its leash's middle), and whether it was called back.
+    pub from: Option<(f64, f64)>,
+    pub leashed: bool,
     /// A produce item: since when it has been first to buy and short of gold, and the gold the unit it wants costs (it
     /// holds the others while it could pay within `TURN_HOLD` at the seat's income, for `TURN_HOLD` at most).
     pub short: Option<u32>,
@@ -494,6 +512,8 @@ impl Run {
             hungry: false,
             starved: None,
             short: None,
+            from: None,
+            leashed: false,
             want: 0,
         }
     }

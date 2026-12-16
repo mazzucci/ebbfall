@@ -22,6 +22,10 @@ const WAVE_CALM: f64 = 12.0;
 const RAZE_AGAIN: usize = 6;
 /// The default raze group takes the army within this many tiles of its area's edge, idle or not.
 const RAZE_NEAR: f64 = 8.0;
+/// A raze sends at least this many units (its `min`) into an area where enemy defenses are known.
+pub const RAZE_MIN: u16 = 6;
+/// A raze group of at least two of these spreads: squads of at least this many, each on one of the nearest targets.
+const RAZE_SQUAD: usize = 8;
 
 impl World {
     /// Seat `seat`'s main base's headquarters' middle (its start's, else its first finished one), world px.
@@ -80,7 +84,11 @@ impl World {
                 State::Failed(Why::TargetGone)
             };
         }
-        let free = |id: &Id| !Self::busy_elsewhere(items, i, *id);
+        // (units pulled back from a wave lately sit out its pool: `PULLED_COOLDOWN`)
+        let tick = self.tick;
+        c.pulled.retain(|p| tick < p.1 + PULLED_COOLDOWN);
+        let pulled: Vec<Id> = c.pulled.iter().map(|p| p.0).collect();
+        let free = |id: &Id| !Self::busy_elsewhere(items, i, *id) && !pulled.contains(id);
         let ready: Vec<Id> = match &pool {
             None => self.home_army(seat).into_iter().filter(free).collect(),
             Some(Group::Pick {
@@ -134,6 +142,7 @@ impl World {
         let order = Body::Attack {
             group: Group::Units(Vec::new()),
             target,
+            r: None,
         };
         let orders = self.unit_orders(seat, &order, point, &ready);
         let id = items[i].item.id;
@@ -212,7 +221,14 @@ impl World {
         items: &mut [Run],
         i: usize,
     ) -> State {
-        let Body::Raze { group, x, y, r } = items[i].item.body.clone() else {
+        let Body::Raze {
+            group,
+            x,
+            y,
+            r,
+            min,
+        } = items[i].item.body.clone()
+        else {
             return State::Active;
         };
         if !items[i].resolved {
@@ -264,6 +280,19 @@ impl World {
                     }
                 }
             };
+            // (enemy defenses known in its area: never fewer than its `min`, whatever its group)
+            let defended = c.known.iter().any(|k| {
+                let d = k.kind.def();
+                let (kx, ky) = (
+                    (k.tx as f64 + d.w as f64 / 2.0) * TILE,
+                    (k.ty as f64 + d.h as f64 / 2.0) * TILE,
+                );
+                d.weapon.is_some() && dist(kx, ky, x, y) <= (r + 2.0) * TILE
+            });
+            let min = min.unwrap_or(RAZE_MIN) as usize;
+            if defended && !members.is_empty() && members.len() < min {
+                return State::Waiting(Why::Fewer(min as u16));
+            }
             if members.is_empty() || members.len() < least {
                 return match &group {
                     Some(Group::Units(_)) => State::Failed(Why::Lost),
@@ -327,6 +356,59 @@ impl World {
             .members
             .iter()
             .all(|&id| matches!(self.u(id).task, Task::Idle | Task::Hold));
+        // (a big group spreads over the nearest targets, a squad each, sent together once all are idle: a beaten
+        // enemy's last buildings fall at once rather than one by one)
+        let mut near: Vec<(f64, Known)> = in_area
+            .iter()
+            .filter(|k| !run.skipped.iter().any(|s| s.0 == k.id))
+            .map(|k| (dist(k.centre().0, k.centre().1, gx, gy), *k))
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
+        let squads = (run.members.len() / RAZE_SQUAD).min(near.len());
+        if squads >= 2 {
+            if !idle {
+                return State::Active;
+            }
+            // (idle again with the nearest one standing: no progress there; after `RAZE_TRIES` it is skipped)
+            if run.site == Some(target.id) {
+                run.count += 1;
+                if run.count >= RAZE_TRIES {
+                    run.skipped.push((target.id, tick + RAZE_SKIP));
+                    run.count = 0;
+                    run.site = None;
+                    return State::Active;
+                }
+            } else {
+                run.count = 0;
+            }
+            let units = run.members.clone();
+            let per = units.len().div_ceil(squads);
+            let mut left = units.clone();
+            let mut orders = Vec::new();
+            for (_, t) in near.iter().take(squads) {
+                let (tx, ty) = t.centre();
+                left.sort_by(|&a, &b| {
+                    let (ua, ub) = (self.u(a), self.u(b));
+                    dist(ua.x, ua.y, tx, ty)
+                        .total_cmp(&dist(ub.x, ub.y, tx, ty))
+                        .then(a.cmp(&b))
+                });
+                let squad: Vec<Id> = left.drain(..per.min(left.len())).collect();
+                if !squad.is_empty() {
+                    orders.push(Command::GroupAttackMove {
+                        units: squad,
+                        x: tx,
+                        y: ty,
+                    });
+                }
+            }
+            let id = run.item.id;
+            return if self.announce(c, id, orders, Outcome::Raze(target.id, units)) {
+                State::Active
+            } else {
+                State::Waiting(Why::Hands)
+            };
+        }
         let health = self
             .bldg(target.id)
             .filter(|b| self.sees_bldg(seat, b))

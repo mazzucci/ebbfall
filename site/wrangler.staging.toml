@@ -1,0 +1,82 @@
+# The staging Worker (site/staging.js, ARCHITECTURE.md "Staging"): the site's Worker and the built game at
+# https://staging.ebbfall.com/, linked from nowhere, behind Cloudflare Access, for testing the commander on Cloudflare's
+# runtime before the live site. Deployed only by hand: Actions, Staging, Run workflow (.github/workflows/staging.yml),
+# or from site/ with `npx wrangler deploy -c wrangler.staging.toml` (dist/ built first). A Worker of its own: its own
+# Durable Objects (players, budget, games: none shared with ebbfall-site), its own secrets, its own month's cap. The
+# live site's config, wrangler.toml, never names this file or its entry (test/site-staging.test.js).
+name = "ebbfall-staging"
+main = "staging.js"
+compatibility_date = "2026-10-01" # (wrangler.toml's)
+# A custom domain, not a zone route: the hostname had no DNS record, and a custom domain makes its own (with its
+# certificate). The Access application covers this hostname.
+routes = [
+  { pattern = "staging.ebbfall.com", custom_domain = true },
+]
+workers_dev = false
+preview_urls = false
+
+[limits]
+cpu_ms = 5000 # (wrangler.toml's: a commander turn in its game object)
+
+[assets]
+directory = "../dist"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"
+# Every request through the Worker, files included: each is checked for its Access token first (staging.js).
+run_worker_first = true
+
+[build]
+command = "node build.mjs" # (dist/_headers and the prompt, as for the site; no CF_ANALYTICS_TOKEN here, so no beacon)
+
+# The commander's objects (wrangler.toml's classes, in this Worker's own namespaces).
+[[durable_objects.bindings]]
+name = "COMMANDER_PLAYER"
+class_name = "CommanderPlayer"
+
+[[durable_objects.bindings]]
+name = "COMMANDER_BUDGET"
+class_name = "CommanderBudget"
+
+[[durable_objects.bindings]]
+name = "COMMANDER_GAME"
+class_name = "CommanderGame"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CommanderPlayer", "CommanderBudget", "CommanderGame"]
+
+# Sign-ins and their nonces per address a minute, counted apart from the live site's (its namespace is 1105).
+[[ratelimits]]
+name = "COMMANDER_LIMIT"
+namespace_id = "1901"
+simple = { limit = 20, period = 60 }
+
+# No D1 (the account registry does nothing without its binding), no KV, no mail, no game counts.
+#
+# Secrets, set in the Cloudflare dashboard on ebbfall-staging (never here: a var would shadow the secret; the test
+# fails if one appears): COMMANDER_SECRET (random, its own, not the live site's) and OPENAI_API_KEY.
+[vars]
+# Cloudflare Access (site/access.js): the team's domain (its keys at https://<team>/cdn-cgi/access/certs, its tokens'
+# issuer https://<team>) and the staging application's AUD tag (Zero Trust, Access, Applications: staging.ebbfall.com,
+# the owner's email and service tokens). Public values; either empty: every request refused (403).
+ACCESS_TEAM_DOMAIN = "twilight-feather-2de9.cloudflareaccess.com"
+ACCESS_AUD = "8ebea9026890d064204f3d5b2e633812d327616b17214b11a1dbb0d4a7e4b525"
+# As the live site's (wrangler.toml), but for these (the test holds the rest equal to production's):
+COMMANDER_ALLOW = "all"
+COMMANDER_LISTED = "on"
+COMMANDER_CALLS = "on"
+COMMANDER_MONTHLY_USD = "10" # this Worker's own month's cap
+COMMANDER_VOICE = "on"
+COMMANDER_TRACE = "off" # (no Braintrust key here)
+BRAINTRUST_PROJECT = "ebbfall-commander-staging"
+COMMANDER_CLIENT_ID = "1066214711566-3jqkv4ho9m0k3le2ibgk5pmh3cf5vbvf.apps.googleusercontent.com" # (the live site's: staging's origin added in Google's console)
+COMMANDER_TERMS_VERSION = "2026-12-16-2"
+COMMANDER_DAILY_GAMES = "5"
+COMMANDER_PROVIDER = "openai"
+COMMANDER_MODEL = "gpt-6.1-terra"
+COMMANDER_EFFORT_URGENT = "none"
+COMMANDER_EFFORT_BACKGROUND = "none"
+COMMANDER_VOICE_GAME_USD = "0.5"
+COMMANDER_VOICE_DAY_USD = "2"
+COMMANDER_VOICE_MINUTES = "30"

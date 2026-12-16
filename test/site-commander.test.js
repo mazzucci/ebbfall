@@ -137,7 +137,7 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   t.after(() => { globalThis.fetch = realFetch; });
   const env = environment();
   const config = await (await api(env, 'config')).json();
-  assert.deepEqual(config, { clientId: CLIENT, termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all', listed: false });
+  assert.deepEqual(config, { clientId: CLIENT, termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all', listed: false, voice: false });
   assert.equal((await api(env, 'me')).status, 401);
   const credential = await signinToken(env, key);
   assert.equal((await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key), adult: true, terms: TERMS_VERSION } })).status, 401, 'no nonce: refused');
@@ -165,7 +165,7 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   const [[k, obj]] = [...env.players];
   assert.equal(k, await playerKey('test secret', '1098765'), 'named by the HMAC of the sub');
   const row = await obj.get();
-  assert.deepEqual(Object.keys(row).sort(), ['adult', 'email', 'gen', 'name', 'signup', 'sub', 'terms', 'today', 'todayUsage', 'updates', 'usage']);
+  assert.deepEqual(Object.keys(row).sort(), ['adult', 'email', 'gen', 'lastSignin', 'name', 'signup', 'sub', 'terms', 'today', 'todayUsage', 'updates', 'usage']);
   assert.equal(row.sub, '1098765');
   assert.doesNotMatch(JSON.stringify(row), /picture|given_name|example\.com\/p/);
   const cookie = 'ebc=' + cookieOf(res);
@@ -244,7 +244,7 @@ test('the Node server: a fake sign-in, then the mock answering a game over the W
   const port = await server.ready;
   t.after(() => server.close());
   const base = `http://127.0.0.1:${port}/api/commander/`;
-  assert.deepEqual(await (await fetch(base + 'config')).json(), { clientId: 'fake', termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all', listed: true, fakeGoogle: true });
+  assert.deepEqual(await (await fetch(base + 'config')).json(), { clientId: 'fake', termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all', listed: true, voice: false, fakeGoogle: true });
   const origin = `http://127.0.0.1:${port}`;
   const nonceGot = await fetch(base + 'nonce'), nonceRes = await nonceGot.json(), nonceCookie = nonceGot.headers.getSetCookie()[0].split(';')[0];
   const signin = await fetch(base + 'signin', { method: 'POST', body: JSON.stringify({
@@ -304,7 +304,7 @@ test('fact (c): from Google only the name, email and sub are kept; the picture a
   assert.doesNotMatch(stored, /picture|p\.png|given_name/);
 });
 
-test('fact (d): the commander logs nothing, so its requests leave no IP beyond Cloudflare\'s own; none is stored', async t => {
+test('fact (d): the commander logs nothing about a player, so its requests leave no IP beyond Cloudflare\'s own; none is stored', async t => {
   const key = await workerKey, realFetch = globalThis.fetch;
   globalThis.fetch = jwks([key]);
   t.after(() => { globalThis.fetch = realFetch; });
@@ -334,7 +334,13 @@ test('fact (d): the commander logs nothing, so its requests leave no IP beyond C
   await s.receive('not json');
   await s.idle();
   await call('signout', { method: 'POST', cookie });
-  assert.deepEqual(logged, [], 'nothing logged on any commander path');
+  // (the diagnostic lines, log.js: a bad frame here; never an address, a name, an email, a Google id or a key)
+  const lines = logged.map(l => l.slice(1).join(' '));
+  for (const line of lines) {
+    assert.match(line, /^commander /, line);
+    assert.ok(!line.includes(IP) && !line.includes('@') && !line.includes('1098765') && !line.includes(await playerKey('test secret', '1098765')), line);
+  }
+  assert.deepEqual(lines.map(l => l.split(' ')[1]), ['proto'], 'one line: the bad frame');
   const everything = JSON.stringify([...env.players.values()].flatMap(p => [...p.storage.data.values()]));
   assert.ok(!everything.includes(IP), 'no address stored');
 });

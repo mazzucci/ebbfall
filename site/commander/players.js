@@ -8,7 +8,7 @@
 // (token.js). Nothing here is logged.
 import { serve } from './rpc.js';
 
-const METHODS = ['get', 'signin', 'accept', 'setUpdates', 'signout', 'remove', 'game', 'usage', 'useNonce'];
+const METHODS = ['get', 'signin', 'accept', 'setUpdates', 'signout', 'remove', 'game', 'usage', 'useNonce', 'voice'];
 const nextDay = (t = Date.now()) => { const d = new Date(t); d.setUTCHours(24, 0, 0, 0); return d.getTime(); };
 const day = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
 const randomGen = () => crypto.getRandomValues(new Uint32Array(1))[0] % 2 ** 31;
@@ -35,7 +35,7 @@ export class CommanderPlayer {
   async signin({ sub, name, email, terms, updates }) {
     const now = new Date().toISOString(), old = await this.row();
     return this.put({
-      sub, name, email, signup: old?.signup ?? now, terms: { version: terms, at: old?.terms?.version === terms ? old.terms.at : now },
+      sub, name, email, signup: old?.signup ?? now, lastSignin: now, terms: { version: terms, at: old?.terms?.version === terms ? old.terms.at : now },
       adult: true, updates: !!updates, gen: old?.gen ?? randomGen(),
       usage: old?.usage ?? { ...ZERO }, todayUsage: old?.todayUsage ?? { day: day(), ...ZERO },
     });
@@ -64,7 +64,7 @@ export class CommanderPlayer {
   async remove() {
     const q = await this.quota(), nonces = await this.nonces();
     await this.storage.deleteAll();
-    if (q.games > 0) await this.storage.put('quota', q);
+    if (q.games > 0 || q.voice > 0) await this.storage.put('quota', q);
     if (Object.keys(nonces).length) await this.storage.put('nonces', nonces);
     await this.schedule();
     return true;
@@ -114,8 +114,19 @@ export class CommanderPlayer {
     const today = await this.quota();
     if (resume) return { ok: true, today: { games: today.games, limit } };
     if (today.games >= limit) return { ok: false, code: 'limit', today: { games: today.games, limit } };
-    await this.storage.put('quota', { day: today.day, games: today.games + 1 });
+    await this.storage.put('quota', { ...today, games: today.games + 1 });
     return { ok: true, today: { games: today.games + 1, limit } };
+  }
+
+  /** Today's voice spend in USD (in the day's quota record: like the day's games, it outlives a deletion to the end of
+   *  the day), `add` added first. */
+  async voice({ add = 0 }) {
+    const q = await this.quota();
+    if (add > 0 && Number.isFinite(add)) {
+      q.voice = (q.voice ?? 0) + add;
+      await this.storage.put('quota', q);
+    }
+    return { usd: q.voice ?? 0 };
   }
 
   /** A model reply's usage, added to the player's totals and today's. */

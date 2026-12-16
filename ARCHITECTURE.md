@@ -56,6 +56,9 @@ npm run commander-server # the commander's relay and sign-in on this machine (po
                          # tools/commander-server.mjs also takes --port, --daily N, --monthly-usd N, --off, and
                          # --real-model: calls on with OPENAI_API_KEY or ANTHROPIC_API_KEY from the environment);
                          # npm run dev proxies /api/commander to it
+node tools/staging-signin.mjs [--sub S] # an agent's commander sign-in on https://staging.ebbfall.com/ (Access's service
+                         # token from ~/.config/ebbfall/staging.env): a Playwright storage state file ("Staging")
+node site/bundle-check.mjs # the fake sign-in in the staging Worker's bundle only, never the site's (CI's build job)
 node tools/e2e-times.mjs <run id>... # refresh test/e2e/times.json from green ci.yml runs' e2e logs (each test's median); plan [n]: the shards
 node tools/devices/smoke.mjs # the device smoke (tools/devices/README.md): local Playwright, the iOS Simulator, an
                              # Android emulator or BrowserStack's real devices
@@ -353,70 +356,77 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
 - Items (at most 32; each `{id 1..65535, when?, body}`): `build {kind, tx, ty, builder?}` (the nearest free worker
   without one; the same `place_refusal` as the player; done once its crew went back to mining), `train {kind, count
   1..50, at?}` (two deep at a building, never cancelling the player's entries; each unit bought as soon as its gold is
-  there, done once all are queued), `research {upgrade}`, `move {group, x, y}`, `attack {group, enemy id | area}` (an
-  enemy's death counts only if the seat saw it, else "target lost"; units given the order later go where it was last
-  seen), `gather {group, mine}` (done once its workers got there; refused at a mine the seat saw empty, failed "mine
-  empty" once one that ran out unseen is seen; at a mine not seen yet it waits "mine #n not seen yet", its group
-  untaken: with a headquarters planned by it (a build by that mine, or a headquarters build within 12 tiles) for that
-  base to show it, else sending a scout as a build by a mine does), `hold {group, x, y, r}` (an area at least `1 +
-  sqrt(n)` tiles for n units; a unit already sent that stopped within 2 tiles of it is in place, one never sent walks
-  in) and `defend {x, y, r, min?}` (standing: an armed enemy seen within r + 2 tiles draws the free army within 40
-  tiles, never one at a time: it gathers 8 tiles past the area's edge toward the nearest base (on the nearest ground the
-  army can stand on), out of reach and out of the units' own look, never walked home while it waits there, and those
-  gathered go in with an attack-move once `min` (default 4) are there or as many as the enemy in the area;
-  reinforcements the same way, in batches; a leash: its units gone in, not idle since, attacking past r + 6 tiles from
-  its middle or a target past it, or attack-moving to beyond it, walk back to its gathering point), `rules {focus?,
-  retreat_below %, repairers}` (standing, computed before the items run; a hurt unit in a fight falls back behind its
-  own group, the seat's healthy army within 16 tiles, 4 tiles past its middle away from the nearest enemy it sees; to
-  the main base only within 24 tiles of it or with no group about it; `focus` is recorded, not yet acted on), `build_at
-  {kind, mine, builder?}` (a headquarters by a mine: the site scorer's spot by it at run time, Hard's numbers and a full
-  mine assumed, explored ground only; "needs scouting" while a candidate spot round it, the scorer's rings 5 to 10 tiles
-  out, is unexplored, a free idle army unit (in no other item, not of the home pool while a wave draws on it) taken as
-  its member and sent to the unexplored candidate nearest the main base, again once it stops; "no spot by the mine" once
-  they are explored and nothing fits; a spend item), `produce {at, mix, supply, cap, rally?, share?}` (standing: its
-  buildings, every able one, every one of a kind, finished later too, or these ids, kept busy with one unit in training
-  each, the mix kind furthest below its weight first; `supply`: a supply building raised at the header's sites when free
-  places fall under the largest mix unit's places times one more than the producers running, one at a time; `cap`: no
-  more once the army takes that many places (Kingdom places; the grid's scaled); `rally`: the buildings' gather point,
-  set last and counted as set when it is what a rally there would leave (none on the building itself), so it never holds
-  up the queue; outside the spend order, it yields only to a spend item that has waited 20 s, a background one 90 s
-  (timed from the start of its wait for gold or places until it buys: a refused or delayed attempt does not start it
-  again, a wait for anything else, a producer, a worker, does): for gold, spending nothing until it is bought; for
-  places, queuing nothing but still raising supply; supply raised while the free places are fewer than 10 (Kingdom
-  places) or twice the producers running times the mix's largest unit's, whichever is more; new units held at their
-  producer, a rally on the building itself, while an enemy is seen within 8 tiles of the rally point; produce items
-  wanting to buy at once (a building free, a unit to queue) take turns, "#n's turn": a unit each, the one that bought
-  longest ago or never first, ties to queue order; with `share` (percent of the produce items' spending, 1..100; any
-  item having one; items without one split what the shares leave, at least 1% each) the one furthest below its share of
-  their spending over the last 2 minutes first; one first but short of gold holds the others while it could pay within
-  10 s at the seat's income (`Commander::mined`, the last minute); else it yields and they buy, leaving it a floor that
-  rises from nothing to its unit's price over 30 s after its first 10 s, so it pays in the end (no floor while that
-  income could not pay for it within 2 minutes: it never holds the others for gold that will not come); status "N queued
-  so far, M in the last minute", the count and the spending kept when a produce item replaces a produce item), `wave
-  {pool?, n, target, repeat, vs?, stay?}` (when n idle army units are in its pool, the home pool by default or a
-  selector, and, with `vs`, the pool's value (gold) is at least `vs` percent of the enemy estimate (army.rs): the
-  largest enemy army seen at once in the last 2 minutes (else the last seen) or 70% of the largest ever seen, whichever
-  is more, refused while an army of theirs was last seen over 60 s ago (an empty look, one of their headquarters or army
-  buildings in sight with no army about, lowers the recent army to none and never the age) ("waiting: estimate 1:40 old,
-  scout first") or never ("no estimate yet, scout first"), the whole pool group attack-moves at the target; its units
-  out are its members until home again; once every one of them is idle with no enemy seen within 12 tiles for 10 s, they
-  walk to the nearest base and rejoin the pool (with `stay`, they are let go where they are); again for the next n while
-  `repeat`, else done once its units are home), `scout {group?, places?}` (visits its places, or the mines the seat has
-  not seen, nearest first, each kept in hand until seen or its scouts stop; by default one free unit, the fastest idle
-  army unit, else a free worker, never one another item holds nor the home pool while a wave draws on it; done once all
-  are seen; a headquarters by a mine scouts its ground the same way, its status "scouting with a Villager") and `raze
-  {group?, x, y, r}` (every enemy building the plan knows of within r tiles, seen now or remembered until its spot is
-  seen empty (`Commander::known`, hashed), nearest the group first: an attack-move to it, an attack on it once within 10
-  tiles and in sight; a target it got nowhere with three times running (its group idle again, no damage done) skipped
-  for 60 s, and with only such targets left it waits "can't reach"; the group, by default the idle army and the army
-  within r + 8 tiles, taken once when it starts, never from the home pool while a wave draws on it and never a lone unit
-  (but explicit ids); done when none is known there; with too few units it waits "no units": at the start fewer than 2,
-  after its group fell fewer than 6 or half the group it last started with, whichever is more (a selector's count caps
-  that), then goes again as one group; explicit units that all fell fail it). Points are world pixels, radii tiles,
-  building spots tiles. A group is explicit ids (the seat's own; dead members dropped; unknown or foreign ids refuse the
-  edit) or a selector `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector never takes a unit
-  another item under way holds. The newest word wins: units an item takes leave earlier items for good, and an item left
-  with none fails "units taken by #n".
+  there, done once all are queued; a batch under way keeps its wait for gold from unit to unit, so produce, which yields
+  to a spend item after 20 s, yields to it at once after its first unit; its buildings full, it waits "busy" and produce
+  does not yield), `research {upgrade}`, `move {group, x, y}`, `attack {group, enemy id | area, r?}` (an enemy's death
+  counts only if the seat saw it, else "target lost"; units given the order later go where it was last seen; an enemy
+  target last seen more than `r` tiles (default 12) from where the order was given is let go: its units attack-move back
+  there, and it fails "target fled past the leash", told as `!`), `gather {group, mine}` (done once its workers got
+  there; refused at a mine the seat saw empty, failed "mine empty" once one that ran out unseen is seen; at a mine not
+  seen yet it waits "mine #n not seen yet", its group untaken: with a headquarters planned by it (a build by that mine,
+  or a headquarters build within 12 tiles) for that base to show it, else sending a scout as a build by a mine does),
+  `hold {group, x, y, r}` (an area at least `1 + sqrt(n)` tiles for n units; a unit already sent that stopped within 2
+  tiles of it is in place, one never sent walks in) and `defend {x, y, r, min?}` (standing: an armed enemy seen within r
+  + 2 tiles draws the free army within 40 tiles, never one at a time: it gathers 8 tiles past the area's edge toward the
+  nearest base (on the nearest ground the army can stand on), out of reach and out of the units' own look, never walked
+  home while it waits there, and those gathered go in with an attack-move once `min` (default 4) are there or as many as
+  the enemy in the area; reinforcements the same way, in batches; a leash: its units gone in, not idle since, attacking
+  past r + 6 tiles from its middle or a target past it, or attack-moving to beyond it, walk back to its gathering
+  point), `rules {focus?, retreat_below %, repairers}` (standing, computed before the items run; a hurt unit in a fight
+  falls back behind its own group, the seat's healthy army within 16 tiles, 4 tiles past its middle away from the
+  nearest enemy it sees; to the main base only within 24 tiles of it or with no group about it; `focus` is recorded, not
+  yet acted on), `build_at {kind, mine, builder?}` (a headquarters by a mine: the site scorer's spot by it at run time,
+  Hard's numbers and a full mine assumed, explored ground only; "needs scouting" while a candidate spot round it, the
+  scorer's rings 5 to 10 tiles out, is unexplored, a free idle army unit (in no other item, not of the home pool while a
+  wave draws on it) taken as its member and sent to the unexplored candidate nearest the main base, again once it stops;
+  "no spot by the mine" once they are explored and nothing fits; a spend item), `produce {at, mix, supply, cap, rally?,
+  share?}` (standing: its buildings, every able one, every one of a kind, finished later too, or these ids, kept busy
+  with one unit in training each, the mix kind furthest below its weight first; `supply`: a supply building raised at
+  the header's sites when free places fall under the largest mix unit's places times one more than the producers
+  running, one at a time; `cap`: no more once the army takes that many places (Kingdom places; the grid's scaled);
+  `rally`: the buildings' gather point, set last and counted as set when it is what a rally there would leave (none on
+  the building itself), so it never holds up the queue; outside the spend order, it yields only to a spend item that has
+  waited 20 s, a background one 90 s (timed from the start of its wait for gold or places until it buys: a refused or
+  delayed attempt does not start it again, a wait for anything else, a producer, a worker, does): for gold, spending
+  nothing until it is bought; for places, queuing nothing but still raising supply; supply raised while the free places
+  are fewer than 10 (Kingdom places) or twice the producers running times the mix's largest unit's, whichever is more;
+  new units held at their producer, a rally on the building itself, while an enemy is seen within 8 tiles of the rally
+  point; produce items wanting to buy at once (a building free, a unit to queue) take turns, "#n's turn": a unit each,
+  the one that bought longest ago or never first, ties to queue order; with `share` (percent of the produce items'
+  spending, 1..100; any item having one; items without one split what the shares leave, at least 1% each) the one
+  furthest below its share of their spending over the last 2 minutes first; one first but short of gold holds the others
+  while it could pay within 10 s at the seat's income (`Commander::mined`, the last minute); else it yields and they
+  buy, leaving it a floor that rises from nothing to its unit's price over 30 s after its first 10 s, so it pays in the
+  end (no floor while that income could not pay for it within 2 minutes: it never holds the others for gold that will
+  not come); status "N queued so far, M in the last minute", the count and the spending kept when a produce item
+  replaces a produce item), `wave {pool?, n, target, repeat, vs?, stay?}` (when n idle army units are in its pool, the
+  home pool by default or a selector, and, with `vs`, the pool's value (gold) is at least `vs` percent of the enemy
+  estimate (army.rs): the largest enemy army seen at once in the last 2 minutes (else the last seen) or 70% of the
+  largest ever seen, whichever is more, refused while an army of theirs was last seen over 60 s ago (an empty look, one
+  of their headquarters or army buildings in sight with no army about, lowers the recent army to none and never the age)
+  ("waiting: estimate 1:40 old, scout first") or never ("no estimate yet, scout first"), the whole pool group
+  attack-moves at the target; its units out are its members until home again; once every one of them is idle with no
+  enemy seen within 12 tiles for 10 s, they walk to the nearest base and rejoin the pool (with `stay`, they are let go
+  where they are); units pulled back from a wave, by the player's order or a later item, sit out every wave's pool for
+  60 s (`Commander::pulled`, hashed); again for the next n while `repeat`, else done once its units are home), `scout
+  {group?, places?}` (visits its places, or the mines the seat has not seen, nearest first, each kept in hand until seen
+  or its scouts stop; by default one free unit, the fastest idle army unit, else a free worker, never one another item
+  holds nor the home pool while a wave draws on it; done once all are seen; a headquarters by a mine scouts its ground
+  the same way, its status "scouting with a Villager") and `raze {group?, x, y, r, min?}` (every enemy building the plan
+  knows of within r tiles, seen now or remembered until its spot is seen empty (`Commander::known`, hashed), nearest the
+  group first: an attack-move to it, an attack on it once within 10 tiles and in sight; a target it got nowhere with
+  three times running (its group idle again, no damage done) skipped for 60 s, and with only such targets left it waits
+  "can't reach"; the group, by default the idle army and the army within r + 8 tiles, taken once when it starts, never
+  from the home pool while a wave draws on it and never a lone unit (but explicit ids); done when none is known there;
+  with too few units it waits "no units": at the start fewer than 2, after its group fell fewer than 6 or half the group
+  it last started with, whichever is more (a selector's count caps that), then goes again as one group; explicit units
+  that all fell fail it; a group of 16 or more spreads, once all are idle, over the nearest targets in squads of at
+  least 8, so a beaten enemy's last buildings fall at once; with enemy defenses known within r + 2 tiles of its area it
+  never sends fewer than `min` (default 6), whatever its group: "needs 6 units, defenses there"). Points are world
+  pixels, radii tiles, building spots tiles. A group is explicit ids (the seat's own; dead members dropped; unknown or
+  foreign ids refuse the edit) or a selector `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector
+  never takes a unit another item under way holds. The newest word wins: units an item takes leave earlier items for
+  good, and an item left with none fails "units taken by #n".
 - `when` (optional): gold ≥ n, n of a unit kind, a building kind finished, item n done (its failing fails this one), the
   game at tick n. Items start in queue order once their condition holds; a waiting item never blocks the others, except
   that once a spend item (build, train, research) waits for gold no later spend item spends ("after #n"). There is no
@@ -425,8 +435,12 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   spend items and buys last, with the gold the foreground leaves. Units an attack, a defense going in or a raze sent,
   idle 10 s away from every base, walk to the nearest headquarters and join the home pool (`Commander::sent`, hashed;
   forgotten when the player takes control, their clocks started again on a hand-back); units given a move or a hold stay
-  where the model put them. Waiting reasons: "acting" is an order waiting its turn (one action in flight at a time), not
-  the budget; an item behind a spend item says "after #n (saving for ...)"; status shows a `when` as met or waiting.
+  where the model put them. The idle-home reflex: idle army at home in no item (not hurt below the rules' retreat)
+  answers enemies seen within 6 tiles of it, or of a building of its own it stands beside (within 3 tiles), with an
+  attack-move, and walks back to its spot once idle again or past 12 tiles of it (`Commander::reflex`, hashed; a defense
+  does not draw those units; taking control forgets them). Waiting reasons: "acting" is an order waiting its turn (one
+  action in flight at a time), not the budget; an item behind a spend item says "after #n (saving for ...)"; status
+  shows a `when` as met or waiting.
 - States: waiting (with a reason), active, done, failed (with a reason). An ended item stays `KEEP_ENDED` (2 s) to be
   reported, then leaves; the last 64 ended are kept for `when done` (hashed) and the last 8 for `planStatus` (`recent`,
   not hashed).
@@ -439,66 +453,77 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   resume, 9 reserved (refused: it was the per-unit release), 10 drive `[0 the player | 1 the commander]`; item `[id,
   when, body]`; when `[0]` none, `[1, gold]`, `[2, unit kind, n]`, `[3, building kind]`, `[4, item id]`, `[5, tick]`;
   body `[0, kind, tx, ty, builder]` build, `[1, kind, count, at]` train, `[2, upgrade]` research, `[3, group, x, y]`
-  move, `[4, group, target]` attack, `[5, group, mine]` gather, `[6, group, x, y, r]` hold, `[7, x, y, r]` defend, `[8,
-  focus (0 none, else kind + 1), retreat %, repairers]` rules, `[9, headquarters kind, mine, builder]` build by a mine,
-  `[10, producers, mix, supply 0|1, cap, rally]` produce (`[16, ..., share %]` with a share) (producers `[0]` every able
-  one, `[1, building kind]`, `[2, n, ids]`; mix `[n, (unit kind, weight 0..255)...]`; cap 0 none; rally `[0]` none or
-  `[1, x, y]`), `[11, pool, n, target, repeat 0|1]` wave (its defaults: no strength check, home after the fight), `[12,
-  group, x, y, r]` raze (pool and group `[0]` the default or `[1, group]`), `[13, x, y, r, min]` defend with its group's
-  minimum (body 7: 4), `[14, group, places]` scout (places `[0]` the mines not seen or `[1, n, (x, y)...]`), `[15, pool,
-  n, target, repeat, vs %, stay 0|1]` wave with a strength check and a stay (0: no check); when `[6, when]` puts any
-  item in the background (spend items only); group `[0, n, ids]` or `[1, n, kinds, x, y, r, count]`; target `[0, id]` or
-  `[1, x, y]`.
+  move, `[4, group, target]` attack (`[17, ..., r]` with a leash), `[5, group, mine]` gather, `[6, group, x, y, r]`
+  hold, `[7, x, y, r]` defend, `[8, focus (0 none, else kind + 1), retreat %, repairers]` rules, `[9, headquarters kind,
+  mine, builder]` build by a mine, `[10, producers, mix, supply 0|1, cap, rally]` produce (`[16, ..., share %]` with a
+  share) (producers `[0]` every able one, `[1, building kind]`, `[2, n, ids]`; mix `[n, (unit kind, weight 0..255)...]`;
+  cap 0 none; rally `[0]` none or `[1, x, y]`), `[11, pool, n, target, repeat 0|1]` wave (its defaults: no strength
+  check, home after the fight), `[12, group, x, y, r]` raze (pool and group `[0]` the default or `[1, group]`; `[18,
+  ..., min]` with a minimum), `[13, x, y, r, min]` defend with its group's minimum (body 7: 4), `[14, group, places]`
+  scout (places `[0]` the mines not seen or `[1, n, (x, y)...]`), `[15, pool, n, target, repeat, vs %, stay 0|1]` wave
+  with a strength check and a stay (0: no check); when `[6, when]` puts any item in the background (spend items only);
+  group `[0, n, ids]` or `[1, n, kinds, x, y, r, count]`; target `[0, id]` or `[1, x, y]`.
 - The stream (summary/stream.rs, on the Game with the summary, started by turning the commander on): one line per
   update, "3:42 !! lost: 3 Guards at your main base; attacked: ~25 tiles SE of your main base by 6 Knights", in the
   seat's own coarse place words, its player-facing names and its sight, ranked `!!` (what needs the model: a fight with
-  a building lost, 3 units lost over its 20 s window (told or not, to attackers seen or not) or an enemy side seen at
-  once worth 150 or more, an item failed for any reason but its units lost, a large enemy group near one of ours,
-  production stalled, control handed back; a `!!` within 10 s of the last wake is held and told, as `!!`, when that
-  window ends or with the next wake: never dropped, and a fight's never held behind a wake that was not a fight's; the
-  hand-back and the end always wake), `!` (buildings and research done, an item done, idle army with a group label, the
-  player taking control, an item failed "control taken" or its units lost (lost, taken, its builder or target lost), a
-  smaller fight (a poke, stragglers picked off), production idle while a spend item saves: "Barracks idle: saving for #3
-  build Blacksmith ..."), `.` (a state line every 30 s), and a last `!!` when the game ends ("game over: you won (the
-  enemy: every building razed)", lost, conceded, nothing left to fight with). A fight's first attack or loss is told at
-  once, and again at once when it grows to a wake (none told in 20 s); after that its news (its losses and "killed: ..."
-  what of the enemy fell in its sight, each by place, one clause a place; attacks) is gathered into one line at most
-  every 20 s (`FIGHT_GAP`), its attackers' ids in the line's `enemies`: ranked as above, `!` for kills alone; an attack
-  counts every attacker seen near its place over the window, each once. A `!` "spending held 40 s by #27 research
-  Weapons II (needs 150, have 60)" once a foreground spend item waiting for gold has held a later one 20 s, and again
-  each minute it lasts. A `!` "#5 produce Knight bought nothing in 45 s (needs gold) while #3 produce Guard bought 6"
-  once a produce item has wanted to buy for 45 s while another bought. A `!!` "production stalled: 260 gold banked,
-  nothing bought for 20 s (#1 needs places, #2 #1's turn)" once produce items have waited 20 s (for gold, places, their
-  turn or a hand) with gold banked for one of their units and none bought. A `!` "their largest army seen, ~2400 (18
-  units) at 4:10, is out of sight: the last 2 min show at most 600" once the 2 minutes' largest falls under half the
-  largest ever (once each largest). A `!!` "18 enemy units (2580) near g11 at the enemy's natural" when enemies seen
-  within 12 tiles of a group out (not the home pool) are worth at least 80% of it, once a group a minute. Idle army: the
-  home pool (idle army within 16 tiles of any finished headquarters, `World::home_army`) under its standing label
-  `home`, the rest by cluster (units within 8 tiles, groups.rs: a unit joining a group folds into its label); each group
-  told at most every 20 s, one line a place, each line's `groups` naming its groups' ids.
+  a building lost, 3 units lost (workers too) over its 20 s window since its last wake (told or not, to attackers seen
+  or not), an enemy side seen at once worth 150 or more away from its buildings or 300 or more by them (enemies told in
+  the last 20 s, in a fight's line or a group's alarm, weigh nothing new), or one of its buildings attacked below half
+  its health, an item failed for any reason but its units lost, a large enemy group near one of ours, production
+  stalled, control handed back; a `!!` within 10 s of the last wake is held and told, as `!!`, when that window ends or
+  with the next wake: never dropped, and a fight's never held behind a wake that was not a fight's; the hand-back and
+  the end always wake), `!` (buildings and research done, an item done, idle army with a group label, the player taking
+  control, an item failed "control taken" or its units lost (lost, taken, its builder or target lost), a smaller fight
+  (a poke, stragglers picked off), production idle while a spend item saves: "Barracks idle: saving for #3 build
+  Blacksmith ..."), `.` (a state line every 30 s), and a last `!!` when the game ends ("game over: you won (the enemy:
+  every building razed)", lost, conceded, nothing left to fight with). A fight's first attack or loss is told at once,
+  and again at once when it grows to a wake (none told in 20 s); after that its news (its losses and "killed: ..." what
+  of the enemy fell in its sight, each by place, one clause a place; attacks) is gathered into one line at most every 20
+  s (`FIGHT_GAP`), its attackers' ids in the line's `enemies`: ranked as above, `!` for kills alone; an attack counts
+  every attacker seen near its place over the window, each once. A `!` "spending held 40 s by #27 research Weapons II
+  (needs 150, have 60)" once a foreground spend item waiting for gold has held a later one 20 s, and again each minute
+  it lasts. A `!` "#5 produce Knight bought nothing in 45 s (needs gold) while #3 produce Guard bought 6" once a produce
+  item has wanted to buy for 45 s while another bought. A `!!` "production stalled: 260 gold banked, nothing bought for
+  20 s (#1 needs places, #2 #1's turn)" once produce items have waited 20 s (for gold, places, their turn or a hand)
+  with gold banked for one of their units and none bought. A `!` "their largest army seen, ~2400 (18 units) at 4:10, is
+  out of sight: the last 2 min show at most 600" once the 2 minutes' largest falls under half the largest ever (once
+  each largest). A `!!` "18 enemy units (2580) near g11 at the enemy's natural" when enemies seen within 12 tiles of a
+  group out (away from every headquarters' home radius, not the home pool) are worth at least 150 and at least 80% of
+  it, and are not already in a fight told or under way, once a group a minute. Idle army: the home pool (idle army
+  within 16 tiles of any finished headquarters, `World::home_army`) under its standing label `home`, the rest by cluster
+  (units within 8 tiles, groups.rs: a unit joining a group folds into its label); each group told at most every 20 s,
+  one line a place, each line's `groups` naming its groups' ids.
 - The header (summary/stream_header.rs), for the model's start and wakes: `{seat, at, tick, people, money, gold, places,
   income, workers, army, research: [level names], map: {w, h}, starts: [{seat, who: you|ally|enemy, people, tx, ty}],
   landmarks: [{name, tx, ty}], mines: [{id, role?, at, tx, ty, walk, gold, workers?}], buildings: [{id, name, tx, ty,
   done, progress?, queue}], enemy: {units: [{id, name, seat, tx, ty}], buildings: [{id, name, seat, tx, ty, done, seen:
-  "now" | "m:ss"}], army: {count, value, units: {Name: n}, at, seen: "m:ss", age, peak: {count, value, seen, age} |
-  null, production: {Name: n}} | null}, groups: {home?: ..., g1: {units, what, at, idle}}, sites: {Name: [{tx, ty,
-  at}]}, plan}`. `income` is the gold mined over the last minute. Starts, peoples and mine positions are public (the
-  menu, the bot adapter's static map). Mine roles are fixed (mines.rs): each start's main its nearest mine and its
-  natural the second, by a worker's walk over the terrain alone (rock, deep water, mines' tiles; never buildings, which
-  the seat may not have seen; straight-line where it cannot walk), ties to the lower id: "your main", "your natural",
-  "their main", "their natural" ("seat 2's" with several enemies); `walk` is each mine's walk in tiles from your start,
-  from the first turn; `workers` your workers gathering there. A mine's gold is as the seat last saw it (null: not seen
-  since the stream began; one seen empty left out); enemy units are those in sight now, enemy buildings those remembered
-  until their spot is seen empty. Groups cluster the army by distance and keep their labels while they live, new groups
-  numbered on. `enemy.army` is the largest enemy army seen at once over the last 2 minutes (else the last seen; `age`
-  the seconds since an army of theirs was last seen), `peak` the largest ever seen (a floor: an army seen does not
-  vanish), and `production` the enemy buildings it knows of that train an army, by kind (with none seen yet, a count of
-  0 and seen and age null; never their income, which the seat cannot see), from the plan's own memory (army.rs: sight
-  only, hashed while on; a wave's strength check reads it). Sites: up to 3 per building kind it can raise now (a kind
-  limited per headquarters, the Wind turbine, as many as its cap still allows, up to 5; those kinds and the supply
-  building listed first), from the AI's own placement (headquarters by its site scorer with Hard's numbers and the gold
-  as last seen; only on explored ground, where a person's seat may build), apart from each other and from the builds
-  planned.
+  "now" | "m:ss"}], army: {count, value, units: {Name: n}, at, seen: "m:ss", now, ago, age, partial, peak: {count,
+  value, seen, age} | null, production: {Name: n}} | null}, groups: {home?: ..., g1: {units, what, at, idle}}, sites:
+  {Name: [{tx, ty, at}]}, plan}`. `income` is the gold mined over the last minute. Starts, peoples and mine positions
+  are public (the menu, the bot adapter's static map). Mine roles are fixed (mines.rs): each start's main its nearest
+  mine and its natural the second, by a worker's walk over the terrain alone (rock, deep water, mines' tiles; never
+  buildings, which the seat may not have seen; straight-line where it cannot walk), ties to the lower id: "your main",
+  "your natural", "their main", "their natural" ("seat 2's" with several enemies); `walk` is each mine's walk in tiles
+  from your start, from the first turn; `workers` your workers gathering there. A mine's gold is as the seat last saw it
+  (null: not seen since the stream began; one seen empty left out); enemy units are those in sight now, enemy buildings
+  those remembered until their spot is seen empty. Groups cluster the army by distance and keep their labels while they
+  live, new groups numbered on. `enemy.army` is the largest enemy army seen at once over the last 2 minutes (else the
+  last seen; `age` the seconds since an army of theirs was last seen), `now` whether the army shown is in sight now
+  (sampled this second), `ago` the seconds since it was, `partial` whether part of their base is known but none of their
+  army buildings (a low-confidence estimate), `peak` the largest ever seen (a floor: an army seen does not vanish), and
+  `production` the enemy buildings it knows of that train an army, by kind (with none seen yet, a count of 0 and seen
+  and age null; never their income, which the seat cannot see), from the plan's own memory (army.rs: sight only, hashed
+  while on; a wave's strength check reads it). Sites: up to 3 per building kind it can raise now (a kind limited per
+  headquarters, the Wind turbine, as many as its cap still allows, up to 5; those kinds and the supply building listed
+  first), from the AI's own placement (headquarters by its site scorer with Hard's numbers and the gold as last seen;
+  only on explored ground, where a person's seat may build), apart from each other and from the builds planned.
+
+- The voice (a prototype, claude/commander-voice/README.md): a live speech session as the voice layer, with only
+  `stop`, `cancel_last` and `dispatch_order`, over the text commander as the brain, which makes every plan edit. Both
+  go through one gate (src/client/commander/voice/gate.js): an epoch bumped when the player starts speaking (older
+  work refused "superseded"), idempotency keys and a plan version. The app's speech policy decides what is said. The
+  providers sit behind one session interface (OpenAI Realtime first, Gemini Live second, a mock). Nothing in the
+  sim changes: the voice ends in `planEdit` like the text commander.
 
 - The voice (a prototype, claude/commander-voice/README.md): a live speech session as the voice layer, with only
   `stop`, `cancel_last` and `dispatch_order`, over the text commander as the brain, which makes every plan edit. Both
@@ -529,7 +554,7 @@ must carry this origin's Origin):
 
 | Endpoint | Answer |
 | --- | --- |
-| `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow}` (`allow`: `owner` or `all`, the mode only, never who the owner is) (`privacyUrl`: About's privacy section, `/docs/about/#privacy`, the privacy notice) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
+| `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow, voice}` (`voice`: a voice call may start, every voice guard open and on the site's Worker; the player's own checks come at the call) (`allow`: `owner` or `all`, the mode only, never who the owner is) (`privacyUrl`: About's privacy section, `/docs/about/#privacy`, the privacy notice) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
 | `GET nonce` | `{nonce, expiresIn: 600}` and the cookie `ebn` (HttpOnly; Secure; SameSite=Strict; Path=/api/commander; ten minutes): for Google's sign-in, passed as its `nonce` option (`google.accounts.id.initialize({client_id, nonce, callback})`); the ID token carries it back. Signed here; its id is the SHA-256 of the cookie's random value, so it works only in the browser that asked, for ten minutes, once. Rate-limited with the sign-ins. |
 | `POST signin {credential, adult: true, terms, updates}` | 200 `{player}` and the cookie; 400 without `adult` or with another terms version; 401 when Google's ID token fails, its email is not verified, or its `nonce` is missing, not made here, not this browser's (its `ebn` cookie), expired or used already (a copied credential signs in nobody again); every answer clears `ebn`; 503 with no client id. |
 | `GET me` | `{player}` or 401. `player` = `{name, email, updates, termsVersion, termsCurrent, today: {games, limit}}`. |
@@ -543,7 +568,8 @@ still work under the kill switch. A Durable Object out of reach answers 503 `bus
 
 The game's WebSocket, `GET /api/commander/ws` (the cookie, this origin, terms current; refused: the socket opens, says
 `{t: "error", code}` and closes). One socket per game. Client to relay: `{t: "hello", proto: 1, build, game: <16 hex,
-random>, people, level, map, size}` (answered `ready` or `error`); `{t: "turn", n, at: "m:ss", lines, header, typed?,
+random>, people, them?, level, map, size}` (answered `ready` or `error`; `them`: the enemy's people, for the voice's
+sides, else the other people); `{t: "turn", n, at: "m:ss", lines, header, typed?,
 why: start|wake|minute|typed|handback}` (lines as `commanderStream()` gives them, or their text); `{t: "results", n,
 results: [{line, ok, reason?}]}` (told to the model with its next turn: "#3 ok", "cancel #2 refused: ..."); `{t: "end",
 result: won|lost|left, at}`. Relay to client: `{t: "ready", mock, today}`; `{t: "line", n, line}` (one JSON object as
@@ -568,6 +594,14 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   come (the object may sleep before the next turn), the turn as the model reads it
   (render.js: the lab's own rendering of the stream, header and plan, so the model reads what it was tuned on; the
   first turn names the people, the computer's level and the map; typed orders as `player: "..."` lines).
+- **log.js**: the commander's diagnostic lines for Workers observability (`[observability]` on in wrangler.toml, every
+  invocation sampled; `wrangler tail` or the dashboard), one line each, `commander <event> k=v ...`: `game object up`
+  (each new instance: the first, after a sleep, an eviction, a reset or a deploy, with the sockets it inherits),
+  `socket closed` (the code, the reason, the side: `client`, or the server's `server:replaced` by another tab,
+  `server:signout`, `server:refused`; the game's age in seconds and its turns; also a `commander socket closed` row
+  under the game's Braintrust span), `socket error`, `exception` (where, the error's name and message) and `proto` (a
+  client frame refused). The player at most as `p`, the player key's first 8 hex digits; free text scrubbed (emails,
+  phones, IP addresses, anything key-like) and cut short.
 - **do.js** `CommanderGame`: one Durable Object per player's live game (named by the player's key; a new game id starts
   afresh, the same one carries on after a reconnect; a second socket closes the first with `busy`), its socket through
   the WebSocket Hibernation API (the player's key and its sign-in in the socket's attachment, never in storage), one
@@ -595,6 +629,29 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   nonces used (random ids), each kept to its own expiry, a deletion or not: one alarm at the earliest (a new sign-up the
   same day carries on the count, as the terms say). `COMMANDER_DAILY_GAMES` games a UTC day (5); a game counts at its first hello (a reconnect to
   a game its game object still holds counts nothing; the game id never reaches the player's object).
+- **registry.js**: the account registry, the owner's one place to read the accounts: a D1 table `accounts` (binding
+  `COMMANDER_ACCOUNTS`, database `commander-accounts`), one row per account (key, name, email, first sign-up, last
+  sign-in, updates, terms version and time), a mirror of the player's object the Worker only writes and never reads.
+  Three more columns are reserved for a future access-by-request flow (a waitlist once the commander is listed):
+  `status` ('approved' for now; 'pending' and 'denied' later), `requested_at`, `approved_at`, set at the row's first
+  insert (approved, both at the first sign-up) and never changed by an upsert; nothing reads or enforces them yet.
+  The plan they serve: only new sign-ups will wait (a first sign-in makes a 'pending' row: that player signs in, sees
+  that it waits for approval, may sign out or delete the data, and starts no game until approved); an approved player
+  signs in as ever and is never asked again; rows from before the waitlist stay approved. Sign-in never reads the
+  status: it gates games, never a sign-in, a sign-out or a deletion.
+  Written at sign-in and at a terms acceptance best effort (D1 down never refuses a sign-in or locks anyone out after
+  new terms; a sign-in turning updates off after a yes whose write missed fails, so no opt-out is lost), at a change of
+  the updates choice or the request fails, and on `/me` once an isolate (an upsert: a missing or stale row put right,
+  but never its updates choice, which only those three write). Deleted by
+  DELETE MY DATA in the same request (a cookie that no longer signs in: 401, nothing deleted), before the player's
+  object and again after it (a /me or sign-in elsewhere in between cannot bring it back): the first failing fails the
+  request; the last failing three times hands the key (nothing else) to the budget object (one storage entry a key,
+  `retry:<key>`, at most 10,000: beyond, refused and logged), whose alarm deletes the row once D1 takes it (doubling
+  back-off from 30 s, at most an hour; one log line a failure, the key's first 8 hex digits). The table makes itself
+  on the first write. To read it: the D1 console in the Cloudflare dashboard (Storage & Databases, D1,
+  `commander-accounts`), or `npx wrangler d1 execute commander-accounts --remote --command "SELECT name, email,
+  first_signup, last_signin, updates FROM accounts ORDER BY first_signup"` from `site/`. Personal data: never copy it
+  into the repo, logs, Notion or a chat.
 - **budget.js** `CommanderBudget`: one global object, this UTC month's spend against `COMMANDER_MONTHLY_USD` (0: every
   model call refused, the mock still answers) and the kill switch `COMMANDER_OFF`. Every model call reserves a
   conservative amount first, atomically (its whole input uncached at 2.5 characters a token and the longest reply it
@@ -654,6 +711,46 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   (refusals included) merged in later (`_is_merge`). Input and output scrubbed; no name, email, Google id or player key
   in any row. Fire and forget: a 2-second timeout each, failures dropped; the object waits for them only after the
   client has its answer. The Node server does not trace.
+- **The voice** (voice.js, realtime.js; `POST /api/commander/voice/call`): a live game's voice call, OpenAI Realtime over
+  WebRTC between the browser and OpenAI, made here with the server key (`OPENAI_API_KEY`) and watched here over a
+  sideband socket on the call. The browser's SDP offer (`application/sdp`) in, OpenAI's answer SDP and `Location:
+  /api/commander/voice/call/<call id>` out. Checked as the game socket is (on, this origin, signed in, the terms, the
+  owner-only stage), then the call guards (the voice's own switch `COMMANDER_VOICE` "on", off by default and on the
+  live site; `COMMANDER_CALLS` on, `COMMANDER_MONTHLY_USD` above 0, OpenAI's key: 503 `off` "Voice is switched off for
+  now." otherwise; config's `voice` says whether all are open), rate-limited with the
+  sign-ins, and needing the player's live game on its game object (409 `nogame`). The session, the call's creation, its
+  hang-up and the prices are the voice's shared server side (src/client/commander/voice/server.js: `voiceSessionConfig`,
+  `gpt-realtime-2.1-mini`, semantic voice detection at the default eagerness, far-field noise reduction, the tools stop,
+  cancel_last, dispatch_order and the direct orders train, hold, your_turn, and their instructions; `workerConnect`, the
+  sideband's upgrade over fetch carrying the key; `usageCost` and `priceOf`, which refuse a model with no price). Its
+  `Sideband` class is the local runner's: the game object's (voice.js) keeps its state in storage, to survive an
+  eviction, and also traces transcripts, hangs up on a session priced differently and checks the switches and the owner. The browser handles the tool calls (its gate): a dispatched order goes to the
+  game socket as a turn's `typed` text with `spoken: true` (the model reads `player (spoken): "..."`), a direct order
+  becomes plan lines there. The game object reserves the call's allowance (`COMMANDER_VOICE_GAME_USD`, 0.5, or what is
+  left of the player's day under `COMMANDER_VOICE_DAY_USD`, 2) in the month's budget before OpenAI is asked; the
+  sideband meters each `response.done` and each transcription's usage at the Realtime prices into the call's record
+  (in storage) and hangs up (`POST /v1/realtime/calls/{id}/hangup`) at the allowance, at the game's end or a new game,
+  at sign-out or delete, on the kill switch, when the owner-only stage refuses the player, when the browser asks for
+  a session priced differently (another model, transcription model or modalities, more output tokens), and at the call's deadline (`COMMANDER_VOICE_MINUTES`, 30: OpenAI documents no session-length
+  setting at creation, so the deadline is ours, kept by the alarm); the reservation is then settled at the spend and
+  the player's day grows by it (kept, as the day's games, to the end of the day). The sideband is the voice's own
+  (server.js `Sideband`, `connect: workerConnect()`): it meters, reconnects once when its socket closes or fails and
+  then hangs up (no reply goes unmetered), retries a hang-up with a back-off, and gives a response the hang-up cut short
+  up to 2 s to report its usage before it closes; voice.js's `GameSideband` adds the
+  stored spend, the traces, the model guard and the switch and gate checks. A call or a sideband OpenAI refuses logs
+  one line for Workers observability (`wrangler tail`, the dashboard): `commander voice call|sideband failed: status=
+  code= type= message=` (OpenAI's error, the message cut to 200 characters, anything key-like and email-like taken
+  out; never a header, the key, the SDP or the player's words); the player gets the generic 502. One start at a time:
+  a start holds a lock (in memory, and a
+  marker in storage), a second is refused (409 `busy`), a hang-up waits for it. The record survives an eviction: the
+  alarm comes every 30 s while a call lives (marking its sideband alive), and a new instance's first event rejoins at
+  once, the time since the sideband was last alive charged at a rate above any real call's, then a sideband opened
+  again with what is left of the allowance (one that will not open, or a gap that spends it: hung up); a call whose game socket is gone is hung up. A hang-up OpenAI never takes is kept (its call id, through
+  a sign-out's wipe) and tried again by the alarm. A voice model with no price is refused before anything is spent. With tracing on, a `voice call` span under the game's, and its `voice heard` and `voice
+  reply` transcripts (scrubbed, never audio) with each response's cost.
+- **peoples.js**: both peoples' names, trained units and worker, for the voice's sides (realtime.js `sidesOf`, the
+  call's instructions naming both): generated from the data tables by `node site/commander/peoples-build.mjs` and kept
+  in the repo, since the Worker's deploy has no data tables; a test fails when it falls out of step.
 - **mock.js**: the scripted mock, shared with the lab (claude/commander-lab/mock.mjs looks typed buildings up in the
   data tables; the relay by the header's names). **scrub.js**: email addresses and phone numbers out of text, and a
   game record's shape, built field by field (text only: speech as its transcript, never audio; no name, email, Google
@@ -661,19 +758,57 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
 - **The terms' facts** (the account and commander terms, 2026-12-16), each with a test (test/commander-relay.test.js,
   test/site-commander.test.js): (a) speech is kept as text, never audio (the record's shape); (b) nothing links a game
   to an account (no game id in the player's row or counters); (c) from Google only name, email and sub are kept; (d)
-  the commander logs nothing on any path, so no IP is kept beyond Cloudflare's own, and none is stored; (e) the scrub
+  the commander logs nothing about a player on any path, so no IP is kept beyond Cloudflare's own, and none is stored
+  (its diagnostic lines, log.js, and a voice call OpenAI refused, below, carry no address, name, email, Google id, key
+  or player words); (e) the scrub
   runs before anything holds the text: what the player typed (at once, so the model, the history, storage and the
   trace see it scrubbed), the turn's text, the client's reasons and the model's own replies.
 - Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`, `OPENAI_API_KEY`,
   `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`, `COMMANDER_OWNER`. No var may share their names (it would shadow the secret): a test fails
   if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
-  id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16`, which the terms page
+  id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16-2`, which the terms page
   /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the commander goes public; a
   new version asks every player to accept again; the privacy notice is About's privacy section, `/docs/about/#privacy`,
   terms.js PRIVACY_URL; test/docs.test.js checks every anchor link in the docs lands on an id), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
-  `COMMANDER_EFFORT_URGENT`, `COMMANDER_EFFORT_BACKGROUND`, `COMMANDER_ALLOW`, `COMMANDER_CALLS`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,
+  `COMMANDER_EFFORT_URGENT`, `COMMANDER_EFFORT_BACKGROUND`, `COMMANDER_ALLOW`, `COMMANDER_CALLS`, `COMMANDER_VOICE_GAME_USD`,
+  `COMMANDER_VOICE_DAY_USD`, `COMMANDER_VOICE_MINUTES`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,
   `BRAINTRUST_PROJECT`,
   `COMMANDER_OFF`. Nothing logs personal data, a key or a Google id.
+
+#### Staging (site/staging.js, staging.ebbfall.com)
+
+A second Worker, `ebbfall-staging` at https://staging.ebbfall.com/ (site/wrangler.staging.toml: a custom domain on the
+ebbfall.com zone, `workers_dev` and preview URLs off), for testing the commander on Cloudflare's runtime (its Durable
+Objects, its sockets, real model calls) before the live site, by the owner and by agents. Linked from nowhere. It is the
+site's Worker and the same built game: its entry, site/staging.js, imports worker.js and adds three things. (1)
+Cloudflare Access: an Access application covers the hostname (the owner's email, and a service token for agents), and
+the Worker checks Access's token again on every request, files included (`run_worker_first = true`; the files come from
+the assets binding with the site's headers, cache.js), the socket's upgrade too: `Cf-Access-Jwt-Assertion`, an RS256 JWT
+verified against the team's keys (`https://<team>/cdn-cgi/access/certs`, cached by their max-age), `aud` holding
+`ACCESS_AUD`, `iss` the team, `exp` and `nbf` (site/access.js); without a valid one, or with `ACCESS_TEAM_DOMAIN` or
+`ACCESS_AUD` unset, 403. (2) The fake sign-in (site/fake-signin.js, the local server's too): the commander's sign-in
+takes a `fake:{...}` credential beside Google's (Google's works too, with the live site's client id, staging's origin
+added in Google's console). worker.js never imports it: test/site-staging.test.js walks worker.js's imports, and CI's
+build job runs `node site/bundle-check.mjs`, which builds both bundles with `wrangler deploy --dry-run` and fails if the
+site's holds `FAKE_SIGNIN_MARKER` or the staging one does not. (3) The live site's feedback, training uploads and game
+counts answer not found (no bindings). Its own Durable Objects (players, budget, games), its own rate-limit namespace
+(1901), no D1 (the account registry does nothing without its binding), and its own vars: `COMMANDER_MONTHLY_USD` 10,
+calls on, allow all, listed, the voice on, tracing off, `BRAINTRUST_PROJECT` `ebbfall-commander-staging`; every other
+var as the live site's (the test holds them equal: a var added to wrangler.toml goes into wrangler.staging.toml too).
+Secrets, set in the Cloudflare dashboard on ebbfall-staging (never vars; they stay across deploys): `COMMANDER_SECRET`
+(random, its own, set by the PM; without it the commander is off there) and `OPENAI_API_KEY` (set by the owner).
+Deployed only by hand, from main: Actions, Staging, Run workflow (.github/workflows/staging.yml: the build job's build,
+then `wrangler deploy --config wrangler.staging.toml`, with CI's Cloudflare secrets; the first run creates the Worker,
+its objects and its custom domain). An agent signs in with `node tools/staging-signin.mjs [--sub S]`: the service token
+from ~/.config/ebbfall/staging.env (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`, written by a rotation job) as
+Access's `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers, the fake sign-in, and the session written to a
+Playwright storage state file (~/.cache/ebbfall/staging-state.json, 0600), whose path it prints, never a cookie or the
+token. A headless game: the script's `stagingContext(browser)`, then OPTIONS, COMMANDER ON, as
+test/e2e/commander.e2e.mjs. The token must reach the commander's WebSocket upgrade too, and the Access organization has
+strict service token authentication (Access sets no `CF_Authorization` cookie for a service token), while Playwright's
+`route` never sees a WebSocket: so the context sends the two headers as `extraHTTPHeaders` and lets nothing leave for
+another host (every other request aborted before it is sent, every other WebSocket closed unopened, service workers
+blocked). test/e2e/staging-context.e2e.mjs holds it to that against two local servers.
 
 ### The gameplay tests' rules in detail
 
@@ -722,7 +857,9 @@ Worker (the game's page at /, the docs, the other pages; site/wrangler.toml): a 
 room's and a challenge's card addresses (/r/CODE, /vs/CODE), the docs' feedback form's sending (it offers the address
 to write to instead), the CSP's reports and the docs' videos (/docs/media/*.mp4, the Worker's for their byte ranges,
 which the assets do not serve and Safari needs: their posters stay). The deploy's build step (site/build.mjs) writes dist/_headers and, from the repo
-variable CF_ANALYTICS_TOKEN, the analytics beacon into every page. The **Devices** workflow (`devices.yml`, by hand and weekly) checks an
+variable CF_ANALYTICS_TOKEN, the analytics beacon into every page. The build job ends with `node site/bundle-check.mjs`
+(the fake sign-in in the staging Worker's bundle only). The **Staging** workflow (`staging.yml`, by hand, from main
+only) builds the game and deploys the staging Worker to https://staging.ebbfall.com/ (Commander, "Staging"). The **Devices** workflow (`devices.yml`, by hand and weekly) checks an
 iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices").
 
 
@@ -1009,6 +1146,10 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       on four Barracks, no income), production stalled told, produce's status and a replace keeping its
                       count, pokes and stragglers as news, a real attack waking at once even right after another wake,
                       a wake held within the merge window told when it ends, losses counted over the fight's window
+  tests/gameplay/commander_batch5b.rs the estimate's labels (seen now, a partial view), an attack's leash, a raze's
+                      minimum into defenses, a wave's cooldown for units pulled back, the idle-home reflex, a train
+                      batch beside produce, a raid at home waking at most once, a group out meeting an equal
+                      force waking, a big raze spreading
   tests/gameplay/commander_review3.rs a defense's gathering never walked home, its gathering point on open ground, the
                       saving clock only while saving, the background floor, taking control forgetting units sent, a new
                       order's first action ahead of the standing items' upkeep
@@ -1899,15 +2040,27 @@ test/commander-client.test.js the commander's client: the turn loop (when turns 
                       results after done, errors, reconnects), the transport's framing, the driver chip, the sign-in's
                       checks and the relay's address, the camera's ease and choices; the loop with the mock relay on
                       the real sim (WASM)
+test/commander-render.test.js the turn text the model reads of the enemy army: seen now only in sight, a partial view
 test/commander-relay.test.js the commander's relay (site/commander/): one turn in flight and what waits merged (typed
                       orders kept, lines in order), protocol errors, the mock's lines through the adapter, the daily
                       games, the cap and the kill switch, the model's call on a fake API (streamed lines, the request's
                       cache and effort, the history append-only, thinking blocks kept, the cost), the game object waking
                       from storage, prompt.js and the terms version in step
+test/commander-drop-logs.test.js the commander's diagnostic lines (site/commander/log.js): a new instance, every
+                      socket close with its side, code, reason, age and turns (after a sleep too) and its trace row, a
+                      socket error, a handler's and the session's exceptions; nothing personal in any of them
+test/commander-voice-relay.test.js the voice commander's server side against the voice prototype's fake OpenAI
+                      Realtime (no network): the call made with the server key and the voice's session, its replies
+                      and transcriptions metered, hang-ups at the cap, the game's end, sign-out, the kill switch, the
+                      owner-only stage, the deadline and another model, the call joined again after an eviction, the
+                      route's guards, spoken orders, the transcripts traced scrubbed
 test/site-commander.test.js the commander's endpoints through the Worker: Google ID tokens (a key made in the test as the
                       JWKS: signature, aud, iss, exp, iat, the key cache), the cookie set, read and cleared, sign-out
                       outdoing old cookies, delete removing the row, off and unconfigured; the scrubber; the Node server
                       with a fake sign-in and the mock over a real WebSocket
+test/commander-registry.test.js the account registry (site/commander/registry.js) on node:sqlite as D1: the row at
+                      sign-in, the last sign-in moved, updates and terms written, deleted with the data; a failed write
+                      fails the request; /me makes a missing row once; no route reads the binding
 test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (teams as they
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a
                       fuzz too), a won game's setup (a RANDOM race as drawn), the card's and SHARE's words, plain text;

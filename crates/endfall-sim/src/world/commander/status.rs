@@ -43,7 +43,9 @@ impl Item {
             }
             Body::Research { up } => format!("research {}", up.def().name),
             Body::Move { group: g, x, y } => format!("move {} to {}", group(g), point(*x, *y)),
-            Body::Attack { group: g, target } => match *target {
+            Body::Attack {
+                group: g, target, ..
+            } => match *target {
                 Target::Unit(_) => format!("attack with {}", group(g)),
                 Target::Area(x, y) => format!("attack {} with {}", point(x, y), group(g)),
             },

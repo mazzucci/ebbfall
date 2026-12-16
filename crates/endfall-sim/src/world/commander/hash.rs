@@ -90,6 +90,7 @@ impl World {
             if let Some(a) = &c.army.top {
                 army(mix, a);
             }
+            mix(c.army.looked.map_or(-1, |t| t as i32));
             mix(c.known.len() as i32);
             for k in &c.known {
                 mix(k.id as i32);

@@ -192,7 +192,8 @@ impl Stream {
                         .raw("units", units.done())
                         .str("at", &place(a.x, a.y))
                         .str("seen", &clock(a.tick))
-                        .num("age", age(a.tick))
+                        // (since an army of theirs was last seen: what a wave's strength check reads)
+                        .num("age", age(w.tick - c.army.age(w.tick).unwrap_or(0)))
                 }
                 None => Obj::new()
                     .num("count", 0)

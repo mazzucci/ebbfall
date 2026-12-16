@@ -390,7 +390,7 @@ impl World {
                 .any(|(j, o)| j != i && !o.state.ended() && o.members.contains(&id))
         };
         // (the leash: its units gone in (and not idle since) chasing further than `DEFEND_LEASH` tiles past the area,
-        // attacking there or a target there, or attack-moving to beyond it, turn back to it)
+        // attacking there or a target there, or attack-moving to beyond it, walk back to its gathering point)
         items[i].given.retain(|&id| {
             self.unit(id)
                 .is_some_and(|u| u.team == seat && !matches!(u.task, Task::Idle | Task::Hold))
@@ -416,7 +416,13 @@ impl World {
             .collect();
         let id = items[i].item.id;
         if !far.is_empty() {
-            let back = vec![Command::Formation { units: far, x, y }];
+            // (to its gathering point: never past enemies still in the area)
+            let (gx, gy) = self.defend_gather(seat, (x, y, r));
+            let back = vec![Command::Formation {
+                units: far,
+                x: gx,
+                y: gy,
+            }];
             self.announce(c, id, back, Outcome::None);
             return State::Active;
         }

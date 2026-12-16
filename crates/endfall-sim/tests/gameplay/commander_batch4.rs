@@ -166,13 +166,9 @@ fn a_waves_strength_check_floors_at_the_largest_army_seen_and_never_trusts_a_sta
     );
 }
 
-#[test]
-fn a_look_at_their_buildings_with_no_army_there_refreshes_the_estimate_and_the_floor_holds() {
-    let mut w = world(159);
-    let at = ground(&w, BldgKind::Depot);
-    let far = inward(&w, at, 26.0 * 32.0, 0.0);
+fn wave_vs(w: &mut World, far: (f64, f64)) {
     edit(
-        &mut w,
+        w,
         item(
             1,
             None,
@@ -186,23 +182,74 @@ fn a_look_at_their_buildings_with_no_army_there_refreshes_the_estimate_and_the_f
         ),
     )
     .unwrap();
-    // Twenty Guards (1000) seen once, then gone; fifteen of ours (750) at home.
+}
+
+#[test]
+fn an_enemy_building_in_sight_never_keeps_an_old_estimate_fresh() {
+    let mut w = world(160);
+    let mut s = stream(&w);
+    let at = ground(&w, BldgKind::Depot);
+    let far = inward(&w, at, 26.0 * 32.0, 0.0);
+    wave_vs(&mut w, far);
+    // Ten Guards seen for 3 s, then gone; an enemy Supply Depot by our base, in sight all along.
+    for e in seen_once(&mut w, 10, far) {
+        w.damage(e, 1e9, None);
+    }
+    let by = inward(&w, at, 7.0 * 32.0, 3.0 * 32.0);
+    w.make_building(
+        BldgKind::Depot,
+        ENEMY,
+        (by.0 / 32.0) as i32,
+        (by.1 / 32.0) as i32,
+        true,
+    );
+    troopers(&mut w, 15, at);
+    play(&mut w, &mut s, 180 * TPS);
+    assert_eq!(bought(&w, 1), 0, "3 minutes on: no wave");
+    let status = w.plan_json(ME);
+    assert!(status.contains("old, scout first"), "{status}");
+    let header = s.stream_header(&w).unwrap();
+    let army = &header[header.find("\"army\":{\"count\"").unwrap()..];
+    assert!(
+        army.contains("\"age\":18"),
+        "since the Guards were seen: {army}"
+    );
+}
+
+#[test]
+fn an_empty_look_at_their_army_buildings_lowers_the_recent_army_to_the_floor_but_not_its_age() {
+    let mut w = world(159);
+    let at = ground(&w, BldgKind::Depot);
+    let far = inward(&w, at, 26.0 * 32.0, 0.0);
+    wave_vs(&mut w, far);
+    // Twenty Guards (1000) seen, then gone; fifteen of ours (750) at home: short of 1000.
     for e in seen_once(&mut w, 20, far) {
         w.damage(e, 1e9, None);
     }
     troopers(&mut w, 15, at);
-    run(&mut w, 125);
-    assert_eq!(bought(&w, 1), 0, "an estimate 2 minutes old");
-    assert!(w.plan_json(ME).contains("old, scout first"));
-    // An enemy Barracks seen with no army by it: a fresh look, their army ~700 at the floor.
+    run(&mut w, 20);
+    assert_eq!(bought(&w, 1), 0, "750 against 1000 seen 20 s ago");
+    // Their Barracks seen with no army by it: "seen nothing there", their army ~700 at the floor.
     let (tx, ty) = ((far.0 / 32.0) as i32, (far.1 / 32.0) as i32);
     w.make_building(BldgKind::Barracks, ENEMY, tx, ty, true);
     seen_once(&mut w, 0, far);
     assert!(
         run_until(&mut w, 3, |w| bought(w, 1) == 1),
-        "750 against 700, fresh: {}",
+        "750 against 700: {}",
         w.plan_json(ME)
     );
+    // The look did not make the estimate younger: past a minute from the Guards, waves wait to see an army.
+    let more = troopers(&mut w, 15, at);
+    run(&mut w, 45);
+    w.make_building(BldgKind::Barracks, ENEMY, tx + 4, ty, true);
+    seen_once(&mut w, 0, far);
+    run(&mut w, 2);
+    assert!(
+        w.plan_json(ME).contains("old, scout first"),
+        "{}",
+        w.plan_json(ME)
+    );
+    assert!(more.iter().all(|&u| w.unit(u).unwrap().task == Task::Idle));
 }
 
 #[test]

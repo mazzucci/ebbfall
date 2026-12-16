@@ -111,6 +111,8 @@ pub struct ArmySeen {
     pub last: Option<ArmyAt>,
     /// The largest army (by value) ever seen at once: a floor for the estimate (an army seen does not vanish).
     pub top: Option<ArmyAt>,
+    /// The last empty look: none in sight while one of their headquarters or army buildings was.
+    pub looked: Option<u32>,
 }
 
 /// The enemy army in sight at one moment: its units, their value (gold), by kind, and their middle.

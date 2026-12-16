@@ -1,7 +1,7 @@
 //! The enemy army a commander seat has seen (sight only): each second with some in sight, its count, value, kinds and
-//! middle (or, with none in sight but an enemy building, an army of none there: a look), kept over the last `ARMY_WINDOW`, the last such sample however old, and the largest ever (by value). A wave's
-//! strength check reads it, and the header shows it (`enemy.army`). Plan state: hashed while on, taken in every second
-//! whoever drives.
+//! middle, kept over the last `ARMY_WINDOW`, the last such sample however old, and the largest ever (by value); and its
+//! last empty look, none in sight while it sees one of their headquarters or army buildings. A wave's strength check
+//! reads it, and the header shows it (`enemy.army`). Plan state: hashed while on, taken in every second whoever drives.
 
 use super::*;
 
@@ -10,8 +10,8 @@ pub const ESTIMATE_STALE: u32 = 60 * crate::TICK_RATE;
 /// The largest army ever seen counts this much (percent) toward the estimate: a floor, as an army seen does not vanish.
 pub const PEAK_FLOOR: i64 = 70;
 
-/// What a wave's strength check compares against: the enemy army's value and count, and the ticks since it was last
-/// seen at all.
+/// What a wave's strength check compares against: the enemy army's value and count, and the ticks since an army of
+/// theirs was last seen (an empty look never makes it younger).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Estimate {
     pub value: i64,
@@ -28,11 +28,21 @@ impl ArmySeen {
             .or(self.last.as_ref())
     }
 
-    /// The estimate at `tick`: the recent army or `PEAK_FLOOR`% of the largest ever, whichever is more. None: none seen.
+    /// The ticks since an army of theirs was last seen at `tick`. None: none seen.
+    pub fn age(&self, tick: u32) -> Option<u32> {
+        self.last.as_ref().map(|l| tick.saturating_sub(l.tick))
+    }
+
+    /// The estimate at `tick`: the recent army (none once an empty look came after the last sighting: "seen nothing
+    /// there") or `PEAK_FLOOR`% of the largest ever, whichever is more. None: none seen.
     pub fn estimate(&self, tick: u32) -> Option<Estimate> {
         let recent = self.recent()?;
         let last = self.last.as_ref().map_or(recent.tick, |l| l.tick);
-        let (mut value, mut count) = (recent.value as i64, recent.count);
+        let (mut value, mut count) = if self.looked.is_some_and(|t| t > last) {
+            (0, 0)
+        } else {
+            (recent.value as i64, recent.count)
+        };
         if let Some(top) = &self.top {
             let floor = top.value as i64 * PEAK_FLOOR / 100;
             if floor > value {
@@ -61,23 +71,16 @@ impl World {
             })
             .collect();
         if seen.is_empty() {
-            // (a look at their buildings with no army there is a look too: an army of none, the age fresh again; the
-            // largest ever still floors the estimate)
-            let mut looked = self
-                .bldgs
-                .iter()
-                .filter(|b| self.enemies(seat, b.team) && self.sees_bldg(seat, b));
-            if let Some(b) = looked.next() {
-                let at = ArmyAt {
-                    tick,
-                    count: 0,
-                    value: 0,
-                    kinds: Vec::new(),
-                    x: b.x,
-                    y: b.y,
-                };
-                c.army.samples.push(at.clone());
-                c.army.last = Some(at);
+            // (an empty look: one of their headquarters or army buildings in sight, no army about: "seen nothing
+            // there"; it never makes the estimate younger)
+            let looked = self.bldgs.iter().any(|b| {
+                let d = b.kind.def();
+                self.enemies(seat, b.team)
+                    && (d.hq || d.trains.iter().any(|u| !u.def().worker))
+                    && self.sees_bldg(seat, b)
+            });
+            if looked {
+                c.army.looked = Some(tick);
             }
             return;
         }

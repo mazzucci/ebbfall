@@ -9,15 +9,18 @@ export const PROJECT = 'ebbfall-commander';
 const TIMEOUT_MS = 4000;
 
 export class Tracer {
+  /** The key, private: never enumerated, serialized or inspected with the tracer. */
+  #key;
   /** `key` null or `enabled` false: a tracer that does nothing. */
   constructor({ key, enabled = true, fetchImpl = fetch, project = PROJECT } = {}) {
-    Object.assign(this, { key, fetchImpl, project, on: !!(key && enabled), pending: [], failures: 0 });
+    this.#key = key;
+    Object.assign(this, { fetchImpl, project, on: !!(key && enabled), pending: [], failures: 0 });
     this.projectId = null;
   }
 
   async post(path, body) {
     const res = await this.fetchImpl(API + path, { method: 'POST', signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.key}` }, body: JSON.stringify(body) });
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.#key}` }, body: JSON.stringify(body) });
     if (!res.ok) throw Error(`HTTP ${res.status}`);
     return res.json();
   }

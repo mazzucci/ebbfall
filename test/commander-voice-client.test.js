@@ -12,6 +12,7 @@ import { VoiceRun, voiceTrouble, MIC, ENDED, micSettingsOf } from '../src/client
 import { inAppBrowser, micToggle } from '../src/client/commander/mic.js';
 import { VoiceSession } from '../src/client/commander/voice/session.js';
 import { ackFor } from '../src/client/commander/voice/policy.js';
+import { langNote } from '../src/client/commander/voice/lang.js';
 
 const pkg = new URL('../src/engine/pkg/', import.meta.url);
 const built = existsSync(new URL('data.js', pkg));
@@ -26,6 +27,7 @@ class FakeSession extends VoiceSession {
   speak(text) { this.asked.push(['speak', text]); }
   sendToolResult(id, name, result) { this.asked.push(['result', name, result]); }
   sendContext(text) { this.asked.push(['context', text]); }
+  sendNote(text) { this.asked.push(['note', text]); }
   interrupt() { this.asked.push(['interrupt']); }
   close() { this.closed = true; this.ready = false; }
   get responding() { return false; }
@@ -387,4 +389,52 @@ test("the mic's applied settings: echo cancellation and the rest, what it can do
   assert.equal(micSettingsOf({ getAudioTracks: () => [] }), null);
   assert.deepEqual(micSettingsOf({ getAudioTracks: () => [{}] }), {}, 'a browser that says nothing');
   assert.equal(micSettingsOf({ getAudioTracks: () => { throw Error('x'); } }), null);
+});
+
+test("voice: the model told the player's language when it changes (a note before the reply is asked for), once per change", { skip }, async () => {
+  const { session } = await run();
+  const notes = () => session.asked.filter(a => a[0] === 'note').map(a => a[1]);
+  // English heard: the session's own language, no note
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('transcript', { role: 'player', text: 'How many villagers do we have?' });
+  session.fire('turnEnd', { interrupted: false });
+  assert.deepEqual(notes(), []);
+  // Romanian heard: one note, before the answer is asked for
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('transcript', { role: 'player', text: 'Câți săteni avem?' });
+  assert.deepEqual(notes(), [langNote('ro')]);
+  session.fire('toolCall', { id: 'l1', name: 'details', args: { topic: 'workers' } });
+  assert.equal(session.asked.at(-2)[2].reply_in, 'Romanian', 'the language in the tool result too, nearest the answer');
+  const at = session.asked.findIndex(a => a[0] === 'note');
+  assert.ok(at >= 0 && at < session.asked.length - 1 && session.asked.at(-1)[0] === 'respond', 'the note goes before the answer is asked for');
+  session.fire('turnEnd', { interrupted: false });
+  // the next Romanian utterance: the note told already, never again; and before its reply is asked for, it is known
+  session.fire('speechStart'); session.fire('speechEnd');
+  assert.deepEqual(notes(), [langNote('ro')]);
+  session.fire('turnStart'); session.fire('transcript', { role: 'player', text: 'Cât costă un cavaler?' }); session.fire('turnEnd', { interrupted: false });
+  assert.deepEqual(notes(), [langNote('ro')]);
+  // back to English: told so
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('transcript', { role: 'player', text: 'What does a Knight cost?' });
+  assert.deepEqual(notes(), [langNote('ro'), langNote('en')]);
+  assert.match(langNote('ro'), /^Reply in Romanian/); assert.match(langNote('en'), /^Reply in English/);
+});
+
+test("voice: its own orders (stop, cancel, train, hold, your turn) show the app's acknowledgment in the player's language, never the model's words", { skip }, async () => {
+  const { session, shown, v } = await run();
+  const turn = (heard, name, args, said) => {
+    session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+    session.fire('transcript', { role: 'player', text: heard });
+    session.fire('transcript', { role: 'model', text: said, full: said });
+    session.fire('toolCall', { id: `o${shown.length}`, name, args });
+    session.fire('turnEnd', { interrupted: false });
+    return shown.at(-1)[0];
+  };
+  assert.equal(turn('Your turn.', 'your_turn', {}, 'Okay, back to you.'), 'Carrying on.', 'never "back to you": the commander takes over');
+  assert.equal(v.log.at(-2).shown, null, "the model's words dropped, logged");
+  assert.equal(turn('E rândul tău.', 'your_turn', {}, 'Bine, înapoi la tine.'), 'Continui.');
+  assert.equal(turn('Antrenează cinci gardieni.', 'train', { unit: 'Guard', n: 5 }, 'Sure, five more guards coming right up.'), 'Antrenez 5 Guards.');
+  assert.equal(turn('Please stop the army now.', 'stop', {}, 'Halting all operations.'), 'Stopping.');
+  // a dispatched order keeps the voice's own words (trimmed): only its own orders are the app's
+  assert.equal(turn('Build a barracks by the east mine.', 'dispatch_order', { order: 'build a barracks by the east mine' }, 'Barracks going up.'), 'Barracks going up.');
 });

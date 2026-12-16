@@ -68,6 +68,7 @@ test('the session config: 24 kHz PCM in, text out, voice detection that never an
   assert.deepEqual(st.output_modalities, ['text']);
   assert.equal(st.audio.output, undefined);
   assert.equal(st.audio.input.transcription.language, undefined);
+  assert.match(st.audio.input.transcription.prompt, /English or Romanian/, 'a hint, never a fixed language');
   // (audio out only when asked: the prototype's measures)
   const audio = realtimeSession(CONFIG, { audioOut: true });
   assert.deepEqual(audio.output_modalities, ['audio']);
@@ -81,6 +82,12 @@ test('the session config: 24 kHz PCM in, text out, voice detection that never an
   assert.deepEqual(said, ['On it.']);
   await new Promise(r => setTimeout(r, 50));
   assert.deepEqual(sent(fake, 'response.create').map(m => m.response.output_modalities), [['text']]);
+  // (the player's language as a system item: never a turn of the player's, never a response by itself)
+  s.sendNote('The player now speaks Romanian: reply in Romanian from now on.');
+  await new Promise(r => setTimeout(r, 50));
+  const note = sent(fake, 'conversation.item.create').at(-1).item;
+  assert.deepEqual([note.type, note.role, note.content[0].type], ['message', 'system', 'input_text']);
+  assert.equal(sent(fake, 'response.create').length, 1);
   const td = st.audio.input.turn_detection;
   assert.equal(td.type, 'semantic_vad');
   assert.deepEqual(st.audio.input.noise_reduction, { type: 'far_field' });

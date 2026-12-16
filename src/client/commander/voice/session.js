@@ -100,6 +100,9 @@ export class VoiceSession {
   async connect(config) { throw Error(`${this.provider}: connect not implemented`); }
   sendAudio(pcm, hint) { throw Error(`${this.provider}: sendAudio not implemented`); }
   sendContext(text, opts) { throw Error(`${this.provider}: sendContext not implemented`); }
+  /** A note for the model about how to answer (the player's language): a system item where the provider has one,
+   *  else silent context. */
+  sendNote(text) { this.sendContext(text); }
   sendToolResult(id, name, result, opts) { throw Error(`${this.provider}: sendToolResult not implemented`); }
   respond(opts) { throw Error(`${this.provider}: respond not implemented`); }
   speak(text) { throw Error(`${this.provider}: speak not implemented`); }

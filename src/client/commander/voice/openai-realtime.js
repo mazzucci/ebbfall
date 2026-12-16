@@ -20,6 +20,7 @@
 // environment here.
 import { VoiceSession } from './session.js';
 import { base64ToPcm, pcmToBase64 } from './pcm.js';
+import { TRANSCRIBE_PROMPT } from './lang.js';
 
 export const OPENAI_REALTIME = {
   host: 'wss://api.openai.com',
@@ -49,7 +50,7 @@ export function realtimeSession(config, o = {}) {
       input: {
         format: { type: 'audio/pcm', rate: OPENAI_REALTIME.rate },
         // (no fixed language: the player may speak English or Romanian, and the voice answers in theirs)
-        transcription: { model: o.transcription ?? OPENAI_REALTIME.transcription },
+        transcription: { model: o.transcription ?? OPENAI_REALTIME.transcription, prompt: TRANSCRIBE_PROMPT },
         turn_detection: turn,
         // (an open mic on a laptop or a phone on the table: far field; null turns it off)
         noise_reduction: o.noise === null || o.noise === 'off' ? null : { type: o.noise === 'near' ? 'near_field' : 'far_field' },
@@ -255,6 +256,11 @@ export class OpenAIRealtimeSession extends VoiceSession {
   sendAudio(pcm) {
     if (this.o.transport === 'webrtc') return; // (the mic is a media track)
     this.send({ type: 'input_audio_buffer.append', audio: pcmToBase64(pcm) });
+  }
+
+  /** A system item: how to answer from now on (the player's language), never a turn of the player's. */
+  sendNote(text) {
+    this.send({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text }] } });
   }
 
   sendContext(text, { respond = false } = {}) {

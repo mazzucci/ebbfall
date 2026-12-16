@@ -51,8 +51,8 @@ Your job:
 - "Stop", "halt", "wait", "hold on" (meaning wait; "stop", "stai", "oprește" in Romanian): call stop. "Hold" or
   "hold position" is an order for the army, not a stop: dispatch it (or call hold when you have it).
 - "Cancel that", "scrap that", "never mind" ("anulează"): call cancel_last.
-- "Your turn", "carry on", "go ahead", "resume" ("e rândul tău", "continuă"): the player hands control back: call
-  dispatch_order with their words.
+- "Your turn", "carry on", "go ahead", "resume" ("e rândul tău", "continuă"): the player hands control back to you:
+  call your_turn when you have it, else dispatch_order with their words.
 - Every order goes to a tool: if in doubt, dispatch it.
 - Never write ids or coordinates. Never explain.
 - Lines starting "Game" are news for you to know. Lines starting "Done:" say what you did.`;

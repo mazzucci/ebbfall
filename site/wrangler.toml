@@ -139,6 +139,13 @@ name = "COMMANDER_LIMIT"
 namespace_id = "1105"
 simple = { limit = 20, period = 60 }
 
+# The account registry (site/commander/registry.js): a row per signed-in account (name, email, sign-up and last sign-in,
+# updates, terms), written by the Worker, read only by the owner (the D1 console or the Cloudflare API).
+[[d1_databases]]
+binding = "COMMANDER_ACCOUNTS"
+database_name = "commander-accounts"
+database_id = "dfcdcb01-993f-44ef-ae9f-75c50778c729"
+
 # Secrets, set in the Cloudflare dashboard on ebbfall-site (never in this file, never logged, never a var of the same
 # name: a var would shadow the secret; test/commander-relay.test.js fails if one appears here): COMMANDER_SECRET (the
 # player keys' and the cookie's HMAC key; without it the commander is off; never rotate it: every player's object is
@@ -151,7 +158,7 @@ COMMANDER_ALLOW = "all"
 # Whether OPTIONS lists the commander's toggle for everyone ("on": "enable for real") or only on a ?commander=1 page.
 COMMANDER_LISTED = "off"
 COMMANDER_CLIENT_ID = "1066214711566-3jqkv4ho9m0k3le2ibgk5pmh3cf5vbvf.apps.googleusercontent.com" # Google Identity Services' OAuth client id (public)
-COMMANDER_TERMS_VERSION = "2026-12-16" # (site/commander/terms.js TERMS_VERSION: a test keeps them equal; a new one asks every player again)
+COMMANDER_TERMS_VERSION = "2026-12-16-2" # (site/commander/terms.js TERMS_VERSION: a test keeps them equal; a new one asks every player again)
 COMMANDER_DAILY_GAMES = "5" # commander games per player a UTC day
 COMMANDER_PROVIDER = "openai" # openai or anthropic
 COMMANDER_MODEL = "gpt-6.1-terra" # the bake-off's pick (Dec 16)

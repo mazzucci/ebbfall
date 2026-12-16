@@ -26,6 +26,9 @@ export class CommanderGame {
     this.state = state;
     this.env = env || {};
     this.session = null;
+    // the client's heartbeat answered by the runtime itself, the object left asleep (a paused game sends nothing else,
+    // and an idle socket is dropped on the way)
+    try { if (typeof WebSocketRequestResponsePair === 'function') state.setWebSocketAutoResponse?.(new WebSocketRequestResponsePair(PING, PONG)); } catch { /* not this runtime */ }
     this.voiceDeps = {}; // (the tests' fake OpenAI)
     this.now = () => Date.now(); // (the tests' clock)
     // the client's heartbeat answered by the runtime itself, the object left asleep (a paused game sends nothing else,

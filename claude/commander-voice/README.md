@@ -24,8 +24,13 @@ like the lab (`npm run build:wasm`), against the computer, in real time (30 tick
   - `cancelLast` takes back the last order's inserts.
 - **Speech policy** (`policy.js`): the app, not the prompt, decides when the voice speaks.
   - No audio on autonomous decisions.
-  - One acknowledgment per order batch: the voice's own words when it dispatched count. Otherwise the app says one
-    line once the batch lands, or a short reason when it failed.
+  - One acknowledgment per order batch: the voice's own words when it dispatched count. The live model mostly routes
+    without a word, so the app then says "On it." ("Stopping.", "Cancelled.") as soon as that turn ends; a batch
+    that fails gets a short reason, and an order the brain answered without changing anything gets its answer.
+  - The echo guard: a call triggered by the commander's own words of the last 12 s, or by the announcer's lines,
+    is refused ("that was the game speaking"). The announcer's synthesized voice is misheard, though ("Base under
+    attack" as "Very soldier attack"): in the live speaker-echo test it is the source of false orders, so the game's
+    announcer should be off while the voice commander is on (the commander's warnings replace it).
   - Warnings once per place, with a 30 s cooldown; two places at once make one line.
   - Spoken lines without tiles or ids.
   - The game's sound ducks a little only while the commander speaks.
@@ -71,6 +76,13 @@ node claude/commander-voice/run.mjs --out target/voice/g1 --seed 1 --vs easy [--
   - The bake-off measures: valid first tool calls, duplicates, edits committed after a stop or cancel, spoken replies
     to routine news, and cost.
   - The brain's requests, aborts and retries.
+  - Latency by stage, per utterance and as medians and p95 (`voice.stages`, and on each utterance's trace span):
+    capture (end of speech as streamed to the provider's speech_stopped), vad (to the voice's tool call), brain (the
+    dispatch to its plan lines: one response, so first line = last line), accept (lines to accepted), announce
+    (accepted to the first announced action), voiceOut (the tool call to the first audio).
+  - When the player's transcript arrives (`voice.transcript`): the first input-transcription delta and `completed`,
+    from the end of speech and against the voice's first tool call and response start (negative: the transcript
+    came first), and how often `completed` beat the tool call: whether a transcript-based fast path could help.
 
 `scenarios.mjs [--provider mock|openai-realtime] [--fake|--live] [--only a,b]` runs the PM's awkward cases (the
 research page, Dec 15) with checks:

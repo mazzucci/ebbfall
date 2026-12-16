@@ -186,7 +186,17 @@ export class VoiceRun {
     this.session = createVoiceSession(o.provider, opts);
     this.wire();
     this.log('connect', { provider: o.provider });
-    await this.session.connect({ instructions: VOICE_INSTRUCTIONS, tools: VOICE_TOOLS, voice: o.voice, model: o.model });
+    // (a connect lost to the network is tried again, twice, 2 s apart; a refusal (quota, policy) is not)
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.session.connect({ instructions: VOICE_INSTRUCTIONS, tools: VOICE_TOOLS, voice: o.voice, model: o.model });
+        break;
+      } catch (e) {
+        if (attempt >= 3 || /1008|1013|quota|refused/.test(e.message)) throw e;
+        this.log('connectRetry', { attempt, message: String(e.message).slice(0, 80) });
+        await new Promise(r => setTimeout(r, 2000));
+      }
+    }
     this.log('open');
     this.t0 = performance.now();
     this.epoch0 = Date.now();

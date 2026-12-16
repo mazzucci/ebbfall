@@ -3,5 +3,5 @@
 // tools/docs/copy/terms-commander.html). A new version asks every player to accept again (POST /api/commander/terms).
 export const TERMS_VERSION = '2026-12-16';
 export const TERMS_URL = '/docs/terms/commander/';
-/** The privacy notice: a section of the same page, at a stable anchor (the sign-in's [Privacy notice] link). */
-export const PRIVACY_URL = TERMS_URL + '#privacy';
+/** The privacy notice: About's privacy section, at its stable anchor (the sign-in's [Privacy notice] link). */
+export const PRIVACY_URL = '/docs/about/#privacy';

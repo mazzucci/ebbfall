@@ -1,6 +1,6 @@
 // The commander's HTTP endpoints under /api/commander/ (ARCHITECTURE.md "Commander", the relay protocol), the same in
 // the site's Worker (worker.js, its objects through `workerDeps`) and the Node server (its objects in memory):
-//   GET  config     {clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow: "owner"|"all"}
+//   GET  config     {clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow: "owner"|"all", listed}
 //   GET  nonce      {nonce, expiresIn: 600}: for Google's sign-in (its `nonce`); the ID token must carry it, once
 //   POST signin     {credential, adult: true, terms, updates} -> {player} and the cookie (token.js)
 //   GET  me         {player}, or 401
@@ -66,7 +66,7 @@ export async function commander(req, env, deps) {
   const method = req.method;
   if (path === 'config' && (method === 'GET' || method === 'HEAD')) {
     return json(200, { clientId: s.clientId, termsVersion: s.termsVersion, termsUrl: s.termsUrl, privacyUrl: s.privacyUrl, mock: s.mock, enabled: s.enabled,
-      allow: s.allow, ...deps.extraConfig }); // (the mode only, never who the owner is)
+      allow: s.allow, listed: s.listed, ...deps.extraConfig }); // (the mode only, never who the owner is)
   }
   if (path === 'ws') return socket(req, env, s, deps);
   // a sign-in's nonce: for Google's sign-in (`nonce`), back in its ID token, good once, for ten minutes, and only in

@@ -255,7 +255,8 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   none) for everyone. Turning it on is the only way to the sign-in (a device that signed in before also asks who it is
   when OPTIONS opens, for its account rows); off (`enabled` false) or no client id, the row then says it isn't
   available yet and stays off; else `GET me`, and the sheet (signin.js) in the card in place of its list when
-  nobody is signed in: Google Identity Services' button (the script loaded only then; the ID-token callback with the
+  nobody is signed in: Google Identity Services' button (the script loaded only then; dark, large, a pill, as wide as
+  its fixed-size slot, kept hidden there until Google's frame has loaded, so it never flashes larger; the ID-token callback with the
   config's client id), locked until the required
   box ("I'm 18 or older, I agree to the Terms, and I've read the Privacy notice.": the config's `termsUrl` and the
   About page's #privacy) is ticked, an optional unticked "Send me occasional updates about Ebbfall by email.", the
@@ -572,7 +573,10 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   conversation in its storage (one key per message, appended); everything it stored is deleted when the game ends, at
   sign-out or delete (`POST https://do/close`, before the player's row changes, so a failure is retried with the same
   cookie), and two hours after its last change.
-- **The owner-only stage** (owner.js): `COMMANDER_ALLOW` is `owner` (the default, the live site's) or `all`. Under
+- **The listing** (`COMMANDER_LISTED`, config `listed`): off by default, so OPTIONS shows the commander's toggle only on a
+  page opened with `?commander=1` (kept for the browser session) even when everyone may play; "on" lists it for
+  everyone ("enable for real"). It is a listing, not access. The Node server lists it.
+- **The owner-only stage** (owner.js): `COMMANDER_ALLOW` is `owner` (the default) or `all` (the live site's since Stelian's test, Dec 16, with the listing off). Under
   `owner` anyone may sign in (the row is made, the flow can be tested), but a game's hello is refused with `notopen`
   ("The commander isn't open yet.") for everyone but the owner, before the game counts or any turn of any brain runs;
   the owner plays the normal path (the mock while the call guards are closed, the model when they are open). The
@@ -618,7 +622,7 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   snapshot's name). **Model calls go out only
   with both guards open**:
   `COMMANDER_CALLS` on and `COMMANDER_MONTHLY_USD` above 0, and the provider's key set (config.js `mock`); otherwise
-  the mock answers, whatever keys exist (the live site: both closed until Stelian opens them; a test plays a game
+  the mock answers, whatever keys exist (the live site: both open since Dec 16, under a $20 monthly cap; a test plays a game
   through every closed combination with fetch spied and sees no call).
   - **openai.js**: the Responses API over fetch, streamed, `store: false`. The system prompt goes as `instructions`,
     first, and the conversation as input messages appended turn by turn (each reply's text), so OpenAI's implicit

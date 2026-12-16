@@ -348,6 +348,9 @@ test('the owner stage: the toggle only on a ?commander=1 page (kept for the sess
   assert.equal(offered({ allow: 'owner' }, { owner: true }), true);
   assert.equal(offered({ allow: 'owner' }, { on: true }), true, 'on: always, so it can be turned off');
   assert.equal(offered({ allow: 'all' }), true);
+  assert.equal(offered({ allow: 'all', listed: true }), true);
+  assert.equal(offered({ allow: 'all', listed: false }), false, 'open to all but not listed: only on a ?commander=1 page');
+  assert.equal(offered({ allow: 'all', listed: false }, { owner: true }), true);
   assert.equal(offered({ enabled: false }), true, 'a relay before the owner stage: shown, to say it is not available');
   assert.equal(offered(null, { mock: true }), true);
 });

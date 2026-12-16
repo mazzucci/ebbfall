@@ -18,17 +18,21 @@ const ORIGIN = 'https://ebbfall.com', CLIENT = '123-abc.apps.googleusercontent.c
 const b64url = (b) => Buffer.from(b).toString('base64url');
 
 /** D1's API over an SQLite database in memory: prepare, bind, batch (a transaction), every statement recorded. */
-function fakeD1({ fail = () => false } = {}) {
+function fakeD1({ fail = () => false, after = async () => {} } = {}) {
   const sql = new DatabaseSync(':memory:'), log = [];
-  const stmt = (text, args = []) => ({ text, args, bind: (...a) => stmt(text, a) });
+  // (D1's ways to read, or to run outside a batch: each recorded and refused, so a route using one shows in the log)
+  const refuse = (how) => () => { log.push(`READ ${how}`); throw new Error(`the registry is never read (${how})`); };
+  const stmt = (text, args = []) => ({ text, args, bind: (...a) => stmt(text, a), first: refuse('first'), all: refuse('all'), run: refuse('run'), raw: refuse('raw') });
   return {
     log, sql,
     prepare: (text) => stmt(text),
+    exec: refuse('exec'), dump: refuse('dump'),
     async batch(stmts) {
       for (const s of stmts) log.push(s.text.trim().split(/\s+/).slice(0, 3).join(' '));
       if (fail(stmts)) throw new Error('D1 unavailable');
       sql.exec('BEGIN');
       try { for (const s of stmts) sql.prepare(s.text).run(...s.args); sql.exec('COMMIT'); } catch (e) { sql.exec('ROLLBACK'); throw e; }
+      await after(stmts);
       return stmts.map(() => ({ success: true }));
     },
     rows: () => { try { return sql.prepare('SELECT * FROM accounts ORDER BY key').all(); } catch { return []; } }, // (no table yet: no rows)
@@ -67,7 +71,7 @@ async function signIn(env, claims = {}, updates = false) {
   const n = await api(env, 'nonce');
   const { nonce } = await n.json();
   const binding = /^ebn=([^;]*)/.exec(n.headers.get('Set-Cookie'))[1];
-  const res = await api(env, 'signin', { method: 'POST', cookie: `ebn=${binding}`, body: { credential: await idToken({ nonce, ...claims }), adult: true, terms: TERMS_VERSION, updates } });
+  const res = await api(env, 'signin', { method: 'POST', cookie: `ebn=${binding}`, body: { credential: await idToken({ nonce, ...claims }), adult: true, terms: env.COMMANDER_TERMS_VERSION, updates } });
   return { res, cookie: 'ebc=' + /^ebc=([^;]*)/.exec(res.headers.getSetCookie()[0] ?? '')?.[1] };
 }
 
@@ -108,6 +112,38 @@ test('the registry: made at sign-in, the last sign-in moved at each, the updates
   assert.deepEqual(db.rows(), []);
 });
 
+test('D1 down never refuses a sign-in or new terms (the next /me puts the row right), but an opt-out it missed fails the request', async t => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ keys: [key.jwk] }, { headers: { 'Cache-Control': 'max-age=3600' } });
+  t.after(() => { globalThis.fetch = realFetch; });
+  let down = false;
+  const db = fakeD1({ fail: () => down }), env = environment(db);
+  const first = await signIn(env, {}, true);
+  const before = db.rows()[0];
+  await new Promise(r => setTimeout(r, 5));
+  down = true;
+  // a sign-in with updates on: signed in all the same
+  const again = await signIn(env, { name: 'Ada L.' }, true);
+  assert.equal(again.res.status, 200, 'D1 down: still signed in');
+  assert.equal(db.rows()[0].last_signin, before.last_signin, '(the registry missed it)');
+  // a sign-in saying no to emails: the registry might still say yes, so the sign-in fails and the player tries again
+  assert.equal((await signIn(env, {}, false)).res.status, 503);
+  // new terms: accepted all the same, never locked out
+  env.COMMANDER_TERMS_VERSION = 'next';
+  assert.equal((await api(env, 'terms', { method: 'POST', cookie: again.cookie, body: { terms: 'next', adult: true } })).status, 200);
+  assert.equal(db.rows()[0].terms_version, TERMS_VERSION, '(the registry missed it)');
+  // D1 back: the next /me in the same isolate (whose registry made the row before) puts it right, the sign-in's time
+  // and the terms included
+  down = false;
+  assert.equal((await api(env, 'me', { cookie: again.cookie })).status, 200);
+  const row = db.rows()[0];
+  assert.equal(row.name, 'Ada', 'the name the last sign-in gave');
+  assert.equal(row.terms_version, 'next');
+  assert.ok(row.last_signin > before.last_signin, 'the missed sign-in time put right');
+  assert.equal(row.first_signup, before.first_signup);
+  void first;
+});
+
 test('a write that fails fails the request: no lost opt-out, no row outliving a deletion; the retry finishes it', async t => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => Response.json({ keys: [key.jwk] }, { headers: { 'Cache-Control': 'max-age=3600' } });
@@ -127,6 +163,49 @@ test('a write that fails fails the request: no lost opt-out, no row outliving a 
   assert.equal((await api(env, 'delete', { method: 'POST', cookie })).status, 200);
   assert.deepEqual(db.rows(), []);
   assert.equal((await api(env, 'me', { cookie })).status, 401);
+});
+
+test('DELETE MY DATA with a cookie that no longer signs in (from before a sign-out elsewhere): 401, nothing deleted', async t => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ keys: [key.jwk] }, { headers: { 'Cache-Control': 'max-age=3600' } });
+  t.after(() => { globalThis.fetch = realFetch; });
+  const db = fakeD1(), env = environment(db);
+  const here = await signIn(env), there = await signIn(env);
+  assert.equal((await api(env, 'signout', { method: 'POST', cookie: there.cookie })).status, 200);
+  const res = await api(env, 'delete', { method: 'POST', cookie: here.cookie });
+  assert.equal(res.status, 401);
+  assert.deepEqual(await res.json(), { error: 'auth', message: 'Sign in again to delete your data.' });
+  assert.equal(db.rows().length, 1, 'the row kept');
+  const k = await playerKey('test secret', 'g-1');
+  assert.ok(await env.COMMANDER_PLAYER.get(k).get(), 'the player kept');
+});
+
+test('a deletion the row cannot outlive: a /me in between brings it back, the delete after the player\'s object removes it again', async t => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ keys: [key.jwk] }, { headers: { 'Cache-Control': 'max-age=3600' } });
+  t.after(() => { globalThis.fetch = realFetch; });
+  let env, cookie, interleave = true;
+  // (right after the first delete lands, another device's /me runs in another isolate, its registry its own: the
+  // player's object still there, it puts the row back)
+  const db = fakeD1({ after: async (stmts) => {
+    if (interleave && stmts.some(s => /^DELETE/.test(s.text))) {
+      interleave = false;
+      assert.equal((await api({ ...env, COMMANDER_ACCOUNTS: { ...db } }, 'me', { cookie })).status, 200);
+      assert.equal(db.rows().length, 1, 'back');
+    }
+  } });
+  env = environment(db);
+  ({ cookie } = await signIn(env));
+  assert.equal((await api(env, 'delete', { method: 'POST', cookie })).status, 200);
+  assert.deepEqual(db.rows(), [], 'deleted after all');
+  // the second delete failing: the player is told, the cookie cleared (their data is gone)
+  let fails = 0;
+  const db2 = fakeD1({ fail: (stmts) => stmts.some(s => /^DELETE/.test(s.text)) && fails++ > 0 }), env2 = environment(db2);
+  const c2 = (await signIn(env2)).cookie;
+  const r2 = await api(env2, 'delete', { method: 'POST', cookie: c2 });
+  assert.equal(r2.status, 503);
+  assert.match((await r2.json()).message, /deleted, but our account list/);
+  assert.match(r2.headers.get('Set-Cookie') ?? '', /^ebc=;/);
 });
 
 test('/me makes a missing row once; no route but those writes ever touches the binding, and none reads it', async t => {

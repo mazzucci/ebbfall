@@ -9,10 +9,11 @@
 //   for access by request (a waitlist once the commander is listed): set once at the row's first insert ('approved',
 //   both times the first sign-up), never changed by an upsert, read or enforced by nothing yet
 //
-// Written at sign-in (last_signin every time), at a change of the updates choice, at a terms acceptance, and on /me
-// when the row is missing (an insert that changes nothing when it is there); deleted with DELETE MY DATA, in the same
-// request, before the player's object is: a delete that fails fails the request (the player can try again), so no row
-// outlives a deletion. The table is made on the first write (CREATE TABLE IF NOT EXISTS, in the same batch). Nothing is
+// Written at sign-in (last_signin every time) and at a terms acceptance, best effort (D1 down never refuses a sign-in or
+// locks anyone out after new terms), and put right on the next /me (an upsert, once an isolate); at a change of the
+// updates choice, or a sign-in whose write missed with updates off, the request fails instead (an opt-out is never
+// lost). Deleted with DELETE MY DATA in the same request, before the player's object and again after it (a /me or a
+// sign-in elsewhere in between cannot bring the row back); either delete failing fails the request. The table is made on the first write (CREATE TABLE IF NOT EXISTS, in the same batch). Nothing is
 // logged.
 
 export const TABLE = 'accounts';
@@ -27,7 +28,6 @@ const UPSERT = `INSERT INTO ${TABLE} (${COLUMNS}) ${VALUES}
   ON CONFLICT(key) DO UPDATE SET name = excluded.name, email = excluded.email,
     last_signin = COALESCE(excluded.last_signin, ${TABLE}.last_signin), updates = excluded.updates,
     terms_version = excluded.terms_version, terms_at = excluded.terms_at`;
-const INSERT_MISSING = `INSERT INTO ${TABLE} (${COLUMNS}) ${VALUES} ON CONFLICT(key) DO NOTHING`;
 const DELETE = `DELETE FROM ${TABLE} WHERE key = ?1`;
 
 /** The values of a player's row (players.js), in the table's order. */
@@ -43,13 +43,15 @@ export function registry(db) {
     /** The player's row as it now stands (a sign-in, a change of updates or terms). Throws when D1 fails. */
     async put(key, row) {
       if (!db) return;
-      await run(UPSERT, values(key, row));
+      // (a write that missed: this isolate's next /me puts the row right)
+      try { await run(UPSERT, values(key, row)); } catch (e) { seen.delete(key); throw e; }
       seen.add(key);
     },
-    /** The row made if it is missing (an account from before the registry); changes nothing when it is there. */
+    /** The row brought up to date once an isolate (/me): made if missing (an account from before the registry), or put
+     *  right after a sign-in or terms write that D1 missed (those are best effort). */
     async ensure(key, row) {
       if (!db || seen.has(key)) return;
-      await run(INSERT_MISSING, values(key, row));
+      await run(UPSERT, values(key, row));
       seen.add(key);
     },
     /** The row deleted. Throws when D1 fails: the deletion is not done. */

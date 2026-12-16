@@ -112,14 +112,16 @@ async function signinAnswer(req, env, s, deps) {
   const key = await playerKey(s.secret, who.sub);
   if (!(await call(deps.players(key), 'useNonce', nonce))) return error(401, 'auth', 'That sign-in was used already: sign in again.');
   const row = await call(deps.players(key), 'signin', { sub: who.sub, email: who.email, name: who.name, terms: s.termsVersion, updates: b.updates === true });
-  if (!(await saved(deps, key, row))) return unsaved();
+  // (best effort, the next /me puts it right; but a write that missed with updates off fails the sign-in: the registry
+  // might still say yes to emails against the player's no)
+  if (!(await saved(deps, key, row)) && !row.updates) return unsaved();
   return json(200, { player: playerView(row, s) }, { 'Set-Cookie': setCookie(await sign(s.secret, key, row.gen)) });
 }
 
 async function me(req, env, s, deps) {
   const p = await signedIn(req, s, deps);
   if (!p) return error(401, 'auth', MESSAGES.auth);
-  // (an account from before the registry: its row made; best effort, the registry never holds up a sign-in)
+  // (the row made, or put right after a sign-in or terms write that missed, once an isolate; best effort)
   await registryOf(deps).ensure(p.key, p.row).catch(() => {});
   return json(200, { player: playerView(p.row, s) });
 }
@@ -131,7 +133,7 @@ async function terms(req, env, s, deps) {
   if (!b || b.adult !== true) return error(400, 'adult', 'You must be 18 or older.');
   if (b.terms !== s.termsVersion) return error(400, 'terms', 'Accept the current commander terms.');
   const row = await call(deps.players(p.key), 'accept', { terms: s.termsVersion });
-  if (!(await saved(deps, p.key, row))) return unsaved();
+  await saved(deps, p.key, row); // (best effort: new terms never lock a player out; the next /me puts the row right)
   return json(200, { player: playerView(row, s) });
 }
 
@@ -158,13 +160,28 @@ async function signout(req, env, s, deps) {
 
 async function remove(req, env, s, deps) {
   const p = await signedIn(req, s, deps);
-  if (p) {
-    await deps.endGame?.(p.key); // (first, as for signing out: retryable with the same cookie)
-    // the registry's row next, in this request: should it fail, nothing else is deleted yet and the player tries again
-    try { await registryOf(deps).remove(p.key); } catch { return error(503, 'busy', 'Your data could not be deleted just now: try again.'); }
-    await call(deps.players(p.key), 'remove');
+  // (a cookie that no longer signs in, expired or from before a sign-out elsewhere, deletes nothing: told so)
+  if (!p) return error(401, 'auth', 'Sign in again to delete your data.');
+  await deps.endGame?.(p.key); // (first, as for signing out: retryable with the same cookie)
+  // the registry's row next, in this request: should it fail, nothing else is deleted yet and the player tries again
+  try { await registryOf(deps).remove(p.key); } catch { return error(503, 'busy', 'Your data could not be deleted just now: try again.'); }
+  await call(deps.players(p.key), 'remove');
+  // and again once the player's object is gone: a /me or a sign-in elsewhere in between may have written the row back
+  // (tried a few times: the player's object is gone, so the cookie no longer works for a retry)
+  // (the account is gone either way: the cookie cleared)
+  if (!(await removedAgain(deps, p.key))) {
+    return json(503, { error: 'busy', message: 'Your data is deleted, but our account list could not be updated just now: write to us through Feedback and we will remove it.' }, { 'Set-Cookie': clearCookie() });
   }
   return json(200, {}, { 'Set-Cookie': clearCookie() });
+}
+
+/** The registry's row deleted, tried three times: whether it took. */
+async function removedAgain(deps, key, waits = [0, 200, 800]) {
+  for (const ms of waits) {
+    if (ms) await new Promise(r => setTimeout(r, ms));
+    try { await registryOf(deps).remove(key); return true; } catch { /* again */ }
+  }
+  return false;
 }
 
 /**

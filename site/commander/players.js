@@ -1,7 +1,8 @@
 // A commander player: one Durable Object each, named by the player's key (token.js: HMAC(COMMANDER_SECRET, Google's
 // sub)), holding one row: name, email, Google sub, signup time, the terms version accepted and when, adult, updates,
 // the sign-in generation (random at signup, so a cookie from before a delete never matches a new row; signing out moves
-// it on), today's games (UTC day, the per-game random ids counted: one entry per game started) and the usage counters. Deleting the player deletes the row and every counter. Nothing here is logged.
+// it on), today's games (UTC day and a count: never a game id, so nothing links a game, or a game record, to the
+// player) and the usage counters (sums, no game id either). Deleting the player deletes the row and every counter. Nothing here is logged.
 import { serve } from './rpc.js';
 
 const METHODS = ['get', 'signin', 'accept', 'setUpdates', 'signout', 'remove', 'game', 'usage'];
@@ -24,7 +25,7 @@ export class CommanderPlayer {
     const now = new Date().toISOString(), old = await this.row();
     return this.put({
       sub, name, email, signup: old?.signup ?? now, terms: { version: terms, at: old?.terms?.version === terms ? old.terms.at : now },
-      adult: true, updates: !!updates, gen: old?.gen ?? randomGen(), today: old?.today ?? { day: day(), games: [] },
+      adult: true, updates: !!updates, gen: old?.gen ?? randomGen(), today: old?.today ?? { day: day(), games: 0 },
       usage: old?.usage ?? { ...ZERO }, todayUsage: old?.todayUsage ?? { day: day(), ...ZERO },
     });
   }
@@ -50,17 +51,16 @@ export class CommanderPlayer {
   /** Delete the player: the row and every counter. */
   async remove() { await this.storage.deleteAll(); return true; }
 
-  /** A game's hello: a game resumed (a reconnect to one still held) counts nothing if it counted today; any other
-   *  counts once, refused past `limit`. */
-  async game({ game, limit, resume = false }) {
+  /** A game's hello: a game resumed (a reconnect to one its game object still holds: counted when it started) counts
+   *  nothing; any other counts one, refused past `limit`. The game id never reaches this object. */
+  async game({ limit, resume = false }) {
     const row = await this.row();
     if (!row) return { ok: false, code: 'auth' };
-    const today = row.today?.day === day() ? row.today : { day: day(), games: [] };
-    if (resume && today.games.includes(game)) return { ok: true, today: { games: today.games.length, limit } };
-    if (today.games.length >= limit) return { ok: false, code: 'limit', today: { games: today.games.length, limit } };
-    today.games = [...today.games, game];
-    await this.put({ ...row, today });
-    return { ok: true, today: { games: today.games.length, limit } };
+    const today = row.today?.day === day() ? row.today : { day: day(), games: 0 };
+    if (resume) return { ok: true, today: { games: today.games, limit } };
+    if (today.games >= limit) return { ok: false, code: 'limit', today: { games: today.games, limit } };
+    await this.put({ ...row, today: { day: today.day, games: today.games + 1 } });
+    return { ok: true, today: { games: today.games + 1, limit } };
   }
 
   /** A model reply's usage, added to the player's totals and today's. */
@@ -76,7 +76,7 @@ export class CommanderPlayer {
 
 /** Today's games as the client sees them. */
 export function todayOf(row, limit) {
-  return { games: row?.today?.day === day() ? row.today.games.length : 0, limit };
+  return { games: row?.today?.day === day() ? row.today.games : 0, limit };
 }
 
 /** The player as the client sees them (never the sub, the key or the counters' details). */

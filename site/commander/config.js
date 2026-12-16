@@ -2,7 +2,10 @@
 // same object): read once per request, never logged (the secrets above all).
 import { TERMS_VERSION, TERMS_URL } from './terms.js';
 
-export const DEFAULT_MODEL = 'claude-sonnet-5-5';
+/** The model while COMMANDER_MODEL is unset, per provider: OpenAI's cheap one until a bake-off picks the default. */
+export const DEFAULT_MODELS = { openai: 'gpt-6-luna', anthropic: 'claude-sonnet-5-5' };
+const PROVIDERS = Object.keys(DEFAULT_MODELS);
+const KEYS = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY' };
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 const on = (v) => v !== undefined && v !== null && !['', '0', 'false', 'no', 'off'].includes(String(v).trim().toLowerCase());
@@ -11,18 +14,27 @@ const number = (v, dflt) => { const n = Number(v); return v === undefined || v =
 export function settings(env = {}) {
   const secret = env.COMMANDER_SECRET || '';
   const off = on(env.COMMANDER_OFF);
+  const provider = PROVIDERS.includes(env.COMMANDER_PROVIDER) ? env.COMMANDER_PROVIDER : 'openai';
+  const apiKey = env[KEYS[provider]] || '';
+  const monthlyUsd = number(env.COMMANDER_MONTHLY_USD, 0);
+  // model calls: only with the switch on, the provider's key set and a monthly cap above 0; else the mock answers (two
+  // guards closed on the live site until Stelian opens them: COMMANDER_CALLS unset, COMMANDER_MONTHLY_USD 0)
+  const calls = on(env.COMMANDER_CALLS) && !!apiKey && monthlyUsd > 0;
   return {
     secret, clientId: env.COMMANDER_CLIENT_ID || '',
     termsVersion: env.COMMANDER_TERMS_VERSION || TERMS_VERSION, termsUrl: TERMS_URL,
     daily: Math.floor(number(env.COMMANDER_DAILY_GAMES, 5)),
-    monthlyUsd: number(env.COMMANDER_MONTHLY_USD, 0),
+    monthlyUsd,
     off,
-    apiKey: env.ANTHROPIC_API_KEY || '',
-    model: env.COMMANDER_MODEL || DEFAULT_MODEL,
+    provider, apiKey,
+    model: env.COMMANDER_MODEL || DEFAULT_MODELS[provider],
     effort: EFFORTS.includes(env.COMMANDER_EFFORT) ? env.COMMANDER_EFFORT : 'low',
     // the whole feature: off with the kill switch or with no secret (no sign-in, no game)
     enabled: !off && !!secret,
-    // the mock answers while no model key is set
-    mock: !env.ANTHROPIC_API_KEY,
+    mock: !calls,
+    // Braintrust tracing (trace.js): its switch and project; the key a secret
+    trace: on(env.COMMANDER_TRACE) && !!env.BRAINTRUST_API_KEY,
+    traceKey: env.BRAINTRUST_API_KEY || '',
+    traceProject: env.BRAINTRUST_PROJECT || '',
   };
 }

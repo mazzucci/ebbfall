@@ -130,15 +130,22 @@ name = "COMMANDER_LIMIT"
 namespace_id = "1105"
 simple = { limit = 10, period = 60 }
 
-# Secrets, set outside this file (never in it, never logged): COMMANDER_SECRET (the player keys' and the cookie's HMAC
-# key; CI's deploy pushes the GitHub secret of that name when it is set; without it the commander is off; never rotate
-# it: every player's object is named by a key derived from it, so a new one orphans every row) and, later,
-# ANTHROPIC_API_KEY (without it the relay answers from the mock and never calls out).
+# Secrets, set in the Cloudflare dashboard on ebbfall-site (never in this file, never logged, never a var of the same
+# name: a var would shadow the secret; test/commander-relay.test.js fails if one appears here): COMMANDER_SECRET (the
+# player keys' and the cookie's HMAC key; without it the commander is off; never rotate it: every player's object is
+# named by a key derived from it), OPENAI_API_KEY (the default provider's), ANTHROPIC_API_KEY (the other provider's) and
+# BRAINTRUST_API_KEY (tracing).
 [vars]
-COMMANDER_CLIENT_ID = "" # Google Identity Services' OAuth client id (public); empty: sign-in answers 503
-COMMANDER_TERMS_VERSION = "draft-2026-12-15" # (site/commander/terms.js TERMS_VERSION: a test keeps them equal)
+COMMANDER_CLIENT_ID = "1066214711566-3jqkv4ho9m0k3le2ibgk5pmh3cf5vbvf.apps.googleusercontent.com" # Google Identity Services' OAuth client id (public)
+COMMANDER_TERMS_VERSION = "2026-12-16" # (site/commander/terms.js TERMS_VERSION: a test keeps them equal; a new one asks every player again)
 COMMANDER_DAILY_GAMES = "5" # commander games per player a UTC day
-COMMANDER_MONTHLY_USD = "0" # the month's model spend cap; 0: every model call refused (the mock still answers)
-COMMANDER_MODEL = "claude-sonnet-5-5"
+COMMANDER_PROVIDER = "openai" # openai or anthropic
+COMMANDER_MODEL = "gpt-6-luna" # OpenAI's cheap one, until a bake-off picks between it and gpt-6.1-terra
 COMMANDER_EFFORT = "low"
+# Model calls go out only with both guards open: COMMANDER_CALLS on and a monthly cap above 0. Until then the mock
+# answers, whatever keys are set.
+COMMANDER_CALLS = "off"
+COMMANDER_MONTHLY_USD = "0" # the month's model spend cap
+COMMANDER_TRACE = "off" # Braintrust tracing of commander turns (site/commander/trace.js)
+BRAINTRUST_PROJECT = "ebbfall-commander-prod"
 # COMMANDER_OFF = "1"  # the kill switch: the whole commander off

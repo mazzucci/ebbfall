@@ -1,4 +1,5 @@
-// The commander's model: the Claude Messages API over fetch (no SDK in the Worker), streamed. The system prompt
+// The commander's model, Anthropic's provider: the Claude Messages API over fetch (no SDK in the Worker), streamed.
+// (OpenAI's, the default, is openai.js; `brainFor` below picks by COMMANDER_PROVIDER.) The system prompt
 // (prompt.js: claude/commander-lab/PROMPT.md's text) and the conversation so far are cached: an explicit breakpoint on
 // the system prompt and the request's automatic one on the conversation's last block, which moves forward as turns
 // are appended (append-only: every earlier byte stays the same, so each turn reads the history from the cache and
@@ -6,6 +7,8 @@
 // client at once. The reply's content blocks are kept whole (thinking blocks with their signatures, a fallback's) for
 // the next request's history. Unused while no ANTHROPIC_API_KEY is set: the session answers from the mock and nothing
 // calls out.
+import { costUsd } from './prices.js';
+
 export const API_URL = 'https://api.anthropic.com/v1/messages';
 export const API_VERSION = '2026-10-21';
 // refusals: the API re-runs a declined request on its default fallback model inside the same call
@@ -13,19 +16,7 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 const MAX_TOKENS = 16000;
 const TIMEOUT_MS = 90000;
 
-/** USD per million tokens: input, output, cache reads, cache writes (5 minutes: 1.25x input). */
-export const PRICES = {
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.10, cacheWrite: 2.5 },
-  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.20, cacheWrite: 5 },
-};
-const DEAREST = PRICES['claude-opus-5-5'];
-
-/** A reply's usage (`{input, cacheRead, cacheWrite, output}` tokens) in USD at `model`'s prices (an unknown model, a
- *  fallback's, at the dearest known). */
-export function costUsd(model, u) {
-  const p = PRICES[model] ?? DEAREST;
-  return (u.input * p.input + u.output * p.output + u.cacheRead * p.cacheRead + u.cacheWrite * p.cacheWrite) / 1e6;
-}
+export { PRICES, costUsd } from './prices.js';
 
 /** The request body for a turn: `messages` is the whole conversation, the new user turn last. */
 export function requestBody({ model, effort, system, messages }) {
@@ -114,7 +105,7 @@ const usageOf = (u = {}) => ({ input: u.input_tokens ?? 0, cacheRead: u.cache_re
  * {content, usage, usd, model}}`: the reply's content blocks for the history, its usage and cost. Throws on an API or
  * network error, a refusal or a timeout (nothing of a failed reply enters the history).
  */
-export function modelBrain({ apiKey, model, effort, system, fetch: get = (...a) => fetch(...a), timeoutMs = TIMEOUT_MS }) {
+export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (...a) => fetch(...a), timeoutMs = TIMEOUT_MS }) {
   return {
     mock: false,
     async *turn({ messages }) {
@@ -174,3 +165,6 @@ export function modelBrain({ apiKey, model, effort, system, fetch: get = (...a) 
 export class ModelError extends Error {
   constructor(message, { usage, served } = {}) { super(message); this.usage = usage; this.served = served; }
 }
+
+/** The default export of the old name (the Anthropic brain). */
+export const modelBrain = anthropicBrain;

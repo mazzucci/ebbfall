@@ -353,18 +353,6 @@ jobs:
         env:
           CF_ANALYTICS_TOKEN: ${{ vars.CF_ANALYTICS_TOKEN }} # (for site/build.mjs: the beacon written into dist/index.html; unset: none)
         run: npx --yes "$WRANGLER" deploy # (its [build] step, site/build.mjs, writes dist/_headers and the beacon first)
-      # The commander's key, the GitHub secret COMMANDER_SECRET, pushed to the Worker as its secret of that name (through
-      # wrangler's stdin: never on a command line or in the log; in this step's environment only). Without the GitHub
-      # secret nothing is pushed and the commander answers as off. Never rotate it: the player keys derive from it, and
-      # every player's row would be orphaned (site/commander/token.js). (ANTHROPIC_API_KEY is set on the Worker by hand.)
-      - name: The commander's secret to the Worker (when the GitHub secret is set)
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
-        working-directory: site
-        env:
-          COMMANDER_SECRET: ${{ secrets.COMMANDER_SECRET }}
-        run: |
-          if [ -z "$COMMANDER_SECRET" ]; then echo "::notice::No COMMANDER_SECRET secret: not pushed (the commander stays off until it is)"; exit 0; fi
-          printf '%s' "$COMMANDER_SECRET" | npx --yes "$WRANGLER" secret put COMMANDER_SECRET
       - name: The hostnames through Cloudflare, so to the Worker (GitHub Pages' records proxied; once)
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: node site/dns.mjs proxy

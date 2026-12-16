@@ -11,6 +11,7 @@
 import { mockOrder, mockTurn } from './mock.js';
 import { headerLines, patchLine, planLines, streamLines } from './render.js';
 import { ModelError, costUsd } from './model.js';
+import { scrub } from './scrub.js';
 
 export const PROTO = 1;
 export const WHY = ['start', 'wake', 'minute', 'typed', 'handback'];
@@ -56,14 +57,18 @@ export class Session {
    * -> `{ok, today?, code?}` (counts the game for the player unless it resumes, checks the kill switch and, for a model,
    * the cap); `allow()` -> `{ok, code?}` before each model call; `spent({usage, usd})` after one; `brain` (mockBrain, or
    * model.js modelBrain); `save(meta, added)` (optional) after each change: the session's state and the history entries
-   * added since the last save; `clear()` (optional) once the game ended. `state`: a session restored from storage
-   * (`meta`, `history`).
+   * added since the last save; `clear()` (optional) once the game ended; `trace` (optional): trace.js's tracer. `state`:
+   * a session restored from storage (`meta`, `history`).
+   *
+   * What the player typed, the turn's text, the client's reasons and the model's own replies are scrubbed of email
+   * addresses and phone numbers (scrub.js) before anything holds them: the history, storage, the model and the trace
+   * all see the scrubbed text only.
    */
   constructor({ send, close = () => {}, ports, state = null }) {
     this.send = send;
     this.close = close;
     this.ports = ports;
-    this.meta = state?.meta ?? null; // {setup, turns, results, carry, ended}
+    this.meta = state?.meta ?? null; // {setup, turns, results, carry, ended, trace?: {root, last: {ns, span}}}
     this.history = state?.history ?? [];
     this.running = null; // the turn loop while it runs
     this.waiting = null; // the turn that waits: {ns, lines, header, at, why, typed}
@@ -121,6 +126,7 @@ export class Session {
     if (!resume) {
       this.forget();
       this.meta = { setup, turns: 0, results: [], carry: [], ended: false };
+      if (this.ports.trace) this.meta.trace = { root: this.ports.trace.game(setup), last: null };
       await this.ports.clear?.();
       await this.save([]);
     }
@@ -160,7 +166,7 @@ export class Session {
     }
     if (m.header !== undefined && m.header !== null && (!isObj(m.header) || JSON.stringify(m.header).length > LIMITS.header)) bad('header: the commander header');
     if (m.typed !== undefined && m.typed !== null && (typeof m.typed !== 'string' || m.typed.length > LIMITS.typed)) bad(`typed: at most ${LIMITS.typed} characters`);
-    const typed = typeof m.typed === 'string' && m.typed.trim() ? [m.typed.trim()] : [];
+    const typed = typeof m.typed === 'string' && m.typed.trim() ? [scrub(m.typed.trim())] : [];
     const w = this.waiting;
     if (w) {
       // waiting already: one turn, everything in order, the latest header
@@ -231,15 +237,21 @@ export class Session {
     const typed = [...(this.meta.carry ?? []), ...t.typed], told = this.meta.results;
     this.meta.carry = [];
     this.meta.results = [];
-    const user = { role: 'user', content: this.text(t, told, typed) };
+    const user = { role: 'user', content: scrub(this.text(t, told, typed)) };
     const view = { turn: this.meta.turns, tick: t.header?.tick ?? ticksOf(t.at), header: t.header, status: t.header?.plan,
       people: this.meta.setup.people, size: t.header?.map?.w ?? this.meta.setup.size };
-    const bad = [];
+    const bad = [], lines = [], start = Date.now();
     let result = null;
+    const trace = (extra) => {
+      if (!this.ports.trace || !this.meta?.trace) return;
+      const span = this.ports.trace.turn(this.meta.trace.root, { game: this.meta.setup.game, ns: t.ns, why: t.why, text: user.content,
+        typed, lines, bad, start, end: Date.now(), model: brain.mock ? 'mock' : (result?.model ?? this.ports.model ?? ''), ...extra });
+      this.meta.trace.last = { ns: t.ns, span };
+    };
     try {
       for await (const out of brain.turn({ messages: [...this.history, user], view, typed })) {
         if (epoch !== this.epoch) continue; // (dropped: read to the end for its usage, tell nothing)
-        if (out.line) this.send({ t: 'line', n, line: out.line });
+        if (out.line) { this.send({ t: 'line', n, line: out.line }); lines.push(out.line); }
         else if (out.bad !== undefined) bad.push(out.bad);
         else if (out.done) result = out.done;
       }
@@ -247,6 +259,7 @@ export class Session {
       // what the failed call used is spent all the same; its orders and reports go with the next turn
       if (e.usage) await this.spend(e.usage, costUsd(e.served, e.usage));
       if (epoch !== this.epoch) return null;
+      trace({ error: e instanceof ModelError ? e.message : 'no answer', usage: e.usage ?? null, usd: e.usage ? costUsd(e.served, e.usage) : 0 });
       this.send({ t: 'error', code: 'model', message: e instanceof ModelError ? capital(e.message) + '.' : 'The commander did not answer.' });
       this.meta.carry = [...typed, ...this.meta.carry].slice(-LIMITS.waitingTyped);
       this.meta.results = [...told, ...this.meta.results];
@@ -264,6 +277,7 @@ export class Session {
       added.push(user, ...(content ? [{ role: 'assistant', content }] : []));
       this.history.push(...added);
     }
+    trace({ usage: result?.usage ?? null, usd: result?.usd ?? 0 });
     await this.save(added);
     return result?.usage ? { input: result.usage.input + result.usage.cacheWrite, cached: result.usage.cacheRead, output: result.usage.output } : null;
   }
@@ -299,11 +313,16 @@ export class Session {
     if (!Number.isInteger(m.n) || !Array.isArray(m.results) || m.results.length > LIMITS.results) bad('results: n and at most 64 results');
     for (const r of m.results) {
       if (!isObj(r) || typeof r.ok !== 'boolean') bad('results: {line, ok, reason?}');
-      const reason = typeof r.reason === 'string' ? r.reason.slice(0, 200) : '';
+      const reason = typeof r.reason === 'string' ? scrub(r.reason.slice(0, 200)) : '';
       if (isObj(r.line) && 'say' in r.line) continue; // (said: the model knows what it said)
       this.meta.results.push(r.ok ? { label: label(r.line) } : { label: label(r.line), refused: reason || 'refused' });
     }
     this.meta.results.splice(0, Math.max(0, this.meta.results.length - LIMITS.results * 2));
+    const last = this.meta.trace?.last;
+    if (this.ports.trace && last?.ns.includes(m.n)) {
+      this.ports.trace.results(this.meta.trace.root, last.span, m.results.map(r => ({ line: isObj(r.line) ? JSON.stringify(r.line) : String(r.line ?? ''),
+        ok: !!r.ok, ...(r.reason ? { reason: scrub(String(r.reason).slice(0, 200)) } : {}) })));
+    }
     await this.save([]); // (kept for the next turn, a sleep of the object between)
   }
 
@@ -326,11 +345,12 @@ export class Session {
   }
 }
 
-/** A reply's content as the history keeps it: whitespace-only text blocks out (the API refuses them); null when no
- *  text is left (an empty answer). */
+/** A reply's content as the history keeps it (text, or a list of blocks): its text scrubbed (the model may echo the
+ *  player's words), whitespace-only text blocks out (the API refuses them); null when no text is left (an empty answer). */
 function usable(content) {
+  if (typeof content === 'string') return scrub(content).trim() || null;
   if (!Array.isArray(content)) return null;
-  const kept = content.filter(b => b.type !== 'text' || (b.text ?? '').trim());
+  const kept = content.filter(b => b.type !== 'text' || (b.text ?? '').trim()).map(b => (b.type === 'text' ? { ...b, text: scrub(b.text) } : b));
   return kept.some(b => b.type === 'text') ? kept : null;
 }
 

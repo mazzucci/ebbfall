@@ -9,9 +9,10 @@
 //
 // --fake-google: sign-in takes a made-up credential, `fake:{"sub":"1","email":"a@example.com","name":"A"}`, instead of
 // a Google ID token (config says `fakeGoogle: true` and, with no --client-id, the client id "fake"). Only here, only
-// with this flag; the Worker always checks Google's signature. The mock answers unless --real-model is given with
-// ANTHROPIC_API_KEY in the environment (and --monthly-usd above 0: the cap refuses every call at 0), never together
-// with --fake-google (npm run dev serves the LAN, and its proxy would let anyone there spend). The cookie's key is
+// with this flag; the Worker always checks Google's signature. The mock answers unless --real-model is given (model
+// calls on) with the provider's key in the environment (OPENAI_API_KEY, or ANTHROPIC_API_KEY with
+// COMMANDER_PROVIDER=anthropic; COMMANDER_MODEL too) and --monthly-usd above 0; never together with --fake-google (npm
+// run dev serves the LAN, and its proxy would let anyone there spend). No tracing here. The cookie's key is
 // random per run (COMMANDER_SECRET from the environment otherwise), so a restart signs everyone out.
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
@@ -153,8 +154,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (o.daily !== undefined) env.COMMANDER_DAILY_GAMES = o.daily;
   if (o['monthly-usd'] !== undefined) env.COMMANDER_MONTHLY_USD = o['monthly-usd'];
   if (o.off) env.COMMANDER_OFF = '1';
-  if (o['real-model'] && process.env.ANTHROPIC_API_KEY) env.ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
-  if (process.env.COMMANDER_MODEL) env.COMMANDER_MODEL = process.env.COMMANDER_MODEL;
+  for (const k of ['COMMANDER_PROVIDER', 'COMMANDER_MODEL', 'COMMANDER_EFFORT']) if (process.env[k]) env[k] = process.env[k];
+  if (o['real-model']) {
+    env.COMMANDER_CALLS = 'on';
+    for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY']) if (process.env[k]) env[k] = process.env[k];
+  }
   const server = startCommanderServer({ port: o.port === undefined ? PORT : Number(o.port), fakeGoogle: !!o['fake-google'], env });
   server.ready.then((port) => {
     const st = settings(server.env);

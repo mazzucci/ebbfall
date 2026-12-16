@@ -8,6 +8,7 @@
 import { Session, MESSAGES } from './session.js';
 import { sessionPorts } from './ports.js';
 import { settings } from './config.js';
+import { tracer } from './trace.js';
 
 const FORGET_MS = 2 * 3600 * 1000;
 const pad = (i) => String(i).padStart(6, '0');
@@ -60,7 +61,9 @@ export class CommanderGame {
     try { key = ws.deserializeAttachment?.()?.key ?? null; } catch { /* none */ }
     key ??= await storage.get('player');
     const env = this.env, s = settings(env);
+    this.tracer = tracer(s);
     const ports = sessionPorts({
+      trace: this.tracer,
       s, player: env.COMMANDER_PLAYER.get(env.COMMANDER_PLAYER.idFromName(key)),
       budget: env.COMMANDER_BUDGET.get(env.COMMANDER_BUDGET.idFromName('global')),
       save: async (m, added) => {
@@ -89,6 +92,7 @@ export class CommanderGame {
     const session = await this.sessionFor(ws);
     await session.receive(typeof data === 'string' ? data : '');
     await session.idle(); // (the object stays awake while a turn runs)
+    await this.tracer?.flush(); // (and while its trace rows go: two seconds at most, after the client has its answer)
   }
 
   webSocketClose(ws) { if (this.socket === ws) this.socket = null; }

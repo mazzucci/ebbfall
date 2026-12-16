@@ -13,12 +13,17 @@ import { CommanderBudget } from '../site/commander/budget.js';
 import { CommanderGame } from '../site/commander/do.js';
 import { memoryStorage, call } from '../site/commander/rpc.js';
 import { modelBrain, costUsd, lineSplitter, requestBody, API_URL } from '../site/commander/model.js';
+import { openaiBrain, openaiBody, OPENAI_URL } from '../site/commander/openai.js';
+import { tracer, BRAINTRUST_API } from '../site/commander/trace.js';
+import { gameRecord } from '../site/commander/scrub.js';
 import { promptModule, systemPrompt } from '../site/commander/prompt-build.mjs';
 import { TERMS_VERSION } from '../site/commander/terms.js';
 import SYSTEM from '../site/commander/prompt.js';
 import { HEADER } from './fixtures/commander-header.js';
 
 const GAME = '0123456789abcdef';
+/** Model calls on, through Anthropic's provider. */
+const ANTHROPIC = { COMMANDER_PROVIDER: 'anthropic', COMMANDER_CALLS: 'on', COMMANDER_MONTHLY_USD: '5' };
 const hello = (o = {}) => JSON.stringify({ t: 'hello', proto: 1, build: 'b', game: GAME, people: 'kingdom', level: 'easy', map: 8, size: 128, ...o });
 const turn = (n, o = {}) => JSON.stringify({ t: 'turn', n, at: '0:00', lines: [], header: HEADER, why: 'minute', ...o });
 
@@ -191,7 +196,7 @@ test('the model: streamed JSON lines, the request cached and keyed, the reply ke
     reply(['{"op":"pause"}']),
     500,
   ]);
-  const o = objects({ ANTHROPIC_API_KEY: 'test-key', COMMANDER_MONTHLY_USD: '5' });
+  const o = objects({ ...ANTHROPIC, ANTHROPIC_API_KEY: 'test-key' });
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
   const out = [], s = new Session({ send: (m) => out.push(m), ports: o.ports({ fetch: api.fetch }) });
   assert.equal(s.ports.brain.mock, false);
@@ -208,6 +213,7 @@ test('the model: streamed JSON lines, the request cached and keyed, the reply ke
   assert.equal(first.body.model, 'claude-sonnet-5-5');
   assert.deepEqual(first.body.output_config, { effort: 'low' });
   assert.equal(first.body.stream, true);
+  assert.equal(first.body.model, 'claude-sonnet-5-5', 'the provider\'s default model');
   assert.deepEqual(first.body.cache_control, { type: 'ephemeral' }, 'the conversation cached');
   assert.deepEqual(first.body.system, [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }]);
   assert.equal(first.body.messages.length, 1);
@@ -257,7 +263,7 @@ test('the model\'s prices and the line splitter', () => {
 
 test('the game object sleeps and wakes with its conversation, and forgets it when the game ends', async () => {
   const api = fakeApi([reply(['{"say":"one"}']), reply(['{"say":"two"}'])]);
-  const o = objects({ ANTHROPIC_API_KEY: 'k', COMMANDER_MONTHLY_USD: '5' });
+  const o = objects({ ...ANTHROPIC, ANTHROPIC_API_KEY: 'k' });
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
   const env = { ...o.env, COMMANDER_PLAYER: { idFromName: k => k, get: () => o.player }, COMMANDER_BUDGET: { idFromName: k => k, get: () => o.budget } };
   const storage = memoryStorage(), state = { storage, getWebSockets: () => [] };
@@ -294,6 +300,8 @@ test('the system prompt is PROMPT.md\'s (node site/commander/prompt-build.mjs), 
   assert.equal(/^COMMANDER_TERMS_VERSION = "([^"]+)"/m.exec(toml)?.[1], TERMS_VERSION);
   assert.equal(settings({}).termsVersion, TERMS_VERSION);
   assert.equal(/^COMMANDER_MODEL = "([^"]+)"/m.exec(toml)?.[1], settings({}).model);
+  assert.equal(settings({}).model, 'gpt-6-luna');
+  assert.equal(settings({}).provider, 'openai');
 });
 
 // The review's findings, each kept fixed.
@@ -372,7 +380,7 @@ test('the game object: a reconnect mid-turn takes the turn over; sign-out closes
   const gate = new Promise(r => { release = r; });
   const api = fakeApi([reply(['{"say":"late"}'])]);
   const slow = async (...a) => { await gate; return api.fetch(...a); };
-  const o = objects({ ANTHROPIC_API_KEY: 'k', COMMANDER_MONTHLY_USD: '5' });
+  const o = objects({ ...ANTHROPIC, ANTHROPIC_API_KEY: 'k' });
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
   const env = { ...o.env, COMMANDER_PLAYER: { idFromName: k => k, get: () => o.player }, COMMANDER_BUDGET: { idFromName: k => k, get: () => o.budget } };
   const storage = memoryStorage(), sockets = [], state = { storage, getWebSockets: () => sockets };
@@ -423,4 +431,200 @@ test('a fallback: its attempts\' usage summed at the dearest price, the declined
   assert.deepEqual(done.usage, { input: 20, cacheRead: 0, cacheWrite: 0, output: 8 });
   assert.equal(done.usd, costUsd('claude-opus-5-5', done.usage));
   assert.deepEqual(done.content.map(b => b.type), ['fallback', 'text']);
+});
+
+// OpenAI's provider, the guards on model calls, the secrets, tracing, and the terms' facts.
+
+const oev = (data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
+function oreply(lines, usage = { input_tokens: 5000, input_tokens_details: { cached_tokens: 3000, cache_write_tokens: 1500 }, output_tokens: 80 }) {
+  const text = lines.join('\n');
+  return oev({ type: 'response.created', response: { model: 'gpt-6-luna' } })
+    + oev({ type: 'response.output_text.delta', delta: text.slice(0, 9) })
+    + oev({ type: 'response.output_text.delta', delta: text.slice(9) })
+    + oev({ type: 'response.output_text.done', text })
+    + oev({ type: 'response.completed', response: { model: 'gpt-6-luna', status: 'completed', usage } });
+}
+const OPENAI = { OPENAI_API_KEY: 'sk-test', COMMANDER_CALLS: 'on', COMMANDER_MONTHLY_USD: '5' };
+
+test('OpenAI: the Responses API streamed, instructions first, the history appended, usage at gpt-6-luna\'s prices', async () => {
+  const api = fakeApi([oreply(['{"say":"Opening."}', '{"id":1,"train":"Villager","n":4}']), oreply(['{"op":"pause"}'])]);
+  const o = objects(OPENAI);
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const out = [], s = new Session({ send: (m) => out.push(m), ports: o.ports({ fetch: api.fetch }) });
+  await s.receive(hello());
+  assert.equal(out.shift().mock, false);
+  await s.receive(turn(1, { why: 'start' }));
+  await s.idle();
+  assert.deepEqual(out.filter(m => m.t === 'line').map(m => m.line), [{ say: 'Opening.' }, { id: 1, train: 'Villager', n: 4 }]);
+  const [first] = api.calls;
+  assert.equal(first.url, OPENAI_URL);
+  assert.equal(first.init.headers.authorization, 'Bearer sk-test');
+  assert.deepEqual(Object.keys(first.body).sort(), ['input', 'instructions', 'max_output_tokens', 'model', 'prompt_cache_options', 'reasoning', 'store', 'stream']);
+  assert.equal(first.body.model, 'gpt-6-luna');
+  assert.equal(first.body.instructions, SYSTEM, 'the stable prefix first');
+  assert.deepEqual(first.body.prompt_cache_options, { mode: 'implicit', ttl: '30m' });
+  assert.deepEqual(first.body.reasoning, { effort: 'low' });
+  assert.equal(first.body.store, false);
+  await s.receive(turn(2));
+  await s.idle();
+  const second = api.calls[1].body.input;
+  assert.deepEqual(second.slice(0, 1), first.body.input, 'append-only');
+  assert.deepEqual(second[1], { role: 'assistant', content: '{"say":"Opening."}\n{"id":1,"train":"Villager","n":4}' });
+  // 5000 input: 3000 read, 1500 written, 500 plain; 80 out
+  const usd = (500 * 0.10 + 3000 * 0.01 + 1500 * 0.125 + 80 * 0.50) / 1e6;
+  assert.ok(Math.abs((await call(o.budget, 'status')).usd - 2 * usd) < 1e-12);
+  assert.deepEqual(out.at(-1), { t: 'done', n: 2, usage: { input: 2000, cached: 3000, output: 80 } });
+  assert.ok(Math.abs(costUsd('gpt-6.1-terra', { input: 5e4, cacheRead: 5e4, cacheWrite: 5e4, output: 1e6 }) - (0.05 + 0.0025 + 0.0625 + 5)) < 1e-12);
+  assert.equal(costUsd('gpt-6-luna', { input: 300000, cacheRead: 0, cacheWrite: 0, output: 0 }), 300000 * 0.20 / 1e6, 'long context past 272K');
+  // a failed response: told, its usage counted, nothing in the history
+  const bad = fakeApi([oev({ type: 'response.failed', response: { error: { code: 'server_error' }, usage: { input_tokens: 10, output_tokens: 0 } } })]);
+  const b = openaiBrain({ apiKey: 'k', model: 'gpt-6-luna', effort: 'low', system: 'S', fetch: bad.fetch });
+  await assert.rejects(async () => { for await (const x of b.turn({ messages: [] })) void x; }, (e) => e.message === 'the model failed: server_error' && e.usage.input === 10);
+  assert.equal(openaiBody({ model: 'm', effort: 'low', system: 'S', messages: [{ role: 'assistant', content: [{ type: 'thinking' }, { type: 'text', text: 'x' }] }] }).input[0].content, 'x');
+});
+
+test('no model call while either guard is closed: calls off, a cap of 0, or no key; the mock answers', async () => {
+  for (const [env, calls] of [
+    [{ OPENAI_API_KEY: 'sk', COMMANDER_MONTHLY_USD: '5' }, false], // calls unset (the live site's default)
+    [{ OPENAI_API_KEY: 'sk', COMMANDER_CALLS: 'off', COMMANDER_MONTHLY_USD: '5' }, false],
+    [{ OPENAI_API_KEY: 'sk', COMMANDER_CALLS: 'on', COMMANDER_MONTHLY_USD: '0' }, false],
+    [{ OPENAI_API_KEY: 'sk', COMMANDER_CALLS: 'on', COMMANDER_MONTHLY_USD: '' }, false], // (no cap set: 0)
+    [{ COMMANDER_CALLS: 'on', COMMANDER_MONTHLY_USD: '5', ANTHROPIC_API_KEY: 'k' }, false], // (OpenAI's key missing)
+    [{ OPENAI_API_KEY: 'sk', COMMANDER_CALLS: 'on', COMMANDER_MONTHLY_USD: '5' }, true],
+  ]) {
+    let fetched = 0;
+    const api = fakeApi([oreply(['{"say":"x"}'])]);
+    const spy = async (...a) => { fetched++; return api.fetch(...a); };
+    const o = objects(env);
+    await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+    const out = [], s = new Session({ send: (m) => out.push(m), ports: o.ports({ fetch: spy }) });
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = spy; // (and nothing reaches the network some other way)
+    try {
+      await s.receive(hello());
+      await s.receive(turn(1, { why: 'start' }));
+      await s.idle();
+    } finally { globalThis.fetch = realFetch; }
+    assert.equal(fetched, calls ? 1 : 0, JSON.stringify(env));
+    assert.equal(out[0].mock, !calls);
+    assert.equal(settings(o.env).mock, !calls);
+    if (!calls) assert.ok(out.some(m => m.t === 'line' && /^Opening/.test(m.line.say ?? '')), 'the mock answered');
+  }
+  // the live site's vars: both guards closed
+  const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
+  const v = (k) => new RegExp(`^${k} = "([^"]*)"`, 'm').exec(toml)?.[1];
+  assert.equal(v('COMMANDER_CALLS'), 'off');
+  assert.equal(v('COMMANDER_MONTHLY_USD'), '0');
+  assert.equal(settings({ COMMANDER_SECRET: 's', OPENAI_API_KEY: 'sk', COMMANDER_CALLS: v('COMMANDER_CALLS'), COMMANDER_MONTHLY_USD: v('COMMANDER_MONTHLY_USD') }).mock, true);
+});
+
+test('the secrets are never vars: no deploy defines COMMANDER_SECRET, OPENAI_API_KEY, BRAINTRUST_API_KEY or ANTHROPIC_API_KEY', () => {
+  const SECRETS = ['COMMANDER_SECRET', 'OPENAI_API_KEY', 'BRAINTRUST_API_KEY', 'ANTHROPIC_API_KEY'];
+  const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
+  for (const k of SECRETS) assert.doesNotMatch(toml, new RegExp(`^\\s*"?${k}"?\\s*=`, 'm'), `wrangler.toml defines ${k}: a var would shadow the secret`);
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  for (const k of SECRETS) {
+    assert.doesNotMatch(ci, new RegExp(`--var[ =]["']?${k}`), `ci.yml passes ${k} as a var`);
+    assert.doesNotMatch(ci, new RegExp(`secret put ${k}`), `ci.yml sets ${k}: the dashboard holds it`);
+  }
+});
+
+/** A fake Braintrust: records every row inserted. */
+function fakeBraintrust() {
+  const rows = [], bodies = [];
+  const fetch = async (url, init) => {
+    bodies.push(init.body);
+    assert.equal(init.headers.authorization, 'Bearer bt-key');
+    if (url === BRAINTRUST_API + '/project') return Response.json({ id: 'proj-1', name: JSON.parse(init.body).name });
+    assert.equal(url, BRAINTRUST_API + '/project_logs/proj-1/insert');
+    rows.push(...JSON.parse(init.body).events);
+    return Response.json({ row_ids: [] });
+  };
+  return { fetch, rows, bodies };
+}
+
+test('tracing: off by default; on, a span per game and per turn, results merged, every string scrubbed, no account data', async () => {
+  assert.equal(tracer(settings({ BRAINTRUST_API_KEY: 'bt' })), null, 'off unless COMMANDER_TRACE is on');
+  assert.equal(tracer(settings({ COMMANDER_TRACE: 'on' })), null, 'off without the key');
+  const bt = fakeBraintrust();
+  const o = objects({ ...OPENAI, COMMANDER_TRACE: 'on', BRAINTRUST_API_KEY: 'bt-key', BRAINTRUST_PROJECT: 'ebbfall-commander-test' });
+  await call(o.player, 'signin', { sub: 'google-sub-123', name: 'Ada Lovelace', email: 'ada@example.com', terms: TERMS_VERSION, updates: false });
+  const tr = tracer(settings(o.env), { fetch: bt.fetch });
+  const api = fakeApi([oreply(['{"say":"Mailing you at ada@example.com, call +1 617 555 0142."}', '{"id":1,"train":"Villager","n":4}'])]);
+  const out = [], s = new Session({ send: (m) => out.push(m), ports: o.ports({ fetch: api.fetch, trace: tr }) });
+  await s.receive(hello());
+  await s.receive(turn(1, { why: 'typed', typed: 'my email is ada@example.com, train villagers' }));
+  await s.idle();
+  await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { id: 1, train: 'Villager', n: 4 }, ok: false, reason: 'no gold' }] }));
+  await tr.flush();
+  assert.equal(JSON.parse(bt.bodies[0]).name, 'ebbfall-commander-test', 'the project by its configured name');
+  const [game, turnRow, merge] = bt.rows;
+  assert.deepEqual(game.span_attributes, { name: 'commander game', type: 'task' });
+  assert.equal(game.metadata.game, GAME);
+  assert.equal(game.metadata.mode, 'live');
+  assert.equal(game.span_id, game.root_span_id);
+  assert.deepEqual(turnRow.span_parents, [game.span_id]);
+  assert.equal(turnRow.root_span_id, game.span_id);
+  assert.equal(turnRow.metadata.model, 'gpt-6-luna');
+  assert.deepEqual(turnRow.input.player, ['my email is [email], train villagers'], 'the player\'s words scrubbed');
+  assert.match(turnRow.output.lines[0], /\[email\], call \[phone\]/, 'the model\'s own words scrubbed');
+  assert.ok(turnRow.metrics.end >= turnRow.metrics.start && turnRow.metrics.tokens === 5080 && turnRow.metrics.estimated_cost > 0);
+  assert.deepEqual(merge, { id: turnRow.id, span_id: turnRow.id, root_span_id: game.span_id, _is_merge: true,
+    output: { results: [{ line: '{"id":1,"train":"Villager","n":4}', ok: false, reason: 'no gold' }] } });
+  const all = bt.bodies.join('\n');
+  for (const secret of ['Ada', 'ada@example.com', 'google-sub-123', '555 0142']) assert.ok(!all.includes(secret), `no ${secret} in any trace`);
+  // a Braintrust down or hanging never holds a game up
+  const down = tracer(settings(o.env), { fetch: async () => { throw new Error('down'); } });
+  const s2 = new Session({ send: () => {}, ports: o.ports({ fetch: fakeApi([oreply(['{"say":"x"}'])]).fetch, trace: down }) });
+  await s2.receive(hello({ game: 'a'.repeat(16) }));
+  await s2.receive(turn(1));
+  await s2.idle();
+  await down.flush();
+});
+
+// The terms' five facts (the account and commander terms, 2026-12-16).
+
+test('fact (a): a game record keeps speech as its transcript\'s text, never audio', () => {
+  const r = gameRecord({ game: GAME, setup: { people: 'kingdom', level: 'easy', map: 8, size: 128, build: 'b' }, result: 'won',
+    turns: [{ n: 1, at: '0:10', why: 'typed', typed: ['train 5 knights'], said: [{ text: 'attack their natural', audio: 'UklGRiQAAABXQVZF', pcm: new Uint8Array(8) }, 'stop'],
+      audio: 'UklGRiQAAABXQVZF', lines: ['0:10 ! Barracks done'], reply: ['{"say":"ok"}'] }] });
+  assert.deepEqual(r.turns[0].said, ['attack their natural', 'stop']);
+  assert.deepEqual(Object.keys(r.turns[0]).sort(), ['at', 'lines', 'n', 'reply', 'said', 'typed', 'why']);
+  assert.doesNotMatch(JSON.stringify(r), /audio|pcm|UklGR/);
+});
+
+test('fact (b): nothing links a game to the player: no game id in the player\'s row or counters', async () => {
+  const o = objects(OPENAI);
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const api = fakeApi([oreply(['{"say":"x"}'])]);
+  const s = new Session({ send: () => {}, ports: o.ports({ fetch: api.fetch }) });
+  await s.receive(hello());
+  await s.receive(turn(1));
+  await s.idle();
+  const row = await call(o.player, 'get');
+  assert.equal(row.today.games, 1);
+  assert.equal(row.usage.turns, 1);
+  assert.ok(!JSON.stringify(row).includes(GAME), 'the game id is not in the row');
+  assert.ok(!JSON.stringify([...o.player.storage.data.values()]).includes(GAME));
+});
+
+test('fact (e): the scrub runs before storage on every path, the model\'s own replies included', async () => {
+  const api = fakeApi([oreply(['{"say":"Noted: ada@example.com and 617-555-0142."}'])]);
+  const o = objects(OPENAI);
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const stored = [];
+  const s = new Session({ send: () => {}, ports: o.ports({ fetch: api.fetch, save: async (m, added) => stored.push(JSON.stringify([m, added])) }) });
+  await s.receive(hello());
+  await s.receive(turn(1, { why: 'typed', typed: 'reach me at ada@example.com or +44 20 7946 0958', lines: ['0:05 ! email bob@example.org'] }));
+  await s.idle();
+  await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { id: 2 }, ok: false, reason: 'tell carol@example.net' }] }));
+  // a turn whose model call fails keeps its order for the next (stored as carry): scrubbed too
+  const failing = new Session({ send: () => {}, ports: o.ports({ fetch: async () => { throw new Error('x'); }, save: async (m, added) => stored.push(JSON.stringify([m, added])) }) });
+  await failing.receive(hello({ game: 'b'.repeat(16) }));
+  await failing.receive(turn(1, { typed: 'dan@example.com' }));
+  await failing.idle();
+  const all = stored.join('\n') + JSON.stringify(s.history) + api.calls.map(c => c.init.body).join('\n');
+  for (const pii of ['ada@example.com', '7946', 'bob@example.org', 'carol@example.net', 'dan@example.com', '555-0142']) assert.ok(!all.includes(pii), `${pii} stored or sent`);
+  assert.match(all, /reach me at \[email\] or \[phone\]/);
+  assert.match(JSON.stringify(s.history.at(-1)), /Noted: \[email\] and \[phone\]/, 'the model\'s reply scrubbed before the history keeps it');
 });

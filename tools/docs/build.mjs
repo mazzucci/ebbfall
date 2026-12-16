@@ -81,8 +81,8 @@ export function buildDocs(outDir, version = '') {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'index.html'), layout({ ...p, crumb: p.path === '/docs/' ? null : p.crumb, ld: p.path === '/docs/' ? [videoGame(), clipLd(ORIGIN)] : p.path === '/docs/how-to-play/' ? [controlsLd(ORIGIN, 'controls-loop', CONTROLS_LOOP), controlsLd(ORIGIN, 'desktop-loop', DESKTOP_LOOP)] : [] }));
   }
-  // the drafts (pages.mjs DRAFTS): at their addresses, kept out of search engines, listed nowhere
-  for (const p of pages(version, { drafts: true })) {
+  // the unlisted pages (pages.mjs UNLISTED): at their addresses, kept out of search engines, listed nowhere
+  for (const p of pages(version, { unlisted: true })) {
     const dir = join(outDir, p.path);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'index.html'), layout(p).replace('<meta name="viewport"', '<meta name="robots" content="noindex">\n<meta name="viewport"'));

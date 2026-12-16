@@ -24,7 +24,11 @@ enabled = true
 head_sampling_rate = 1
 
 [limits]
-cpu_ms = 50
+# CPU per invocation, Durable Objects included: each commander socket message is one, and a turn (the session restored,
+# the header rendered, the model's reply parsed, history and traces stored) passed 50 ms within a couple of turns, so the
+# game object was reset and its socket dropped (Dec 16). The site's fetch handlers stay small and bounded; this is a
+# ceiling, not a cost.
+cpu_ms = 5000
 
 [assets]
 directory = "../dist"

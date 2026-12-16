@@ -251,6 +251,8 @@ export class VoiceRun {
     s.on('turnEnd', (e) => {
       const t = this.voiceTurn;
       if (t) {
+        // (a line the app asked for whose request waited behind another response starts with no cause: its words say whose)
+        if (t.cause === 'none' && t.text && this.spokenLines.some(s => s.at < t.at && isEcho(t.text, [s], this.now()))) t.cause = 'policy';
         // the words said with a dispatch are its acknowledgment (one per order batch)
         if (t.words) for (const o of t.orderObjs ?? []) o.acked = true;
         // the voice routed without a word (it mostly does): the app says the acknowledgment now, the batch's one

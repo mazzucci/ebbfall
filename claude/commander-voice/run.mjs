@@ -162,7 +162,7 @@ export async function runGame(o) {
         if (e.type === 'stream' && e.rank !== '.') viewer.send({ t: 'news', text: e.line });
         else if (e.type === 'brainLand' && e.lines?.length && e.status !== 'superseded') viewer.send({ t: 'news', text: `commander: ${e.status}, ${e.lines.length} edits (${e.why})` });
         else if (e.type === 'turnStart') modelText = false;
-        else if (e.type === 'transcript' && e.role === 'model') { viewer.send({ t: 'say', who: 'commander', text: (modelText ? ' ' : '') + e.text, append: modelText }); modelText = true; }
+        else if (e.type === 'transcript' && e.role === 'model') { viewer.send({ t: 'say', who: 'commander', text: (modelText && provider !== 'openai-realtime' ? ' ' : '') + e.text, append: modelText }); modelText = true; }
         else if (e.type === 'speechStart') viewer.send({ t: 'say', who: 'player', text: e.text });
         else if (e.type === 'commander' && e.x !== undefined) viewer.send({ t: 'ping', x: e.x, y: e.y });
         else if (e.type === 'end') viewer.send({ t: 'end', text: `${e.result === 'win' ? 'Won' : 'Lost'} at ${e.at}` });

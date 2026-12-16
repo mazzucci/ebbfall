@@ -285,6 +285,20 @@ test('transport: a numbered line and done keep their `s`, a ready its turn, seq 
   assert.deepEqual(got.slice(1), [{ t: 'ready', mock: true, today: null, turn: 4, seq: 9, resumed: true }, { t: 'line', n: 2, line: { id: 1 }, s: 7 }, { t: 'done', n: 2, s: 8 }, { t: 'pong' }]);
 });
 
+test('turn loop: a gap the relay reports moves the numbering past it, told once, and the replay after it applies', () => {
+  const gaps = [];
+  const { game, link, loop, later } = ready();
+  loop.onGap = (g) => gaps.push(g);
+  link.deliver({ t: 'line', n: 1, s: 1, line: { id: 3, train: 'Guard' } });
+  link.deliver({ t: 'closed', clean: false }); later.at(-1)[0](); link.deliver({ t: 'open' });
+  link.deliver({ t: 'ready', turn: 1, seq: 80, resumed: true });
+  link.deliver({ t: 'gap', from: 2, to: 15 });
+  link.deliver({ t: 'line', n: 1, s: 16, line: { id: 4, train: 'Guard' } });
+  assert.deepEqual(gaps, [{ t: 'gap', from: 2, to: 15 }]); assert.equal(game.edits.length, 2);
+  assert.deepEqual(parseFrame('{"t":"gap","from":2,"to":15}'), { t: 'gap', from: 2, to: 15 });
+  assert.equal(parseFrame('{"t":"gap","from":5,"to":2}'), null);
+});
+
 test("turn loop: a resumed link's frames before its ready wait for the replay; a game the relay began afresh starts the numbering again", () => {
   const { game, link, loop, later } = ready();
   link.deliver({ t: 'line', n: 1, s: 1, line: { id: 3, train: 'Guard' } });

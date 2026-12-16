@@ -65,8 +65,8 @@ export class TurnLoop {
   constructor({ game, connect, hello, id = gameId(), vocab, adapt = adaptLine,
     later = (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
     every = (fn, ms) => { const t = setInterval(fn, ms); return () => clearInterval(t); }, now = () => Date.now(),
-    pingMs = PING_MS, onSay = () => {}, onError = () => {}, onReady = () => {}, onApplied = () => {}, onStatus = () => {} }) {
-    Object.assign(this, { game, connect, hello, id, vocab, adapt, later, every, now, pingMs, onSay, onError, onReady, onApplied, onStatus });
+    pingMs = PING_MS, onSay = () => {}, onError = () => {}, onReady = () => {}, onApplied = () => {}, onStatus = () => {}, onGap = () => {} }) {
+    Object.assign(this, { game, connect, hello, id, vocab, adapt, later, every, now, pingMs, onSay, onError, onReady, onApplied, onStatus, onGap });
     this.parked = false;
     this.n = 0; this.ready = false; this.stopped = false; this.started = false;
     this.lines = []; this.woke = false; this.lastTurn = 0; this.lastWake = -Infinity;
@@ -232,6 +232,8 @@ export class TurnLoop {
         break;
       }
       case 'pong': break;
+      // (frames lost for good: the numbering moves past them, the player told once; the game carries on)
+      case 'gap': if (m.to > this.seen) { this.seen = m.to; this.onGap(m); } break;
       case 'line': this.apply(m.n, m.line); break;
       case 'done':
         this.transport.send({ t: 'results', n: m.n, results: capResults(this.results.get(m.n) ?? []) });

@@ -112,17 +112,18 @@ for (const [size, device, unit] of [['phone', PHONE, 'sellswords'], ['desktop', 
 
 test('Commander link: the dot red with each refusal\'s own words, never "not connected"', async () => {
   // the game's socket answered by the test: ready, then each refusal as the relay sends it (its words, then its close)
-  let ws = null, n = 0;
+  let ws = null, n = 0, refuseHello = null;
   const socket = (w) => {
     ws = w;
     w.onMessage((text) => {
       const m = JSON.parse(String(text));
+      if (m.t === 'hello' && refuseHello) { w.send(JSON.stringify({ t: 'error', code: refuseHello, message: "You've played today's commander games. More tomorrow." })); w.close({ code: 4002, reason: refuseHello }); return; }
       if (m.t === 'hello') w.send(JSON.stringify({ t: 'ready', mock: true, today: { games: 1, limit: 5 }, turn: 0 }));
       if (m.t === 'turn') w.send(JSON.stringify({ t: 'done', n: m.n, s: ++n }));
     });
   };
   const { d, page, press } = await commanderGame(DESKTOP, { socket });
-  const codes = [['limit', 4002, 'Daily limit reached'], ['cap', 4003, 'Commander unavailable'], ['off', 4004, 'Commander unavailable'],
+  const codes = [['limit', 4002, "Game's turns used"], ['cap', 4003, 'Commander unavailable'], ['off', 4004, 'Commander unavailable'],
     ['busy', 4005, 'In another tab'], ['maxtime', 4009, 'Game time is up'], ['terms', 4008, 'New terms to accept'],
     ['notopen', 4007, 'Not open yet'], ['auth', 4001, 'Signed out']];
   try {
@@ -136,7 +137,6 @@ test('Commander link: the dot red with each refusal\'s own words, never "not con
       await press(page.locator('#cmdNet'));
       assert.equal(await page.locator('#cmdNetInfo .net-detail').innerText(), words, `${code}: the relay's words in the details`);
       if (code === 'busy') assert.equal(await page.locator('#cmdNetRetry').innerText(), 'PLAY HERE');
-      if (code === 'limit') { await mkdir(shots, { recursive: true }); await page.screenshot({ path: fileURLToPath(new URL('desktop-net-refused.png', shots)) }); }
       await press(page.locator('#cmdNet'));
       // an order now: the refusal's own words, never "not connected"
       if (await page.locator('#btnOrder').isVisible()) {
@@ -150,6 +150,18 @@ test('Commander link: the dot red with each refusal\'s own words, never "not con
       await on(page, press);
       await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
     }
+    // the day's games used: refused at hello, the seat handed back, the dot alone red with it
+    await page.waitForFunction(() => endfall.commander().ready);
+    await press(page.locator('#btnPause')); await press(page.locator('#btnPauseOptions'));
+    await press(page.locator('[data-k="commander:off"]'));
+    refuseHello = 'limit';
+    await on(page, press);
+    await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
+    await page.waitForFunction(() => document.getElementById('cmdNet').dataset.state === 'red');
+    assert.equal((await dot(page)).label, 'Daily limit reached');
+    assert.equal(await page.locator('#cmdChip').isVisible(), false, 'the seat handed back: no chip, the dot says why');
+    assert.equal(await d.eval(() => endfall.engine.planStatus().on), false);
+    await mkdir(shots, { recursive: true }); await page.screenshot({ path: fileURLToPath(new URL('desktop-net-refused.png', shots)) });
   } finally { await d.close(); }
 });
 
@@ -157,13 +169,13 @@ test('Commander link: an absent player is asked "Still there?"; answered, the ga
   const { d, page, press, frames } = await commanderGame(DESKTOP, { config: { idleS: 3, idleGraceS: 20, hiddenS: 2 } });
   try {
     const games = await gamesToday(page);
-    await page.locator('#cmdIdle').getByText(/Still there\? The commander pauses in \d s\./).waitFor({ timeout: 15000 });
-    await mkdir(shots, { recursive: true }); await page.screenshot({ path: fileURLToPath(new URL('desktop-still-there.png', shots)) });
+    await page.locator('#cmdIdle').getByText(/Still there\? The commander pauses in \d+ s\./).waitFor({ timeout: 15000 });
     await press(page.locator('#cmdIdleHere'));
     await page.locator('#cmdIdle').waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => !document.getElementById('pause').hidden), false, 'answered: the game goes on');
     // unanswered: paused and set aside; nothing more goes to the relay
     await page.locator('#cmdIdle').waitFor({ timeout: 15000 });
+    await mkdir(shots, { recursive: true }); await page.screenshot({ path: fileURLToPath(new URL('desktop-still-there.png', shots)) });
     await page.waitForFunction(() => !document.getElementById('pause').hidden, null, { timeout: 40000 });
     await page.waitForFunction(() => document.querySelector('#cmdNet span').textContent === 'Paused');
     const sent = frames.length;

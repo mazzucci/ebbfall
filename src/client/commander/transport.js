@@ -42,6 +42,8 @@ export function parseFrame(text) {
     case 'line': return whole(m.n) && m.line !== undefined && m.line !== null ? { t: 'line', n: m.n, line: m.line, ...(whole(m.s) ? { s: m.s } : {}) } : null;
     case 'done': return whole(m.n) ? { t: 'done', n: m.n, ...(m.usage ? { usage: m.usage } : {}), ...(whole(m.s) ? { s: m.s } : {}) } : null;
     case 'pong': return { t: 'pong' };
+    // (frames `from`..`to` gone for good on a resume: the relay keeps only its last few)
+    case 'gap': return whole(m.from) && whole(m.to) && m.to >= m.from ? { t: 'gap', from: m.from, to: m.to } : null;
     case 'error': return typeof m.code === 'string' ? { t: 'error', code: m.code, message: typeof m.message === 'string' ? m.message : '' } : null;
     default: return null;
   }

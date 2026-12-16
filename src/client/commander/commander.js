@@ -140,6 +140,7 @@ function start() {
         // (not open to this player yet, the owner's test stage: off)
         if (code === 'notopen') commanderNotOpen();
       },
+      onGap: () => toast("Some of the commander's messages were missed while the link was down.", false, true, '', 5000),
       onReady: () => { if (l === loop && !l.started) toast('The commander plays your side. Type an order, or select a unit to take over.', false, true, '', 4500); },
     });
     loop.open();

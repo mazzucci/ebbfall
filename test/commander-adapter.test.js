@@ -325,3 +325,22 @@ test('the sim takes batch 3 forms the adapter makes', { skip }, () => {
   assert.deepEqual(JSON.parse(g.planStatus()).items.map(it => it.kind), ['defend', 'scout', 'scout', 'wave', 'research', 'train']);
   g.free();
 });
+
+test('batch 4: produce with a share is body 16, and a point may be a mine id', { skip }, () => {
+  const c = withMines();
+  assert.deepEqual(wire({ id: 7, produce: { from: 'Barracks', mix: { Guard: 1 }, share: 60 } }, c).slice(4),
+    [16, 1, B('barracks'), 1, U('trooper'), 1, 1, 0, 0, 60]);
+  assert.deepEqual(wire({ id: 7, produce: { mix: { Guard: 1 } } }, c).slice(4, 5), [10]);
+  assert.match(error({ id: 7, produce: { mix: 'Guard', share: 0 } }, c), /produce.share/);
+  assert.match(error({ id: 7, produce: { mix: 'Guard', share: 101 } }, c), /produce.share/);
+  assert.deepEqual(wire({ id: 3, defend: 84, r: 10 }, c).slice(4), [7, mid(104), mid(56), 10]);
+  assert.deepEqual(wire({ id: 3, defend: 'your natural', r: 10 }, c).slice(4), [7, mid(104), mid(56), 10]);
+  assert.match(error({ id: 3, defend: 99, r: 10 }, c), /no mine #99/);
+  const g = sim.Game.withSeats(1, 0, 0, 0, [0, 1], [], [0, 1], 0, 128);
+  g.planEdit(new Float64Array([0]));
+  const h = JSON.parse(g.commanderHeader());
+  const ctx2 = { vocab: A.vocabulary(data, 'kingdom'), mines: h.mines };
+  for (const l of [{ id: 1, produce: { mix: { Guard: 2, Archer: 1 }, share: 70 } }, { id: 2, produce: { mix: { Archer: 1 }, share: 30 } },
+    { id: 3, defend: h.mines[0].id, r: 12 }]) assert.equal(g.planEdit(A.adapt(JSON.stringify(l), ctx2).wire), '', JSON.stringify(l));
+  g.free();
+});

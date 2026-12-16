@@ -21,11 +21,8 @@ const ORIGIN = 'https://ebbfall.com', GAME = '0123456789abcdef', SDP = 'v=0\r\no
 const hello = () => JSON.stringify({ t: 'hello', proto: 1, build: 'b', game: GAME, people: 'kingdom', level: 1, map: 8, size: 128 });
 const turn = (n) => JSON.stringify({ t: 'turn', n, at: '0:00', lines: [], header: HEADER, why: 'start' });
 const wait = async (pred, ms = 3000) => { const t0 = Date.now(); while (!(await pred())) { if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise(r => setTimeout(r, 10)); } };
-const connect = (url, headers) => new Promise((resolve, reject) => {
-  const ws = new WebSocket(url, { headers });
-  ws.once('open', () => resolve(ws));
-  ws.once('error', reject);
-});
+import { nodeConnect } from '../src/client/commander/voice/server.js';
+const connect = nodeConnect(WebSocket); // (the voice's own Node connect, as the Worker's is its workerConnect)
 
 /** A signed-in player, the budget and a game object on the fake, the game started. */
 async function setup(t, envOver = {}, fakeOpts = {}) {
@@ -222,9 +219,8 @@ test('spoken orders enter the turn as typed text marked spoken; the call\'s tran
   t.after(() => b.close());
   b.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
   b.send(JSON.stringify({ type: 'response.create', response: {} }));
-  await wait(async () => (await x.storage.get('voice')).spent > 0);
-  await new Promise(r => setTimeout(r, 50));
-  await g.tracer.flush();
+  // (the transcription and the reply each metered: their spans come as they are)
+  await wait(async () => { await g.tracer.flush(); return rows.some(r => r.span_attributes?.name === 'voice reply') && rows.some(r => r.span_attributes?.name === 'voice heard'); });
   const callRow = rows.find(r => r.span_attributes?.name === 'voice call');
   assert.deepEqual(callRow.span_parents, ['root-span']);
   const heard = rows.find(r => r.span_attributes?.name === 'voice heard');

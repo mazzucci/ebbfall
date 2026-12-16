@@ -41,7 +41,7 @@ export class VoiceCalls {
     this.fetch = deps.fetch ?? ((...a) => fetch(...a));
     this.api = deps.api ?? API;
     this.host = deps.host ?? WS_HOST;
-    this.connect = deps.connect ?? workerConnect;
+    this.connect = deps.connect ?? workerConnect();
     this.now = deps.now ?? (() => Date.now());
     this.ws = null;
     this.chain = Promise.resolve();

@@ -248,10 +248,9 @@ function body(ctx, o, k) {
     case 'gather': {
       if (o.mine === undefined) bad('gather: needs "mine": a mine\'s id or role (from the header\'s mines)');
       const m = mineOf(ctx, o.mine, 'gather.mine');
-      // (workers gather only at a mine the seat has seen: the header shows its gold once it has)
-      const known = ctx.mines?.find(x => x.id === m.id);
-      if (ctx.mines?.length && !known) bad(`gather.mine: no mine #${m.id} on the header's list`);
-      if (known && known.gold === null) bad(`gather.mine: mine #${m.id} has not been seen yet (no gold shown): send a unit to look first, or build by it ("build":"<headquarters>","mine":${m.id}), which scouts by itself`);
+      // (a mine not seen yet is fine: the sim waits "mine #n not seen yet" and scouts it, or waits for a headquarters
+      // planned by it; only an id the header does not list is refused here)
+      if (ctx.mines?.length && !ctx.mines.some(x => x.id === m.id)) bad(`gather.mine: no mine #${m.id} on the header's list`);
       return [5, ...group(ctx, v, 'gather'), m.id];
     }
     case 'hold': {

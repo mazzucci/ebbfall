@@ -264,7 +264,7 @@ test('the sim takes the new bodies the adapter makes', { skip }, () => {
   g.free();
 });
 
-test('train.from takes a building kind (the nearest finished one), a say may carry an id, and an unseen mine says why', { skip }, () => {
+test('train.from takes a building kind (the nearest finished one), a say may carry an id, and an unseen mine is fine', { skip }, () => {
   const c = { ...withMines(), home: { tx: 100, ty: 100 }, buildings: [
     { id: 40, name: 'Barracks', tx: 10, ty: 10, done: true }, { id: 41, name: 'Barracks', tx: 98, ty: 99, done: true },
     { id: 42, name: 'Barracks', tx: 100, ty: 100, done: false }, { id: 43, name: 'Castle', tx: 100, ty: 96, done: true }] };
@@ -277,7 +277,10 @@ test('train.from takes a building kind (the nearest finished one), a say may car
   const seen = { ...c, mines: [{ id: 22, role: 'your main', tx: 1, ty: 1, gold: 9000 }, { id: 84, role: 'your natural', tx: 9, ty: 9, gold: null }] };
   assert.deepEqual(wire({ id: 3, gather: { select: {} }, mine: 22 }, seen).slice(-1), [22]);
   assert.deepEqual(wire({ id: 3, gather: { select: {} }, mine: 'your main' }, seen).slice(-1), [22]);
-  assert.match(error({ id: 3, gather: { select: {} }, mine: 'your natural' }, seen), /mine #84 has not been seen yet .*scouts by itself/);
+  // a mine not seen yet goes through: the sim waits for it and scouts it (batch 4)
+  assert.deepEqual(wire({ id: 3, gather: { select: {} }, mine: 'your natural' }, seen).slice(-1), [84]);
+  assert.deepEqual(wire({ id: 3, gather: { select: {} }, mine: 84 }, seen).slice(-1), [84]);
+  assert.match(error({ id: 3, gather: { select: {} }, mine: 'their third' }, seen), /no mine "their third"/);
   assert.match(error({ id: 3, gather: { select: {} }, mine: 99 }, seen), /no mine #99 on the header's list/);
   assert.deepEqual(wire({ id: 3, build: 'Castle', mine: 84 }, seen).slice(4), [9, B('core'), 84, 0]);
 });
@@ -342,5 +345,21 @@ test('batch 4: produce with a share is body 16, and a point may be a mine id', {
   const ctx2 = { vocab: A.vocabulary(data, 'kingdom'), mines: h.mines };
   for (const l of [{ id: 1, produce: { mix: { Guard: 2, Archer: 1 }, share: 70 } }, { id: 2, produce: { mix: { Archer: 1 }, share: 30 } },
     { id: 3, defend: h.mines[0].id, r: 12 }]) assert.equal(g.planEdit(A.adapt(JSON.stringify(l), ctx2).wire), '', JSON.stringify(l));
+  g.free();
+});
+
+test('the sim takes a gather to a mine not seen yet and waits for it', { skip }, () => {
+  const g = sim.Game.withSeats(1, 0, 0, 0, [0, 1], [], [0, 1], 0, 128);
+  g.planEdit(new Float64Array([0]));
+  const h = JSON.parse(g.commanderHeader());
+  const unseen = h.mines.find(m => m.gold === null);
+  assert.ok(unseen, 'a mine not seen yet');
+  const r = A.adapt(JSON.stringify({ id: 1, gather: { select: {} }, mine: unseen.id }), { vocab: A.vocabulary(data, 'kingdom'), mines: h.mines });
+  assert.ok(r.wire, r.error);
+  assert.equal(g.planEdit(r.wire), '');
+  for (let i = 0; i < 30; i++) g.step();
+  const it = JSON.parse(g.planStatus()).items[0];
+  assert.equal(it.state, 'waiting');
+  assert.match(it.reason, /not seen yet/);
   g.free();
 });

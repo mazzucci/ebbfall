@@ -37,7 +37,7 @@ export function reservation(s, chars) {
  * sign-in as its cookie had it (`{g, e}`: the generation and expiry), checked against the player's row before every
  * turn, so a socket outlives no sign-out, deletion, expiry or new terms.
  */
-export function sessionPorts({ s, player, budget, fetch, save, clear, trace = null, auth = null }) {
+export function sessionPorts({ s, player, budget, fetch, save, clear, trace = null, auth = null, seen = null }) {
   const brain = brainFor(s, { fetch });
   /** Whether the player may go on: null, or why not: `auth` (the socket's sign-in no longer holds: signed out, deleted,
    *  expired, new terms) or `notopen` (the owner-only stage and not the owner). Checked on every frame and every turn. */
@@ -61,7 +61,10 @@ export function sessionPorts({ s, player, budget, fetch, save, clear, trace = nu
         const b = await call(budget, 'check');
         if (!b.ok) return b;
       }
-      return call(player, 'game', { limit: s.daily, resume }); // (no game id: nothing links the game to the player)
+      const r = await call(player, 'game', { limit: s.daily, resume }); // (no game id: nothing links the game to the player)
+      // (a new game: the player seen in the registry, once a UTC day; best effort, never holding the game up)
+      if (r?.ok && !resume) Promise.resolve().then(() => seen?.()).catch(() => {});
+      return r;
     },
     /** Reserve a conservative amount for call `id` (its input `chars`) before it goes out: `{ok}` or `{ok: false, code}`. */
     reserve: ({ id, chars }) => call(budget, 'reserve', { id, usd: reservation(s, chars) }),

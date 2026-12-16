@@ -7,7 +7,9 @@
 //   key (the player key: HMAC of the Google id, as the player's object is named), name, email, first_signup,
 //   last_signin (ISO times), updates (0/1), terms_version, terms_at; and status, requested_at, approved_at, reserved
 //   for access by request (a waitlist once the commander is listed): set once at the row's first insert ('approved',
-//   both times the first sign-up), never changed by an upsert, read or enforced by nothing yet
+//   both times the first sign-up), never changed by an upsert, read or enforced by nothing yet; and last_seen (ISO): the
+//   player's last use, at most once a UTC day (touch: /me and a game's start; last_signin stays for real sign-ins), its
+//   column added to a table made before it (ALTER TABLE, once an isolate; a column already there is fine)
 //
 // Written at sign-in (last_signin every time) and at a terms acceptance, best effort (D1 down never refuses a sign-in or
 // locks anyone out after new terms), and put right on the next /me (an upsert, once an isolate); at a change of the
@@ -19,7 +21,11 @@
 export const TABLE = 'accounts';
 export const SCHEMA = `CREATE TABLE IF NOT EXISTS ${TABLE} (key TEXT PRIMARY KEY, name TEXT, email TEXT, first_signup TEXT,
   last_signin TEXT, updates INTEGER NOT NULL DEFAULT 0, terms_version TEXT, terms_at TEXT, status TEXT, requested_at TEXT,
-  approved_at TEXT)`;
+  approved_at TEXT, last_seen TEXT)`;
+// (a table made before last_seen: the column added; on one that has it, SQLite says so and nothing changes)
+const ADD_SEEN = `ALTER TABLE ${TABLE} ADD COLUMN last_seen TEXT`;
+// (the day's first use only: a row already seen this UTC day is left as it is)
+const TOUCH = `UPDATE ${TABLE} SET last_seen = ?2 WHERE key = ?1 AND (last_seen IS NULL OR substr(last_seen, 1, 10) < substr(?2, 1, 10))`;
 
 // (the access columns only on a first insert: 'approved', requested and approved at the first sign-up)
 const COLUMNS = 'key, name, email, first_signup, last_signin, updates, terms_version, terms_at, status, requested_at, approved_at';
@@ -41,11 +47,38 @@ const values = (key, row) => [key, row.name ?? '', row.email ?? '', row.signup ?
   row.updates ? 1 : 0, row.terms?.version ?? null, row.terms?.at ?? null];
 
 /** The registry over a D1 binding, or a registry that does nothing without one (the Node server, tests without it). */
+/** The registry of this isolate over binding `db` (one per isolate: its caches shared by the routes and the game
+ *  objects). */
+let shared = null;
+export function accounts(db) {
+  if (!shared || shared.db !== db) shared = { db, reg: registry(db ?? null) };
+  return shared.reg;
+}
+
 export function registry(db) {
   const run = async (sql, args) => { await db.batch([db.prepare(SCHEMA), db.prepare(sql).bind(...args)]); };
   const seen = new Set(); // (keys whose row this isolate made sure of: /me inserts once per isolate, not every call)
+  const days = new Map(); // (key -> the UTC day this isolate last wrote its last_seen: one write a day, most requests none)
+  let column = false;
+  const addColumn = async () => {
+    if (column) return;
+    await db.batch([db.prepare(SCHEMA)]);
+    try { await db.batch([db.prepare(ADD_SEEN)]); } catch (e) { if (!/duplicate column/i.test(String(e?.message))) throw e; }
+    column = true;
+  };
   return {
     on: !!db,
+    /** The player seen now (/me, a game's start): last_seen written once a UTC day, the day kept for this isolate so
+     *  most calls touch nothing. Throws when D1 fails (callers: best effort). */
+    async touch(key, now = new Date()) {
+      if (!db) return false;
+      const at = now.toISOString(), day = at.slice(0, 10);
+      if (days.get(key) === day) return false;
+      await addColumn();
+      await run(TOUCH, [key, at]);
+      days.set(key, day);
+      return true;
+    },
     /** The player's row as it now stands (a sign-in, a change of updates or terms). Throws when D1 fails. */
     async put(key, row) {
       if (!db) return;
@@ -65,6 +98,7 @@ export function registry(db) {
       if (!db) return;
       await run(DELETE, [key]);
       seen.delete(key);
+      days.delete(key);
     },
   };
 }

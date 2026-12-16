@@ -953,8 +953,10 @@ test('review 6: a socket\'s sign-in is checked before every turn: signed out, ex
     await s2.receive(turn(2));
     await s2.idle();
     assert.equal(turns, 1, `${change}: no turn ran`);
-    assert.equal(out.at(-1).t === 'done' ? out.at(-2).code : out.at(-1).code, 'auth', change);
-    assert.deepEqual(closed, [4001], change);
+    // (new terms have their own code, so the client asks for them again: `terms`, 4008)
+    const code = change === 'terms' ? 'terms' : 'auth';
+    assert.equal(out.at(-1).t === 'done' ? out.at(-2).code : out.at(-1).code, code, change);
+    assert.deepEqual(closed, [change === 'terms' ? 4008 : 4001], change);
   }
 });
 

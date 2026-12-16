@@ -475,6 +475,23 @@ test('the call names both sides: the player\'s people from the hello and the ene
   assert.ok(!sessionOf(y, 0).instructions.includes('Villager'), 'no Kingdom units in a mirror Expedition game');
 });
 
+test('the voice never outlives the game\'s socket: abandoned, out of time, or a socket closed (parked) each hang it up', { timeout: 60000 }, async t => {
+  for (const how of ['abandoned', 'maxtime', 'parked']) {
+    const x = await setup(t);
+    const res = await x.voice();
+    const callId = res.headers.get('Location').split('/').pop();
+    const g = x.make();
+    if (how === 'abandoned') { g.now = () => Date.now() + 61000; await x.storage.put('seenAt', Date.now() - 1000); await g.alarm(); }
+    if (how === 'maxtime') { g.now = () => Date.now() + 61 * 60000; await g.alarm(); }
+    if (how === 'parked') await g.webSocketClose(x.ws, 1000, 'parked');
+    await wait(() => x.fake.hangups.includes(callId)).catch(() => {});
+    assert.ok(x.fake.hangups.includes(callId), `${how}: hung up`);
+    await wait(async () => (await call(x.budget, 'status')).reserved === 0).catch(() => {});
+    assert.equal((await call(x.budget, 'status')).reserved, 0, `${how}: settled`);
+    if (how !== 'parked') assert.ok(x.sent.some(m => m.t === 'error' && m.code === how), `${how}: told`);
+  }
+});
+
 test('a voice model with no price is refused before anything is spent', { timeout: 60000 }, async t => {
   const x = await setup(t, { COMMANDER_VOICE_MODEL: 'gpt-realtime-9' });
   const res = await x.voice();

@@ -156,7 +156,14 @@ export class Session {
     // the same game, not ended, still held (a reconnect) carries on with its history and counts nothing; anything else
     // is a new game, counted (a game id used again after its end counts again)
     const resume = !!this.meta && this.meta.setup.game === setup.game && !this.meta.ended;
-    const r = await this.ports.hello({ ...setup, resume });
+    // (a game whose commander time is up stays so: a resume is refused)
+    if (resume && this.meta.maxed) return this.refuse('maxtime');
+    // a page reloaded (the client's `prev`: the game this tab had live, still held and not over): a new game for the
+    // sim, so a new conversation, but not counted again; it keeps the old one's start, so its commander time is one
+    // game's, however many times the page reloads
+    const carried = !resume && !!this.meta && typeof m.prev === 'string' && m.prev === this.meta.setup.game && !this.meta.ended && !this.meta.maxed;
+    const started = carried && Number.isFinite(this.meta.started) ? this.meta.started : Date.now();
+    const r = await this.ports.hello({ ...setup, resume: resume || carried });
     if (!r.ok) {
       this.send({ t: 'error', code: r.code, message: r.message ?? MESSAGES[r.code] ?? 'Not now.' });
       this.close(4000 + (CLOSE[r.code] ?? 0), r.code);
@@ -164,7 +171,7 @@ export class Session {
     }
     if (!resume) {
       this.forget();
-      this.meta = { setup, turns: 0, results: [], carry: [], ended: false, started: Date.now(), seq: 0, outbox: [] };
+      this.meta = { setup, turns: 0, results: [], carry: [], ended: false, started, seq: 0, outbox: [] };
       if (this.ports.trace) this.meta.trace = { root: this.ports.trace.game(setup), last: null };
       await this.ports.clear?.();
       await this.save([]);
@@ -184,6 +191,29 @@ export class Session {
     // (the copy kept is stored with the game: scrubbed as everything stored is, the model's lines may echo the player)
     meta.outbox = [...(meta.outbox ?? []), f.line === undefined ? f : { ...f, line: scrubbedLine(f.line) }].slice(-LIMITS.outbox);
     this.send(f);
+  }
+
+  /** Refused `code` (session.js MESSAGES): told, the socket closed with its own code. */
+  refuse(code) {
+    this.send({ t: 'error', code, message: MESSAGES[code] ?? 'Not now.' });
+    this.close(4000 + (CLOSE[code] ?? 0), code);
+  }
+
+  /** No more model calls for now (the page left, the game abandoned or out of time): the call under way stopped (what
+   *  it used is still counted), what waits dropped; the game itself kept, for a resume. */
+  halt() {
+    this.current?.abort.abort();
+    this.epoch++;
+    this.waiting = null;
+  }
+
+  /** The commander's time for this game is up: told, no more calls, and the game marked so (a resume is refused). */
+  async maxtime() {
+    if (!this.meta || this.meta.ended) return;
+    this.halt();
+    this.meta.maxed = true;
+    await this.save([]);
+    this.refuse('maxtime');
   }
 
   /** The game so far dropped: the turn running stores nothing, those waiting never run. */
@@ -499,6 +529,10 @@ export const MESSAGES = {
   off: 'The commander is switched off for now.',
   busy: 'The commander is playing in another tab.',
   notopen: "The commander isn't open yet.",
+  terms: 'The commander terms changed: accept them again to go on.',
+  maxtime: "The commander's time for this game is up. Your plan carries on.",
+  abandoned: 'The commander stopped: nothing came from this game for a while.',
 };
-/** Close codes past 4000 for refusals at hello. */
-const CLOSE = { auth: 1, limit: 2, cap: 3, off: 4, busy: 5, proto: 6, notopen: 7 };
+/** Close codes past 4000: the refusals (4001-4099, final for the client) and `abandoned` (4100: the client may come
+ *  back and resume). */
+export const CLOSE = { auth: 1, limit: 2, cap: 3, off: 4, busy: 5, proto: 6, notopen: 7, terms: 8, maxtime: 9, abandoned: 100 };

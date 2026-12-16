@@ -44,6 +44,14 @@ export function settings(env = {}) {
     // whether OPTIONS shows the commander's toggle to everyone, or only on a ?commander=1 page (a client-side listing,
     // not access: who may play is `allow`)
     listed: on(env.COMMANDER_LISTED),
+    // a game's timing (config's numbers for the client, and the game object's checks): the client's ping, the silence
+    // after which a game is abandoned, a hidden tab's and an idle player's parking (the client's), the commander's
+    // time a game, a page left's grace to come back
+    timing: {
+      pingS: number(env.COMMANDER_PING_S, 20), silentS: number(env.COMMANDER_SILENT_S, 60), hiddenS: number(env.COMMANDER_HIDDEN_S, 120),
+      idleS: number(env.COMMANDER_IDLE_S, 600), idleGraceS: number(env.COMMANDER_IDLE_GRACE_S, 60),
+      gameMaxMin: number(env.COMMANDER_GAME_MAX_MIN, 60), byeGraceS: number(env.COMMANDER_BYE_GRACE_S, 30),
+    },
     // the whole feature: off with the kill switch or with no secret (no sign-in, no game)
     enabled: !off && !!secret,
     mock: !calls,

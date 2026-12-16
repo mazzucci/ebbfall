@@ -8,7 +8,7 @@
 // sign-in (its cookie's generation and expiry) ride on the socket's attachment only, never in storage beside the game,
 // and are checked against the player's row before every turn. A live game may have a voice call (voice.js: POST
 // https://do/voice from routes.js), hung up with the game, and checked by the same alarm while it lasts.
-import { Session, MESSAGES } from './session.js';
+import { Session, MESSAGES, CLOSE } from './session.js';
 import { sessionPorts } from './ports.js';
 import { settings } from './config.js';
 import { tracer } from './trace.js';
@@ -27,6 +27,7 @@ export class CommanderGame {
     this.env = env || {};
     this.session = null;
     this.voiceDeps = {}; // (the tests' fake OpenAI)
+    this.now = () => Date.now(); // (the tests' clock)
     // the client's heartbeat answered by the runtime itself, the object left asleep (a paused game sends nothing else,
     // and an idle socket is dropped on the way)
     try { if (typeof WebSocketRequestResponsePair === 'function') state.setWebSocketAutoResponse?.(new WebSocketRequestResponsePair(PING, PONG)); } catch { /* not this runtime */ }
@@ -51,6 +52,7 @@ export class CommanderGame {
     this.wake();
     const path = new URL(req.url).pathname;
     if (path === '/close' && req.method === 'POST') return this.closeAll();
+    if (path === '/bye' && req.method === 'POST') { await this.bye((await req.json().catch(() => ({})))?.game, 'bye'); return new Response(null, { status: 204 }); }
     const key = req.headers.get('X-Commander-Player'), signIn = /^(\d+)\.(\d+)$/.exec(req.headers.get('X-Commander-Sign-In') || '');
     if (!/^[0-9a-f]{64}$/.test(key || '') || !signIn) return new Response(null, { status: 400 });
     const att = { key, g: Number(signIn[1]), e: Number(signIn[2]) };
@@ -59,6 +61,7 @@ export class CommanderGame {
     for (const old of this.state.getWebSockets()) {
       try { old.send(JSON.stringify({ t: 'error', code: 'busy', message: MESSAGES.busy })); old.close(4005, 'busy'); this.closed('server:replaced', 4005, 'busy'); } catch { /* gone */ }
     }
+    await this.back(); // (the player is back: no longer leaving, nor abandoned)
     const [client, server] = Object.values(new WebSocketPair());
     this.state.acceptWebSocket(server);
     try { server.serializeAttachment(att); } catch { /* kept in memory below */ }
@@ -179,7 +182,12 @@ export class CommanderGame {
     this.wake();
     try {
       const session = await this.sessionFor(ws);
+      // (a frame: the game is alive; after a page left or a silence, the player is back)
+      await this.state.storage.put('seenAt', this.now());
+      await this.back();
+      const hello = typeof data === 'string' && data.includes('"hello"');
       await session.receive(typeof data === 'string' ? data : '');
+      if (hello) await this.schedule(); // (the game's checks from its hello on: silence, its time, its voice)
       await session.idle(); // (the object stays awake while a turn runs)
       await this.tracer?.flush(); // (and while its trace rows go, each within its timeouts, after the client has its answer)
     } catch (e) {
@@ -195,9 +203,93 @@ export class CommanderGame {
       const meta = this.session?.meta ?? (await this.state.storage.get('meta').catch(() => null)) ?? null;
       this.tracer ??= tracer(settings(this.env));
       this.closed('client', code, reason, meta);
+      // (the voice never outlives the game's socket: a page left, parked or dropped hangs it up; it starts again on the
+      // player's word)
+      if (await this.state.storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('closed').catch(() => {});
+      if (reason === 'leaving' && meta?.setup?.game) await this.bye(meta.setup.game, 'close');
       await this.tracer?.flush();
     }
     if (this.socket === ws) this.socket = null;
+  }
+
+  /** The page is leaving (its beacon, or its socket closed "leaving") for game `game`: if it is the live one, its model
+   *  calls stopped and its voice hung up at once, the game kept COMMANDER_BYE_GRACE_S for a hello to resume it, then
+   *  ended (the alarm). */
+  async bye(game, how) {
+    const storage = this.state.storage, meta = this.session?.meta ?? (await storage.get('meta')) ?? null;
+    if (!meta || meta.ended || meta.setup?.game !== game || (await storage.get('byeUntil'))) return;
+    this.session?.halt();
+    if (await storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('leaving').catch(() => {});
+    const until = this.now() + settings(this.env).timing.byeGraceS * 1000;
+    await storage.put('byeUntil', until);
+    for (const ws of this.state.getWebSockets?.() ?? []) { try { ws.close(1000, 'leaving'); } catch { /* gone */ } }
+    this.tracer ??= tracer(settings(this.env));
+    this.closed(`server:leaving:${how}`, null, 'leaving', meta);
+    await this.schedule(until);
+    await this.tracer?.flush();
+  }
+
+  /** The player is back (a frame or a new socket): a page left or a silence forgotten. */
+  async back() {
+    const storage = this.state.storage;
+    if (await storage.get('byeUntil')) await storage.delete('byeUntil');
+    if (await storage.get('abandoned')) await storage.delete('abandoned');
+  }
+
+  /** Nothing from the game for COMMANDER_SILENT_S (no frame, no ping): its model calls stopped, its voice hung up, its
+   *  socket closed `abandoned` (4100: the client may come back, and its hello resumes the game, counted once). */
+  async abandon(meta) {
+    const storage = this.state.storage;
+    this.session?.halt();
+    if (await storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('abandoned').catch(() => {});
+    await storage.put('abandoned', this.now());
+    const sockets = this.state.getWebSockets?.() ?? [];
+    for (const ws of sockets) {
+      try { ws.send(JSON.stringify({ t: 'error', code: 'abandoned', message: MESSAGES.abandoned })); ws.close(4000 + CLOSE.abandoned, 'abandoned'); } catch { /* gone */ }
+    }
+    this.tracer ??= tracer(settings(this.env));
+    this.closed('server:abandoned', sockets.length ? 4000 + CLOSE.abandoned : null, 'abandoned', meta);
+  }
+
+  /** The commander's time for this game is up (COMMANDER_GAME_MAX_MIN from its start): told (`maxtime`, final), its
+   *  calls stopped, its voice hung up; the game marked, so a resume is refused. */
+  async maxtime(meta) {
+    const storage = this.state.storage;
+    if (await storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('maxtime').catch(() => {});
+    const ws = this.state.getWebSockets?.()[0] ?? null;
+    if (ws && this.attachment()) { await (await this.sessionFor(ws)).maxtime(); return; }
+    // (no socket: the stored game marked, for its resume to be refused)
+    this.session?.halt();
+    await storage.put('meta', { ...meta, maxed: true });
+    this.tracer ??= tracer(settings(this.env));
+    this.closed('server:maxtime', null, 'maxtime', meta);
+  }
+
+  /** The game's own checks, at each alarm while it is live: a page left past its grace (the game ended), its time up,
+   *  a silence past COMMANDER_SILENT_S (abandoned). */
+  async checkGame() {
+    const storage = this.state.storage, meta = this.session?.meta ?? (await storage.get('meta')) ?? null;
+    if (!meta || meta.ended) return;
+    const t = settings(this.env).timing, now = this.now();
+    const byeUntil = await storage.get('byeUntil');
+    if (byeUntil && now >= byeUntil) {
+      if (await storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('leaving').catch(() => {});
+      this.tracer ??= tracer(settings(this.env));
+      this.closed('server:ended', null, 'leaving', meta);
+      await this.session?.stop();
+      this.session = null;
+      await this.wipe();
+      return;
+    }
+    if (!meta.maxed && Number.isFinite(meta.started) && now - meta.started >= t.gameMaxMin * 60000) return this.maxtime(meta);
+    if (byeUntil || (await storage.get('abandoned'))) return;
+    // (the last sign of life: a frame, or a ping the runtime answered while the object slept)
+    let last = (await storage.get('seenAt')) ?? meta.started ?? now;
+    for (const ws of this.state.getWebSockets?.() ?? []) {
+      const at = this.state.getWebSocketAutoResponseTimestamp?.(ws);
+      if (at) last = Math.max(last, +at);
+    }
+    if (now - last >= t.silentS * 1000) await this.abandon(meta);
   }
   webSocketError(ws, error) {
     logLine('socket error', { p: who(this.att?.key), ...errorFields(error) }, 'error');
@@ -208,7 +300,11 @@ export class CommanderGame {
   async schedule(next = null) {
     const storage = this.state.storage, forgetAt = await storage.get('forgetAt');
     const live = (await storage.get('voice')) || (await storage.get('hangup'));
-    const times = [forgetAt, next ?? (live ? Date.now() + 30000 : null)].filter(t => Number.isFinite(t));
+    // (a live game: its next check, a silence's length from now, or sooner for its time or a page's grace)
+    const meta = this.session?.meta ?? (await storage.get('meta')) ?? null, t = settings(this.env).timing;
+    const watching = meta && !meta.ended && !meta.maxed && !(await storage.get('abandoned'));
+    const game = watching ? Math.min(this.now() + t.silentS * 1000, (meta.started ?? Infinity) + t.gameMaxMin * 60000) : null;
+    const times = [forgetAt, next ?? (live ? Date.now() + 30000 : null), game, await storage.get('byeUntil')].filter(t => Number.isFinite(t));
     if (times.length) await storage.setAlarm(Math.min(...times));
   }
 
@@ -220,6 +316,8 @@ export class CommanderGame {
     let next = null;
     if (await storage.get('voice')) next = this.attachment() ? await this.voice().tick() : await this.orphan().hangup('gone').then(() => null);
     else if (await storage.get('hangup')) next = await (this.voice() ?? this.orphan()).tick(); // (a hang-up not yet taken)
+    await this.checkGame();
+    if (!(await storage.get('meta')) && !(await storage.get('hangup'))) return; // (the game ended: nothing to check)
     const forgetAt = await storage.get('forgetAt');
     if (forgetAt && Date.now() >= forgetAt) {
       if (this.session?.running) await storage.put('forgetAt', Date.now() + FORGET_MS);

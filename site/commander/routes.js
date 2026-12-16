@@ -1,12 +1,14 @@
 // The commander's HTTP endpoints under /api/commander/ (ARCHITECTURE.md "Commander", the relay protocol), the same in
 // the site's Worker (worker.js, its objects through `workerDeps`) and the Node server (its objects in memory):
-//   GET  config     {clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow: "owner"|"all", listed, voice}
+//   GET  config     {clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow: "owner"|"all", listed, voice,
+//                    pingS, silentS, hiddenS, idleS, idleGraceS, gameMaxMin, byeGraceS}
 //   GET  nonce      {nonce, expiresIn: 600}: for Google's sign-in (its `nonce`); the ID token must carry it, once
 //   POST signin     {credential, adult: true, terms, updates} -> {player} and the cookie (token.js)
 //   GET  me         {player}, or 401
 //   POST terms      {terms, adult: true} -> {player} (accepting a new version)
 //   POST updates    {updates} -> {player}
 //   POST signout    clears the cookie (and every copy of it: the player's generation moves on), ends a live game
+//   POST bye        {game} as text (sendBeacon on pagehide): the live game stops its calls and waits byeGraceS; 204
 //   POST delete     deletes the player's row and counters, ends a live game and its conversation, clears the cookie
 //   GET  ws         the game's WebSocket (cookie required): to the player's game object (do.js)
 //   POST voice/call a voice call for the live game: the browser's SDP offer (application/sdp) in, OpenAI's answer SDP
@@ -18,7 +20,7 @@ import { call } from './rpc.js';
 import { playerKey, sign, verify, readCookie, setCookie, clearCookie, makeNonce, checkNonce, NONCE_S, NONCE_COOKIE, setNonceCookie, clearNonceCookie } from './token.js';
 import { TokenError, googleVerifier } from './google.js';
 import { playerView } from './players.js';
-import { MESSAGES } from './session.js';
+import { MESSAGES, CLOSE } from './session.js';
 import { isOwner } from './owner.js';
 import { readCapped } from '../body.js';
 import { addressKey } from '../../relay/limits.js';
@@ -68,7 +70,7 @@ export async function commander(req, env, deps) {
   const method = req.method;
   if (path === 'config' && (method === 'GET' || method === 'HEAD')) {
     return json(200, { clientId: s.clientId, termsVersion: s.termsVersion, termsUrl: s.termsUrl, privacyUrl: s.privacyUrl, mock: s.mock, enabled: s.enabled,
-      allow: s.allow, listed: s.listed, voice: voiceOpen(s, deps), ...deps.extraConfig }); // (the mode only, never who the owner is)
+      allow: s.allow, listed: s.listed, voice: voiceOpen(s, deps), ...s.timing, ...deps.extraConfig }); // (the mode only, never who the owner is)
   }
   if (path === 'ws') return socket(req, env, s, deps);
   if (path === 'voice/call') return voiceCall(req, env, s, deps);
@@ -139,6 +141,21 @@ async function updates(req, env, s, deps) {
   return json(200, { player: playerView(await call(deps.players(p.key), 'setUpdates', { updates: b.updates }), s) });
 }
 
+/** The page is leaving (the client's sendBeacon on pagehide): `{game}` as text, at most 64 bytes. The player's live
+ *  game, if it is that one, stops its model calls and its voice at once and waits COMMANDER_BYE_GRACE_S for the page
+ *  to come back (a hello resumes it), then ends. Always 204: a beacon reads no answer. */
+async function bye(req, env, s, deps) {
+  const p = await signedIn(req, s, deps);
+  if (!p || !deps.games) return new Response(null, { status: 204 });
+  const raw = await readCapped(req, 64).catch(() => null);
+  let game = null;
+  try { game = JSON.parse(raw ?? '')?.game; } catch { /* not ours */ }
+  if (typeof game === 'string' && /^[0-9a-f]{16}$/.test(game)) {
+    await deps.games(p.key).fetch(new Request('https://do/bye', { method: 'POST', body: JSON.stringify({ game }) })).catch(() => {});
+  }
+  return new Response(null, { status: 204 });
+}
+
 async function signout(req, env, s, deps) {
   const p = await signedIn(req, s, deps);
   if (p) {
@@ -167,7 +184,7 @@ export async function socketAuth(req, env, s = settings(env), deps) {
   if (!sameOrigin(req)) return { code: 'auth', message: 'Not from this site.' };
   const p = await signedIn(req, s, deps);
   if (!p) return { code: 'auth', message: MESSAGES.auth };
-  if (p.row.terms.version !== s.termsVersion) return { code: 'auth', message: 'Accept the new commander terms first.' };
+  if (p.row.terms.version !== s.termsVersion) return { code: 'terms', message: MESSAGES.terms };
   // the owner-only stage, at every attach (a reconnect to a live game included)
   if (s.allow !== 'all' && !(await isOwner(s.owner, p.row))) return { code: 'notopen', message: MESSAGES.notopen };
   return { key: p.key, g: p.g, e: p.e };
@@ -212,7 +229,7 @@ function refusedSocket({ code, message }) {
   const [client, server] = Object.values(new WebSocketPair());
   server.accept();
   server.send(JSON.stringify({ t: 'error', code, message }));
-  server.close(4001, code);
+  server.close(4000 + (CLOSE[code] ?? CLOSE.auth), code);
   return new Response(null, { status: 101, webSocket: client });
 }
 
@@ -232,4 +249,4 @@ export function workerDeps(env) {
 }
 
 /** The POST routes and `me`, by path: a Map, so only these names route. */
-const ROUTES = new Map([['signin', signin], ['me', me], ['terms', terms], ['updates', updates], ['signout', signout], ['delete', remove]]);
+const ROUTES = new Map([['signin', signin], ['me', me], ['terms', terms], ['updates', updates], ['signout', signout], ['delete', remove], ['bye', bye]]);

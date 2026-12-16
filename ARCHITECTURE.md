@@ -418,8 +418,8 @@ must carry this origin's Origin):
 | Endpoint | Answer |
 | --- | --- |
 | `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow}` (`allow`: `owner` or `all`, the mode only, never who the owner is) (`privacyUrl`: About's privacy section, `/docs/about/#privacy`, the privacy notice) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
-| `GET nonce` | `{nonce, expiresIn: 600}`: for Google's sign-in, passed as its `nonce` option (`google.accounts.id.initialize({client_id, nonce, callback})`); the ID token carries it back. Signed here, good for ten minutes and once. |
-| `POST signin {credential, adult: true, terms, updates}` | 200 `{player}` and the cookie; 400 without `adult` or with another terms version; 401 when Google's ID token fails, its email is not verified, or its `nonce` is missing, not made here, expired or used already (a copied credential signs in nobody again); 503 with no client id. |
+| `GET nonce` | `{nonce, expiresIn: 600}` and the cookie `ebn` (HttpOnly; Secure; SameSite=Strict; Path=/api/commander; ten minutes): for Google's sign-in, passed as its `nonce` option (`google.accounts.id.initialize({client_id, nonce, callback})`); the ID token carries it back. Signed here; its id is the SHA-256 of the cookie's random value, so it works only in the browser that asked, for ten minutes, once. Rate-limited with the sign-ins. |
+| `POST signin {credential, adult: true, terms, updates}` | 200 `{player}` and the cookie; 400 without `adult` or with another terms version; 401 when Google's ID token fails, its email is not verified, or its `nonce` is missing, not made here, not this browser's (its `ebn` cookie), expired or used already (a copied credential signs in nobody again); every answer clears `ebn`; 503 with no client id. |
 | `GET me` | `{player}` or 401. `player` = `{name, email, updates, termsVersion, termsCurrent, today: {games, limit}}`. |
 | `POST terms {terms, adult: true}` | `{player}`: the new version accepted. |
 | `POST updates {updates}` | `{player}`. |
@@ -443,9 +443,11 @@ lines under the latest `n`, a `done` for every `n` it covered whatever happens (
 model wrote that is not one JSON object is not sent; the model is told so with its next turn. An `end`, or a hello for
 another game, drops the game: a turn still running tells and stores nothing more (its cost is counted), those waiting
 never run. A game id used again after its end is a new game, counted again. A turn number at or below the highest
-taken buys no second answer: its `done` again, nothing more (the client's numbers rise). Before every turn the
-socket's sign-in is checked against the player's row (the cookie's generation and expiry ride on the socket from its
-upgrade; signed out, deleted, expired or the terms changed: `auth`, and the socket closes).
+taken buys no second answer: its `done` again, nothing more (the client's numbers rise). `results` count only for a
+turn number sent and not yet reported. Before every frame and every turn the socket's sign-in is checked against the
+player's row (the cookie's generation and expiry ride on the socket from its upgrade; signed out, deleted, expired or
+the terms changed: `auth`) and the owner-only stage applied (`notopen`); either way the socket closes. A hello's
+`level` (0 to 3) and `map` (0 to 63) are whole numbers or dropped; no client label is kept.
 
 - **session.js** (pure; the Durable Object's and the Node server's): the protocol, the queue, the limits on what a
   client sends (400 lines, 500 typed characters, 64 KB of header, 120 brain calls a game, cut ones too, 32 turns and 20
@@ -465,20 +467,23 @@ upgrade; signed out, deleted, expired or the terms changed: `auth`, and the sock
   `owner` anyone may sign in (the row is made, the flow can be tested), but a game's hello is refused with `notopen`
   ("The commander isn't open yet.") for everyone but the owner, before the game counts or any turn of any brain runs;
   the owner plays the normal path (the mock while the call guards are closed, the model when they are open). The
-  owner is a dashboard secret, `COMMANDER_OWNER` (the repo is public): a Google email, plain or `sha256:<hex>` of it
-  lowercased, compared trimmed and case-insensitively with the player's email; no secret, no owner. Sign-in takes only
+  owner is a dashboard secret, `COMMANDER_OWNER` (the repo is public): `sub:<Google account id>` (recommended: an
+  address can change hands while Google still calls it verified), or a Google email, plain or `sha256:<hex>` of it
+  lowercased, compared trimmed and case-insensitively with the player's email; no secret, no owner. The rule applies
+  at every socket's attach and before every frame and turn, so a switch from `all` to `owner` reaches live games. Sign-in takes only
   a verified email (`email_verified` true), so an unverified one never matches. Under `all` everyone passes; the other
   guards still apply. The Node server defaults to `all` (`--allow owner` with COMMANDER_OWNER from the environment).
 - **players.js** `CommanderPlayer`: one Durable Object per player, named by its key, hex HMAC-SHA-256(COMMANDER_SECRET,
   "sub:" + Google's sub). Its row: name, email, Google sub, signup time, terms version and time, adult, updates, the
   sign-in generation (random at signup) and usage (turns, input, cache reads and writes, output, USD; in all and today).
-  Apart: today's games (a count, never a game id), which a deletion keeps to the end of its UTC day (an alarm then
-  deletes it: a new sign-up the same day carries on the count, as the terms say), and the sign-in nonces used (random
-  ids, until they expire). `COMMANDER_DAILY_GAMES` games a UTC day (5); a game counts at its first hello (a reconnect to
+  Apart: today's games (a count, never a game id), which a deletion keeps to the end of its UTC day, and the sign-in
+  nonces used (random ids), each kept to its own expiry, a deletion or not: one alarm at the earliest (a new sign-up the
+  same day carries on the count, as the terms say). `COMMANDER_DAILY_GAMES` games a UTC day (5); a game counts at its first hello (a reconnect to
   a game its game object still holds counts nothing; the game id never reaches the player's object).
 - **budget.js** `CommanderBudget`: one global object, this UTC month's spend against `COMMANDER_MONTHLY_USD` (0: every
   model call refused, the mock still answers) and the kill switch `COMMANDER_OFF`. Every model call reserves a
-  conservative amount first, atomically (its whole input uncached and the longest reply it may write: the month's
+  conservative amount first, atomically (its whole input uncached at 2.5 characters a token and the longest reply it
+  may write; a last event without usage is charged the estimate: the month's
   spend plus every reservation outstanding plus this one within the cap, so concurrent games never pass it), and
   settles it with the reported cost after, by the call's id, once; a reservation never settled is charged in full
   after an hour.
@@ -489,7 +494,8 @@ upgrade; signed out, deleted, expired or the terms changed: `auth`, and the sock
   by the sign-in, never kept). Only `sub`, `email` and `name` are kept. **token.js**: the player key and the signed cookie. `COMMANDER_SECRET` must never
   rotate: every player's object is named by a key derived from it. **routes.js**: the endpoints (the Worker's objects
   by `workerDeps`; the routes a Map, so a path naming an inherited property routes nowhere; a POST's and a socket's
-  Origin must be this site's, scheme, host and port); `COMMANDER_LIMIT` (10 a minute an address) on sign-ins.
+  Origin must be this site's, scheme, host and port); `COMMANDER_LIMIT` (20 a minute an address) on sign-ins and
+  their nonces.
 - **The brain** (ports.js `brainFor`, one interface whatever the provider): `COMMANDER_PROVIDER` (`openai`, the
   default, or `anthropic`) and its model, `COMMANDER_MODEL` (`gpt-6.1-terra`, the lab's bake-off pick; Anthropic's
   default `claude-sonnet-5-5`). Reasoning effort by urgency: the start, a typed order, a wake or a hand-back at

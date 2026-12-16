@@ -121,7 +121,7 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   t.after(() => { globalThis.fetch = realFetch; });
   const env = environment();
   const config = await (await api(env, 'config')).json();
-  assert.deepEqual(config, { clientId: CLIENT, termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', mock: true, enabled: true });
+  assert.deepEqual(config, { clientId: CLIENT, termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/terms/commander/#privacy', mock: true, enabled: true });
   assert.equal((await api(env, 'me')).status, 401);
   const credential = await idToken(key);
   // the checkboxes and the terms version first
@@ -218,7 +218,7 @@ test('the Node server: a fake sign-in, then the mock answering a game over the W
   const port = await server.ready;
   t.after(() => server.close());
   const base = `http://127.0.0.1:${port}/api/commander/`;
-  assert.deepEqual(await (await fetch(base + 'config')).json(), { clientId: 'fake', termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', mock: true, enabled: true, fakeGoogle: true });
+  assert.deepEqual(await (await fetch(base + 'config')).json(), { clientId: 'fake', termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/terms/commander/#privacy', mock: true, enabled: true, fakeGoogle: true });
   const origin = `http://127.0.0.1:${port}`;
   const signin = await fetch(base + 'signin', { method: 'POST', headers: { Origin: origin }, body: JSON.stringify({
     credential: 'fake:' + JSON.stringify({ sub: 'e2e-1', email: 'tester@example.com', name: 'Tester' }), adult: true, terms: TERMS_VERSION, updates: false }) });

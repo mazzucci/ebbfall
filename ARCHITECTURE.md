@@ -417,7 +417,7 @@ must carry this origin's Origin):
 
 | Endpoint | Answer |
 | --- | --- |
-| `GET config` | `{clientId, termsVersion, termsUrl, mock, enabled}` (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
+| `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled}` (`privacyUrl`: the terms page's privacy notice, `/docs/terms/commander/#privacy`) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
 | `POST signin {credential, adult: true, terms, updates}` | 200 `{player}` and the cookie; 400 without `adult` or with another terms version; 401 when Google's ID token fails; 503 with no client id. |
 | `GET me` | `{player}` or 401. `player` = `{name, email, updates, termsVersion, termsCurrent, today: {games, limit}}`. |
 | `POST terms {terms, adult: true}` | `{player}`: the new version accepted. |
@@ -514,8 +514,9 @@ never run. A game id used again after its end is a new game, counted again.
   `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`. No var may share their names (it would shadow the secret): a test fails
   if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
   id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16`, which the terms page
-  /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the commander goes public; a
-  new version asks every player to accept again), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
+  /docs/terms/commander/ carries, its privacy notice at the stable anchor `#privacy` (terms.js PRIVACY_URL): tools/docs
+  UNLISTED, listed nowhere and noindex until the commander goes public; a new version asks every player to accept
+  again), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
   `COMMANDER_EFFORT`, `COMMANDER_CALLS`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`, `BRAINTRUST_PROJECT`,
   `COMMANDER_OFF`. Nothing logs personal data, a key or a Google id.
 

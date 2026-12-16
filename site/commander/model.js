@@ -1,4 +1,4 @@
-// The commander's model, Anthropic's provider: the Claude Messages API over fetch (no SDK in the Worker), streamed.
+// The commander's model, Anthropic's provider: its Messages API over fetch (no SDK in the Worker), streamed.
 // (OpenAI's, the default, is openai.js; `brainFor` below picks by COMMANDER_PROVIDER.) The system prompt
 // (prompt.js: claude/commander-lab/PROMPT.md's text) and the conversation so far are cached: an explicit breakpoint on
 // the system prompt and the request's automatic one on the conversation's last block, which moves forward as turns

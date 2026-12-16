@@ -1,8 +1,8 @@
 // What a model reply costs, in USD per million tokens at the providers' published standard prices:
-//   Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (Sonnet 5.5, Opus 5.5; cache writes 1.25x input)
-//   OpenAI:    https://developers.openai.com/api/docs/pricing (read 2026-12-16; the model pages agree: gpt-6-luna,
-//              gpt-6.1-terra; the GPT-5.6 pair too). Their cache writes (a 30-minute prefix) are billed, and past
-//              272,000 input tokens a request is billed at the long-context rates.
+//   Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (cache writes 1.25x input)
+//   OpenAI:    https://developers.openai.com/api/docs/pricing (read 2026-12-16, and each model's own page). Their cache
+//              writes (a 30-minute prefix) are billed, and past 272,000 input tokens a request is billed at the
+//              long-context rates.
 // `input` is uncached input, `cacheRead` cached input read, `cacheWrite` input written to the cache, `output` output
 // (reasoning included). A model not listed is priced at the dearest listed, so the cap is never passed by a guess.
 export const PRICES = {
@@ -19,7 +19,7 @@ export const PRICES = {
 };
 /** OpenAI's long-context threshold: more input tokens than this in one request bill at `long`. */
 export const LONG_ABOVE = 272000;
-/** The dearest listed, for a model not listed (output weighs most in a reply's cost; Opus is also dearest on input). */
+/** The dearest listed, for a model not listed (dearest on output, which weighs most in a reply's cost, and on input). */
 export const DEAREST = PRICES['claude-opus-5-5'];
 
 /** A reply's usage (`{input, cacheRead, cacheWrite, output}` tokens) in USD at `model`'s prices. */

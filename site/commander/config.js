@@ -1,6 +1,6 @@
 // The commander's settings from the Worker's environment (wrangler.toml vars and secrets; the Node server builds the
 // same object): read once per request, never logged (the secrets above all).
-import { TERMS_VERSION, TERMS_URL } from './terms.js';
+import { TERMS_VERSION, TERMS_URL, PRIVACY_URL } from './terms.js';
 
 /** The model while COMMANDER_MODEL is unset, per provider: OpenAI's cheap one until a bake-off picks the default. */
 export const DEFAULT_MODELS = { openai: 'gpt-6-luna', anthropic: 'claude-sonnet-5-5' };
@@ -22,7 +22,7 @@ export function settings(env = {}) {
   const calls = on(env.COMMANDER_CALLS) && !!apiKey && monthlyUsd > 0;
   return {
     secret, clientId: env.COMMANDER_CLIENT_ID || '',
-    termsVersion: env.COMMANDER_TERMS_VERSION || TERMS_VERSION, termsUrl: TERMS_URL,
+    termsVersion: env.COMMANDER_TERMS_VERSION || TERMS_VERSION, termsUrl: TERMS_URL, privacyUrl: PRIVACY_URL,
     daily: Math.floor(number(env.COMMANDER_DAILY_GAMES, 5)),
     monthlyUsd,
     off,

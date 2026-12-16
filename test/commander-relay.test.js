@@ -628,3 +628,19 @@ test('fact (e): the scrub runs before storage on every path, the model\'s own re
   assert.match(all, /reach me at \[email\] or \[phone\]/);
   assert.match(JSON.stringify(s.history.at(-1)), /Noted: \[email\] and \[phone\]/, 'the model\'s reply scrubbed before the history keeps it');
 });
+
+test('neutral naming: nothing the relay says to a player, nor its live-play note or turn text, names Claude', async () => {
+  const { MESSAGES } = await import('../site/commander/session.js');
+  for (const m of Object.values(MESSAGES)) assert.doesNotMatch(m, /Claude/);
+  const live = SYSTEM.slice(SYSTEM.indexOf('## Live play'));
+  assert.doesNotMatch(live, /Claude/);
+  const brain = heldBrain(), { s, out } = session(brain);
+  await s.receive(hello());
+  await s.receive(turn(0, { why: 'handback' }));
+  await tick();
+  assert.doesNotMatch(brain.turns[0].messages.at(-1).content.split('\n')[0], /Claude/);
+  assert.match(brain.turns[0].messages.at(-1).content, /the player handed back: you drive/);
+  brain.release();
+  await s.idle();
+  for (const m of out) assert.doesNotMatch(JSON.stringify(m), /Claude/);
+});

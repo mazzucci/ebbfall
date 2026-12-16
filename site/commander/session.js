@@ -354,7 +354,7 @@ function usable(content) {
   return kept.some(b => b.type === 'text') ? kept : null;
 }
 
-const WHY_WORDS = { start: 'game start', wake: 'woken', typed: 'the player spoke', handback: 'your turn: Claude drives', minute: 'a minute on' };
+const WHY_WORDS = { start: 'game start', wake: 'woken', typed: 'the player spoke', handback: 'the player handed back: you drive', minute: 'a minute on' };
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** What the client is told for each refusal code. */

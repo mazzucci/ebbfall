@@ -610,8 +610,15 @@ test('the account and commander terms: final, with the Worker\'s terms version a
   assert.match(html, /Last updated December 16, 2026/);
   assert.ok(html.includes(`Version ${TERMS_VERSION}`), 'the version players accept');
   assert.doesNotMatch(html, /[Dd]raft|\[[a-z ]+\]/, 'final: no draft banner, no placeholders');
-  assert.equal((html.match(/<li><b>/g) ?? []).length, 12, 'twelve clauses');
+  assert.equal((html.split('<ol>')[1].split('</ol>')[0].match(/<li><b>/g) ?? []).length, 12, 'twelve clauses');
   assert.match(html, /OPTIONS \(DELETE MY DATA\)/, 'the client\'s button by its label');
+  const { PRIVACY_URL } = await import('../site/commander/terms.js');
+  assert.equal(PRIVACY_URL, TERMS_URL + '#privacy');
+  assert.match(html, /<h2 id="privacy">Privacy notice<\/h2>/, 'the privacy notice at its stable anchor');
+  assert.match(html, /<h2 id="terms">Terms<\/h2>/);
+  assert.doesNotMatch(html, /Anthropic;|today Anthropic|\(today Anthropic\)/, 'OpenAI named as today\'s provider');
+  assert.match(html, /Today that is OpenAI/);
+  assert.doesNotMatch(html, /Claude/, 'neutral naming');
   assert.doesNotMatch(html, /\u2014/, 'no em dashes');
   assert.ok(!pages.some(p => p.path === TERMS_URL), 'not one of the listed pages');
   for (const f of ['sitemap.xml', 'llms.txt']) assert.ok(!readFileSync(join(out, f), 'utf8').includes(TERMS_URL), `not in ${f}`);

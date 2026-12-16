@@ -49,7 +49,7 @@ const fire = (t) => (t === 'visibilitychange' ? docListeners : listeners)[t]?.fo
 const settle = () => new Promise(r => setTimeout(r, 0)); // (resume()'s promise)
 const lagged = () => new Promise(r => setTimeout(r, 40)); // (a lagging resume() done)
 
-const { sfx, say, audio, audioState, holdSound, soundToggled, gameSound } = await import('../src/client/audio.js');
+const { sfx, say, audio, audioState, holdSound, soundToggled, gameSound, duck, voiceAudio, setBattleSound, BATTLE_DEFAULT } = await import('../src/client/audio.js');
 const { PHRASES, STYLES } = await import('../src/client/voice.js');
 const src = readFileSync(new URL('../src/client/audio.js', import.meta.url), 'utf8');
 const recipes = [...src.matchAll(/^ {2}([a-z]+): \(b, t/gm)].map(m => m[1]);
@@ -434,4 +434,33 @@ test('the trailer\'s recorder: `audio.record` takes each effect, placed and thin
     ramps.length = 0; fresh.audio.record = null; fresh.sfx('select');
     assert.equal(ramps.length, 0, 'recording off, no gesture yet: silent as before');
   } finally { fresh.audio.record = null; }
+});
+
+test("the commander's mic open: the game's sound at the battle setting (15% by default), a third of that under the voice; all back when it closes; the setting remembered", async () => {
+  const targets = [], kept = {};
+  const old = Param.prototype.setTargetAtTime;
+  Param.prototype.setTargetAtTime = function (v) { targets.push(v); this.value = v; };
+  globalThis.localStorage = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } };
+  try {
+    fire('click'); await settle();
+    const near = (a, b) => Math.abs(a - b) < 1e-9;
+    assert.equal(BATTLE_DEFAULT, 15); assert.ok(near(audio.battle, 0.15), 'nothing remembered: 15%');
+    assert.ok(near(audio.level, 0.9), 'full');
+    voiceAudio(true);
+    assert.ok(near(audio.level, 0.9 * 0.15) && near(targets.at(-1), 0.9 * 0.15), `the mic open: ${audio.level}`);
+    duck(true);
+    assert.ok(near(audio.level, 0.9 * 0.15 / 3), 'the voice speaking: lower still');
+    duck(false);
+    setBattleSound(60);
+    assert.ok(near(audio.level, 0.9 * 0.6), 'the setting moved with the mic open: applied at once');
+    assert.equal(kept['endfall.voiceBattle'], '60', 'remembered');
+    setBattleSound(250); assert.equal(audio.battle, 1, 'clamped'); setBattleSound('x'); assert.equal(audio.battle, 0);
+    setBattleSound(60);
+    duck(true);
+    voiceAudio(false);
+    assert.ok(near(audio.level, 0.9) && near(targets.at(-1), 0.9), 'the mic closed: full again, the duck let go');
+    assert.equal(audio.ducked, false);
+    setBattleSound(30);
+    assert.ok(near(audio.level, 0.9), 'the setting moved with the mic closed: no change to the sound now');
+  } finally { Param.prototype.setTargetAtTime = old; delete globalThis.localStorage; }
 });

@@ -76,7 +76,7 @@ test('a voice call: made with the server key and the voice\'s session, answered 
   const session = JSON.parse(/name="session"\r\n\r\n([^\r]*)\r\n/.exec(made.body)[1]);
   assert.deepEqual(session, voiceSession(undefined, sidesOf('kingdom')), 'the voice\'s own session config, naming both sides');
   assert.equal(session.model, 'gpt-realtime-2.1-mini');
-  assert.deepEqual(session.audio.input.turn_detection, { type: 'semantic_vad', eagerness: 'auto', create_response: false, interrupt_response: true });
+  assert.deepEqual(session.audio.input.turn_detection, { type: 'semantic_vad', eagerness: 'low', create_response: false, interrupt_response: true });
   assert.deepEqual(session.audio.input.noise_reduction, { type: 'far_field' });
   assert.deepEqual(session.tools.map(tl => tl.name), ['stop', 'cancel_last', 'dispatch_order', 'train', 'hold', 'your_turn', 'details']);
   const rec = await x.storage.get('voice');

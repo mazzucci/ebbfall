@@ -18,6 +18,7 @@ import { TokenError, googleVerifier } from './google.js';
 import { playerView } from './players.js';
 import { MESSAGES } from './session.js';
 import { isOwner } from './owner.js';
+import { registry } from './registry.js';
 import { readCapped } from '../body.js';
 import { addressKey } from '../../relay/limits.js';
 
@@ -111,12 +112,16 @@ async function signinAnswer(req, env, s, deps) {
   const key = await playerKey(s.secret, who.sub);
   if (!(await call(deps.players(key), 'useNonce', nonce))) return error(401, 'auth', 'That sign-in was used already: sign in again.');
   const row = await call(deps.players(key), 'signin', { sub: who.sub, email: who.email, name: who.name, terms: s.termsVersion, updates: b.updates === true });
+  if (!(await saved(deps, key, row))) return unsaved();
   return json(200, { player: playerView(row, s) }, { 'Set-Cookie': setCookie(await sign(s.secret, key, row.gen)) });
 }
 
 async function me(req, env, s, deps) {
   const p = await signedIn(req, s, deps);
-  return p ? json(200, { player: playerView(p.row, s) }) : error(401, 'auth', MESSAGES.auth);
+  if (!p) return error(401, 'auth', MESSAGES.auth);
+  // (an account from before the registry: its row made; best effort, the registry never holds up a sign-in)
+  await registryOf(deps).ensure(p.key, p.row).catch(() => {});
+  return json(200, { player: playerView(p.row, s) });
 }
 
 async function terms(req, env, s, deps) {
@@ -125,7 +130,9 @@ async function terms(req, env, s, deps) {
   const b = await body(req);
   if (!b || b.adult !== true) return error(400, 'adult', 'You must be 18 or older.');
   if (b.terms !== s.termsVersion) return error(400, 'terms', 'Accept the current commander terms.');
-  return json(200, { player: playerView(await call(deps.players(p.key), 'accept', { terms: s.termsVersion }), s) });
+  const row = await call(deps.players(p.key), 'accept', { terms: s.termsVersion });
+  if (!(await saved(deps, p.key, row))) return unsaved();
+  return json(200, { player: playerView(row, s) });
 }
 
 async function updates(req, env, s, deps) {
@@ -133,7 +140,10 @@ async function updates(req, env, s, deps) {
   if (!p) return error(401, 'auth', MESSAGES.auth);
   const b = await body(req);
   if (!b || typeof b.updates !== 'boolean') return error(400, 'bad-request', '{updates: true or false}');
-  return json(200, { player: playerView(await call(deps.players(p.key), 'setUpdates', { updates: b.updates }), s) });
+  const row = await call(deps.players(p.key), 'setUpdates', { updates: b.updates });
+  // (the choice about update emails reaches the registry, or the request fails: an opt-out is never lost)
+  if (!(await saved(deps, p.key, row))) return unsaved();
+  return json(200, { player: playerView(row, s) });
 }
 
 async function signout(req, env, s, deps) {
@@ -150,6 +160,8 @@ async function remove(req, env, s, deps) {
   const p = await signedIn(req, s, deps);
   if (p) {
     await deps.endGame?.(p.key); // (first, as for signing out: retryable with the same cookie)
+    // the registry's row next, in this request: should it fail, nothing else is deleted yet and the player tries again
+    try { await registryOf(deps).remove(p.key); } catch { return error(503, 'busy', 'Your data could not be deleted just now: try again.'); }
     await call(deps.players(p.key), 'remove');
   }
   return json(200, {}, { 'Set-Cookie': clearCookie() });
@@ -190,7 +202,9 @@ function refusedSocket({ code, message }) {
   return new Response(null, { status: 101, webSocket: client });
 }
 
-let verifier = null;
+let verifier = null, accountsOf = null;
+/** The registry over this deploy's D1 binding, kept per isolate (its rows made sure of, once). */
+const accounts = (db) => { if (accountsOf?.db !== db) accountsOf = { db, reg: registry(db ?? null) }; return accountsOf.reg; };
 /** The Worker's objects: each player's, the budget, each player's game; Google's keys cached per isolate. */
 export function workerDeps(env) {
   const s = settings(env);
@@ -201,9 +215,19 @@ export function workerDeps(env) {
     games: (key) => env.COMMANDER_GAME.get(env.COMMANDER_GAME.idFromName(key)),
     // (signed out or deleted: the live game closed and its conversation deleted)
     endGame: (key) => env.COMMANDER_GAME.get(env.COMMANDER_GAME.idFromName(key)).fetch(new Request('https://do/close', { method: 'POST' })),
+    registry: accounts(env.COMMANDER_ACCOUNTS),
     verify: (token) => verifier.verify(token),
   };
 }
 
 /** The POST routes and `me`, by path: a Map, so only these names route. */
 const ROUTES = new Map([['signin', signin], ['me', me], ['terms', terms], ['updates', updates], ['signout', signout], ['delete', remove]]);
+
+/** The account registry (registry.js) of these deps; one that does nothing without a binding. */
+const noRegistry = registry(null);
+const registryOf = (deps) => deps.registry ?? noRegistry;
+/** The player's row written to the registry: whether it took. */
+async function saved(deps, key, row) {
+  try { await registryOf(deps).put(key, row); return true; } catch { return false; }
+}
+const unsaved = () => error(503, 'busy', 'Your account could not be saved just now: try again.');

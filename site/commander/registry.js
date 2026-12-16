@@ -1,0 +1,58 @@
+// The commander's account registry: one D1 table (the COMMANDER_ACCOUNTS binding, database `commander-accounts`) with a
+// row per signed-in account, so the owner can read the accounts in one place (the D1 console or the Cloudflare API:
+// ARCHITECTURE.md). The player's own Durable Object (players.js) stays the record the commander runs on; this is its
+// mirror, written only, never read by the Worker: no HTTP route reads it (a test holds every statement to the writes
+// below).
+//
+//   key (the player key: HMAC of the Google id, as the player's object is named), name, email, first_signup,
+//   last_signin (ISO times), updates (0/1), terms_version, terms_at
+//
+// Written at sign-in (last_signin every time), at a change of the updates choice, at a terms acceptance, and on /me
+// when the row is missing (an insert that changes nothing when it is there); deleted with DELETE MY DATA, in the same
+// request, before the player's object is: a delete that fails fails the request (the player can try again), so no row
+// outlives a deletion. The table is made on the first write (CREATE TABLE IF NOT EXISTS, in the same batch). Nothing is
+// logged.
+
+export const TABLE = 'accounts';
+export const SCHEMA = `CREATE TABLE IF NOT EXISTS ${TABLE} (key TEXT PRIMARY KEY, name TEXT, email TEXT, first_signup TEXT,
+  last_signin TEXT, updates INTEGER NOT NULL DEFAULT 0, terms_version TEXT, terms_at TEXT)`;
+
+const UPSERT = `INSERT INTO ${TABLE} (key, name, email, first_signup, last_signin, updates, terms_version, terms_at)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+  ON CONFLICT(key) DO UPDATE SET name = excluded.name, email = excluded.email,
+    last_signin = COALESCE(excluded.last_signin, ${TABLE}.last_signin), updates = excluded.updates,
+    terms_version = excluded.terms_version, terms_at = excluded.terms_at`;
+const INSERT_MISSING = `INSERT INTO ${TABLE} (key, name, email, first_signup, last_signin, updates, terms_version, terms_at)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(key) DO NOTHING`;
+const DELETE = `DELETE FROM ${TABLE} WHERE key = ?1`;
+
+/** The values of a player's row (players.js), in the table's order. */
+const values = (key, row) => [key, row.name ?? '', row.email ?? '', row.signup ?? null, row.lastSignin ?? null,
+  row.updates ? 1 : 0, row.terms?.version ?? null, row.terms?.at ?? null];
+
+/** The registry over a D1 binding, or a registry that does nothing without one (the Node server, tests without it). */
+export function registry(db) {
+  const run = async (sql, args) => { await db.batch([db.prepare(SCHEMA), db.prepare(sql).bind(...args)]); };
+  const seen = new Set(); // (keys whose row this isolate made sure of: /me inserts once per isolate, not every call)
+  return {
+    on: !!db,
+    /** The player's row as it now stands (a sign-in, a change of updates or terms). Throws when D1 fails. */
+    async put(key, row) {
+      if (!db) return;
+      await run(UPSERT, values(key, row));
+      seen.add(key);
+    },
+    /** The row made if it is missing (an account from before the registry); changes nothing when it is there. */
+    async ensure(key, row) {
+      if (!db || seen.has(key)) return;
+      await run(INSERT_MISSING, values(key, row));
+      seen.add(key);
+    },
+    /** The row deleted. Throws when D1 fails: the deletion is not done. */
+    async remove(key) {
+      if (!db) return;
+      await run(DELETE, [key]);
+      seen.delete(key);
+    },
+  };
+}

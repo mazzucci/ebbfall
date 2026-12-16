@@ -35,7 +35,7 @@ export class CommanderPlayer {
   async signin({ sub, name, email, terms, updates }) {
     const now = new Date().toISOString(), old = await this.row();
     return this.put({
-      sub, name, email, signup: old?.signup ?? now, terms: { version: terms, at: old?.terms?.version === terms ? old.terms.at : now },
+      sub, name, email, signup: old?.signup ?? now, lastSignin: now, terms: { version: terms, at: old?.terms?.version === terms ? old.terms.at : now },
       adult: true, updates: !!updates, gen: old?.gen ?? randomGen(),
       usage: old?.usage ?? { ...ZERO }, todayUsage: old?.todayUsage ?? { day: day(), ...ZERO },
     });

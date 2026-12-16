@@ -151,3 +151,12 @@ test('turn 1 names the opponent at the level and people the game was set up with
     rmSync(dir, { recursive: true, force: true });
   }
 });
+test('the enemy army line: age, the largest seen, their production; none seen yet; no army seen there', async () => {
+  const { enemyArmyLine } = await import('../claude/commander-lab/render.mjs');
+  assert.equal(enemyArmyLine({ count: 22, value: 1650, units: { Guard: 14, Archer: 8 }, at: "the enemy's natural", seen: '9:20', age: 40,
+    peak: { count: 20, value: 1000, seen: '6:12', age: 228 }, production: { Barracks: 2, Stables: 1 } }),
+    "enemy army seen 0:40 ago: 22 (14 Guards 8 Archers) at the enemy's natural, value 1650 | largest seen ~1000 (20) at 6:12 | their production: 2 Barracks, 1 Stables");
+  assert.equal(enemyArmyLine({ count: 0, value: 0, units: {}, at: "the enemy's main base", seen: '3:00', age: 0, peak: null, production: { Barracks: 1 } }),
+    "enemy army no army seen there (the enemy's main base, seen now) | their production: 1 Barracks");
+  assert.equal(enemyArmyLine({ count: 0, value: 0, units: {}, at: null, seen: null, age: null, peak: null, production: {} }), 'enemy army none seen yet');
+});

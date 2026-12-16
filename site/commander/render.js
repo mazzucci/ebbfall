@@ -8,8 +8,21 @@ export function clock(tick) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** "m:ss" as seconds. */
-const secsOf = (at) => { const [m, s] = at.split(':').map(Number); return m * 60 + s; };
+const units = (o) => Object.entries(o ?? {}).map(([k, n]) => `${n} ${k}${n > 1 && !k.endsWith('s') ? 's' : ''}`).join(' ');
+const ageOf = (secs) => secs ? `seen ${clock(secs * 30)} ago` : 'seen now';
+
+/** The enemy army in one line: the estimate (its age), the largest ever seen, their production; "none seen yet" before
+ *  any look, "no army seen there" after a look that found none. */
+export function enemyArmyLine(ea) {
+  const parts = [];
+  if (ea.seen === null || ea.seen === undefined) parts.push('none seen yet');
+  else if (!ea.count) parts.push(`no army seen there (${ea.at}, ${ageOf(ea.age)})`);
+  else parts.push(`${ageOf(ea.age)}: ${ea.count} (${units(ea.units)}) at ${ea.at}, value ${ea.value}`);
+  if (ea.peak && ea.peak.count) parts.push(`largest seen ~${ea.peak.value} (${ea.peak.count}) at ${ea.peak.seen}`);
+  const prod = Object.entries(ea.production ?? {}).map(([k, n]) => `${n} ${k}`).join(', ');
+  if (prod) parts.push(`their production: ${prod}`);
+  return 'enemy army ' + parts.join(' | ');
+}
 
 /** Mines listed besides the role mines, those your workers gather at and every one on the enemy's half: our nearest by
  *  walk. */
@@ -68,13 +81,7 @@ export function headerLines(h) {
   const eu = h.enemy.units, eb = h.enemy.buildings;
   if (eu.length) out.push('enemy units in sight: ' + clusters(eu).join('; '));
   const ea = h.enemy.army;
-  // (an army object with no army seen yet carries only the enemy production known: seen null)
-  if (ea && ea.seen) {
-    const ago = Math.max(0, secsOf(h.at) - secsOf(ea.seen));
-    const kinds = Object.entries(ea.units).map(([k, n]) => `${n} ${k}${n > 1 && !k.endsWith('s') ? 's' : ''}`).join(' ');
-    out.push(`enemy army ${ago ? `last seen ${clock(ago * 30)} ago` : 'seen now'}: ${ea.count} (${kinds}) at ${ea.at},`
-      + ` value ${ea.value}`);
-  }
+  if (ea) out.push(enemyArmyLine(ea));
   if (eb.length) {
     out.push('enemy buildings: ' + eb.map(b => `#${b.id} ${b.name} ${b.tx},${b.ty}`
       + (b.done ? '' : ' (unfinished)') + (b.seen === 'now' ? '' : ` (seen ${b.seen})`)).join('; '));

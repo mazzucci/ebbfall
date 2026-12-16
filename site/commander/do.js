@@ -11,6 +11,8 @@ import { settings } from './config.js';
 import { tracer } from './trace.js';
 
 const FORGET_MS = 2 * 3600 * 1000;
+/** The heartbeat's frames, exactly as the client sends and reads them (session.js answers the same when awake). */
+export const PING = '{"t":"ping"}', PONG = '{"t":"pong"}';
 const pad = (i) => String(i).padStart(6, '0');
 
 export class CommanderGame {
@@ -18,6 +20,9 @@ export class CommanderGame {
     this.state = state;
     this.env = env || {};
     this.session = null;
+    // the client's heartbeat answered by the runtime itself, the object left asleep (a paused game sends nothing else,
+    // and an idle socket is dropped on the way)
+    try { if (typeof WebSocketRequestResponsePair === 'function') state.setWebSocketAutoResponse?.(new WebSocketRequestResponsePair(PING, PONG)); } catch { /* not this runtime */ }
   }
 
   /** The upgrade, from the Worker (routes.js) once the cookie checked out: the player's key in X-Commander-Player. Or

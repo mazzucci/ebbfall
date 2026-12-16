@@ -178,5 +178,15 @@ COMMANDER_VOICE = "off"
 COMMANDER_VOICE_GAME_USD = "0.5"
 COMMANDER_VOICE_DAY_USD = "2"
 COMMANDER_VOICE_MINUTES = "30"
+# A game's timing (config's numbers for the client; the game object's checks): the client's ping, the silence after
+# which a game is abandoned (its calls and voice stopped, resumable), a hidden tab's and an idle player's parking, the
+# commander's time a game, and a page left's grace to come back
+COMMANDER_PING_S = "20"
+COMMANDER_SILENT_S = "60"
+COMMANDER_HIDDEN_S = "120"
+COMMANDER_IDLE_S = "600"
+COMMANDER_IDLE_GRACE_S = "60"
+COMMANDER_GAME_MAX_MIN = "60"
+COMMANDER_BYE_GRACE_S = "30"
 BRAINTRUST_PROJECT = "ebbfall-commander-prod"
 # COMMANDER_OFF = "1"  # the kill switch: the whole commander off

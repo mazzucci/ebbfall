@@ -255,7 +255,8 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   none) for everyone. Turning it on is the only way to the sign-in (a device that signed in before also asks who it is
   when OPTIONS opens, for its account rows); off (`enabled` false) or no client id, the row then says it isn't
   available yet and stays off; else `GET me`, and the sheet (signin.js) in the card in place of its list when
-  nobody is signed in: Google Identity Services' button (the script loaded only then; the ID-token callback with the
+  nobody is signed in: Google Identity Services' button (the script loaded only then; dark, large, a pill, as wide as
+  its fixed-size slot, kept hidden there until Google's frame has loaded, so it never flashes larger; the ID-token callback with the
   config's client id), locked until the required
   box ("I'm 18 or older, I agree to the Terms, and I've read the Privacy notice.": the config's `termsUrl` and the
   About page's #privacy) is ticked, an optional unticked "Send me occasional updates about Ebbfall by email.", the

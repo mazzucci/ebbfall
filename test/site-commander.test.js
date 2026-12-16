@@ -17,6 +17,8 @@ import { TERMS_VERSION } from '../site/commander/terms.js';
 import { startCommanderServer } from '../tools/commander-server.mjs';
 import { HEADER } from './fixtures/commander-header.js';
 
+/** The game's timing in config (wrangler's defaults). */
+const TIMING = { pingS: 20, silentS: 60, hiddenS: 120, idleS: 600, idleGraceS: 60, gameMaxMin: 60, byeGraceS: 30 };
 const ORIGIN = 'https://ebbfall.com', CLIENT = '123-abc.apps.googleusercontent.com';
 const b64url = (b) => Buffer.from(b).toString('base64url');
 
@@ -137,7 +139,7 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   t.after(() => { globalThis.fetch = realFetch; });
   const env = environment();
   const config = await (await api(env, 'config')).json();
-  assert.deepEqual(config, { clientId: CLIENT, termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all', listed: false, voice: false });
+  assert.deepEqual(config, { clientId: CLIENT, termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all', listed: false, voice: false, ...TIMING });
   assert.equal((await api(env, 'me')).status, 401);
   const credential = await signinToken(env, key);
   assert.equal((await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key), adult: true, terms: TERMS_VERSION } })).status, 401, 'no nonce: refused');
@@ -244,7 +246,7 @@ test('the Node server: a fake sign-in, then the mock answering a game over the W
   const port = await server.ready;
   t.after(() => server.close());
   const base = `http://127.0.0.1:${port}/api/commander/`;
-  assert.deepEqual(await (await fetch(base + 'config')).json(), { clientId: 'fake', termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all', listed: true, voice: false, fakeGoogle: true });
+  assert.deepEqual(await (await fetch(base + 'config')).json(), { clientId: 'fake', termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all', listed: true, voice: false, ...TIMING, fakeGoogle: true });
   const origin = `http://127.0.0.1:${port}`;
   const nonceGot = await fetch(base + 'nonce'), nonceRes = await nonceGot.json(), nonceCookie = nonceGot.headers.getSetCookie()[0].split(';')[0];
   const signin = await fetch(base + 'signin', { method: 'POST', body: JSON.stringify({
@@ -270,8 +272,10 @@ test('the Node server: a fake sign-in, then the mock answering a game over the W
   };
   // no cookie: told and closed
   const anon = await open({ Origin: origin });
+  const anonClosed = new Promise(r => anon.ws.on('close', (code) => r(code)));
   await until(anon, g => g.length >= 1);
   assert.equal(anon.got[0].code, 'auth');
+  assert.equal(await anonClosed, 4001, 'closed with the refusal\'s own code, as the Worker does');
   const c = await open({ Origin: origin, Cookie: cookie });
   c.ws.send(JSON.stringify({ t: 'hello', proto: 1, build: 'test', game: GAME_ID, people: 'kingdom', level: 'easy', map: 8, size: 128 }));
   await until(c, g => g.some(m => m.t === 'ready'));

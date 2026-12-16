@@ -600,8 +600,28 @@ never run. A game id used again after its end is a new game, counted again. A tu
 taken buys no second answer: its `done` again, nothing more (the client's numbers rise). `results` count only for a
 turn number sent and not yet reported. Before every frame and every turn the socket's sign-in is checked against the
 player's row (the cookie's generation and expiry ride on the socket from its upgrade; signed out, deleted, expired or
-the terms changed: `auth`) and the owner-only stage applied (`notopen`); either way the socket closes. A hello's
+the terms changed: `terms`) and the owner-only stage applied (`notopen`); either way the socket closes. A hello's
 `level` (0 to 3) and `map` (0 to 63) are whole numbers or dropped; no client label is kept.
+
+Each refusal is told (`{t: "error", code, message}`) and the socket closed with its own code, 4000 + n: auth 4001,
+limit 4002, cap 4003, off 4004, busy 4005 (another tab took the game), proto 4006, notopen 4007, terms 4008, maxtime
+4009: final for the client; `abandoned` 4100 is not (it comes back and resumes). A game that stops costing money
+(do.js, the alarm; the numbers wrangler vars, told to the client in `config`): the client pings `{t: "ping"}` every
+`COMMANDER_PING_S` (20; the runtime answers `{t: "pong"}` itself, the object left asleep); nothing from the game for
+`COMMANDER_SILENT_S` (60: no frame, no ping) abandons it (the call under way stopped, its cost counted; no more model
+calls; the voice hung up; closed 4100; a hello for it resumes it, counted once). `COMMANDER_GAME_MAX_MIN` (60) from a
+game's start ends the commander's driving (`maxtime`, the same stops; a resume refused the same way). A page leaving
+(`POST /api/commander/bye` by sendBeacon on pagehide, `{game}` as text, the cookie's player only, always 204; or its
+socket closed "leaving") stops the calls and the voice at once and keeps the game `COMMANDER_BYE_GRACE_S` (30) for a
+hello to resume it uncounted, then ends it. A hello with `prev`, the game this tab had live (a reload), still held and
+not over, starts a new conversation without counting a game, and keeps the old game's start for its time. The voice
+never outlives the game's socket: the close of its last socket hangs it up (an old one replaced by a newer, closing
+late, does not), and no call starts for a game abandoned, left or out of time. A stop never loses an order: the turn
+under way and those waiting are taken back (`ready`'s `turn` falls back to the last one answered, so the client
+sends them again with their own orders at its resume) and what the halted call had carried from an earlier turn goes
+back to be carried again; each order lands once. A resume past what the outbox keeps (its last 64 numbered frames)
+is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDEN_S`, `COMMANDER_IDLE_S` and
+`COMMANDER_IDLE_GRACE_S` are the client's (a hidden tab or an idle player parked, the socket closed "parked").
 
 - **session.js** (pure; the Durable Object's and the Node server's): the protocol, the queue, the limits on what a
   client sends (400 lines, 500 typed characters, 64 KB of header, 120 brain calls a game, cut ones too, 32 turns and 20

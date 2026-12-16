@@ -40,12 +40,13 @@ export function reservation(s, chars) {
 export function sessionPorts({ s, player, budget, fetch, save, clear, trace = null, auth = null }) {
   const brain = brainFor(s, { fetch });
   /** Whether the player may go on: null, or why not: `auth` (the socket's sign-in no longer holds: signed out, deleted,
-   *  expired, new terms) or `notopen` (the owner-only stage and not the owner). Checked on every frame and every turn. */
+   *  expired), `terms` (new terms not accepted yet) or `notopen` (the owner-only stage and not the owner). Checked on every frame and every turn. */
   const gate = async () => {
     const a = typeof auth === 'function' ? auth() : auth; // (a game object's: the socket of the moment's)
     if (!a && auth !== null) return 'auth'; // (a socket's lost sign-in; a session made without a socket: the tests')
     const row = await call(player, 'get');
-    if (a && !(row && row.gen === a.g && a.e > Date.now() / 1000 && row.terms?.version === s.termsVersion)) return 'auth';
+    if (a && !(row && row.gen === a.g && a.e > Date.now() / 1000)) return 'auth';
+    if (a && row.terms?.version !== s.termsVersion) return 'terms'; // (new terms: accepted again, then on)
     if (s.allow !== 'all' && !(await isOwner(s.owner, row ?? {}))) return 'notopen';
     return null;
   };

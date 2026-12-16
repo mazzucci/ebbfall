@@ -13,10 +13,11 @@ export function sidesFor(data, me, them) {
   const side = (people) => {
     const v = vocabulary(data, people), fac = data.factions[v.key];
     const bl = [...new Set([...fac.buildBasic, ...fac.buildAdvanced])];
-    return { name: v.people, units: [...new Set(bl.flatMap(b => data.buildings[b].trains ?? []))].map(k => data.units[k].name) };
+    const keys = [...new Set(bl.flatMap(b => data.buildings[b].trains ?? []))];
+    return { name: v.people, units: keys.map(k => data.units[k].name), worker: data.units[keys.find(k => data.units[k].worker)]?.name ?? null };
   };
   const a = side(me), b = side(them);
-  return { me: a.name, them: b.name, mine: a.units, theirs: b.units };
+  return { me: a.name, them: b.name, mine: a.units, theirs: b.units, myWorker: a.worker, theirWorker: b.worker };
 }
 
 /** A unit kind checked against the sides: null when it is ours (or the sides are unknown), else {error, say}. */
@@ -31,6 +32,8 @@ export function sideCheck(unit, sides) {
 
 /** The sides for the voice's instructions. */
 export function sidesText(sides) {
-  return `\n\n## Sides\n\nYou command the ${sides.me}; the enemy is the ${sides.them}. Your units (yours): ${sides.mine.join(', ')}.`
-    + ` Their units (theirs): ${sides.theirs.join(', ')}. Only ever order yours; a unit of theirs you recognize, never train.`;
+  const list = (units, worker, whose) => units.map(u => u === worker ? `${u} (${whose} workers)` : u).join(', ');
+  return `\n\n## Sides\n\nYou command the ${sides.me}; the enemy is the ${sides.them}. Your units (yours): ${list(sides.mine, sides.myWorker, 'your')}.`
+    + ` Their units (theirs): ${list(sides.theirs, sides.theirWorker, 'their')}. Only ever order yours. If the player asks for one of`
+    + ` theirs ("train Knights" as the Expedition), call nothing and say so in a few words: "Knights are theirs, not ours."`;
 }

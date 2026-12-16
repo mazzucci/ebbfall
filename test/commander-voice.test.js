@@ -419,8 +419,10 @@ test('side awareness: both sides and their units named to the voice, ours only; 
   assert.equal(sideCheck('Knights', sides).say, 'Knights are theirs, not ours.');
   assert.equal(sideCheck('dragons', sides).say, 'We have no dragons.');
   const cfg = voiceConfig({ sides });
-  assert.match(cfg.instructions, /You command the Expedition; the enemy is the Kingdom\. Your units \(yours\): Bot, Sellsword/);
-  assert.match(cfg.instructions, /Their units \(theirs\): Villager, Guard/);
+  assert.match(cfg.instructions, /You command the Expedition; the enemy is the Kingdom\./);
+  assert.match(cfg.instructions, /Your units \(yours\): Bot \(your workers\), Sellsword/);
+  assert.match(cfg.instructions, /Their units \(theirs\): Villager \(their workers\), Guard/);
+  assert.match(cfg.instructions, /call nothing and say so in a few words: "Knights are theirs, not ours\."/);
   assert.match(voiceSessionConfig({ sides }).instructions, /You command the Expedition; the enemy is the Kingdom/, 'the shipped session config');
   const d = directLines({ kind: 'train', unit: 'Knight', n: 3 }, { header: { groups: {} }, nextId: () => 1, sides });
   assert.deepEqual([d.error, d.say], ['unit: Knight is the enemy\'s, not ours', 'Knights are theirs, not ours.']);
@@ -453,4 +455,13 @@ test('questions: the details tool is the voice\'s by default; a question is answ
   const d = run.events.find(e => e.type === 'directOrder' && e.said === 'Train 3 knights.');
   assert.deepEqual([d.status, d.refused], ['error', 'unit: Knight is the enemy\'s, not ours']);
   assert.ok(!run.status().items.some(i => /Knight/.test(i.what)));
+});
+
+test('details on the enemy reads the header as it is now: no army yet, its age, the largest seen, their army buildings', () => {
+  const none = { ...HEADER, enemy: { ...HEADER.enemy, units: [], army: { count: 0, value: 0, units: {}, seen: null, age: null, production: { Barracks: 1 } } } };
+  assert.match(details({ topic: 'enemy' }, none, STATUS).answer, /^No enemy army seen yet\. .*Their army buildings we know: 1 Barracks\./);
+  const seen = { ...HEADER, enemy: { ...HEADER.enemy, army: { count: 5, value: 500, units: { Sellsword: 5 }, at: '~95 tiles SE of your main base', seen: '6:40', age: 31,
+    peak: { count: 9 }, production: {} } } };
+  assert.match(details({ topic: 'enemy' }, seen, STATUS).answer, /^Their largest army lately: 5 \(5 Sellswords\) at ~95 tiles SE of your main base, seen 31 s ago, worth 500 gold\. The largest seen: 9\./);
+  assert.equal(details({ topic: 'enemy', near: 'their main base' }, seen, STATUS).error, undefined, '"their main base" is their main');
 });

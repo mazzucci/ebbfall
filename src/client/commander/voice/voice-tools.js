@@ -51,7 +51,8 @@ import { sidesText } from './sides.js';
 /** The details tool: questions the voice answers itself, from the commander header (details.js), never the brain. */
 export const DETAILS_TOOL = {
   name: 'details',
-  description: 'Look something up to answer the player: workers, army (your groups), enemy (their army last seen, units in '
+  description: 'Look something up to answer the player: workers (your Villagers or Bots: how many, where they mine), army '
+    + '(your fighting units, by group), enemy (their army last seen, units in '
     + 'sight, buildings known), income (gold or energy, mining rate, places), buildings, mines, plan. Sight only.',
   parameters: {
     type: 'object',

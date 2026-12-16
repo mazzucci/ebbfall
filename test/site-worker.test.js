@@ -300,7 +300,7 @@ test('a CSP report: logged (2 KB at most) and answered 204, never stored or serv
 test('security headers: nosniff, the referrer policy, the device powers and the CSP, on every file (_headers) and every Worker answer', async () => {
   assert.equal(SECURITY['Strict-Transport-Security'], 'max-age=31536000');
   const policy = SECURITY['Permissions-Policy'];
-  for (const powers of ['fullscreen=(self)', 'autoplay=(self)', 'clipboard-write=(self)', 'camera=()', 'microphone=()', 'geolocation=()', 'payment=()']) assert.ok(policy.split(', ').includes(powers), powers);
+  for (const powers of ['fullscreen=(self)', 'autoplay=(self)', 'clipboard-write=(self)', 'camera=()', 'microphone=(self)', 'geolocation=()', 'payment=()']) assert.ok(policy.split(', ').includes(powers), powers);
   assert.ok(!policy.includes('web-share'), 'no web-share: the page may share by default, and Chromium logs the name as an unrecognized feature');
   for (const path of ['/', '/docs/kingdom/', '/art/new/bldg-0.webp', '/r/BCDFGH', '/nope.js', '/nope']) {
     const { res } = await site(path, { headers: NAVIGATE });

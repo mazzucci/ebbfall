@@ -21,7 +21,8 @@ const ORIGIN = 'https://ebbfall.com', GAME = '0123456789abcdef', SDP = 'v=0\r\no
 const hello = () => JSON.stringify({ t: 'hello', proto: 1, build: 'b', game: GAME, people: 'kingdom', level: 1, map: 8, size: 128 });
 const turn = (n) => JSON.stringify({ t: 'turn', n, at: '0:00', lines: [], header: HEADER, why: 'start' });
 const wait = async (pred, ms = 3000) => { const t0 = Date.now(); while (!(await pred())) { if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise(r => setTimeout(r, 10)); } };
-import { nodeConnect } from '../src/client/commander/voice/server.js';
+import { nodeConnect, Sideband } from '../src/client/commander/voice/server.js';
+import { gapRate, repriced } from '../site/commander/voice.js';
 const connect = nodeConnect(WebSocket); // (the voice's own Node connect, as the Worker's is its workerConnect)
 
 /** A signed-in player, the budget and a game object on the fake, the game started. */
@@ -128,19 +129,29 @@ test('a hang-up at the call\'s cap; the day\'s cap bounds the next call; no live
   assert.equal((await none.json()).error, 'nogame');
 });
 
-test('the call outlives an eviction: the record kept, the alarm joins the sideband again, metering goes on', { timeout: 60000 }, async t => {
+test('the call outlives an eviction: the new instance joins the sideband at once, the gap charged, metering goes on', { timeout: 60000 }, async t => {
   const x = await setup(t);
   const res = await x.voice();
   const callId = res.headers.get('Location').split('/').pop();
   assert.ok(await x.storage.getAlarm() > Date.now(), 'an alarm while the call lives');
-  x.fake.drop(); // (the object evicted: its sideband gone, the call itself lives on at OpenAI)
-  await new Promise(r => setTimeout(r, 50));
+  // (the object evicted: its sideband gone with it, the call itself lives on at OpenAI; last seen alive 10 s ago)
+  x.game.voiceCalls.sideband.closing = true;
+  x.fake.drop();
+  const rec = await x.storage.get('voice');
+  await x.storage.put('voice', { ...rec, alive: Date.now() - 10000 });
   const game2 = x.make(); // (a new instance, the same storage)
+  await game2.webSocketMessage(x.ws, JSON.stringify({ t: 'ping' })).catch(() => {}); // (its first event, not the alarm)
+  await game2.wake();
+  assert.ok(game2.voiceCalls?.sideband?.ws, 'joined again on the first event');
+  const charged = (await x.storage.get('voice')).spent;
+  assert.ok(charged >= 10 * gapRate(rec.model) && charged < 12 * gapRate(rec.model), `the 10 s nobody metered charged (${charged})`);
+  assert.ok((await x.storage.get('voice')).alive >= Date.now() - 1000);
   await game2.alarm();
+  assert.equal(x.fake.hangups.length, 0);
   const b = await x.browser(callId);
   t.after(() => b.close());
   b.send(JSON.stringify({ type: 'response.create', response: {} }));
-  await wait(async () => (await x.storage.get('voice')).spent > 0);
+  await wait(async () => (await x.storage.get('voice')).spent > charged);
   assert.ok(await x.storage.getAlarm() > Date.now(), 'still checked');
   // a sideband that will not come back three times: the call ends
   const game3 = x.make();
@@ -148,10 +159,89 @@ test('the call outlives an eviction: the record kept, the alarm joins the sideba
   for (let i = 0; i < 3; i++) await game3.alarm();
   assert.equal(await x.storage.get('voice'), undefined);
   assert.ok(x.fake.hangups.includes(callId));
+  // a gap long enough to spend the allowance: hung up at once, charged the allowance
+  const y = await setup(t);
+  const r2 = await y.voice();
+  const id2 = r2.headers.get('Location').split('/').pop();
+  y.game.voiceCalls.sideband.closing = true;
+  y.fake.drop();
+  await y.storage.put('voice', { ...(await y.storage.get('voice')), alive: Date.now() - 3600000 });
+  await y.make().wake();
+  assert.ok(y.fake.hangups.includes(id2));
+  assert.equal(await y.storage.get('voice'), undefined);
+  await wait(async () => (await call(y.player, 'voice', {})).usd > 0);
+  assert.equal((await call(y.player, 'voice', {})).usd, 0.5, 'the whole allowance');
+  assert.equal((await call(y.budget, 'status')).reserved, 0);
+});
+
+test('two starts at once on one game: one call, the other refused while it starts; a dead start\'s marker; a sign-out mid-start', { timeout: 60000 }, async t => {
+  const x = await setup(t);
+  const [a, b] = await Promise.all([x.voice(), x.voice()]);
+  assert.deepEqual([a.status, b.status].sort(), [201, 409]);
+  const ok = a.status === 201 ? a : b, busy = a.status === 201 ? b : a;
+  assert.equal((await busy.json()).error, 'busy');
+  assert.equal(x.fake.created.length, 1, 'one call made at OpenAI');
+  const callId = ok.headers.get('Location').split('/').pop();
+  assert.equal((await x.storage.get('voice')).callId, callId);
+  assert.equal(await x.storage.get('voice-starting'), undefined, 'the marker gone with the start');
+  assert.equal((await call(x.budget, 'status')).reserved, 0.5, 'one reservation');
+  // an instance that died mid-start left its marker: refused until it is stale, then a new call replaces the old one
+  await x.storage.put('voice-starting', { at: Date.now() });
+  const g = x.make();
+  assert.equal((await x.voice(g)).status, 409);
+  await x.storage.put('voice-starting', { at: Date.now() - 61000 });
+  const again = await x.voice(g);
+  assert.equal(again.status, 201);
+  assert.ok(x.fake.hangups.includes(callId), 'the old call hung up');
+  // a sign-out while a call is being made: made, then hung up, never left running with no record
+  const g2 = x.make();
+  const [mid] = await Promise.all([x.voice(g2), new Promise(r => setTimeout(r, 1)).then(() => g2.fetch(new Request('https://do/close', { method: 'POST' })))]);
+  const midId = mid.headers.get('Location')?.split('/').pop();
+  if (midId) await wait(() => x.fake.hangups.includes(midId));
+  assert.equal(await x.storage.get('voice'), undefined);
+  await wait(async () => (await call(x.budget, 'status')).reserved === 0);
+  assert.equal(x.fake.created.filter(c => !x.fake.hangups.includes(c.callId)).length, 0, 'every call made was hung up');
+});
+
+test('another price asked for: model, transcription model, modalities, more output tokens; fewer tokens or other fields are fine', () => {
+  const want = voiceSession('gpt-realtime-2.1-mini');
+  assert.equal(repriced(want, want), false);
+  assert.equal(repriced({ ...want, model: 'gpt-realtime-2.1' }, want), true);
+  assert.equal(repriced({ ...want, output_modalities: ['audio', 'text'] }, want), true);
+  assert.equal(repriced({ ...want, max_output_tokens: 'inf' }, want), true);
+  assert.equal(repriced({ ...want, max_output_tokens: 4096 }, want), true);
+  assert.equal(repriced({ ...want, max_output_tokens: 200 }, want), false);
+  assert.equal(repriced({ ...want, audio: { ...want.audio, input: { ...want.audio.input, transcription: { model: 'gpt-4o-transcribe' } } } }, want), true);
+  assert.equal(repriced({ ...want, instructions: 'other', audio: { ...want.audio, input: { ...want.audio.input, noise_reduction: null } } }, want), false);
+  assert.equal(repriced({ type: 'realtime' }, want), false, 'fields left out are not compared');
+  assert.ok(gapRate('gpt-realtime-2.1') > gapRate('gpt-realtime-2.1-mini'));
+});
+
+test('a hang-up waits briefly for a response it cut short to report its usage, then closes; none in flight: at once', async () => {
+  const sock = Object.assign(new EventTarget(), { close() { sock.closed = true; } });
+  const msg = (m) => sock.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(m) }));
+  let ended = null;
+  const sb = new Sideband({ callId: 'c1', apiKey: 'k', connect: async () => sock, fetch: async () => new Response(null, { status: 200 }),
+    backoffMs: 1, drainMs: 2000, onEnd: (e) => { ended = e; } });
+  await sb.opened;
+  msg({ type: 'response.created', response: { id: 'r1', status: 'in_progress' } });
+  const done = sb.hangupCall('end');
+  await new Promise(r => setTimeout(r, 50));
+  assert.ok(!sock.closed && !ended, 'still open for the response cut short');
+  msg({ type: 'response.done', response: { id: 'r1', status: 'cancelled', usage: { output_token_details: { audio_tokens: 100 } } } });
+  await done;
+  assert.ok(sock.closed);
+  assert.ok(ended.spent > 0, 'its usage metered');
+  const sock2 = Object.assign(new EventTarget(), { close() { sock2.closed = true; } });
+  const sb2 = new Sideband({ callId: 'c2', apiKey: 'k', connect: async () => sock2, fetch: async () => new Response(null, { status: 200 }), backoffMs: 1 });
+  await sb2.opened;
+  const t0 = Date.now();
+  await sb2.hangupCall('end');
+  assert.ok(sock2.closed && Date.now() - t0 < 500, 'nothing in flight: closed at once');
 });
 
 test('hang-ups: sign-out, the kill switch, the deadline, another model asked for by the browser', { timeout: 60000 }, async t => {
-  for (const how of ['signout', 'off', 'deadline', 'model', 'notopen']) {
+  for (const how of ['signout', 'off', 'deadline', 'model', 'transcription', 'notopen']) {
     const x = await setup(t);
     const res = await x.voice();
     const callId = res.headers.get('Location').split('/').pop();
@@ -163,6 +253,11 @@ test('hang-ups: sign-out, the kill switch, the deadline, another model asked for
       const b = await x.browser(callId);
       t.after(() => b.close());
       b.send(JSON.stringify({ type: 'session.update', session: voiceSession('gpt-realtime-2.1') }));
+    }
+    if (how === 'transcription') {
+      const b = await x.browser(callId), v = voiceSession();
+      t.after(() => b.close());
+      b.send(JSON.stringify({ type: 'session.update', session: { ...v, audio: { ...v.audio, input: { ...v.audio.input, transcription: { model: 'gpt-4o-transcribe', language: 'en' } } } } }));
     }
     await wait(() => x.fake.hangups.includes(callId)).catch(() => {});
     assert.ok(x.fake.hangups.includes(callId), `${how}: hung up`);

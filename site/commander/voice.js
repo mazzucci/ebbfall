@@ -10,24 +10,29 @@
 // - Sideband: the voice's own (server.js Sideband, connect: workerConnect): it meters each response.done and each
 //   transcription at the Realtime prices, hangs up at the cap, reconnects once on an unexpected close and then hangs
 //   up, retries a hang-up with a back-off. GameSideband adds what the game object needs: each reconnect's socket also
-//   traced (transcripts only, never audio) and watched for a session.updated naming another model (the browser can
-//   send one: the call is priced and capped as the model it was made with, so it is hung up). Each metered amount goes
+//   traced (transcripts only, never audio) and watched for a session.updated priced differently (another model,
+//   transcription model or output modalities, more output tokens: the browser can send one; the call is priced and
+//   capped as made, so it is hung up). Each metered amount goes
 //   into the stored record at once, and the switches and the player's gate are checked then.
 // - Hang-up: at the cap, the game's end, a new game or call, sign-out or delete, the kill switch, the owner-only stage
 //   refusing the player, another model, a lost sideband, and the call's deadline (COMMANDER_VOICE_MINUTES from the
 //   start: OpenAI documents no session-length setting at creation, so the deadline is ours, kept by the alarm). The
 //   reservation is then settled at the spend, and the player's day grows by it. A hang-up OpenAI never took is kept
 //   (its call id alone) and tried again by the alarm.
-// - Eviction: the record is in storage and the alarm comes every TICK_MS while a call is live; a tick finds no
-//   sideband (a new instance) and opens one again with what is left of the allowance (one that will not open: the call
-//   hung up). Spend metered before the eviction is in the record; a reservation never settled is charged in full
-//   (budget.js), never lost.
+// - One at a time: a start (or a rejoin) holds a lock, in memory and as a marker in storage; a second start meanwhile
+//   is refused, and a hang-up or a tick waits for it (a call being made is never left with no record).
+// - Eviction: the record is in storage and the alarm comes every TICK_MS while a call is live (each tick marks the
+//   sideband alive). A new instance rejoins at once on its first event (do.js wake; else the next tick): the time since
+//   the sideband was last seen alive is charged at a rate above any real call's (gapRate), then a sideband opens with
+//   what is left of the allowance (one that will not open: the call hung up). A reservation never settled is charged
+//   in full (budget.js), never lost.
 import { call } from './rpc.js';
-import { API, WS_HOST, priceOf, createCall, hangup, usageCost, voiceSession, workerConnect } from './realtime.js';
+import { API, WS_HOST, TRANSCRIBE, priceOf, createCall, hangup, usageCost, voiceSession, workerConnect } from './realtime.js';
 import { Sideband } from '../../src/client/commander/voice/server.js';
 import { scrub } from './scrub.js';
 
 export const TICK_MS = 30000;
+const START_MS = 60000; // (a start marker older than this: an instance that died mid-start)
 const HANGUP_BACKOFF = [0, 500, 1500]; // (a hang-up told directly, tried again; then the alarm keeps trying)
 const MAX_SDP = 32 * 1024;
 
@@ -56,12 +61,35 @@ export class VoiceCalls {
 
   /** A voice call for this live game: the browser's SDP offer in; `{status, body, headers}` out (the answer SDP and
    *  Location, or a JSON error). `game`: the game's id; `root`: its trace span. */
-  async start({ sdp, game, root = null }) {
+  async start(args) {
+    return this.locked(() => this.begin(args), () => answer(409, { error: 'busy', message: 'A voice call is already starting.' }));
+  }
+  /** `fn` alone on this object: a start or a rejoin, never two at once (two POSTs on one game would make two calls and
+   *  keep one: the other unmetered). In memory for this instance, and a marker in storage before the first outgoing
+   *  await for an instance that died mid-start (a marker older than START_MS is that). `busy()` when taken. */
+  async locked(fn, busy) {
+    if (this.starting) return busy();
+    let release;
+    this.starting = new Promise(r => { release = r; });
+    let marked = false;
+    try {
+      const mark = await this.storage.get('voice-starting');
+      if (mark && this.now() - mark.at < START_MS) return busy();
+      await this.storage.put('voice-starting', { at: this.now() });
+      marked = true;
+      return await fn();
+    } finally {
+      if (marked) await this.storage.delete('voice-starting').catch(() => {});
+      this.starting = null;
+      release();
+    }
+  }
+  async begin({ sdp, game, root = null }) {
     const v = this.s.voice;
     if (typeof sdp !== 'string' || !sdp.startsWith('v=') || sdp.length > MAX_SDP) return answer(400, { error: 'bad-request', message: 'An SDP offer.' });
     // (a model with no price cannot be capped: refused before anything is spent)
     if (!(() => { try { return priceOf(v.model); } catch { return null; } })()) return answer(503, { error: 'off', message: 'The voice is not set up (no price for its model).' });
-    if (await this.record()) await this.hangup('replaced');
+    if (await this.record()) await this.end('replaced');
     const today = (await call(this.player, 'voice', {}))?.usd ?? 0;
     const allowance = Math.min(v.gameUsd, v.dayUsd - today);
     if (!(allowance > 0.001)) return answer(429, { error: 'limit', message: "Today's voice time is used up. More tomorrow." });
@@ -80,7 +108,7 @@ export class VoiceCalls {
       return answer(502, { error: 'model', message: 'The voice could not start: try again.' });
     }
     const now = this.now();
-    const rec = { callId: made.callId, id, allowance, spent: 0, started: now, deadline: now + v.minutes * 60000, model: v.model, game, root,
+    const rec = { callId: made.callId, id, allowance, spent: 0, started: now, alive: now, deadline: now + v.minutes * 60000, model: v.model, game, root,
       span: this.trace && root ? this.trace.voiceCall(root, { game, model: v.model }) : null };
     await this.storage.put('voice', rec);
     // (a sideband that will not open has hung the call up: no call nobody meters)
@@ -115,7 +143,7 @@ export class VoiceCalls {
       this.traced(rec, 'reply', said, usageCost(m.response.usage, rec.model), m.response.usage);
     } else if (m.type === 'conversation.item.input_audio_transcription.completed') {
       this.traced(rec, 'heard', m.transcript ?? '', m.usage ? usageCost({ transcription: m.usage }) : 0, null);
-    } else if (m.type === 'session.updated' && m.session?.model && m.session.model !== rec.model) {
+    } else if (m.type === 'session.updated' && repriced(m.session, voiceSession(rec.model))) {
       await sb.hangupCall('model');
     }
   }
@@ -131,6 +159,7 @@ export class VoiceCalls {
     const rec = await this.record();
     if (!rec || rec.callId !== sb.callId) return;
     rec.spent = spent;
+    rec.alive = this.now();
     await this.storage.put('voice', rec);
     if (sb.ended) return;
     if (this.s.off) return sb.hangupCall('off');
@@ -158,6 +187,10 @@ export class VoiceCalls {
   /** End the call, if any, for `why` (the game's end, sign-out, the switches, the deadline...): through its sideband when
    *  one is open here, else (after an eviction, or a socket gone) told to OpenAI directly. */
   async hangup(why) {
+    await this.starting; // (a call being made is ended once made: never left running with no record)
+    return this.end(why);
+  }
+  async end(why) {
     await this.chain;
     const rec = await this.record();
     if (!rec) return null;
@@ -185,6 +218,7 @@ export class VoiceCalls {
   /** The alarm's check while a call is live: its deadline, the kill switch, the player's gate, the sideband (joined
    *  again after an eviction); and a hang-up OpenAI has not taken yet, tried again. The next check's time, or null. */
   async tick() {
+    await this.starting;
     const pending = await this.storage.get('hangup');
     if (pending) {
       if ((await this.tellOpenAI(pending.callId)) || this.now() > pending.until) await this.storage.delete('hangup');
@@ -196,12 +230,55 @@ export class VoiceCalls {
     const why = await this.gate().catch(() => null);
     if (why) { await this.hangup(why); return null; }
     // (no sideband here: a new instance after an eviction, joined again; one that will not open hangs the call up)
-    if (!this.sideband) await this.join(rec);
+    if (!this.sideband) await this.resume();
+    else this.chain = this.chain.then(() => this.heartbeat(this.sideband)).catch(() => {});
     if (!(await this.record())) return (await this.storage.get('hangup')) ? this.now() + TICK_MS : null;
     return Math.min(this.now() + TICK_MS, rec.deadline);
   }
+  /** The sideband seen alive: the time a gap after an eviction is counted from. */
+  async heartbeat(sb) {
+    const rec = await this.record();
+    if (!rec || rec.callId !== sb.callId || sb.ended) return;
+    rec.alive = this.now();
+    await this.storage.put('voice', rec);
+  }
+  /** A new instance (a deploy, an eviction) with a live call and no sideband: joined again at once, the time since the
+   *  sideband was last seen alive charged at GAP_RATE (what went unmetered is never free; a gap that spends the
+   *  allowance hangs the call up). Under the start lock: never alongside a start. */
+  async resume() {
+    return this.locked(async () => {
+      const rec = await this.record();
+      if (!rec || this.sideband) return null;
+      const now = this.now(), gap = Math.max(0, now - (rec.alive ?? rec.started)) / 1000;
+      rec.spent = Math.min(rec.allowance, rec.spent + gap * gapRate(rec.model));
+      rec.alive = now;
+      await this.storage.put('voice', rec);
+      if (rec.spent >= rec.allowance) return this.end('cap');
+      await this.join(rec);
+      return null;
+    }, () => null);
+  }
 }
-
+/** Dollars a second a call may spend while nobody meters it: audio both ways all the time (10 input and 20 output
+ *  tokens a second), the transcription, times three for the context billed again on each response. Above any real
+ *  call's rate, so an estimated gap never undercounts. */
+export function gapRate(model) {
+  const p = priceOf(model);
+  return 3 * (10 * p.audioIn + 20 * p.audioOut) / 1e6 + TRANSCRIBE.perMinute / 60;
+}
+/** Whether a session.updated priced differently from the call's own session: another model, transcription model or
+ *  output modalities, or a higher max_output_tokens (each response's spend). Fields the event leaves out are not
+ *  compared. */
+export function repriced(got, want) {
+  if (!got) return false;
+  if (got.model !== undefined && got.model !== want.model) return true;
+  const tm = got.audio?.input?.transcription?.model;
+  if (tm !== undefined && tm !== want.audio?.input?.transcription?.model) return true;
+  if (got.output_modalities !== undefined && JSON.stringify(got.output_modalities) !== JSON.stringify(want.output_modalities)) return true;
+  const mo = got.max_output_tokens;
+  if (mo !== undefined && !(typeof mo === 'number' && mo <= want.max_output_tokens)) return true;
+  return false;
+}
 export { answer as voiceAnswer };
 
 /** The voice's Sideband, each socket it opens (the first and a reconnect's) also handed to `hook`. */

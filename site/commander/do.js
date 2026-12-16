@@ -29,6 +29,7 @@ export class CommanderGame {
   /** The upgrade, from the Worker (routes.js) once the cookie checked out: the player's key in X-Commander-Player. Or
    *  `close`: the player signed out or was deleted; or `voice`: a voice call for the live game. */
   async fetch(req) {
+    this.wake();
     const path = new URL(req.url).pathname;
     if (path === '/close' && req.method === 'POST') return this.closeAll();
     const key = req.headers.get('X-Commander-Player'), signIn = /^(\d+)\.(\d+)$/.exec(req.headers.get('X-Commander-Sign-In') || '');
@@ -79,6 +80,15 @@ export class CommanderGame {
     return ports;
   }
 
+  /** This instance's first event (a new one after a deploy or an eviction): a live voice call's sideband joined again
+   *  at once, not at the next alarm (voice.js resume: the gap charged). Not awaited: the call's lock orders it. */
+  wake() {
+    this.woken ??= (async () => {
+      if (this.attachment() && (await this.state.storage.get('voice'))) await this.voice()?.resume();
+    })().catch(() => {});
+    return this.woken;
+  }
+
   /** The voice calls of this game, for the socket's player (null without one). */
   voice() {
     const a = this.attachment();
@@ -113,6 +123,7 @@ export class CommanderGame {
     for (const ws of this.state.getWebSockets()) {
       try { ws.send(JSON.stringify({ t: 'error', code: 'auth', message: MESSAGES.auth })); ws.close(4001, 'auth'); } catch { /* gone */ }
     }
+    await this.voiceCalls?.starting; // (a call being made: made first, then hung up below, never missed)
     if (await this.state.storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('signout');
     await this.session?.stop();
     this.session = null;
@@ -146,6 +157,7 @@ export class CommanderGame {
   }
 
   async webSocketMessage(ws, data) {
+    this.wake();
     const session = await this.sessionFor(ws);
     await session.receive(typeof data === 'string' ? data : '');
     await session.idle(); // (the object stays awake while a turn runs)

@@ -1726,6 +1726,10 @@ src/client/           everything that touches the browser
                         unprompted but a warning.
                       - lang.js: the player's language (English or Romanian, from what was heard), Romanian names
                         read as the game's, and the app's own lines (acknowledgments, refusals, warnings) in either.
+                      - places.js: places in words, never ids, tiles or JSON: a phrase for each mine ("the east mine",
+                        "your natural mine") and tile (near a mine or a landmark, else a direction from our base) for
+                        the details answers, and `scrubIds`, the reply filter: ids, tiles and group labels rewritten to
+                        those words (Romanian too), JSON and anything unknown dropped; counts and costs stay.
                       - brain.js: the text brain's interface and the mock brain.
                       - direct.js: the four orders the voice may carry out itself (the speed test).
                       - sides.js: both sides and their units for the voice's instructions, and the check that
@@ -2139,6 +2143,8 @@ test/commander-voice-client.test.js the voice in the browser (voice-run.js, mic.
                       acknowledgment, the echo guard, the mic let go on every way out, refusals in the player's words,
                       in-app browsers; a rules question answered from the page's tables; text out: narration
                       dropped, answers cut, nothing unprompted, warnings bold at once, the player's language followed
+test/commander-voice-places.test.js places in words: every details topic without ids or tiles, the mine and tile
+                      phrases, `scrubIds`'s rewrites and drops (English and Romanian), the numbers that stay
 test/commander-voice-text.test.js speech in, text out: terse.js's caps and narration filter (English and Romanian),
                       replyOf, the language's detection, names and lines, a Romanian enemy unit refused, the relay's
                       text session (repriced, a response asking for audio hung up, the gap priced as text out)

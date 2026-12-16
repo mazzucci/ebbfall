@@ -56,8 +56,11 @@ const end = (s) => (/[.!?…]$/.test(s) ? s : s.replace(/[,;:]+$/, '') + '.');
  * The line the bubble shows for a reply of `kind` ('ack', 'answer' or 'warning'), or null when nothing is left:
  * narration taken out, then cut to the kind's length (an answer to its first sentence first).
  */
-export function terse(text, kind = 'answer') {
-  const kept = sentences(text).filter(s => !narrates(s));
+export function terse(text, kind = 'answer', { scrub = null } = {}) {
+  // (ids, tiles and JSON rewritten to places in words, or their sentences dropped: places.js scrubIds)
+  const clean = scrub ? scrub(String(text ?? '')) : text;
+  if (clean === null) return null;
+  const kept = sentences(clean).filter(s => !narrates(s));
   if (!kept.length) return null;
   if (kind === 'ack') {
     // (too long: cut before its place first, "Building the Barracks by the east mine" as "Building the Barracks")
@@ -77,7 +80,7 @@ export const PROMPTED = new Set(['utterance', 'answer']);
  * The model's reply as the bubble shows it, or null: `cause` the turn's ('utterance', 'answer', or anything else:
  * unprompted, dropped), `routed` whether the turn carried out an order (its words are an acknowledgment).
  */
-export function replyOf({ text, cause, routed = false }) {
+export function replyOf({ text, cause, routed = false, scrub = null }) {
   if (!PROMPTED.has(cause)) return null;
-  return terse(text, cause === 'utterance' && routed ? 'ack' : 'answer');
+  return terse(text, cause === 'utterance' && routed ? 'ack' : 'answer', { scrub });
 }

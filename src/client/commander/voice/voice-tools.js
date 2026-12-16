@@ -54,7 +54,8 @@ Your job:
 - "Your turn", "carry on", "go ahead", "resume" ("e rândul tău", "continuă"): the player hands control back to you:
   call your_turn when you have it, else dispatch_order with their words.
 - Every order goes to a tool: if in doubt, dispatch it.
-- Never write ids or coordinates. Never explain.
+- Never write ids, coordinates or JSON: name places in words, as the details answers do ("the east mine", "their
+  main base", "your Barracks"). Counts and costs are fine ("325 gold", "5 Knights"). Never explain.
 - Lines starting "Game" are news for you to know. Lines starting "Done:" say what you did.`;
 
 import { DIRECT_INSTRUCTIONS, DIRECT_TOOLS, readDirect } from './direct.js';
@@ -74,7 +75,7 @@ export const DETAILS_TOOL = {
     type: 'object',
     properties: {
       topic: { type: 'string', enum: TOPICS },
-      near: { type: 'string', description: 'A place: a mine role ("their natural"), "your main base", or "tx,ty"' },
+      near: { type: 'string', description: 'A place in words, as the answers name them: a mine ("the east mine", "their natural"), or "your main base"' },
       about: { type: 'string', description: 'rules: the unit, building or research asked about, by its English name in the game ("Wind turbine")' },
     },
     required: ['topic'],

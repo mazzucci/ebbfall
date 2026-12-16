@@ -7,7 +7,8 @@
 // spoken as warnings. Loaded on the mic's first tap (commander/mic.js), never before. The mic is always let go when it
 // stops, whatever stopped it.
 import { OpenAIRealtimeSession, CommandGate, voiceConfig, readVoiceCall, details, DIRECT_MAX, directLines,
-  SpeechPolicy, isEcho, ackFor, warningOf, createTrimmer, HeadlinePump, rulesBook, replyOf, detectLang, linesFor, placeOf, gameName, langNote, LANG_NAMES } from './voice/client.js';
+  SpeechPolicy, isEcho, ackFor, warningOf, createTrimmer, HeadlinePump, rulesBook, replyOf, detectLang, linesFor, placeOf, gameName, langNote, LANG_NAMES,
+  scrubIds, placesOf } from './voice/client.js';
 
 /** How long an acknowledgment waits for the transcript of the words it answers (their language), at most (ms). */
 export const ACK_WAIT_MS = 1500;
@@ -199,7 +200,7 @@ export class VoiceRun {
       const own = t.tools.find(x => !x.error && OWN_ORDERS.has(x.name));
       const routed = own ?? t.tools.find(x => !x.error && x.name !== 'details');
       // the model's words, trimmed to the rules (terse.js); unprompted ones dropped; none for its own orders
-      let line = t.text && !own ? replyOf({ text: t.text, cause: t.cause, routed: !!routed }) : null;
+      let line = t.text && !own ? replyOf({ text: t.text, cause: t.cause, routed: !!routed, scrub: (x) => this.scrub(x) }) : null;
       if (t.text && !line) this.logReply({ t, text: t.text, shown: null });
       // (the voice's own language when what was heard did not tell)
       if (line && !this.heardLang) { const l = detectLang(line); if (l) this.lang = l; }
@@ -223,6 +224,13 @@ export class VoiceRun {
     if (!s?.ready || this.lang === (this.toldLang ?? 'en')) return;
     this.toldLang = this.lang;
     (s.sendNote ?? s.sendContext).call(s, langNote(this.lang));
+  }
+
+  /** A reply with no ids, tiles or JSON: places in words from the game now, in the player's language (places.js). */
+  scrub(text) {
+    let h = null;
+    try { h = (this.d.game.fresh ?? this.d.game.header)(); } catch { /* no header: unknown places drop */ }
+    return scrubIds(text, { places: placesOf(h), lang: this.lang });
   }
 
   /** The waiting acknowledgment shown, in the player's language as now known. */

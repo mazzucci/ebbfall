@@ -5,7 +5,9 @@
 // below).
 //
 //   key (the player key: HMAC of the Google id, as the player's object is named), name, email, first_signup,
-//   last_signin (ISO times), updates (0/1), terms_version, terms_at
+//   last_signin (ISO times), updates (0/1), terms_version, terms_at; and status, requested_at, approved_at, reserved
+//   for access by request (a waitlist once the commander is listed): set once at the row's first insert ('approved',
+//   both times the first sign-up), never changed by an upsert, read or enforced by nothing yet
 //
 // Written at sign-in (last_signin every time), at a change of the updates choice, at a terms acceptance, and on /me
 // when the row is missing (an insert that changes nothing when it is there); deleted with DELETE MY DATA, in the same
@@ -15,15 +17,17 @@
 
 export const TABLE = 'accounts';
 export const SCHEMA = `CREATE TABLE IF NOT EXISTS ${TABLE} (key TEXT PRIMARY KEY, name TEXT, email TEXT, first_signup TEXT,
-  last_signin TEXT, updates INTEGER NOT NULL DEFAULT 0, terms_version TEXT, terms_at TEXT)`;
+  last_signin TEXT, updates INTEGER NOT NULL DEFAULT 0, terms_version TEXT, terms_at TEXT, status TEXT, requested_at TEXT,
+  approved_at TEXT)`;
 
-const UPSERT = `INSERT INTO ${TABLE} (key, name, email, first_signup, last_signin, updates, terms_version, terms_at)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+// (the access columns only on a first insert: 'approved', requested and approved at the first sign-up)
+const COLUMNS = 'key, name, email, first_signup, last_signin, updates, terms_version, terms_at, status, requested_at, approved_at';
+const VALUES = "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'approved', ?4, ?4)";
+const UPSERT = `INSERT INTO ${TABLE} (${COLUMNS}) ${VALUES}
   ON CONFLICT(key) DO UPDATE SET name = excluded.name, email = excluded.email,
     last_signin = COALESCE(excluded.last_signin, ${TABLE}.last_signin), updates = excluded.updates,
     terms_version = excluded.terms_version, terms_at = excluded.terms_at`;
-const INSERT_MISSING = `INSERT INTO ${TABLE} (key, name, email, first_signup, last_signin, updates, terms_version, terms_at)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(key) DO NOTHING`;
+const INSERT_MISSING = `INSERT INTO ${TABLE} (${COLUMNS}) ${VALUES} ON CONFLICT(key) DO NOTHING`;
 const DELETE = `DELETE FROM ${TABLE} WHERE key = ?1`;
 
 /** The values of a player's row (players.js), in the table's order. */

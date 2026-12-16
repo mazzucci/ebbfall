@@ -576,6 +576,9 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
 - **registry.js**: the account registry, the owner's one place to read the accounts: a D1 table `accounts` (binding
   `COMMANDER_ACCOUNTS`, database `commander-accounts`), one row per account (key, name, email, first sign-up, last
   sign-in, updates, terms version and time), a mirror of the player's object the Worker only writes and never reads.
+  Three more columns are reserved for a future access-by-request flow (a waitlist once the commander is listed):
+  `status` ('approved' for now; 'pending' and 'denied' later), `requested_at`, `approved_at`, set at the row's first
+  insert (approved, both at the first sign-up) and never changed by an upsert; nothing reads or enforces them yet.
   Written at sign-in, at a change of the updates choice, at a terms acceptance, and on `/me` when missing (once an
   isolate); deleted by DELETE MY DATA in the same request, before the player's object (a failed write or delete fails
   the request: the player tries again, so no opt-out is lost and no row outlives a deletion). The table makes itself

@@ -82,6 +82,8 @@ test('the registry: made at sign-in, the last sign-in moved at each, the updates
   assert.equal(row.key, k, 'keyed by the player key (the HMAC of the Google id), never the id itself');
   assert.deepEqual([row.name, row.email, row.updates, row.terms_version], ['Ada', 'ada@example.com', 1, TERMS_VERSION]);
   assert.ok(row.first_signup && row.last_signin && row.terms_at);
+  assert.deepEqual([row.status, row.requested_at, row.approved_at], ['approved', row.first_signup, row.first_signup], 'access: approved at the first sign-up');
+  const access = [row.status, row.requested_at, row.approved_at];
   assert.doesNotMatch(JSON.stringify(db.rows()), /g-1/, 'no Google id in the registry');
   await new Promise(r => setTimeout(r, 5));
   const again = await signIn(env, { name: 'Ada L.' });
@@ -95,6 +97,10 @@ test('the registry: made at sign-in, the last sign-in moved at each, the updates
   env.COMMANDER_TERMS_VERSION = 'next';
   assert.equal((await api(env, 'terms', { method: 'POST', cookie: again.cookie, body: { terms: 'next', adult: true } })).status, 200);
   assert.equal(db.rows()[0].terms_version, 'next');
+  assert.deepEqual([db.rows()[0].status, db.rows()[0].requested_at, db.rows()[0].approved_at], access, 'never overwritten by an upsert');
+  db.sql.exec("UPDATE accounts SET status = 'pending', approved_at = NULL"); // (a later flow's own change: kept too)
+  await signIn(env, { name: 'Ada' });
+  assert.deepEqual([db.rows()[0].status, db.rows()[0].approved_at], ['pending', null]);
   env.COMMANDER_TERMS_VERSION = TERMS_VERSION;
   // DELETE MY DATA: the row gone in the same request
   env.COMMANDER_TERMS_VERSION = 'next';
@@ -136,6 +142,8 @@ test('/me makes a missing row once; no route but those writes ever touches the b
   assert.deepEqual(db.rows(), []);
   assert.equal((await api(env, 'me', { cookie })).status, 200);
   assert.equal(db.rows().length, 1, '/me made the missing row');
+  assert.equal(db.rows()[0].status, 'approved');
+  assert.equal(db.rows()[0].requested_at, db.rows()[0].first_signup);
   const made = db.log.length;
   await api(env, 'me', { cookie });
   assert.equal(db.log.length, made, 'once per isolate, not every call');

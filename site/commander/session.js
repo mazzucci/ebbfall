@@ -451,6 +451,14 @@ export class Session {
       }
       trace({ error: e instanceof ModelError ? e.message : 'no answer', usage: e.usage ?? null, usd: e.usage ? costUsd(e.served, e.usage) : 0 });
       this.send({ t: 'error', code: 'model', message: e instanceof ModelError ? capital(e.message) + '.' : 'The commander did not answer.' });
+      if (lines.length) {
+        // lines went out before it failed: the client acted on them, so the turn stands as answered that far (its
+        // partial reply in the history, the model knowing what it ordered) and its orders are not carried (given once)
+        const added = brain.mock ? [] : [user, { role: 'assistant', content: lines.map(l => JSON.stringify(l)).join('\n') }];
+        this.history.push(...added);
+        await this.save(added);
+        return null;
+      }
       this.meta.carry = [...typed, ...this.meta.carry].slice(-LIMITS.waitingTyped);
       this.meta.results = [...told, ...this.meta.results];
       await this.save([]);

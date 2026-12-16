@@ -42,6 +42,7 @@ async function setup(t, { calls = false, envOver = {} } = {}) {
         async start(c) {
           c.enqueue(enc.encode(oev({ type: 'response.created', response: { model: 'm' } }) + oev({ type: 'response.output_text.delta', delta: line + '\n' })));
           await new Promise(r => { release = r; });
+          if (api.thenFail) { api.thenFail = false; c.error(new Error('the stream broke')); return; }
           c.enqueue(enc.encode(oev({ type: 'response.output_text.delta', delta: rest }) + oev({ type: 'response.output_text.done', text: line + '\n' + rest })
             + 'data: [DONE]\n\n' + oev({ type: 'response.completed', response: { model: 'm', status: 'completed', usage: { input_tokens: 100, output_tokens: 10 } } })));
           c.close();
@@ -318,4 +319,36 @@ test('a turn halted once its lines started going out runs to its end: answered o
   assert.equal(lines.filter(l => l.includes('"train":"Knight"')).length, 1, 'the line replayed once from the outbox, for the client that missed it');
   const history = [...(await x.storage.list({ prefix: 'h:' })).values()];
   assert.ok(JSON.stringify(history).includes('Knight'), 'its reply in the history: the model knows what it ordered');
+});
+
+test('a call that fails after its lines went out: the turn stands as answered that far, its reply in the history, its orders not given twice', async t => {
+  const x = await setup(t, { calls: true });
+  const g = x.make();
+  await g.webSocketMessage(x.ws, hello());
+  x.api.split = true; x.api.thenFail = true;
+  const first = g.webSocketMessage(x.ws, turn(1, { why: 'typed', typed: 'train five knights' }));
+  while (!x.ws.sent.some(m => m.t === 'line')) await new Promise(r => setTimeout(r, 5));
+  x.api.release();
+  await first;
+  assert.ok(x.ws.sent.some(m => m.t === 'error' && m.code === 'model'), 'told');
+  assert.ok(x.ws.sent.some(m => m.t === 'done' && m.n === 1), 'answered that far');
+  // the next turn: the order not given again; the model reads what it ordered
+  let settled = false;
+  const next = g.webSocketMessage(x.ws, turn(2, { why: 'minute' })).finally(() => { settled = true; });
+  while (!settled) { x.api.release(); await new Promise(r => setTimeout(r, 5)); }
+  await next;
+  const body = JSON.parse(x.api.bodies[1]);
+  assert.ok(!JSON.stringify(body.input.at(-1)).includes('train five knights'), 'the order not carried into the next turn');
+  assert.ok(JSON.stringify(body.input).includes('\\"train\\":\\"Knight\\"'), 'its partial reply in the history the model reads');
+  // a call that fails before any line: its order carried, as ever
+  const y = await setup(t, { calls: true });
+  const h = y.make();
+  await h.webSocketMessage(y.ws, hello());
+  y.api.failNext = true;
+  await h.webSocketMessage(y.ws, turn(1, { why: 'typed', typed: 'scout the north' }));
+  let done2 = false;
+  const n2 = h.webSocketMessage(y.ws, turn(2, { why: 'minute' })).finally(() => { done2 = true; });
+  while (!done2) { y.api.release(); await new Promise(r => setTimeout(r, 5)); }
+  await n2;
+  assert.ok(JSON.stringify(JSON.parse(y.api.bodies[1]).input.at(-1)).includes('scout the north'), 'carried');
 });

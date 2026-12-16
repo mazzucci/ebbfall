@@ -181,6 +181,7 @@ test('server: the Worker creates the call with the server key; the sideband mete
   client.send(JSON.stringify({ type: 'response.create', response: { output_modalities: ['audio'] } }));
   await until(() => sb.responses === 1);
   await until(() => fake.hangups.includes(callId));
+  await until(() => ends.length === 1); // (onEnd follows the hangup's reply)
   assert.equal(ends[0].why, 'cap');
   client.close();
   sb.close();

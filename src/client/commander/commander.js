@@ -8,7 +8,9 @@ import * as engine from '../../engine/index.js';
 import { G, foes } from '../../engine/index.js';
 import data from '../../engine/pkg/data.js';
 import { cam, view, clampCam, ping } from '../gl/render.js';
-import { $, ui, toast, selectWatch } from '../ui.js';
+import { $, ui, toast, selectWatch, setSelection, lent } from '../ui.js';
+import { updateHud } from '../hud.js';
+import { buildPages, myFaction } from '../cards.js';
 import { input, drag } from '../input.js';
 import { marker } from '../fx.js';
 import { commanderOn } from '../options.js';
@@ -161,7 +163,7 @@ function start() {
     toast('The practice commander could not load.', true, true); engine.planEdit([1]); stopUi();
   });
   else make(() => socketTransport(socketUrl(relayBase())));
-  play ??= new VisiblePlay({ root: $('stage'), cam, view, mark: marker });
+  play ??= new VisiblePlay({ root: $('stage'), cam, view, mark: marker, hud: playHud });
   director = new CameraDirector({ cam, view, clamp: clampCam, ping: (x, y) => ping(x, y, 'notice') });
   $('cmdBar').hidden = false; $('helpCommander').hidden = false; openBox(false);
   // (the mic: off at each game's start, offered once the relay's config says voice is on)
@@ -180,7 +182,7 @@ function stopUi() {
   const keep = !!net.refused;
   $('cmdBar').hidden = !keep; $('helpCommander').hidden = true; openBox(false);
   for (const id of ['cmdChip', 'btnOrder']) $(id).hidden = keep;
-  play?.clear(); director = null;
+  play?.clear(); letGo(); director = null;
   if (debugEl) debugEl.hidden = true;
   drawNet();
 }
@@ -253,7 +255,8 @@ export function updateCommander() {
   if (c.textContent !== st.text) c.textContent = st.text;
   if (c.getAttribute('aria-label') !== st.label) { c.setAttribute('aria-label', st.label); c.title = st.label; }
   c.classList.toggle('you', st.drives === 'player'); c.classList.toggle('held', !!st.paused);
-  if (st.drives !== drives) { if (st.drives === 'player') play.clear(); drives = st.drives; }
+  // (the player drives now, by an order given: what is selected is theirs to use, never let go under them)
+  if (st.drives !== drives) { if (st.drives === 'player') { play.clear(); chosen = null; paged = false; } drives = st.drives; }
   if (debugEl && !debugEl.hidden) debugEl.textContent = debugText(status);
   if (!$('cmdNetInfo').hidden) fillNetInfo(); // (its "last connected" kept current)
   if (mic.on() && paused()) mic.hangUp(VOICE_OFF.paused); // (nothing heard or said while the game waits)
@@ -315,8 +318,45 @@ function takeOrGive() {
   const st = chipState(engine.planStatus());
   if (!st) return;
   if (st.drives === 'player') { const why = loop?.handback(); if (why) toast(why, true, true); }
-  else { engine.planEdit(TAKE); play.clear(); if (director) director.target = null; }
+  else { engine.planEdit(TAKE); play.clear(); letGo(); if (director) director.target = null; }
   updateCommander();
+}
+
+/** The HUD as visible play drives it (play.js): the commander's selection made for real (the rings, the panel and the
+ *  command card show it), the card's build pages, its buttons. Never over a selection the player made in the last 4 s
+ *  (a look at an enemy or a mine while the commander drives), nor over an order or a placement the player armed. The
+ *  selection is lent (ui.js `lent`): a tap or a click on the map selects what it hits, as with nothing selected, and the
+ *  card's letter keys order nothing; a tap on its card's buttons is the player's order. */
+const LOOK_MS = 4000;
+let pickedAt = -Infinity, chosen = null, paged = false;
+const looking = () => performance.now() - pickedAt < LOOK_MS;
+const ours = () => !!chosen && ui.sel.length > 0 && ui.sel.every(e => chosen.has(e.kind + e.id));
+// (an order or a placement the player armed on it: theirs now)
+const armed = () => !!ui.place || (!!ui.mode && !paged);
+const commanderDrives = () => active && engine.planStatus()?.driver !== 'player';
+lent.fn = () => active && drives !== 'player' && ours() && !armed();
+const playHud = {
+  sel: () => ui.sel,
+  select(list) {
+    if (looking() || armed() || !commanderDrives()) return;
+    setSelection(list); chosen = new Set(list.map(e => e.kind + e.id)); paged = false; updateHud();
+  },
+  mode(m) {
+    if (looking() || !chosen || !ours() || (m && armed()) || !commanderDrives()) return;
+    if (m) { ui.mode = m; paged = true; } else if (paged) { ui.mode = null; paged = false; }
+    updateHud();
+  },
+  button: (id) => document.querySelector(`#cmd [data-id="${CSS.escape(id)}"]`),
+  advanced: (key) => buildPages(myFaction()).advanced.includes(key),
+};
+/** The commander's selection and build page let go (it stopped, or the player took control by the chip): never left
+ *  behind for the player to wonder at. A selection the player made themselves stays. */
+function letGo() {
+  const mine = ours();
+  if (paged && /^build/.test(ui.mode || '')) ui.mode = null;
+  chosen = null; paged = false;
+  if (mine) setSelection([]);
+  updateHud();
 }
 
 /** The plan as the debug panel shows it (`?commander=debug`): who drives, then each item and why it waits. */
@@ -411,6 +451,8 @@ export function initCommander() {
     e.preventDefault(); openBox(true);
   });
   selectWatch.fn = () => {
+    // (the player's own selection: visible play leaves it be a while; the commander's is no longer what shows)
+    pickedAt = performance.now(); chosen = null; paged = false;
     if (!active || drives === 'player' || !selectionTakes(engine.planStatus(), ui.sel, G.me)) return;
     engine.planEdit(TAKE); play.clear(); if (director) director.target = null; updateCommander();
   };

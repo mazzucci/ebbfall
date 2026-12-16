@@ -519,7 +519,7 @@ impl Run {
     }
 }
 
-/// An action the runner announced (`Event::CommanderAction`) and carries out `LEAD` ticks later, checked again then.
+/// An action the runner announced (`Event::CommanderAction`) and carries out `lead` ticks later, checked again then.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pending {
     /// The item it is for, and the tick it is carried out.

@@ -405,7 +405,7 @@ fn a_new_order_goes_out_within_one_runner_turn_while_standing_items_keep_busy() 
             },
         );
         let mut seen = None;
-        for _ in 0..RUN_EVERY + LEAD + 10 {
+        for _ in 0..RUN_EVERY + LONGEST + 10 {
             w.step();
             if announced(&mut w)
                 .iter()
@@ -419,7 +419,7 @@ fn a_new_order_goes_out_within_one_runner_turn_while_standing_items_keep_busy() 
             seen.is_some_and(|d| d <= RUN_EVERY + left),
             "move #{id}: announced after {seen:?} ticks, {left} left on the action in flight"
         );
-        let next = (0..LEAD + RUN_EVERY)
+        let next = (0..LONGEST + RUN_EVERY)
             .find(|_| {
                 w.step();
                 !announced(&mut w).is_empty()

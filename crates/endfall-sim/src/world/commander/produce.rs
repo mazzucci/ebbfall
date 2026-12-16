@@ -1,5 +1,5 @@
 //! The produce item (standing): its buildings kept busy with a unit mix, one unit queued at a time a building (the one in
-//! training: the runner's turn and `LEAD` leave a gap of about half a second between units, small against a unit's
+//! training: the runner's turn and a train's `lead` leave a gap of under a second between units, small against a unit's
 //! training), the kind furthest below its weight first; supply raised ahead of need when asked, as the AI's economy
 //! does (a lead that grows with the producers running); an army cap; the buildings' rally point, set last (a rally never
 //! holds up the queue), new units held at their producer while an enemy is seen near it. Outside the spend order: it blocks nothing, and yields to a spend item that has waited

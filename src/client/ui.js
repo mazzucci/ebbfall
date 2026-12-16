@@ -28,6 +28,11 @@ export function toast(msg, bad, silent, look = '', ms = 3300) {
 
 /** The selection, minus what is not ours or is gone. */
 export const playerSel = () => ui.sel.filter(e => e.team === G.me && !e.dead);
+/** Whether the selection is the commander's, lent to the HUD while it drives (commander.js): shown, its card usable,
+ *  but never ordered by a tap or a click on the map (that selects what it hits, as with nothing selected). */
+export const lent = { fn: () => false };
+/** The selection a tap or a click on the map orders: the player's own, none while the commander's is lent. */
+export const orderSel = () => (lent.fn() ? [] : playerSel());
 
 export const touchUi = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches; // (no matchMedia: Node, test/cards.test.js)
 

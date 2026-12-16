@@ -204,7 +204,8 @@ fn a_headquarters_by_a_mine_scouts_with_a_worker_when_no_army_is_free() {
             builder: None,
         },
     );
-    ticks(&mut w, ACT);
+    // (the scout's turn and a move's lead: the other workers not yet sent to mine, one free to scout again)
+    ticks(&mut w, RUN_EVERY + MOVE_LEAD + 1);
     assert_eq!(state(&w, 1), Some(State::Waiting(Why::NeedsScouting)));
     let scout = run_of(&w, 1).unwrap().members[0];
     assert!(w.unit(scout).unwrap().kind.def().worker);
@@ -213,7 +214,8 @@ fn a_headquarters_by_a_mine_scouts_with_a_worker_when_no_army_is_free() {
     assert!(status.contains("scouting with a Villager"), "{status}");
     // It falls: another is sent.
     w.damage(scout, 1e9, None);
-    assert!(run_until(&mut w, 2, |w| run_of(w, 1)
+    // (an action in flight, then the move's own lead)
+    assert!(run_until(&mut w, 3, |w| run_of(w, 1)
         .unwrap()
         .members
         .first()

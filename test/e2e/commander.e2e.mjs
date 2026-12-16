@@ -178,6 +178,32 @@ for (const [size, device, race, unit, prod] of [
       await page.waitForFunction(() => document.querySelector('[data-k="commander:on"]')?.getAttribute('aria-checked') === 'true');
       await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
       await page.waitForFunction(() => endfall.commander().ready);
+      // (the trains the commander makes, each as it is made: the HUD then, and its queue a moment after; one the world
+      // refuses when due, no gold yet, drops, as any action does)
+      await page.evaluate(() => {
+        const presses = window.__trainPresses = [];
+        let last = null, before = null;
+        const look = () => {
+          const p = endfall.commander().play, s = endfall.ui.sel;
+          // (the queue as the cursor heads for the unit's button, once an action: before the sim carries the train out)
+          if (p?.step?.startsWith('press:t_') && before?.act !== p.started && !(p.pressed?.at >= p.started)) {
+            const b = s.length === 1 && s[0].kind === 'bldg' ? s[0] : null;
+            if (b) before = { act: p.started, bldg: b.id, len: b.queue.length };
+          }
+          if (p?.pressed?.id?.startsWith('t_') && p.pressed.at !== last && presses.length < 12) {
+            last = p.pressed.at;
+            const b = s.length === 1 && s[0].kind === 'bldg' ? s[0] : null, btn = document.querySelector(`#cmd [data-id="${p.pressed.id}"]`);
+            const r = { id: p.pressed.id, bldg: b?.id ?? null, mine: b?.team === endfall.G.me, name: b?.d.name ?? null, before: before?.bldg === b?.id ? before.len : null,
+              panel: document.getElementById('selName').textContent, button: !!btn, pressedShown: !!btn?.classList.contains('cmd-press'), queued: null };
+            presses.push(r);
+            const t = performance.now();
+            const wait = () => { const q = endfall.G.bldgs.find(x => x.id === r.bldg)?.queue ?? []; if (r.before !== null && q.length > r.before && q.some(k => 't_' + k === r.id)) r.queued = true; else if (performance.now() - t > 1500) r.queued = false; else requestAnimationFrame(wait); };
+            wait();
+          }
+          requestAnimationFrame(look);
+        };
+        look();
+      });
       await d.grant(3000, 0); // (gold to spend: the opening's builds go out at once, each with a builder to box)
       await page.locator('#cmdChip').getByText('Commander drives').waitFor();
       // the opening: the start turn, the mock's lines applied, its say shown as Claude's
@@ -194,7 +220,46 @@ for (const [size, device, race, unit, prod] of [
       const caught = (box) => page.waitForFunction((box) => { const p = endfall.commander().play; return p?.acting && p.cursor && (!box || p.box); }, box, { timeout: box ? 45000 : 30000 });
       await caught(true).catch(() => caught(false));
       await capture(page, 'cursor');
-      // (a build's ghost on its tile as the cursor carries it there: a moment of 0.2 s, shot when it is caught)
+      // visible play drives the real HUD: a train's building selected (its panel and command card), the cursor on the
+      // unit's button, the button pressed, then the unit in the building's queue (recorded as it happens, from the
+      // start: the opening's trains)
+      // (one made through the HUD: its building of ours selected, the panel naming it, the unit's button on the card and
+      // pressed, the unit then in its queue)
+      const pressed = await page.waitForFunction(() => window.__trainPresses.find(r => r.bldg && r.mine && r.button && r.pressedShown && r.panel === r.name && r.queued) ?? null, null, { timeout: 60000 })
+        .then(h => h.jsonValue(), async () => assert.fail(`no train made through the HUD: ${JSON.stringify(await page.evaluate(() => window.__trainPresses))}`));
+      assert.match(pressed.id, /^t_/);
+      await capture(page, 'train-press'); // (the HUD a moment after: the building still selected, the cursor on its card)
+      // the commander's selection is lent, never the player's to order by accident: a tap or a click on open ground with
+      // its units up selects nothing there (no move: an order would take control), and it keeps driving
+      const spot = await d.eval(() => {
+        const G = endfall.G, h = G.bldgs.find(b => b.team === G.me && b.d.hq);
+        for (let r = 220; r < 700; r += 40) for (let a = 0; a < 6.28; a += 0.35) {
+          const x = h.x + Math.cos(a) * r, y = h.y + Math.sin(a) * r;
+          if (G.units.every(u => Math.hypot(u.x - x, u.y - y) > 90) && G.bldgs.every(b => Math.hypot(b.x - x, b.y - y) > 160) && endfall.map.nodes.every(n => Math.hypot(n.x - x, n.y - y) > 140)) return { x, y };
+        }
+        return null;
+      });
+      assert.ok(spot, 'open ground near home');
+      const rallies = () => d.eval(() => JSON.stringify(endfall.G.bldgs.filter(b => b.team === endfall.G.me).map(b => b.rally && [b.rally.x, b.rally.y])));
+      // (its units selected, the case that orders: a building's left click or tap never does)
+      const lentUnits = () => page.waitForFunction(() => endfall.ui.sel.length > 0 && endfall.ui.sel.every(e => e.kind === 'unit' && e.team === endfall.G.me) && endfall.engine.planStatus().driver === 'commander', null, { timeout: 45000 });
+      // (the selection as the tap or click lands, read then: the commander may select anew between our wait and it)
+      await page.evaluate(() => addEventListener('pointerdown', () => { window.__selAtTap = endfall.ui.sel.map(e => e.kind); }, true));
+      const onLent = async (act, what) => {
+        for (let i = 0; i < 6; i++) {
+          await lentUnits();
+          await act();
+          await page.waitForTimeout(400);
+          assert.equal(await d.eval(() => endfall.engine.planStatus().driver), 'commander', `${what} on the ground: still the commander driving`);
+          if ((await page.evaluate(() => window.__selAtTap)).every(k => k === 'unit')) return;
+        }
+        assert.fail(`${what}: never landed while the commander's units were selected`);
+      };
+      const rallied = await rallies();
+      await onLent(() => d.clickWorld(spot.x, spot.y), d.touch ? 'a tap' : 'a click');
+      assert.equal(await rallies(), rallied, 'no rally point set');
+      if (!d.touch) await onLent(() => d.rightClickWorld(spot.x, spot.y), 'a right click');
+      // (a build's ghost on its tile as the cursor carries it there: its last step, shot when it is caught)
       if (await page.waitForFunction(() => endfall.commander().play?.ghost, null, { timeout: 20000 }).then(() => true, () => false)) await capture(page, 'ghost');
       await press(page.locator('#btnHelp'));
       assert.ok(await page.locator('#helpCommander').isVisible(), 'the help says how to talk to it');
@@ -220,6 +285,8 @@ for (const [size, device, race, unit, prod] of [
       await d.clickEntity(worker);
       await page.locator('#cmdChip').getByText('You drive').waitFor();
       assert.equal(await d.eval(() => endfall.engine.planStatus().driver), 'player');
+      await page.waitForTimeout(800); // (an action the commander had in flight: dropped, never selecting over the player)
+      assert.deepEqual(await d.eval(() => endfall.ui.sel.map(e => e.id)), [worker], "the HUD shows the player's own selection");
       await capture(page, 'you-drive');
       // the chip hands it back: the drive edit and a handback turn
       const before = turns().length;

@@ -93,3 +93,9 @@
 #cmdIdle p { margin: 0; }
 #cmdIdle .ib { min-height: 32px; }
 @media (any-pointer: coarse) { #cmdIdle .ib { min-height: 40px; } }
+/* Visible play's cursor (play.js): a layer of its own over the page, above the HUD (it presses the command card's
+   buttons) and under the cards (pause, OPTIONS); a button it presses shows the press. */
+#cmdCursorLayer { position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; z-index: 7; }
+#cmdCursorLayer [hidden] { display: none; }
+#cmd .cb.cmd-press { transform: scale(.92); filter: brightness(1.35); transition: transform .06s, filter .06s; }
+@media (prefers-reduced-motion: reduce) { #cmd .cb.cmd-press { transform: none; } }

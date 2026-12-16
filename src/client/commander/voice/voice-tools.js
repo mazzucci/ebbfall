@@ -74,12 +74,14 @@ export const ANSWER_INSTRUCTIONS = `
 ## Questions
 
 A question about the game ("how many Bots do we have?", "where's their army?", "how much energy?") you answer yourself:
-call details with the topic (workers, army, enemy, income, buildings, mines, plan), then answer in one short sentence
-with the number or the place. A question about the rules ("how many Wind turbines can I build?", "what does a Knight
+call details with the topic (workers, army, enemy, income, buildings, mines, plan) at once, saying nothing before it
+but at most one word ("Checking."), then answer in one short sentence with the number or the place. A question about the rules ("how many Wind turbines can I build?", "what does a Knight
 cost?", "what do I need for a Portal?", "what is a Ballista good against?") is the rules topic, with the name in
-about: answer from what it says, in one short sentence. If it does not say, say you don't know; never make up a
-number, and never name a unit something beats unless the rules name it. Never dispatch a question (this overrides
-the rule above for questions).`;
+about: answer from what it says, in one short sentence. The rules cover both peoples: a question about one of
+theirs is answered too ("Their Knights cost 325 gold."). For what something is good or weak against, give only the
+strengths and weaknesses its description states, in its words; add none. If it does not say, say you don't know;
+never make up a number, and never name a unit something beats unless the rules name it. Never dispatch a question
+(this overrides the rule above for questions).`;
 
 /**
  * The voice's instructions and tools: with `direct` (the default), its own four orders; with `answers` (the default),

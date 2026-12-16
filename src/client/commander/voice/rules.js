@@ -90,7 +90,8 @@ export function rulesAnswer(book, { about = '', people = null, money = null } = 
   if (about) {
     for (const p of order) {
       const hit = linesAbout(book[p].lines, about);
-      if (hit.length) return { answer: (p === ours ? '' : `Theirs (the ${p}): `) + hit.slice(0, 4).map(l => l.text).join(' ') };
+      // (the enemy's too: the player may ask what theirs cost or do; the answer says whose it is)
+      if (hit.length) return { answer: (p === ours ? '' : `The enemy's (the ${p}), answer it: `) + hit.slice(0, 4).map(l => l.text).join(' ') };
     }
     return { answer: `No unit, building or research called "${about}". Ours: ${book[ours].lines.map(l => l.text.split(':')[0]).join(', ')}.` };
   }

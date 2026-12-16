@@ -130,7 +130,7 @@ test('rules: limits, costs and requirements from the tables, ours by the money, 
   assert.match(turbine, new RegExp(`^Wind turbine: ${t.buildings.spire.cost[0]} energy, built in ${t.buildings.spire.build} s; needs an? ${t.buildings[t.buildings.spire.req].name}; at most ${per} per finished Data center`), turbine);
   const knight = rulesAnswer(book, { about: 'the Knights', money: 'gold' }).answer;
   assert.match(knight, new RegExp(`^Knight: ${t.units.knight.cost[0]} gold, ${t.units.knight.supply} population, ${t.units.knight.build} s at a Stables`), knight);
-  assert.match(rulesAnswer(book, { about: 'Knight', money: 'energy' }).answer, /^Theirs \(the Kingdom\): Knight:/);
+  assert.match(rulesAnswer(book, { about: 'Knight', money: 'energy' }).answer, /^The enemy's \(the Kingdom\), answer it: Knight:/);
   // (the details tool: the rules topic with or without a game, ours by the header's money)
   assert.match(details({ topic: 'rules', about: 'Wind turbine' }, { money: 'energy' }, null, book).answer, /^Wind turbine:/);
   assert.match(details({ topic: 'rules' }, null, null, book).answer, /^The (Kingdom|Expedition): /);

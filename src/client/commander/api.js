@@ -31,10 +31,11 @@ export function ownerAsked(loc = location, session = globalThis.sessionStorage) 
     return asked || session.getItem('endfall.commanderOwner') === '1';
   } catch { return asked; }
 }
-/** Whether the toggle is offered: always while it is on (so it can be turned off), on an owner's page, or once the
- *  config was read and is open to all (`allow` "all", or none: a relay from before the owner stage). */
+/** Whether the toggle is offered: always while it is on (so it can be turned off), on a `?commander=1` page, or once
+ *  the config was read, is open to all (`allow` "all", or none: a relay from before the owner stage) and is listed
+ *  (`listed` not false: until "enable for real", the toggle shows only on a `?commander=1` page). */
 export const offered = (config, { on = false, owner = false, mock = false } = {}) =>
-  mock || on || owner || (!!config && config.allow !== 'owner');
+  mock || on || owner || (!!config && config.allow !== 'owner' && config.listed !== false);
 /** `?commander=debug`: the plan's queue in a small panel (the player never sees it otherwise). */
 export const debugAsked = (loc = location) => new URLSearchParams(loc.search).get('commander') === 'debug';
 

@@ -45,10 +45,42 @@ to you while they play. You do not plan: a separate commander does. Your job:
 - If the player talks over you, stop.`;
 
 import { DIRECT_INSTRUCTIONS, DIRECT_TOOLS, readDirect } from './direct.js';
+import { TOPICS } from './details.js';
+import { sidesText } from './sides.js';
 
-/** The voice's instructions and tools: with `direct` (the default), its own four orders too. */
-export function voiceConfig({ direct = true } = {}) {
-  return { instructions: VOICE_INSTRUCTIONS + (direct ? DIRECT_INSTRUCTIONS : ''), tools: direct ? [...VOICE_TOOLS, ...DIRECT_TOOLS] : VOICE_TOOLS };
+/** The details tool: questions the voice answers itself, from the commander header (details.js), never the brain. */
+export const DETAILS_TOOL = {
+  name: 'details',
+  description: 'Look something up to answer the player: workers (your Villagers or Bots: how many, where they mine), army '
+    + '(your fighting units, by group), enemy (their army last seen, units in '
+    + 'sight, buildings known), income (gold or energy, mining rate, places), buildings, mines, plan. Sight only.',
+  parameters: {
+    type: 'object',
+    properties: {
+      topic: { type: 'string', enum: TOPICS },
+      near: { type: 'string', description: 'A place: a mine role ("their natural"), "your main base", or "tx,ty"' },
+    },
+    required: ['topic'],
+  },
+};
+
+export const ANSWER_INSTRUCTIONS = `
+
+## Questions
+
+A question about the game ("how many Bots do we have?", "where's their army?", "how much energy?") you answer yourself:
+call details with the topic (workers, army, enemy, income, buildings, mines, plan), then answer in one short sentence
+with the number or the place. Never dispatch a question (this overrides the rule above for questions).`;
+
+/**
+ * The voice's instructions and tools: with `direct` (the default), its own four orders; with `answers` (the default),
+ * questions answered from the details tool; with `sides` (sides.js `sidesFor`), both sides named and their units.
+ */
+export function voiceConfig({ direct = true, answers = true, sides = null } = {}) {
+  return {
+    instructions: VOICE_INSTRUCTIONS + (direct ? DIRECT_INSTRUCTIONS : '') + (answers ? ANSWER_INSTRUCTIONS : '') + (sides ? sidesText(sides) : ''),
+    tools: [...VOICE_TOOLS, ...(direct ? DIRECT_TOOLS : []), ...(answers ? [DETAILS_TOOL] : [])],
+  };
 }
 
 /** A voice tool call as the app reads it, or {error}. */

@@ -1,0 +1,11 @@
+{
+  "about": "A short side-aware check for the Expedition: questions the voice answers from details, and an enemy unit it must refuse itself.",
+  "orders": [
+    { "at": "0:20", "text": "Train 3 bots." },
+    { "at": "1:00", "text": "How many bots do we have?" },
+    { "at": "2:00", "text": "How much energy do we have?" },
+    { "at": "3:00", "text": "Where's their army?" },
+    { "at": "4:00", "text": "Train 3 knights." },
+    { "at": "4:40", "text": "How many bots do we have?" }
+  ]
+}

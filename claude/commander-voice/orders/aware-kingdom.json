@@ -1,0 +1,69 @@
+{
+  "about": "The side-aware script for the Kingdom: kingdom.json plus three questions the voice answers from the details tool, and an order naming an enemy unit, which must be refused with a short line, not guessed.",
+  "orders": [
+    {
+      "at": "0:15",
+      "text": "Build a barracks by the east mine."
+    },
+    {
+      "at": "0:50",
+      "text": "Train 3 villagers."
+    },
+    {
+      "at": "1:20",
+      "text": "How many villagers do we have?"
+    },
+    {
+      "at": "2:00",
+      "text": "Keep making archers."
+    },
+    {
+      "at": "3:30",
+      "text": "Train 5 guards."
+    },
+    {
+      "at": "4:30",
+      "text": "Stop."
+    },
+    {
+      "at": "4:45",
+      "text": "Your turn."
+    },
+    {
+      "at": "5:15",
+      "text": "How much gold do we have?"
+    },
+    {
+      "at": "6:00",
+      "text": "Attack their natural."
+    },
+    {
+      "at": "6:03",
+      "text": "Burn their natural."
+    },
+    {
+      "at": "7:30",
+      "text": "Hold."
+    },
+    {
+      "at": "8:00",
+      "text": "Where's their army?"
+    },
+    {
+      "at": "9:00",
+      "text": "Burn their base."
+    },
+    {
+      "at": "10:30",
+      "text": "Train 3 drones."
+    },
+    {
+      "at": "12:00",
+      "text": "Train 5 knights."
+    },
+    {
+      "at": "15:00",
+      "text": "Attack their main."
+    }
+  ]
+}

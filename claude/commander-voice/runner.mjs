@@ -22,6 +22,8 @@ import { directLines, DIRECT_MAX } from '../../src/client/commander/voice/direct
 import { voiceConfig } from '../../src/client/commander/voice/voice-tools.js';
 import { heard as plain } from '../../src/client/commander/voice/mock.js';
 import { loadEngine } from '../bots/game.mjs';
+import { details } from '../../src/client/commander/voice/details.js';
+import { sidesFor } from '../../src/client/commander/voice/sides.js';
 import { redact } from '../commander-lab/keys.mjs';
 
 export const TICK_MS = 1000 / 30;
@@ -145,6 +147,7 @@ export class VoiceRun {
     this.sayQueue = [];
     this.reportedCosts = [];
     this.voiceOrders = [];
+    this.refusals = [];
     this.directId = 60000;
     this.spokenLines = [];
   }
@@ -188,6 +191,8 @@ export class VoiceRun {
         brain: o.brainName ?? 'mock', vad: o.providerOpts?.vad ?? 'semantic', live: !!o.spend } });
     this.lab.fresh();
     this.tickWall[0] = 0;
+    // the two sides: named in the voice's instructions, and its own orders checked against them
+    this.sides = sidesFor(data, this.file.setup.factions[0], this.file.setup.factions[1]);
     this.gate = new CommandGate({ ctx: () => { this.lab.fresh(); return this.lab.ctx(); }, apply: (w) => this.lab.apply(w, this.turn) });
     this.brain = o.brain ?? new MockBrain({ order: mockOrder, turn: mockTurn, people: this.file.settings.people,
       size: this.file.settings.size, latencyMs: o.brainMs });
@@ -214,7 +219,7 @@ export class VoiceRun {
     // (a connect lost to the network is tried again, twice, 2 s apart; a refusal (quota, policy) is not)
     for (let attempt = 1; ; attempt++) {
       try {
-        await this.session.connect({ ...voiceConfig({ direct: o.direct }), voice: o.voice, model: o.model });
+        await this.session.connect({ ...voiceConfig({ direct: o.direct, answers: o.answers !== false, sides: this.sides }), voice: o.voice, model: o.model });
         break;
       } catch (e) {
         if (attempt >= 3 || /1008|1013|quota|refused/.test(e.message)) throw e;
@@ -252,7 +257,8 @@ export class VoiceRun {
       this.audioOut += e.pcm.length / e.rate;
       const u = this.answering();
       // (the first words heard after the player's: the voice's own, or the policy's acknowledgment of the order)
-      if (u && u.audioAt === null && ['utterance', 'policy'].includes(this.voiceTurn?.cause)) u.audioAt = this.now();
+      if (u && u.audioAt === null && ['utterance', 'policy', 'answer'].includes(this.voiceTurn?.cause)) u.audioAt = this.now();
+      if (u?.question && this.voiceTurn?.cause === 'answer' && u.question.audioAt === null) u.question.audioAt = this.now();
       if (this.voiceTurn) this.voiceTurn.audio = true;
       this.o.onAudio?.(e);
     });
@@ -261,6 +267,8 @@ export class VoiceRun {
         const u = this.answering();
         if (u && u.wordAt === null && ['utterance', 'policy'].includes(this.voiceTurn?.cause)) u.wordAt = this.now();
         if (this.voiceTurn) { this.voiceTurn.words = true; this.voiceTurn.text = e.full ?? (this.voiceTurn.text + e.text); }
+        const qu = this.answering();
+        if (qu?.question && this.voiceTurn?.cause === 'answer') qu.question.text = this.voiceTurn.text;
         this.spokenLines.push({ text: this.voiceTurn?.text ?? e.text, at: this.now() });
       } else {
         this.lastHeard = e.text;
@@ -352,6 +360,7 @@ export class VoiceRun {
     this.session.respond({ audio: true });
     this.log('respond', { epoch: this.gate.epoch });
     // a cough: no dispatch follows, so orders still waiting go to the brain again shortly
+    clearTimeout(this.coughTimer); // (one at a time: an earlier one left set would outlive close())
     this.coughTimer = setTimeout(() => { if (this.orders.length && !this.inFlight && !this.hearing && !this.stopped) this.think('resume'); }, 1500);
   }
 
@@ -363,6 +372,7 @@ export class VoiceRun {
   /** A voice tool call: stop and cancel at once through the gate; an order to the brain. */
   voiceTool({ id, name, args }) {
     const u = this.answering();
+    if (name === 'details' && this.o.answers !== false) return this.answer({ id, name, args, u });
     let c = readVoiceCall({ name, args });
     // (a direct train of more than DIRECT_MAX goes to the brain, as the player's words)
     if (c.kind === 'train' && c.n > DIRECT_MAX) c = { kind: 'dispatch', order: this.currentHeard() ?? `Train ${c.n} ${c.unit}`, urgency: 'normal' };
@@ -422,15 +432,33 @@ export class VoiceRun {
     const heard = this.currentHeard();
     if (!this.o.direct) return { status: 'refused', why: 'not available: use dispatch_order' };
     const tiles = this.unitTiles();
-    const d = directLines(c, { header: this.lab.fresh(), unitTile: (uid) => tiles.get(uid) ?? null, nextId: () => ++this.directId });
+    const d = directLines(c, { header: this.lab.fresh(), unitTile: (uid) => tiles.get(uid) ?? null, nextId: () => ++this.directId, sides: this.sides });
     const r = d.error ? { status: 'error', results: [d.error], items: [] }
       : this.gate.editQueue({ lines: d.lines, epoch: this.respondEpoch ?? this.gate.epoch, key: `v-${id}`, order: true, at: this.now(), what: c.kind });
     if (u && u.acceptedAt === null && r.results.some(x => / ok$/.test(x))) { u.acceptedAt = this.now(); u.items.push(...r.items); }
     if (u && u.linesAt === null) { u.brainAt = this.now(); u.linesAt = this.now(); }
-    if (this.voiceTurn) (this.voiceTurn.direct ??= []).push(d.words);
+    // (what the player hears: the order's words, or a short refusal rather than a guess)
+    if (d.error) this.refusals.push({ at: this.now(), tool: name, args, why: d.error });
+    if (this.voiceTurn) (this.voiceTurn.direct ??= []).push(d.error ? (d.say ?? 'I can\'t do that.') : d.words);
     this.voiceOrders.push({ heard, lines: d.lines ?? [], results: r.results });
-    this.log('directOrder', { id, tool: name, args, heard, utterance: u?.id ?? null, said: u?.text ?? null, lines: d.lines ?? [], status: r.status, results: r.results });
+    this.log('directOrder', { id, tool: name, args, heard, utterance: u?.id ?? null, said: u?.text ?? null, lines: d.lines ?? [], status: r.status, results: r.results,
+      refused: d.error ?? null });
     return { status: r.status, results: r.results };
+  }
+
+  /** A question answered by the voice from the details tool (never the brain): the answer goes back as the tool's
+   *  result, and the app asks the voice to say it. Logged with the game's state at that moment, for an accuracy check. */
+  answer({ id, name, args, u }) {
+    if (u && u.toolAt === null) { u.toolAt = this.now(); u.firstTool = 'details'; }
+    const h = this.lab.fresh();
+    const r = details(args ?? {}, h, this.status());
+    const snapshot = { workers: h.workers, gold: h.gold, money: h.money, army: h.army, enemyAt: h.enemy.army?.at ?? null,
+      enemyCount: h.enemy.army?.count ?? null };
+    this.log('answer', { id, utterance: u?.id ?? null, said: u?.text ?? null, topic: args?.topic, answer: r.answer ?? r.error, snapshot });
+    this.session.sendToolResult(id, name, r);
+    if (u) u.question = { audioAt: null, text: '' };
+    this.cause = 'answer';
+    this.session.respond({ audio: true });
   }
 
   /** A brain request with the orders waiting and the news since the last; a newer one aborts it. */
@@ -695,7 +723,9 @@ export class VoiceRun {
         perUtterance: us.map(u => ({ id: u.id, text: u.text, at: clock(u.endTick), tool: u.firstTool,
           audio: u.audioAt === null ? null : Math.round(u.audioAt - u.end), toolMs: u.toolAt === null ? null : Math.round(u.toolAt - u.end),
           accepted: u.acceptedAt === null ? null : Math.round(u.acceptedAt - u.end),
-          announced: u.announcedAt === null ? null : Math.round(u.announcedAt - u.end), stages: stageMs(u), items: u.items })),
+          announced: u.announcedAt === null ? null : Math.round(u.announcedAt - u.end), stages: stageMs(u), items: u.items,
+          answer: u.question ? { audio: u.question.audioAt === null ? null : Math.round(u.question.audioAt - u.end), said: u.question.text } : null })),
+        refusals: this.refusals,
       },
       bakeoff: {
         acceptedMedianMs: accepted.median, acceptedP95Ms: accepted.p95,

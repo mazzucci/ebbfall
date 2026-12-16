@@ -103,11 +103,11 @@ test('turn loop: a typed order goes at once, cleaned and capped; never before th
 
 test('turn loop: a hand-back is the drive edit then a handback turn', () => {
   const { game, link, loop } = ready();
-  game.push('!!', 'your turn: Claude drives');
+  game.push('!!', 'your turn: the commander drives');
   assert.equal(loop.handback(), '');
   assert.deepEqual(game.edits.at(-1), [10, 1]);
   const t = link.turns().at(-1);
-  assert.equal(t.why, 'handback'); assert.deepEqual(t.lines.map(l => l.line), ['your turn: Claude drives']);
+  assert.equal(t.why, 'handback'); assert.deepEqual(t.lines.map(l => l.line), ['your turn: the commander drives']);
   loop.frame(); assert.equal(link.turns().length, 2, 'its !! is not a second turn');
   game.refuse = 'The commander is off';
   assert.equal(loop.handback(), 'The commander is off'); assert.equal(link.turns().length, 2, 'refused: no turn');

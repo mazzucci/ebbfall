@@ -10,6 +10,8 @@ mod bots;
 mod combat;
 mod commander;
 mod commander_batch3;
+mod commander_batch4;
+mod commander_batch5;
 mod commander_items;
 mod commander_review3;
 mod common;

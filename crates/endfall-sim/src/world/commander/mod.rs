@@ -33,6 +33,7 @@ mod waves;
 
 use super::wire::MAX_UNITS;
 use super::*;
+pub use army::{ESTIMATE_STALE, Estimate, PEAK_FLOOR};
 pub use items::*;
 pub use status::counted;
 
@@ -100,14 +101,20 @@ pub struct Commander {
     pub next_seq: u32,
     /// The turn's bids (pending.rs): empty between turns; not hashed.
     pub bids: Vec<Bid>,
+    /// The seat's gold mined so far, each second over the last minute: (tick, total). Hashed: produce reads its income.
+    pub mined: Vec<(u32, i64)>,
 }
 
 /// The enemy army a seat has seen: its count each second over the last `ARMY_WINDOW` (only seconds with some in sight),
-/// and the last such count however old.
+/// the last such count however old, and the largest ever.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ArmySeen {
     pub samples: Vec<ArmyAt>,
     pub last: Option<ArmyAt>,
+    /// The largest army (by value) ever seen at once: a floor for the estimate (an army seen does not vanish).
+    pub top: Option<ArmyAt>,
+    /// The last empty look: none in sight while one of their headquarters or army buildings was.
+    pub looked: Option<u32>,
 }
 
 /// The enemy army in sight at one moment: its units, their value (gold), by kind, and their middle.
@@ -143,6 +150,14 @@ impl Known {
 }
 
 impl Commander {
+    /// The gold the seat mines in `ticks` at its rate over the last minute (0 with under a second of samples).
+    pub fn income(&self, ticks: u32) -> i64 {
+        match (self.mined.first(), self.mined.last()) {
+            (Some(a), Some(b)) if b.0 > a.0 => (b.1 - a.1) * ticks as i64 / (b.0 - a.0) as i64,
+            _ => 0,
+        }
+    }
+
     /// The player takes control (any ordinary order of theirs, or a drive edit): the action announced is dropped and the
     /// items under way fail ("control taken"); waiting items and standing rules stay. Nothing is stopped: units keep
     /// their orders.

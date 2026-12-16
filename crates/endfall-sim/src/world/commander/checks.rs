@@ -73,12 +73,10 @@ impl World {
                 }
             }
             Body::Gather { group, mine } => {
-                // (one it has explored; refused as empty only if it saw it so: a mine that ran out unseen fails later)
-                let Some(n) = self.map.node(*mine) else {
+                // (refused as empty only if it saw it so: a mine that ran out unseen fails later; one not seen yet
+                // waits to be: units.rs)
+                if self.map.node(*mine).is_none() {
                     return Err("Unknown mine".into());
-                };
-                if !self.mine_in(seat, n, &self.explored) {
-                    return Err(format!("mine #{mine} not seen yet"));
                 }
                 if self.seen_empty(seat, *mine, seen_empty) {
                     return Err("That mine is empty".into());
@@ -148,8 +146,12 @@ impl World {
                 mix,
                 cap,
                 rally,
+                share,
                 ..
             } => {
+                if share.is_some_and(|s| !(1..=100).contains(&s)) {
+                    return Err("Share 1 to 100 (percent)".into());
+                }
                 if mix.is_empty() || mix.iter().all(|m| m.1 == 0) {
                     return Err("Produce: a mix with a weight".into());
                 }

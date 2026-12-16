@@ -328,11 +328,17 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   (409 busy, 429 a cap, 503 off, auth, not open) and the call's own end (a hang-up: the data channel closing; a lost
   link: the connection failing) each get a line under the bar. The mic is let go (its tracks stopped, the call
   closed) when tapped off, at the game's end, on sign-out or the commander turned off, and when the page is hidden.
-- Visible play (play.js): each `commander` event, while the commander drives: a drawn cursor (plain DOM over the
-  canvas, never the real mouse; a caption on a desktop, "Train Guard") glides to the units, a selection box goes round
-  them (and the renderer's own rings: `commanderSel`), the cursor glides to the spot and clicks as the action lands
-  `LEAD` ticks after its announcement: the game's own order ripple (fx.js `marker`, the player's colors), or for a
-  build the renderer's own ghost on its tile on the way (`commanderGhost`); a train or research at its building. The
+- Visible play (play.js, choreo.js): each `commander` event, while the commander drives, is made as a player makes it,
+  through the real HUD, its steps sharing the action's lead (the sim's `lead`: the last click as it lands). A drawn
+  cursor (plain DOM on a layer of its own over the page, never the real mouse; a caption on a desktop, "Train Guard")
+  selects for real: a selection box round the units, or a click on the building (`setSelection`: the rings, the panel
+  and the command card show them); then it presses the command card's button (Attack, Hold, the unit to train, the
+  research; for a build, Build, the second page if needed, the building's button) with the press shown on the card;
+  then it clicks the target: the game's own order ripple (fx.js `marker`, the player's colors), or for a build the
+  renderer's ghost carried to its tile (`commanderGhost`); a move, gather or repair is a right click. A repeat (the same
+  building or units already selected: standing production) is the button alone. Never over a selection the player
+  made in the last 4 s; the commander's selection and build page are let go when it stops or the chip takes control,
+  and one the player used for an order (taking control) stays theirs. The
   camera (camera.js) eases toward each action outside the view's comfortable middle (a critically damped ease with a
   top speed: no whip-pans), lingers after a pan, pings the minimap first for an urgent one off screen (an attack, or a
   `!!` in the last 15 s), and keeps its hands off for 4 s after the player moves the camera (any pan or zoom, or a
@@ -361,11 +367,14 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   holds) in queue order; a background item's last. The rest drop and bid again next turn, so a new order goes out within
   one turn of the action in flight landing. The announced action is `Event::CommanderAction {team, item, kind, key,
   units, x, y, tile, at}` (drained by `drainEvents` as `{t: "commander", ...}`: what a client needs for a cursor gliding
-  there, a selection box, a right-click ripple or a building ghost), charges it to the hands, and carries it out `LEAD`
-  (12) ticks later, checked again then: an action whose item is gone or ended, whose units all fell, or that the world
-  refuses (no gold, the spot taken) drops, changing nothing, and its item tries again. One action in flight per seat:
-  with the turn's cadence about two a second at most (some 120 a minute), each watchable. The pending action is
-  commander state, hashed while on.
+  there, a selection box, a right-click ripple or a building ghost), charges it to the hands (once an action, whatever
+  its steps), and carries it out `lead` ticks later: `LEAD_BASE` (6) plus `LEAD_STEP` (7) a step a player takes to give
+  it (a train, research, move, gather, repair or hold 2 steps: 20 ticks; an attack 3: 27; a build 4: 34, 1.13 s; a
+  produce item's train is a repeat, the button pressed again: `REPEAT_LEAD`, 13), checked again then: an action whose
+  item is gone or ended, whose units all fell, or that the world refuses (no gold, the spot taken) drops, changing
+  nothing, and its item tries again. One action in flight per seat: with the turn's cadence one to two a second at most
+  (some 45 to 80 a minute), each watchable step by step. The pending action is commander state, hashed while on (the
+  commander off: nothing announced, the goldens unchanged).
 - Hands: actions are charged when announced to the Master profile (`PROFILES[3]`: 150 a rolling minute, 3 a second); an
   order to a group is one action. (The AI's hands scheduler lives in an AI seat's brain with its delay, attention and
   lapses: the commander keeps only the budget.)
@@ -1169,7 +1178,7 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       seat's `Commander`, edits on and off), items.rs (items, edits, states and reasons as values),
                       codec.rs (wire command 21's body), checks.rs (an item against the world: every id, kind and point),
                       edits.rs (insert, replace, cancel, reorder, clear, pause, resume, drive), pending.rs (bids and
-                      announced actions: the priority, the event, `LEAD`, the check when due), hands.rs (the Master
+                      announced actions: the priority, the event, the lead by steps, the check when due), hands.rs (the Master
                       profile's budget),
                       runner.rs (the turn, `when`, spend order, the standing rules first), known.rs (the enemy
                       buildings the seat knows of), spend.rs (build, build by a mine, train, research), units.rs (move,
@@ -1671,7 +1680,9 @@ src/client/           everything that touches the browser
   commander/          the commander's client ("Commander" in Rules in detail): commander.js (in a game: start and stop,
                       the chip, the order box, events, the debug panel; main.js calls in), turns.js (the turn loop,
                       pure), transport.js (the relay's frames and the WebSocket), mock.js (the in-page mock relay,
-                      `?commanderMock=1`), play.js (visible play: cursor, selection box, ripple, ghost), camera.js (the
+                      `?commanderMock=1`), play.js (visible play through the real HUD: cursor,
+                      selection, command card presses, ripple, ghost), choreo.js (its steps a kind and their times,
+                      pure), camera.js (the
                       ease and when to move, pure), driver.js (the chip's state, when a selection takes control),
                       api.js (the account calls, where the relay is, the sign-in's checks), net.js (the connection dot's
                       states and each refusal's words, pure), guard.js (a hidden tab's and an absent player's limits,
@@ -2091,6 +2102,8 @@ test/commander-play.test.js the commander lab's model play without live calls: k
                       a short game against a fake model
 test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuilt game telling what the live one did
 test/commander-net.test.js the connection dot's states and each refusal's words; the guards' timing and config
+test/commander-choreo.test.js visible play's steps for each kind of order through the HUD, a repeat's lighter touch, and
+                      their times in the sim's lead
 test/commander-voice-client.test.js the voice in the browser (voice-run.js, mic.js) over a fake session, mic and game:
                       the mic's constraints, speech bumping the gate, each tool call carried out, the app's
                       acknowledgment, the echo guard, the mic let go on every way out, refusals in the player's words,

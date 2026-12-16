@@ -34,6 +34,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  // The site's API (the commander's account calls, /api/commander/) is never the cache's: left to the browser.
+  if (new URL(req.url).pathname.startsWith('/api/')) return;
   // A byte range (a video's: the docs', answered 206 by the site's Worker, site/media.js) is left to the browser: the
   // cache holds whole files only, and a whole 200 for a range is a video Safari will not play.
   if (req.headers.has('range')) return;

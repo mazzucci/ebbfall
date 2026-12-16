@@ -4877,7 +4877,7 @@ test('desktop, WASD stored: the lobby name takes W A S D as letters and is remem
     assert.equal(await page.locator('#onlineName').inputValue(), 'Wasd sad');
     await page.locator('#btnOnlineBack').click();
     await page.locator('#btnOptions').click();
-    assert.equal(await page.locator('#options input').count(), 0, 'the name lives in multiplayer');
+    assert.equal(await page.locator('#options input:visible').count(), 0, 'the name lives in multiplayer (the commander sign-in boxes stay hidden)');
     await page.locator('#btnOptionsClose').click();
     await page.locator('#btnOnline').click();
     assert.equal(await page.locator('#onlineName').inputValue(), 'Wasd sad');
@@ -4913,7 +4913,7 @@ test('desktop: OPTIONS on the menu\'s first page; the choice is remembered acros
     await page.goto(baseUrl(), { waitUntil: 'networkidle' });
     await page.locator('#btnOptions').click();
     assert.ok(await page.locator('#options').isVisible() && await page.locator('#cornerSound').isVisible(), 'OPTIONS over the menu, the corner whole');
-    assert.deepEqual(await page.locator('#options .setting .lbl').allTextContents(), ['CONTROLS', 'MOUSE', 'GAME COUNTS', 'LIEUTENANT (EXPERIMENTAL)']);
+    assert.deepEqual((await page.locator('#options .setting .lbl').allTextContents()).filter(l => l !== 'COMMANDER (EXPERIMENTAL)'), ['CONTROLS', 'MOUSE', 'GAME COUNTS', 'LIEUTENANT (EXPERIMENTAL)']); // (the commander's row as the relay's config offers it: commander.e2e.mjs)
     assert.equal(await page.locator('[data-k="lieutenant:off"]').getAttribute('aria-checked'), 'true');
     await page.locator('[data-k="lieutenant:on"]').click();
     await page.locator('#options [data-k="controls:wasd"]').click();

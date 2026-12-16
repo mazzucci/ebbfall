@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CSP, CSP_HEADER, CSP_REPORT, RELAY_HOST, SECURITY, cspValue } from '../site/cache.js';
+import { CSP, CSP_HEADER, CSP_REPORT, RELAY_HOST, SECURITY, cspValue, GIS, GIS_SCRIPT } from '../site/cache.js';
 import { roomPage, challengePage } from '../site/preview.js';
 import { withBeacon } from '../site/beacon.js';
 
@@ -36,12 +36,13 @@ function check(name, html, { modules = false } = {}) {
 }
 
 test('the policy: every directive, nothing unsafe but WebAssembly, framing by the site and loopback only', () => {
-  for (const d of ['default-src', 'script-src', 'connect-src', 'img-src', 'media-src', 'style-src', 'font-src', 'worker-src', 'manifest-src', 'frame-ancestors', 'base-uri', 'form-action', 'object-src']) assert.ok(CSP[d]?.length, d);
+  for (const d of ['default-src', 'script-src', 'connect-src', 'frame-src', 'img-src', 'media-src', 'style-src', 'font-src', 'worker-src', 'manifest-src', 'frame-ancestors', 'base-uri', 'form-action', 'object-src']) assert.ok(CSP[d]?.length, d);
   assert.deepEqual([CSP['report-uri'], CSP['report-to'], SECURITY['Reporting-Endpoints']], [[CSP_REPORT], ['csp'], `csp="${CSP_REPORT}"`], 'reports to the Worker');
   const all = Object.values(CSP).flat();
   for (const bad of ["'unsafe-inline'", "'unsafe-eval'", "'unsafe-hashes'", '*', 'http:', 'https:']) assert.ok(!all.includes(bad), bad);
   assert.ok(CSP['script-src'].includes("'wasm-unsafe-eval'"), 'the sim is WebAssembly');
-  assert.deepEqual(CSP['style-src'], ["'self'"]);
+  assert.deepEqual(CSP['style-src'], ["'self'", GIS], "the site's files, and Google's sign-in button's");
+  assert.deepEqual(CSP['frame-src'], ["'self'", GIS], "the site's frames (default-src's), and Google's sign-in button's");
   assert.deepEqual(CSP['object-src'], ["'none'"]);
   assert.deepEqual(CSP['frame-ancestors'], ["'self'", 'http://127.0.0.1:*', 'http://localhost:*'], 'the challenge page on loopback embeds the game');
   assert.equal(SECURITY[CSP_HEADER], cspValue(), 'the header carries the policy');
@@ -56,6 +57,14 @@ test("the relay and the beacon the policy names are the ones the code uses", () 
   const beacon = read('site/beacon.js').match(/src="(https:\/\/[^/"]+)\/beacon\.min\.js"/)[1];
   assert.ok(CSP['script-src'].includes(beacon), 'the analytics beacon');
   assert.ok(CSP['connect-src'].includes('https://cloudflareinsights.com'), "the beacon's reports");
+});
+
+test("Google Identity Services: exactly what the commander's sign-in needs, nothing broader", () => {
+  assert.equal(GIS_SCRIPT, 'https://accounts.google.com/gsi/client', 'its one script');
+  assert.equal(GIS, 'https://accounts.google.com/gsi/', 'its /gsi/ path (a path with a slash: everything under it, nothing else of the host)');
+  const google = Object.entries(CSP).flatMap(([d, v]) => v.filter(src => /google/i.test(src)).map(src => `${d} ${src}`)).sort();
+  assert.deepEqual(google, [`connect-src ${GIS}`, `frame-src ${GIS}`, `script-src ${GIS_SCRIPT}`, `style-src ${GIS}`]);
+  assert.ok(read('src/client/commander/signin.js').includes(`'${GIS_SCRIPT}'`), 'the sign-in sheet loads the script the policy names');
 });
 
 test('the pages as written: no inline style or handler, every inline script hashed', () => {

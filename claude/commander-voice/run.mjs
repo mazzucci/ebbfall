@@ -33,7 +33,7 @@ function args(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i].replace(/^--/, '');
-    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet', 'push-to-talk', 'trace', 'no-trace', 'news-response', 'direct', 'no-direct', 'wide', 'fast-stop'].includes(k)) o[k] = true;
+    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet', 'push-to-talk', 'trace', 'no-trace', 'news-response', 'direct', 'no-direct', 'wide', 'fast-stop', 'aware'].includes(k)) o[k] = true;
     else o[k] = argv[++i];
   }
   return o;
@@ -159,7 +159,7 @@ export async function runGame(o) {
       seed: Number(o.seed ?? 1), vs: o.vs ?? 'easy', people, map: o.map === undefined ? undefined : Number(o.map), provider,
       brainMs: o['brain-ms'] === undefined ? 800 : Number(o['brain-ms']), spend, wrapBrain: o.wrapBrain, brain, brainName, trace,
       providerName: provider,
-      newsResponse: !!o['news-response'], direct: !o['no-direct'], wide: !!o.wide, fastStop: !!o['fast-stop'], secrets,
+      newsResponse: !!o['news-response'], direct: !o['no-direct'], wide: !!o.wide, fastStop: !!o['fast-stop'], aware: !!o.aware, secrets,
       providerOpts, capTicks, speak: cmdVoice ? (text) => cmdVoice.say(text, 24000) : null, model: o.model, voice: o.voice,
       onAudio: (e) => {
         speaker.play(e.pcm, e.rate);

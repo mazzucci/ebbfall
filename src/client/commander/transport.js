@@ -14,12 +14,14 @@ export const ERRORS = {
   model: 'The commander could not answer just now. Your plan carries on.',
   closed: 'The commander lost its connection. Your plan carries on.',
   notopen: "The commander isn't open yet.",
+  terms: 'The terms changed: turn the commander on in OPTIONS to read and accept them.',
+  maxtime: "The commander's time for this game is up.",
 };
 /** The codes after which this game's commander stops asking (reconnecting would get the same answer). Any refusal at
  *  hello is final too (turns.js), and so is a socket the relay closed with a code of its own (4000-4099: a refusal, or
  *  another tab taking the game over, which taking it back would only close); a `busy` without a close ("try again
  *  soon") and a later `proto` (one bad frame) are told and survived. */
-export const FINAL = new Set(['auth', 'limit', 'cap', 'off', 'notopen']);
+export const FINAL = new Set(['auth', 'limit', 'cap', 'off', 'notopen', 'terms', 'maxtime']);
 /** Whether a close code is the relay's own refusal (site/commander/session.js: 4000 + the refusal). */
 export const refused = (code) => Number.isInteger(code) && code >= 4000 && code < 4100;
 
@@ -59,7 +61,8 @@ export function socketTransport(url, WS = WebSocket) {
       const t = frameText(msg);
       if (ws.readyState === 1) ws.send(t); else early.push(t);
     },
-    close() { if (done) return; done = true; try { ws.close(1000); } catch { /* closing already */ } },
+    /** Closed on purpose (`reason`: 'parked', 'leaving'): no `closed` comes from it. */
+    close(code = 1000, reason = '') { if (done) return; done = true; try { ws.close(code, reason); } catch { /* closing already */ } },
     listen: (fn) => fns.push(fn),
   };
 }

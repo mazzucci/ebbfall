@@ -25,7 +25,9 @@ const REQUEUED = Symbol('requeued');
 /** Limits on what a client sends, per message and per game. `turns`: brain calls a game (cut ones too); `waitingTurns`:
  *  turns merged into one while a call runs; `reported`: the turns whose results are kept per socket. */
 export const LIMITS = { lines: 400, lineChars: 1000, typed: 500, header: 64 * 1024, results: 64, turns: 120, message: 128 * 1024,
-  waitingTyped: 20, waitingTurns: 32, turnText: 16 * 1024, reported: 64 };
+  waitingTyped: 20, waitingTurns: 32, turnText: 16 * 1024, reported: 64,
+  // (the numbered frames kept for a client that resumes: a reconnect's worth, small enough for one stored value)
+  outbox: 64 };
 /** The edits a line may name (adapter.js's), for the labels kept and told; anything else is "line". */
 const OPS = ['insert', 'replace', 'cancel', 'reorder', 'clear', 'pause', 'resume', 'on', 'off', 'drive'];
 const PEOPLE = { kingdom: 'kingdom', humans: 'kingdom', expedition: 'expedition', vael: 'expedition' };
@@ -128,6 +130,8 @@ export class Session {
   }
 
   async handle(msg) {
+    // a heartbeat: answered at once, nothing checked (the game object answers it itself without waking: do.js)
+    if (msg.t === 'ping') { this.send({ t: 'pong' }); return; }
     // every frame but a hello (whose own check is the ports'): the socket's sign-in and the owner-only stage still hold
     if (msg.t !== 'hello' && this.meta && (await this.refused())) return;
     switch (msg.t) {
@@ -160,12 +164,26 @@ export class Session {
     }
     if (!resume) {
       this.forget();
-      this.meta = { setup, turns: 0, results: [], carry: [], ended: false, started: Date.now() };
+      this.meta = { setup, turns: 0, results: [], carry: [], ended: false, started: Date.now(), seq: 0, outbox: [] };
       if (this.ports.trace) this.meta.trace = { root: this.ports.trace.game(setup), last: null };
       await this.ports.clear?.();
       await this.save([]);
     }
-    this.send({ t: 'ready', mock: !!this.ports.brain.mock, today: r.today });
+    // (`turn`: the last turn this game took, so a resumed client sends again only what never arrived)
+    this.send({ t: 'ready', mock: !!this.ports.brain.mock, today: r.today, turn: this.meta.lastN ?? 0 });
+    // a resumed client says the last numbered frame it had (`seen`): what it missed meanwhile goes again, in order, so
+    // every line reaches it, and only once (it skips any number it had)
+    if (resume && Number.isInteger(m.seen) && m.seen >= 0) for (const f of this.meta.outbox ?? []) if (f.s > m.seen) this.send(f);
+  }
+
+  /** A line or a done, numbered (`s`) and kept a while (`outbox`, saved with the game) for a client that resumes. */
+  sendNumbered(frame) {
+    const meta = this.meta;
+    if (!meta) { this.send(frame); return; }
+    const f = { ...frame, s: (meta.seq = (meta.seq ?? 0) + 1) };
+    // (the copy kept is stored with the game: scrubbed as everything stored is, the model's lines may echo the player)
+    meta.outbox = [...(meta.outbox ?? []), f.line === undefined ? f : { ...f, line: scrubbedLine(f.line) }].slice(-LIMITS.outbox);
+    this.send(f);
   }
 
   /** The game so far dropped: the turn running stores nothing, those waiting never run. */
@@ -204,7 +222,7 @@ export class Session {
     if (m.typed !== undefined && m.typed !== null && (typeof m.typed !== 'string' || m.typed.length > LIMITS.typed)) bad(`typed: at most ${LIMITS.typed} characters`);
     if (m.spoken !== undefined && typeof m.spoken !== 'boolean') bad('spoken: true or false');
     // a turn number already taken (a client's retry, a replay) buys no second answer: its done again, nothing more
-    if (m.n <= (this.meta.lastN ?? -1)) { this.send({ t: 'done', n: m.n }); return; }
+    if (m.n <= (this.meta.lastN ?? -1)) { this.sendNumbered({ t: 'done', n: m.n }); return; }
     const w = this.waiting;
     if (w && w.ns.length >= LIMITS.waitingTurns) bad(`at most ${LIMITS.waitingTurns} turns waiting at once`);
     if (w && w.typed.length + (m.typed?.trim?.() ? 1 : 0) > LIMITS.waitingTyped) bad(`at most ${LIMITS.waitingTyped} orders waiting at once`);
@@ -272,7 +290,7 @@ export class Session {
       this.current = null;
       // (cut short: its turns go with the urgent one, whose answer covers them)
       if (epoch === this.epoch && usage !== REQUEUED) {
-        t.ns.forEach((k, i) => this.send(i === t.ns.length - 1 && usage ? { t: 'done', n: k, usage } : { t: 'done', n: k }));
+        t.ns.forEach((k, i) => this.sendNumbered(i === t.ns.length - 1 && usage ? { t: 'done', n: k, usage } : { t: 'done', n: k }));
       }
     }
   }
@@ -337,7 +355,7 @@ export class Session {
         if (out.line) {
           // (once a line is out the client has acted on it: this call runs to its end, never cut)
           if (this.current) this.current.streaming = true;
-          this.send({ t: 'line', n, line: out.line });
+          this.sendNumbered({ t: 'line', n, line: out.line });
           lines.push(out.line);
         }
         else if (out.bad !== undefined) bad.push(out.bad);
@@ -454,6 +472,11 @@ export class Session {
       this.unsaved = [];
     } catch { /* the next save carries them */ }
   }
+}
+
+/** A line as the outbox keeps it: its words scrubbed (null if it no longer reads as JSON: the client skips it). */
+function scrubbedLine(line) {
+  try { return JSON.parse(scrub(JSON.stringify(line))); } catch { return null; }
 }
 
 /** A reply's content as the history keeps it (text, or a list of blocks): its text scrubbed (the model may echo the

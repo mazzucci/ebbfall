@@ -24,6 +24,7 @@
 //   audio {pcm, rate}              the model's speech, PCM16 mono at `rate` (`outputRate`)
 //   transcript {role, text}        what the player said ('player') or the model says ('model'), as it comes
 //   speechStart {} / speechEnd {transcript?}  the provider's voice detection: the player began or stopped talking
+//   inputTranscript {stage, text}  the provider's transcript of the player as it comes ('delta', then 'completed')
 //   toolCall {id, name, args}      a tool call to run (tools.js `runTool`), answered with sendToolResult
 //   toolCancel {ids}               calls the provider dropped (an interruption): their results are not wanted
 //   turnStart {}                   the model began a response (its first audio, text or tool call)

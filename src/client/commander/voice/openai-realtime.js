@@ -170,7 +170,11 @@ export class OpenAIRealtimeSession extends VoiceSession {
       case 'session.updated': this.onUpdated?.(); this.onUpdated = null; break;
       case 'input_audio_buffer.speech_started': this.emit('speechStart', { at: m.audio_start_ms }); break;
       case 'input_audio_buffer.speech_stopped': this.emit('speechEnd', { at: m.audio_end_ms }); break;
+      case 'conversation.item.input_audio_transcription.delta':
+        this.emit('inputTranscript', { stage: 'delta', item: m.item_id, text: m.delta });
+        break;
       case 'conversation.item.input_audio_transcription.completed':
+        this.emit('inputTranscript', { stage: 'completed', item: m.item_id, text: m.transcript });
         this.emit('transcript', { role: 'player', text: m.transcript });
         if (m.usage) this.emit('usage', { transcription: m.usage });
         break;

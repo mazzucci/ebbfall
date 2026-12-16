@@ -246,6 +246,10 @@ export function summary(m) {
   return [`result: ${m.result.result}${m.result.how === 'timeout' ? ' (cap reached)' : ''} at ${m.result.at} (${m.provider}, clips ${m.clips})`,
     `voice: ${v.utterances} utterances; end of speech to first audio ${f(v.toFirstAudio)}; to first tool call ${f(v.toFirstTool)}`,
     `  to the game accepting a command ${f(v.toAccepted)}; to first announced action ${f(v.toFirstAnnounced)}`,
+    `  stages (median/p95 ms): ${Object.entries(v.stages).map(([k, s]) => `${k} ${s.median}/${s.p95}`).join(', ')}`,
+    `  transcript (median/p95 ms): ${['deltaFromEnd', 'completedFromEnd', 'deltaVsTool', 'completedVsTool', 'completedVsResponse']
+      .map(k => `${k} ${v.transcript[k].median}/${v.transcript[k].p95}`).join(', ')}; completed before the tool call`
+      + ` ${v.transcript.completedBeforeTool} of ${v.transcript.withBoth}`,
     `bake-off: valid first tool calls ${b.validFirstToolShare}, duplicates ${b.duplicates}, committed after a cancel ${b.committedAfterCancel},`
       + ` spoken replies to routine news ${b.spokenRepliesToRoutine}, voice cost $${b.costUsd} ($${b.costPer20MinUsd} per 20 min)`,
     `brain: ${m.brain.requests} requests (${m.brain.aborted} aborted, ${m.brain.retries} retries), land median ${m.brain.landMs.median} ms;`

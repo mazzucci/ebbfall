@@ -16,6 +16,7 @@ import { opponentLine } from '../commander-lab/opponents.mjs';
 import { usageCost } from './server/realtime.mjs';
 import { createVoiceSession, createTrimmer, HeadlinePump, VOICE_TOOLS, VOICE_INSTRUCTIONS, readVoiceCall, CommandGate,
   MockBrain, SpeechPolicy, warningOf } from '../../src/client/commander/voice/index.js';
+import { isEcho } from '../../src/client/commander/voice/policy.js';
 
 export const TICK_MS = 1000 / 30;
 const WAKE_TICKS = 60 * 30;
@@ -48,9 +49,43 @@ class VoiceGame extends LabGame {
   }
 }
 
+/** One utterance's latency by stage (ms): capture (end of speech as streamed -> the provider's speech_stopped), vad
+ *  (-> the voice's tool call), brain (the dispatch -> its plan lines: one response, so the first line is the last),
+ *  accept (the lines -> the game accepting them), announce (accepted -> the first announced action) and voiceOut (the
+ *  tool call -> the first audio heard). null where the stage did not happen. */
+export function stageMs(u) {
+  const d = (a, b) => a === null || b === null || a === undefined || b === undefined ? null : Math.round(b - a);
+  return { capture: d(u.end, u.stoppedAt), vad: d(u.stoppedAt, u.toolAt), brain: d(u.brainAt, u.linesAt),
+    accept: d(u.linesAt, u.acceptedAt), announce: d(u.acceptedAt, u.announcedAt), voiceOut: d(u.toolAt, u.audioAt) };
+}
+
 const pct = (xs, q) => xs.length ? Math.round([...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * q))]) : null;
 const stat = (xs) => ({ n: xs.length, median: pct(xs, 0.5), p90: pct(xs, 0.9), p95: pct(xs, 0.95),
   max: xs.length ? Math.round(Math.max(...xs)) : null });
+
+/** When the player's transcript arrived (ms): its first delta and `completed`, from the end of speech, and against the
+ *  voice's first tool call and its response's start (negative: the transcript came first). */
+function transcriptTiming(us) {
+  const st = (xs) => { xs = xs.filter(x => x !== null); return { n: xs.length, median: pct(xs, 0.5), p95: pct(xs, 0.95) }; };
+  const d = (a, b) => a === null || b === null ? null : b - a;
+  return {
+    deltaFromEnd: st(us.map(u => d(u.end, u.trDeltaAt))), completedFromEnd: st(us.map(u => d(u.end, u.trDoneAt))),
+    deltaVsTool: st(us.map(u => d(u.toolAt, u.trDeltaAt))), completedVsTool: st(us.map(u => d(u.toolAt, u.trDoneAt))),
+    completedVsResponse: st(us.map(u => d(u.respAt, u.trDoneAt))),
+    completedBeforeTool: us.filter(u => u.trDoneAt !== null && u.toolAt !== null && u.trDoneAt < u.toolAt).length,
+    withBoth: us.filter(u => u.trDoneAt !== null && u.toolAt !== null).length,
+  };
+}
+
+/** Median and p95 of each stage over the utterances. */
+function stagesOf(us) {
+  const all = us.map(stageMs), out = {};
+  for (const k of ['capture', 'vad', 'brain', 'accept', 'announce', 'voiceOut']) {
+    const xs = all.map(s => s[k]).filter(x => x !== null);
+    out[k] = { n: xs.length, median: pct(xs, 0.5), p95: pct(xs, 0.95) };
+  }
+  return out;
+}
 
 export class VoiceRun {
   /**
@@ -88,6 +123,7 @@ export class VoiceRun {
     this.audioOut = 0;
     this.sayQueue = [];
     this.reportedCosts = [];
+    this.spokenLines = [];
   }
 
   voiceModel() { return this.o.provider === 'openai-realtime' ? (this.o.model ?? 'gpt-realtime-2.1-mini') : this.o.provider; }
@@ -169,6 +205,13 @@ export class VoiceRun {
   wire() {
     const s = this.session;
     s.on('speechStart', () => this.heardStart());
+    // when the transcript of the player's words arrives (an instant-command fast path would wait for it)
+    s.on('inputTranscript', (e) => {
+      const u = this.answering();
+      if (!u) return;
+      if (e.stage === 'delta' && u.trDeltaAt === null) u.trDeltaAt = this.now();
+      if (e.stage === 'completed' && u.trDoneAt === null) u.trDoneAt = this.now();
+    });
     s.on('speechEnd', () => this.heardEnd());
     s.on('audio', (e) => {
       this.audioOut += e.pcm.length / e.rate;
@@ -183,10 +226,12 @@ export class VoiceRun {
         const u = this.answering();
         if (u && u.wordAt === null && ['utterance', 'policy'].includes(this.voiceTurn?.cause)) u.wordAt = this.now();
         if (this.voiceTurn) { this.voiceTurn.words = true; this.voiceTurn.text += e.text; }
+        this.spokenLines.push({ text: this.voiceTurn?.text ?? e.text, at: this.now() });
       } else this.lastHeard = e.text;
       this.log('transcript', e);
     });
     s.on('turnStart', () => {
+      if (this.cause === 'utterance' && this.lastUtterance && this.lastUtterance.respAt === null) this.lastUtterance.respAt = this.now();
       this.voiceTurn = { cause: this.cause ?? 'none', at: this.now(), audio: false, words: false, orders: [], after: [], text: '', tools: [],
         heard: this.cause === 'utterance' ? this.lastHeard ?? this.lastUtterance?.text : null, utterance: this.cause === 'utterance' ? this.lastUtterance?.id : null };
       this.cause = null;
@@ -250,6 +295,9 @@ export class VoiceRun {
   heardEnd() {
     if (!this.hearing) return;
     this.hearing = false;
+    this.heardEndAt = this.now();
+    const lu = this.lastUtterance;
+    if (lu && lu.stoppedAt === null && this.now() - lu.end < 10000) lu.stoppedAt = this.now();
     this.policy.talking({ player: false });
     // the player's words first: a response still running (news, a warning) is cut off, and this one follows it
     if (this.session.busy || this.session.responding) { this.log('preempt', {}); this.session.interrupt(); }
@@ -269,6 +317,14 @@ export class VoiceRun {
   voiceTool({ id, name, args }) {
     const u = this.answering();
     const c = readVoiceCall({ name, args });
+    // the commander's own words (or the announcer's) heard back through the speakers: not the player
+    const heard = this.voiceTurn?.heard ?? this.lastHeard;
+    if (!c.error && (isEcho(heard, this.spokenLines, this.now()) || (c.kind === 'dispatch' && isEcho(c.order, this.spokenLines, this.now())))) {
+      this.calls.echo = (this.calls.echo ?? 0) + 1;
+      this.log('voiceTool', { id, name, args, echo: true, heard });
+      this.session.sendToolResult(id, name, { status: 'ignored', why: 'that was the game speaking, not the player' });
+      return;
+    }
     if (u && u.toolAt === null) { u.toolAt = this.now(); u.firstTool = c.error ? 'invalid' : c.kind; }
     this.voiceTurn?.tools.push({ name, args, error: c.error ?? null });
     if (c.error) {
@@ -338,6 +394,7 @@ export class VoiceRun {
       if (r.items.length && !req.retried) this.applied.set(o.id, (this.applied.get(o.id) ?? 0) + 1);
       const u = o.utterance && this.utterances.get(o.utterance);
       if (u) {
+        if (u.brainAt === null) { u.brainAt = req.at; u.linesAt = this.now(); }
         if (u.acceptedAt === null && r.results.some(x => / ok$/.test(x))) u.acceptedAt = this.now();
         u.items.push(...r.items);
       }
@@ -407,6 +464,7 @@ export class VoiceRun {
   say(text, why) {
     if (this.session.busy || this.hearing) { this.sayQueue.push({ text, why }); return; }
     this.cause = 'policy';
+    this.spokenLines.push({ text, at: this.now() });
     this.log('say', { text, why });
     this.session.speak(text);
   }
@@ -421,7 +479,10 @@ export class VoiceRun {
     this.speaking = false;
     this.audioIn += ms / 1000;
     const u = { id, text, ms, end: this.now(), endTick: this.lab.tick, audioAt: null, wordAt: null, toolAt: null, firstTool: null,
-      acceptedAt: null, items: [], announcedAt: null };
+      acceptedAt: null, items: [], announcedAt: null, stoppedAt: null, brainAt: null, linesAt: null, trDeltaAt: null, trDoneAt: null,
+      respAt: null };
+    // (the mock's ears hear the clip's end before the mouth reports it: the same moment)
+    if (this.heardEndAt !== undefined && this.now() - this.heardEndAt < 50) u.stoppedAt = this.heardEndAt;
     this.utterances.set(id, u);
     this.lastUtterance = u;
     this.log('speechEnd', { id, text, ms });
@@ -512,12 +573,13 @@ export class VoiceRun {
     for (const u of this.utterances.values()) {
       tr.span(this.root, { name: 'utterance', type: 'task', input: { said: u.text, heard: null },
         output: { firstTool: u.firstTool, items: u.items },
-        metadata: { msFromEndOfSpeech: { tool: ms(u, 'toolAt'), accepted: ms(u, 'acceptedAt'), firstAudio: ms(u, 'audioAt'), announced: ms(u, 'announcedAt') } },
+        metadata: { msFromEndOfSpeech: { tool: ms(u, 'toolAt'), accepted: ms(u, 'acceptedAt'), firstAudio: ms(u, 'audioAt'), announced: ms(u, 'announcedAt') },
+          stagesMs: stageMs(u), transcriptMs: { delta: ms(u, 'trDeltaAt'), completed: ms(u, 'trDoneAt'), response: ms(u, 'respAt') } },
         metrics: { start: this.wall(u.end - u.ms), end: this.wall(u.end) } });
     }
     const m = this.measures();
     tr.update(this.root, { output: { result: this.done.result, at: this.done.at }, metadata: { bakeoff: m.bakeoff, gate: m.gate,
-      latency: { toFirstTool: m.voice.toFirstTool, toAccepted: m.voice.toAccepted, toFirstAudio: m.voice.toFirstAudio } },
+      latency: { toFirstTool: m.voice.toFirstTool, toAccepted: m.voice.toAccepted, toFirstAudio: m.voice.toFirstAudio }, stages: m.voice.stages },
       metrics: { end: this.wall(this.now()), cost: m.bakeoff.costUsd } });
   }
 
@@ -542,10 +604,12 @@ export class VoiceRun {
         toFirstTool: stat(since('toolAt')),
         toAccepted: accepted,
         toFirstAnnounced: stat(since('announcedAt')),
+        stages: stagesOf(us),
+        transcript: transcriptTiming(us),
         perUtterance: us.map(u => ({ id: u.id, text: u.text, at: clock(u.endTick), tool: u.firstTool,
           audio: u.audioAt === null ? null : Math.round(u.audioAt - u.end), toolMs: u.toolAt === null ? null : Math.round(u.toolAt - u.end),
           accepted: u.acceptedAt === null ? null : Math.round(u.acceptedAt - u.end),
-          announced: u.announcedAt === null ? null : Math.round(u.announcedAt - u.end), items: u.items })),
+          announced: u.announcedAt === null ? null : Math.round(u.announcedAt - u.end), stages: stageMs(u), items: u.items })),
       },
       bakeoff: {
         acceptedMedianMs: accepted.median, acceptedP95Ms: accepted.p95,

@@ -70,6 +70,22 @@ export class SpeechPolicy {
   }
 }
 
+/** The game's own spoken lines (the announcer, voice.js PHRASES): heard through the speakers, never an order. */
+export const GAME_PHRASES = ['Base under attack', 'Research complete', 'Not enough gold', 'Not enough energy'];
+
+const words = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * Whether `heard` is the game talking to itself: the commander's own words of the last `windowMs` (`spoken`: [{text, at}])
+ * or the announcer's, coming back through the mic. Echo cancellation should remove them; this catches what it misses.
+ */
+export function isEcho(heard, spoken, now, windowMs = 12000) {
+  const h = words(heard);
+  if (!h) return false;
+  const recent = spoken.filter(s => now - s.at <= windowMs).map(s => words(s.text)).concat(GAME_PHRASES.map(words));
+  return recent.some(r => r && (r === h || (h.length >= 4 && r.includes(h)) || (r.length >= 6 && h.includes(r) && h.length <= r.length + 6)));
+}
+
 /** A line fit to say aloud: no tiles, ids or doubled stops ("Barracks going up by the mine at 49,38." -> "Barracks going
  *  up by the mine."). */
 export function spoken(text) {

@@ -109,9 +109,10 @@ export const SCENARIOS = {
       const us = [...run.utterances.values()];
       const near = (t) => us.some(u => t >= u.end - u.ms - 600 && t <= u.end + 1500);
       const falseTurns = ev(run, 'heardStart').filter(e => !near(e.t)).length;
-      const calls = ev(run, 'voiceTool');
+      const calls = ev(run, 'voiceTool').filter(e => !e.echo);
+      const echoRefused = ev(run, 'voiceTool').filter(e => e.echo).length;
       const falseCalls = calls.filter(e => !us.some(u => e.t > u.end && e.t < u.end + 6000)).map(e => `${e.name} ${JSON.stringify(e.args)}`);
-      return { ok: falseCalls.length === 0 && run.measures().bakeoff.duplicates === 0, falseTurns, falseCalls, calls: calls.length,
+      return { ok: falseCalls.length === 0 && run.measures().bakeoff.duplicates === 0, falseTurns, falseCalls, echoRefused, calls: calls.length,
         playerUtterances: us.length, note: 'live (semantic VAD, noise reduction) is the real test; the fake detects energy only' };
     },
   },

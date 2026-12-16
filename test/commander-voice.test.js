@@ -11,7 +11,7 @@ import { base64ToPcm, frames, pcmToBase64, resample } from '../src/client/comman
 import { voicePrompt } from '../src/client/commander/voice/prompt.js';
 import { TOOLS } from '../src/client/commander/voice/tools.js';
 import { CommandGate } from '../src/client/commander/voice/gate.js';
-import { SpeechPolicy, warningOf } from '../src/client/commander/voice/policy.js';
+import { SpeechPolicy, warningOf, isEcho } from '../src/client/commander/voice/policy.js';
 import { vocabulary } from '../src/client/commander/adapter.js';
 
 const pkg = new URL('../src/engine/pkg/', import.meta.url);
@@ -187,6 +187,18 @@ test('the gate: all-or-nothing takes its inserts back out; cancel_last and stop'
   assert.equal(gate.cancelLast().status, 'refused');
   assert.equal(gate.stop().status, 'ok');
   assert.equal(gate.epoch, 3);
+});
+
+test('the echo guard: the commander\'s own recent words and the announcer\'s are not the player', () => {
+  const spoken = [{ text: 'On it.', at: 1000 }, { text: 'Under attack at your main base.', at: 2000 }];
+  assert.equal(isEcho('On it', spoken, 3000), true);
+  assert.equal(isEcho('on it.', spoken, 3000), true);
+  assert.equal(isEcho('under attack at your main', spoken, 3000), true);
+  assert.equal(isEcho('Base under attack!', [], 3000), true, 'the announcer');
+  assert.equal(isEcho('On it', spoken, 20000), false, 'old words are fair game');
+  assert.equal(isEcho('Train two villagers', spoken, 3000), false);
+  assert.equal(isEcho('Attack their main base now', spoken, 3000), false);
+  assert.equal(isEcho('', spoken, 3000), false);
 });
 
 test('the speech policy: one acknowledgment per batch, none for autonomous work, warnings once per place', () => {

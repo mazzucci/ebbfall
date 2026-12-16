@@ -43,7 +43,9 @@ export default defineConfig(({ mode }) => ({
   define: { __SIM_BUILD__: JSON.stringify(SIM_BUILD), __COMMIT__: JSON.stringify(COMMIT), __COMMIT_DATE__: JSON.stringify(COMMIT_DATE) },
   // Relative asset paths so the built dist/ works from any static host or file path.
   base: './',
-  server: { host: true, port: 5173 },
+  // /api/commander to the commander's server on this machine (npm run commander-server: tools/commander-server.mjs), in
+  // the dev server only; the built game talks to the site's Worker on its own origin.
+  server: { host: true, port: 5173, proxy: { '/api/commander': { target: 'http://127.0.0.1:8790', ws: true } } },
   // voice-lab.html: a page apart from the game, for judging the synthesized voice (not linked from the game);
   // selftest.html: the device check (the golden games: does this device compute the same game?).
   build: { target: 'es2022', sourcemap: true, rollupOptions: { input: { index: 'index.html', replay: 'replay.html', 'voice-lab': 'voice-lab.html', selftest: 'selftest.html' } } },

@@ -51,6 +51,10 @@ npm run test:e2e   # end-to-end gameplay through the real UI in headless Chromiu
                    # in the page until a condition holds (prefer it to `until` for a plain wait)
 node tools/stats.mjs [--help] # last seven days of anonymous game counters; CF_ACCOUNT_ID and CF_API_TOKEN (Account Analytics Read)
 node tools/training-games.mjs --help # manage device approvals and read private owner recordings
+npm run commander-server # the commander's relay and sign-in on this machine (port 8790, fake Google sign-in, the mock;
+                         # tools/commander-server.mjs also takes --port, --daily N, --monthly-usd N, --off, and
+                         # --real-model: calls on with OPENAI_API_KEY or ANTHROPIC_API_KEY from the environment);
+                         # npm run dev proxies /api/commander to it
 node tools/e2e-times.mjs <run id>... # refresh test/e2e/times.json from green ci.yml runs' e2e logs (each test's median); plan [n]: the shards
 node tools/devices/smoke.mjs # the device smoke (tools/devices/README.md): local Playwright, the iOS Simulator, an
                              # Android emulator or BrowserStack's real devices
@@ -235,8 +239,8 @@ duties, discards incoming ones and clears any configured before joining.
 
 ### Commander
 
-Experimental, off by default, single player only (step 1a: the sim and its bindings; no client UI, relay or model
-yet). A player talks to a model like a general; the model answers with a queue of typed plan items for the player's own
+Experimental, off by default, single player only (step 1a: the sim and its bindings; the relay and sign-in in the site
+Worker, below; no model key yet). A player talks to a model like a general; the model answers with a queue of typed plan items for the player's own
 seat and edits it with small patches; a runner in the rules turns items into ordinary orders. The player never sees
 the plan (the debug view reads `planStatus`). Code: crates/endfall-sim/src/world/commander/, summary/stream.rs,
 stream_header.rs, groups.rs, sight.rs, commander_game.rs.
@@ -398,6 +402,163 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
 | `commanderStream()` | The lines since the last call: `[{tick, rank, line, groups?}]`. |
 | `commanderWake()` | Whether the lines last drained held a `!!`. |
 | `commanderHeader()` | The header above; null while never on. |
+
+#### The relay and sign-in (site/commander/)
+
+The model runs behind the site's Worker, on the game's own origin (`https://ebbfall.com/api/commander/...`; never
+relay.ebbfall.com): the model key never reaches the browser. Each turn the client sends the stream's new lines and the
+header; the relay asks the model (or the mock, `mock: true`, while model calls are off: below) and streams its JSON
+lines back as they come; the client adapts each (src/client/commander/adapter.js) into a plan edit at once. Local dev and
+the e2e tests run the same session and routes in a Node server, `tools/commander-server.mjs` (`npm run
+commander-server`: port 8790, loopback only, its objects in memory), which Vite's dev server proxies `/api/commander` to.
+
+HTTP (JSON, same origin, the cookie `ebc`: HttpOnly; Secure; SameSite=Lax; Path=/api/commander; 30 days; every POST
+must carry this origin's Origin):
+
+| Endpoint | Answer |
+| --- | --- |
+| `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow}` (`allow`: `owner` or `all`, the mode only, never who the owner is) (`privacyUrl`: About's privacy section, `/docs/about/#privacy`, the privacy notice) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
+| `GET nonce` | `{nonce, expiresIn: 600}` and the cookie `ebn` (HttpOnly; Secure; SameSite=Strict; Path=/api/commander; ten minutes): for Google's sign-in, passed as its `nonce` option (`google.accounts.id.initialize({client_id, nonce, callback})`); the ID token carries it back. Signed here; its id is the SHA-256 of the cookie's random value, so it works only in the browser that asked, for ten minutes, once. Rate-limited with the sign-ins. |
+| `POST signin {credential, adult: true, terms, updates}` | 200 `{player}` and the cookie; 400 without `adult` or with another terms version; 401 when Google's ID token fails, its email is not verified, or its `nonce` is missing, not made here, not this browser's (its `ebn` cookie), expired or used already (a copied credential signs in nobody again); every answer clears `ebn`; 503 with no client id. |
+| `GET me` | `{player}` or 401. `player` = `{name, email, updates, termsVersion, termsCurrent, today: {games, limit}}`. |
+| `POST terms {terms, adult: true}` | `{player}`: the new version accepted. |
+| `POST updates {updates}` | `{player}`. |
+| `POST signout` | Clears the cookie; the player's sign-in generation moves on, so no copy of it signs in again; a live game's socket is closed (`auth`) and its conversation deleted. |
+| `POST delete` | Deletes the player's row and counters and a live game's conversation, clears the cookie. A later signup starts a random generation: no cookie from before signs in. |
+
+Off (the kill switch or no secret), everything but `config` answers 503 `{error: "off"}`; signing out and deleting
+still work under the kill switch. A Durable Object out of reach answers 503 `busy`.
+
+The game's WebSocket, `GET /api/commander/ws` (the cookie, this origin, terms current; refused: the socket opens, says
+`{t: "error", code}` and closes). One socket per game. Client to relay: `{t: "hello", proto: 1, build, game: <16 hex,
+random>, people, level, map, size}` (answered `ready` or `error`); `{t: "turn", n, at: "m:ss", lines, header, typed?,
+why: start|wake|minute|typed|handback}` (lines as `commanderStream()` gives them, or their text); `{t: "results", n,
+results: [{line, ok, reason?}]}` (told to the model with its next turn: "#3 ok", "cancel #2 refused: ..."); `{t: "end",
+result: won|lost|left, at}`. Relay to client: `{t: "ready", mock, today}`; `{t: "line", n, line}` (one JSON object as
+the model wrote it); `{t: "done", n, usage?: {input, cached, output}}`; `{t: "error", code: auth|limit|cap|off|busy|
+proto|model, message}`. One turn is in flight per game: everything that arrives meanwhile goes as one turn once it
+ends (its stream lines in order, the latest header, every typed order in order: typed orders are never dropped, a
+turn whose model call fails carries them to the next, and more than 20 waiting at once are refused as `proto`), its
+lines under the latest `n`, a `done` for every `n` it covered whatever happens (the usage on the last). A line the
+model wrote that is not one JSON object is not sent; the model is told so with its next turn. An `end`, or a hello for
+another game, drops the game: a turn still running tells and stores nothing more (its cost is counted), those waiting
+never run. A game id used again after its end is a new game, counted again. A turn number at or below the highest
+taken buys no second answer: its `done` again, nothing more (the client's numbers rise). `results` count only for a
+turn number sent and not yet reported. Before every frame and every turn the socket's sign-in is checked against the
+player's row (the cookie's generation and expiry ride on the socket from its upgrade; signed out, deleted, expired or
+the terms changed: `auth`) and the owner-only stage applied (`notopen`); either way the socket closes. A hello's
+`level` (0 to 3) and `map` (0 to 63) are whole numbers or dropped; no client label is kept.
+
+- **session.js** (pure; the Durable Object's and the Node server's): the protocol, the queue, the limits on what a
+  client sends (400 lines, 500 typed characters, 64 KB of header, 120 brain calls a game, cut ones too, 32 turns and 20
+  orders waiting at once, one results report a turn and only for turns sent, a turn's text at most 16 KB: the stream's
+  oldest lines left out first; a frame is checked whole before it changes anything), the patch reports saved as they
+  come (the object may sleep before the next turn), the turn as the model reads it
+  (render.js: the lab's own rendering of the stream, header and plan, so the model reads what it was tuned on; the
+  first turn names the people, the computer's level and the map; typed orders as `player: "..."` lines).
+- **do.js** `CommanderGame`: one Durable Object per player's live game (named by the player's key; a new game id starts
+  afresh, the same one carries on after a reconnect; a second socket closes the first with `busy`), its socket through
+  the WebSocket Hibernation API (the player's key and its sign-in in the socket's attachment, never in storage), one
+  session whatever the socket (a reconnect mid-turn gets the rest of the turn; nothing is stored twice), the
+  conversation in its storage (one key per message, appended); everything it stored is deleted when the game ends, at
+  sign-out or delete (`POST https://do/close`, before the player's row changes, so a failure is retried with the same
+  cookie), and two hours after its last change.
+- **The owner-only stage** (owner.js): `COMMANDER_ALLOW` is `owner` (the default, the live site's) or `all`. Under
+  `owner` anyone may sign in (the row is made, the flow can be tested), but a game's hello is refused with `notopen`
+  ("The commander isn't open yet.") for everyone but the owner, before the game counts or any turn of any brain runs;
+  the owner plays the normal path (the mock while the call guards are closed, the model when they are open). The
+  owner is a dashboard secret, `COMMANDER_OWNER` (the repo is public): `sub:<Google account id>` (recommended: an
+  address can change hands while Google still calls it verified), or a Google email, plain or `sha256:<hex>` of it
+  lowercased, compared trimmed and case-insensitively with the player's email; no secret, no owner. The rule applies
+  at every socket's attach and before every frame and turn, so a switch from `all` to `owner` reaches live games. Sign-in takes only
+  a verified email (`email_verified` true), so an unverified one never matches. Under `all` everyone passes; the other
+  guards still apply. The Node server defaults to `all` (`--allow owner` with COMMANDER_OWNER from the environment).
+- **players.js** `CommanderPlayer`: one Durable Object per player, named by its key, hex HMAC-SHA-256(COMMANDER_SECRET,
+  "sub:" + Google's sub). Its row: name, email, Google sub, signup time, terms version and time, adult, updates, the
+  sign-in generation (random at signup) and usage (turns, input, cache reads and writes, output, USD; in all and today).
+  Apart: today's games (a count, never a game id), which a deletion keeps to the end of its UTC day, and the sign-in
+  nonces used (random ids), each kept to its own expiry, a deletion or not: one alarm at the earliest (a new sign-up the
+  same day carries on the count, as the terms say). `COMMANDER_DAILY_GAMES` games a UTC day (5); a game counts at its first hello (a reconnect to
+  a game its game object still holds counts nothing; the game id never reaches the player's object).
+- **budget.js** `CommanderBudget`: one global object, this UTC month's spend against `COMMANDER_MONTHLY_USD` (0: every
+  model call refused, the mock still answers) and the kill switch `COMMANDER_OFF`. Every model call reserves a
+  conservative amount first, atomically (its whole input uncached at 2.5 characters a token and the longest reply it
+  may write; a last event without usage is charged the estimate: the month's
+  spend plus every reservation outstanding plus this one within the cap, so concurrent games never pass it), and
+  settles it with the reported cost after, by the call's id, once; a reservation never settled is charged in full
+  after an hour.
+- **google.js**: Google's ID token checked with WebCrypto: RS256 against Google's JWKS (kept for its Cache-Control
+  max-age; one fetch at a time for the isolate; an unknown key id fetches again at most once a minute; after a failed
+  fetch, 30 s before the next; keys serve stale while Google's cannot be fetched, never past a day), `aud` the client
+  id, `iss` Google's, `exp` and `iat` within a minute's skew, `email_verified` true, the `nonce` (checked and used once
+  by the sign-in, never kept). Only `sub`, `email` and `name` are kept. **token.js**: the player key and the signed cookie. `COMMANDER_SECRET` must never
+  rotate: every player's object is named by a key derived from it. **routes.js**: the endpoints (the Worker's objects
+  by `workerDeps`; the routes a Map, so a path naming an inherited property routes nowhere; a POST's and a socket's
+  Origin must be this site's, scheme, host and port); `COMMANDER_LIMIT` (20 a minute an address) on sign-ins and
+  their nonces.
+- **The brain** (ports.js `brainFor`, one interface whatever the provider): `COMMANDER_PROVIDER` (`openai`, the
+  default, or `anthropic`) and its model, `COMMANDER_MODEL` (`gpt-6.1-terra`, the lab's bake-off pick; Anthropic's
+  default `claude-sonnet-5-5`). Reasoning effort by urgency: the start, a typed order, a wake or a hand-back at
+  `COMMANDER_EFFORT_URGENT`, each minute at `COMMANDER_EFFORT_BACKGROUND`, both `none` by default (the lab's games, Dec
+  16, found none for every turn best; Anthropic's provider: `low` at least). A background turn never delays an urgent
+  one: an urgent turn arriving while a background turn is in its budget check or its call is still reasoning cuts it
+  short (the call aborted, its usage charged, estimated on the dear side when the provider never said), nothing of it
+  enters the history, and its turn (number, lines, orders, reports) goes with the urgent one at once. Once a background
+  call's first line is out (the client acts on each line at once) it runs to its end and the urgent turn follows, so
+  the model always knows what it said. A reply is priced by the model asked for (a provider may answer with a dated
+  snapshot's name). **Model calls go out only
+  with both guards open**:
+  `COMMANDER_CALLS` on and `COMMANDER_MONTHLY_USD` above 0, and the provider's key set (config.js `mock`); otherwise
+  the mock answers, whatever keys exist (the live site: both closed until Stelian opens them; a test plays a game
+  through every closed combination with fetch spied and sees no call).
+  - **openai.js**: the Responses API over fetch, streamed, `store: false`. The system prompt goes as `instructions`,
+    first, and the conversation as input messages appended turn by turn (each reply's text), so OpenAI's implicit
+    prompt caching (`prompt_cache_options: {mode: "implicit", ttl: "30m"}`) reads the prefix so far each turn and writes
+    only what the turn added. The top-level `reasoning.effort` stays the first turn's; each change of effort is a
+    `{type: "configuration_update", reasoning: {effort}}` item before the turn that makes it (changing the top-level
+    one would rewrite the cached prefix), derived from the history, so the input stays append-only. Usage: `input_tokens` less `input_tokens_details.cached_tokens` and `cache_write_tokens`,
+    those two, and `output_tokens`.
+  - **model.js**: Anthropic's: the Messages API, adaptive thinking, the API's default refusal fallback, the effort per
+    call (a change costs its message cache's reuse: the system prompt's breakpoint still holds); a cache
+    breakpoint on the system prompt and the request's automatic one on the conversation, which only ever grows by
+    appending (each reply's content blocks kept whole, thinking signatures included). After a fallback, the declined
+    attempt's thinking is left out of the echo, as the API asks.
+  - **prices.js**: the published prices a million tokens (input, cache read, cache write, output). `gpt-6.1-terra` $1,
+    $0.05, $1.25, $5; `gpt-6-luna` $0.10, $0.01, $0.125, $0.50 (and the GPT-5.6 pair); past 272,000 input tokens
+    OpenAI's long-context rates (https://developers.openai.com/api/docs/pricing, read 2026-12-16). Sonnet 5.5 $2, $0.10,
+    $2.50, $10; Opus 5.5 $4, $0.20, $5, $20. Another model, or a reply a fallback served, at the dearest.
+  - Either way: a failed call adds nothing to the history and counts what it used; an empty reply adds no assistant
+    message. The system prompt (**prompt.js**: claude/commander-lab/PROMPT.md's text, its "Lab play" section replaced
+    by a short "Live play"; written by prompt-build.mjs, which the site's build step runs before every deploy;
+    committed, and a test fails while it is stale).
+- **trace.js**: Braintrust tracing, `COMMANDER_TRACE` (off by default) into `BRAINTRUST_PROJECT`
+  (`ebbfall-commander-prod`), over its HTTP API (`POST /v1/project` for the project's id, kept per isolate; `POST
+  /v1/project_logs/{id}/insert`): no SDK, plain fetch from the game object. One span per game (`task`: the random game
+  id, mode `live`, the setup, provider and model) and one child span per brain turn (`llm`: the turn's text and the
+  player's words in, the reply's lines out, tokens, cost, start and end, model), the client's results for its lines
+  (refusals included) merged in later (`_is_merge`). Input and output scrubbed; no name, email, Google id or player key
+  in any row. Fire and forget: a 2-second timeout each, failures dropped; the object waits for them only after the
+  client has its answer. The Node server does not trace.
+- **mock.js**: the scripted mock, shared with the lab (claude/commander-lab/mock.mjs looks typed buildings up in the
+  data tables; the relay by the header's names). **scrub.js**: email addresses and phone numbers out of text, and a
+  game record's shape, built field by field (text only: speech as its transcript, never audio; no name, email, Google
+  id or player key); nothing is recorded yet (the PRD's "Not now").
+- **The terms' facts** (the account and commander terms, 2026-12-16), each with a test (test/commander-relay.test.js,
+  test/site-commander.test.js): (a) speech is kept as text, never audio (the record's shape); (b) nothing links a game
+  to an account (no game id in the player's row or counters); (c) from Google only name, email and sub are kept; (d)
+  the commander logs nothing on any path, so no IP is kept beyond Cloudflare's own, and none is stored; (e) the scrub
+  runs before anything holds the text: what the player typed (at once, so the model, the history, storage and the
+  trace see it scrubbed), the turn's text, the client's reasons and the model's own replies.
+- Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`, `OPENAI_API_KEY`,
+  `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`, `COMMANDER_OWNER`. No var may share their names (it would shadow the secret): a test fails
+  if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
+  id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16`, which the terms page
+  /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the commander goes public; a
+  new version asks every player to accept again; the privacy notice is About's privacy section, `/docs/about/#privacy`,
+  terms.js PRIVACY_URL; test/docs.test.js checks every anchor link in the docs lands on an id), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
+  `COMMANDER_EFFORT_URGENT`, `COMMANDER_EFFORT_BACKGROUND`, `COMMANDER_ALLOW`, `COMMANDER_CALLS`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,
+  `BRAINTRUST_PROJECT`,
+  `COMMANDER_OFF`. Nothing logs personal data, a key or a Google id.
 
 ### The gameplay tests' rules in detail
 
@@ -594,7 +755,8 @@ claude/bots/league.mjs  the pipe bot league CLI. league-schedule.mjs builds cros
                       league.test.mjs suites with node --test claude/bots/test/. match.mjs writes each computer seat's
                       opening as drawn at its first turn into the log header once play is over (`openings`, from
                       `Game::aiOpenings`; null for a pipe bot, never sent to one); replay.mjs forces it (`setAiOpening`).
-claude/commander-lab/lab.mjs  the commander's offline lab (README.md there): a model or the scripted mock (mock.mjs) plays
+claude/commander-lab/lab.mjs  the commander's offline lab (README.md there): a model or the scripted mock (mock.mjs, over
+                      site/commander/mock.js, which the relay shares; the turn text over site/commander/render.js) plays
                       the player's seat through plan edits against the computer, a turn per wake; PROMPT.md is the
                       draft system prompt it tunes. Each game directory (target/commander-lab/) holds game.json (setup
                       and the wire edits by turn: rebuilt exactly, hashes checked), turns.jsonl (with each turn's
@@ -1545,6 +1707,15 @@ test/commander-play.test.js the commander lab's model play without live calls: k
                       leaked, the streamed reply parsed, cost, the shared spend guard, tracing that never breaks a game,
                       a short game against a fake model
 test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuilt game telling what the live one did
+test/commander-relay.test.js the commander's relay (site/commander/): one turn in flight and what waits merged (typed
+                      orders kept, lines in order), protocol errors, the mock's lines through the adapter, the daily
+                      games, the cap and the kill switch, the model's call on a fake API (streamed lines, the request's
+                      cache and effort, the history append-only, thinking blocks kept, the cost), the game object waking
+                      from storage, prompt.js and the terms version in step
+test/site-commander.test.js the commander's endpoints through the Worker: Google ID tokens (a key made in the test as the
+                      JWKS: signature, aud, iss, exp, iat, the key cache), the cookie set, read and cleared, sign-out
+                      outdoing old cookies, delete removing the row, off and unconfigured; the scrubber; the Node server
+                      with a fake sign-in and the mock over a real WebSocket
 test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (teams as they
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a
                       fuzz too), a won game's setup (a RANDOM race as drawn), the card's and SHARE's words, plain text;
@@ -1605,10 +1776,15 @@ site/                 the site, https://ebbfall.com/ (Notion: Multiplayer design
                       of a message is stored: the email is the record), cache.js (by served address: assets/ immutable; /, the
                       other pages, sw.js and the manifest no-cache; the security headers every response carries,
                       _headers' and the Worker's, the CSP among them (enforced), its sources directive by directive),
-                      build.mjs (wrangler's build step, at deploy: dist/_headers from cache.js, and with
-                      CF_ANALYTICS_TOKEN the analytics beacon into every page of dist/, beacon.js), dns.mjs (the two
+                      build.mjs (wrangler's build step, at deploy: dist/_headers from cache.js, the commander's
+                      system prompt (commander/prompt.js), and with CF_ANALYTICS_TOKEN the analytics beacon into every
+                      page of dist/, beacon.js), dns.mjs (the two
                       hostnames' records: logged before a deploy, GitHub Pages' own proxied after it so the routes see
-                      the traffic, DNS-only again for a rollback); CI's deploy job
+                      the traffic, DNS-only again for a rollback); CI's deploy job. commander/: the commander's sign-in
+                      and relay under /api/commander/ (Commander, "The relay and sign-in"), its Durable Objects
+                      CommanderPlayer, CommanderBudget and CommanderGame exported by worker.js
+tools/commander-server.mjs the commander's relay and sign-in on this machine (local dev, the e2e tests): the Worker's
+                      routes and session with its objects in memory, a fake Google sign-in only under --fake-google
 tools/chromium.mjs    headless Chromium launcher with software WebGL, shared by the art generator and the e2e tests
 tools/engines.mjs     the e2e tests' engine (ENDFALL_ENGINE: chromium, webkit, firefox) and its device profiles
 tools/devices/        the device smoke (Devices workflow): devices.mjs (the iPad, iPhone, Pixel per backend), drivers.mjs

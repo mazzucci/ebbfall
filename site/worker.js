@@ -6,7 +6,9 @@
 // is not a file (html_handling = "auto-trailing-slash": / is index.html, /docs/kingdom/ that folder's index.html,
 // /selftest.html is sent to /selftest), and answers: a room's card address (`/r/CODE`, SHARE LINK in a room: preview.js),
 // a challenge's (`/vs/CODE`, SHARE after a victory: preview.js), the docs' feedback form (POST /api/feedback, mailed
-// to contact@ebbfall.com: feedback.js, with its counter, the Durable Object FeedbackBudget), the CSP's reports, www and plain http sent on to https://ebbfall.com/ (wrangler.toml's routes, over the proxied
+// to contact@ebbfall.com: feedback.js, with its counter, the Durable Object FeedbackBudget), the commander's sign-in and
+// relay (/api/commander/*: commander/routes.js, with its Durable Objects CommanderPlayer, CommanderBudget and
+// CommanderGame), the CSP's reports, www and plain http sent on to https://ebbfall.com/ (wrangler.toml's routes, over the proxied
 // records; the game's one origin, its service worker, its saved settings: index.html's first script sends a page served
 // as a file there on too), and anything else, not found. One kind of file runs it first: the docs' videos (MEDIA_PATH,
 // wrangler.toml run_worker_first), answered with byte ranges, which the assets do not serve and Safari needs (media.js).
@@ -18,9 +20,13 @@ import { readCapped } from './body.js';
 import { training } from './training.js';
 import { metrics } from './metrics.js';
 import { MEDIA_PATH, media } from './media.js';
+import { PREFIX as COMMANDER_PATH, commander, workerDeps } from './commander/routes.js';
 
 export { TrainingBudget } from './training-budget.js';
 export { FeedbackBudget } from './feedback.js'; // (a Durable Object class: the Workers runtime takes it from the entry module)
+export { CommanderPlayer } from './commander/players.js';
+export { CommanderBudget } from './commander/budget.js';
+export { CommanderGame } from './commander/do.js';
 
 /** The game's address: www.ebbfall.com, and http, are sent here (as GitHub Pages did). */
 const CANONICAL = new URL(ORIGIN).hostname;
@@ -76,6 +82,18 @@ async function cspReport(req) {
   return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 }
 
+/** The commander's answer; an object out of reach (a deploy, an outage) is a 503 the client can say. */
+async function commanderAnswer(req, env) {
+  try {
+    const res = await commander(req, env, workerDeps(env));
+    if (!(res instanceof Response)) throw new TypeError('not a response'); // (a handler answers a Response, nothing else)
+    return res;
+  } catch {
+    return new Response(JSON.stringify({ error: 'busy', message: 'The commander is unavailable: try again soon.' }),
+      { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+}
+
 /** `res` with the SECURITY headers (a copy: a response's headers may be immutable). */
 function secure(res) {
   const out = new Response(res.body, res);
@@ -84,7 +102,10 @@ function secure(res) {
 }
 
 export default {
-  async fetch(req, env) { return secure(await answer(req, env || {})); },
+  async fetch(req, env) {
+    const res = await answer(req, env || {});
+    return res.status === 101 ? res : secure(res); // (a WebSocket's upgrade goes as it is: its socket rides on it)
+  },
 };
 
 /** The response for `req` (never a file but a video: Cloudflare served the others), before the SECURITY headers. */
@@ -98,6 +119,7 @@ async function answer(req, env) {
   if (url.pathname === CSP_REPORT) return cspReport(req);
   if (url.pathname === '/api/training/enroll' || url.pathname === '/api/training/games') return training(req, env, url.pathname);
   if (url.pathname === FEEDBACK_PATH) return feedback(req, env, url);
+  if (url.pathname.startsWith(COMMANDER_PATH)) return commanderAnswer(req, env);
   if (url.pathname.startsWith(ROOM_PATH)) return room(req, url);
   if (url.pathname.startsWith(VS_PATH)) return vs(req, url);
   return notFound(req, url);

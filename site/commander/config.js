@@ -1,0 +1,50 @@
+// The commander's settings from the Worker's environment (wrangler.toml vars and secrets; the Node server builds the
+// same object): read once per request, never logged (the secrets above all).
+import { TERMS_VERSION, TERMS_URL, PRIVACY_URL } from './terms.js';
+
+/** The model while COMMANDER_MODEL is unset, per provider (OpenAI's: the lab's bake-off pick, Dec 16); the reasoning
+ *  efforts each takes, and the defaults by urgency (COMMANDER_EFFORT_URGENT for start, typed, wake and handback;
+ *  COMMANDER_EFFORT_BACKGROUND for each minute): the least for both, as the lab's games found best (Dec 16); Anthropic's
+ *  provider takes `low` at least. */
+export const DEFAULT_MODELS = { openai: 'gpt-6.1-terra', anthropic: 'claude-sonnet-5-5' };
+const DEFAULT_EFFORTS = { openai: { urgent: 'none', background: 'none' }, anthropic: { urgent: 'low', background: 'low' } };
+const PROVIDER_EFFORTS = { openai: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], anthropic: ['low', 'medium', 'high', 'xhigh', 'max'] };
+const PROVIDERS = Object.keys(DEFAULT_MODELS);
+const KEYS = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY' };
+
+const on = (v) => v !== undefined && v !== null && !['', '0', 'false', 'no', 'off'].includes(String(v).trim().toLowerCase());
+const number = (v, dflt) => { const n = Number(v); return v === undefined || v === '' || !Number.isFinite(n) || n < 0 ? dflt : n; };
+
+export function settings(env = {}) {
+  const secret = env.COMMANDER_SECRET || '';
+  const off = on(env.COMMANDER_OFF);
+  const provider = PROVIDERS.includes(env.COMMANDER_PROVIDER) ? env.COMMANDER_PROVIDER : 'openai';
+  const apiKey = env[KEYS[provider]] || '';
+  const monthlyUsd = number(env.COMMANDER_MONTHLY_USD, 0);
+  // model calls: only with the switch on, the provider's key set and a monthly cap above 0; else the mock answers (two
+  // guards closed on the live site until Stelian opens them: COMMANDER_CALLS unset, COMMANDER_MONTHLY_USD 0)
+  const calls = on(env.COMMANDER_CALLS) && !!apiKey && monthlyUsd > 0;
+  return {
+    secret, clientId: env.COMMANDER_CLIENT_ID || '',
+    termsVersion: env.COMMANDER_TERMS_VERSION || TERMS_VERSION, termsUrl: TERMS_URL, privacyUrl: PRIVACY_URL,
+    daily: Math.floor(number(env.COMMANDER_DAILY_GAMES, 5)),
+    monthlyUsd,
+    off,
+    provider, apiKey,
+    model: env.COMMANDER_MODEL || DEFAULT_MODELS[provider],
+    efforts: {
+      urgent: PROVIDER_EFFORTS[provider].includes(env.COMMANDER_EFFORT_URGENT) ? env.COMMANDER_EFFORT_URGENT : DEFAULT_EFFORTS[provider].urgent,
+      background: PROVIDER_EFFORTS[provider].includes(env.COMMANDER_EFFORT_BACKGROUND) ? env.COMMANDER_EFFORT_BACKGROUND : DEFAULT_EFFORTS[provider].background,
+    },
+    // who may play: "owner" (the default: turns only for the owner, owner.js) or "all"; the owner a secret
+    allow: env.COMMANDER_ALLOW === 'all' ? 'all' : 'owner',
+    owner: env.COMMANDER_OWNER || '',
+    // the whole feature: off with the kill switch or with no secret (no sign-in, no game)
+    enabled: !off && !!secret,
+    mock: !calls,
+    // Braintrust tracing (trace.js): its switch and project; the key a secret
+    trace: on(env.COMMANDER_TRACE) && !!env.BRAINTRUST_API_KEY,
+    traceKey: env.BRAINTRUST_API_KEY || '',
+    traceProject: env.BRAINTRUST_PROJECT || '',
+  };
+}

@@ -35,6 +35,9 @@ async function idToken(key, claims = {}, head = {}) {
   const s = b64url(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key.privateKey, new TextEncoder().encode(h + '.' + p)));
   return `${h}.${p}.${s}`;
 }
+/** The key the Worker's tests sign with (the Worker keeps Google's keys per isolate, as it should: one key for them all). */
+const workerKey = rsaKey('g1');
+
 /** Google's JWKS served by a fake fetch, counting fetches. */
 function jwks(keys, maxAge = 3600) {
   const f = async (url) => {
@@ -113,7 +116,7 @@ const api = (env, path, { method = 'GET', body, cookie, origin = ORIGIN } = {}) 
 const cookieOf = (res) => /^ebc=([^;]*)/.exec(res.headers.get('Set-Cookie') ?? '')?.[1];
 
 test('sign-in through the Worker: config, the cookie set and read, terms, updates, sign-out and delete', async t => {
-  const key = await rsaKey('g1'), realFetch = globalThis.fetch;
+  const key = await workerKey, realFetch = globalThis.fetch;
   globalThis.fetch = jwks([key]);
   t.after(() => { globalThis.fetch = realFetch; });
   const env = environment();
@@ -252,4 +255,48 @@ test('the Node server: a fake sign-in, then the mock answering a game over the W
   await until(c, g => g.some(m => m.code === 'busy'));
   tab.ws.close();
   c.ws.close();
+});
+
+test('fact (c): from Google only the name, email and sub are kept; the picture and every other claim dropped', async t => {
+  const key = await workerKey, realFetch = globalThis.fetch;
+  globalThis.fetch = jwks([key]);
+  t.after(() => { globalThis.fetch = realFetch; });
+  const v = googleVerifier({ clientId: CLIENT, fetch: jwks([key]) });
+  assert.deepEqual(Object.keys(await v(await idToken(key, { locale: 'en', hd: 'example.com' }))).sort(), ['email', 'name', 'sub']);
+  const env = environment();
+  await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key), adult: true, terms: TERMS_VERSION } });
+  const stored = JSON.stringify([...[...env.players.values()][0].storage.data.values()]);
+  assert.doesNotMatch(stored, /picture|p\.png|given_name/);
+});
+
+test('fact (d): the commander logs nothing, so its requests leave no IP beyond Cloudflare\'s own; none is stored', async t => {
+  const key = await workerKey, realFetch = globalThis.fetch;
+  globalThis.fetch = jwks([key]);
+  t.after(() => { globalThis.fetch = realFetch; });
+  const logged = [];
+  for (const m of ['log', 'info', 'warn', 'error', 'debug', 'trace']) t.mock.method(console, m, (...a) => logged.push([m, ...a]));
+  const IP = '203.0.113.77';
+  const env = environment();
+  const call = (path, o = {}) => worker.fetch(new Request(`${ORIGIN}/api/commander/${path}`, { method: o.method ?? 'GET',
+    headers: { Origin: ORIGIN, 'CF-Connecting-IP': IP, ...(o.cookie ? { Cookie: o.cookie } : {}) }, body: o.body && JSON.stringify(o.body) }), env);
+  const res = await call('signin', { method: 'POST', body: { credential: await idToken(key), adult: true, terms: TERMS_VERSION } });
+  const cookie = 'ebc=' + cookieOf(res);
+  await call('config'); await call('me', { cookie });
+  await call('signin', { method: 'POST', body: { credential: 'garbage', adult: true, terms: TERMS_VERSION } });
+  await worker.fetch(new Request(`${ORIGIN}/api/commander/ws`, { headers: { Upgrade: 'websocket', Origin: ORIGIN, 'CF-Connecting-IP': IP } }), env);
+  await call('updates', { method: 'POST', cookie, body: { updates: true } });
+  // a game through the session and the objects, the mock answering
+  const { Session } = await import('../site/commander/session.js');
+  const { sessionPorts } = await import('../site/commander/ports.js');
+  const { settings } = await import('../site/commander/config.js');
+  const [[, obj]] = [...env.players];
+  const s = new Session({ send: () => {}, ports: sessionPorts({ s: settings(env), player: obj, budget: env.COMMANDER_BUDGET.get() }) });
+  await s.receive(JSON.stringify({ t: 'hello', proto: 1, build: 'b', game: GAME_ID, people: 'kingdom', level: 'easy', map: 8, size: 128 }));
+  await s.receive(JSON.stringify({ t: 'turn', n: 0, at: '0:00', lines: [], header: HEADER, why: 'start' }));
+  await s.receive('not json');
+  await s.idle();
+  await call('signout', { method: 'POST', cookie });
+  assert.deepEqual(logged, [], 'nothing logged on any commander path');
+  const everything = JSON.stringify([...env.players.values()].flatMap(p => [...p.storage.data.values()]));
+  assert.ok(!everything.includes(IP), 'no address stored');
 });

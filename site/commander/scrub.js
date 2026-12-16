@@ -21,15 +21,21 @@ export function scrub(text) {
     .replace(PHONE_RUN, (m) => (digits(m) >= 7 && digits(m) <= 15 && !DATE.test(m.trim()) ? '[phone]' : m));
 }
 
+const texts = (v) => (Array.isArray(v) ? v : []).map(x => (typeof x === 'string' ? x : typeof x?.text === 'string' ? x.text : null))
+  .filter(x => x !== null).map(scrub);
+
 /**
- * A commander game as it would be recorded (recording waits for the legal OK: nothing calls this to store yet): a random
- * per-game id, the setup, each turn's time, reason, scrubbed order, the stream lines and the reply lines, and the result.
- * No name, no email, no Google id, no player key.
+ * A commander game as it would be recorded (recording waits for the legal OK: nothing calls this to store yet), built
+ * field by field, so nothing else gets in: a random per-game id, the setup, each turn's time and reason, what the player
+ * typed and said (`said`: speech as its transcript's text, never audio: an utterance's audio, or anything but its text,
+ * is dropped here), the stream lines and the reply lines, all as scrubbed text, and the result. No name, email, Google
+ * id, player key or timestamp of the account's.
  */
 export function gameRecord({ game, setup, turns, result }) {
   return {
-    game, setup: { people: setup.people, level: setup.level, map: setup.map, size: setup.size, build: setup.build },
-    turns: turns.map(t => ({ n: t.n, at: t.at, why: t.why, typed: t.typed?.map(scrub) ?? [], lines: t.lines, reply: t.reply })),
-    result: result ?? null,
+    game: String(game), setup: { people: setup.people, level: setup.level, map: setup.map, size: setup.size, build: setup.build },
+    turns: turns.map(t => ({ n: t.n, at: t.at, why: t.why, typed: texts(t.typed), said: texts(t.said),
+      lines: texts(t.lines), reply: texts(t.reply) })),
+    result: ['won', 'lost', 'left'].includes(result) ? result : null,
   };
 }

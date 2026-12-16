@@ -314,26 +314,27 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   cheapest) of each item further below its share whose buildings are all busy), `wave {pool?, n, target, repeat, vs?,
   stay?}` (when n idle army units are in its pool, the home pool by default or a selector, and, with `vs`, the pool's
   value (gold) is at least `vs` percent of the enemy estimate (army.rs): the largest enemy army seen at once in the last
-  2 minutes (else the last seen) or 70% of the largest ever seen, whichever is more, refused while the enemy army was
-  last seen over 60 s ago ("waiting: estimate 1:40 old, scout first") or never ("no estimate yet, scout first"), the
-  whole pool group attack-moves at the target; its units out are its members until home again; once every one of them is
-  idle with no enemy seen within 12 tiles for 10 s, they walk to the nearest base and rejoin the pool (with `stay`, they
-  are let go where they are); again for the next n while `repeat`, else done once its units are home), `scout {group?,
-  places?}` (visits its places, or the mines the seat has not seen, nearest first, each kept in hand until seen or its
-  scouts stop; by default one free unit, the fastest idle army unit, else a free worker, never one another item holds
-  nor the home pool while a wave draws on it; done once all are seen; a headquarters by a mine scouts its ground the
-  same way, its status "scouting with a Villager") and `raze {group?, x, y, r}` (every enemy building the plan knows of
-  within r tiles, seen now or remembered until its spot is seen empty (`Commander::known`, hashed), nearest the group
-  first: an attack-move to it, an attack on it once within 10 tiles and in sight; a target it got nowhere with three
-  times running (its group idle again, no damage done) skipped for 60 s, and with only such targets left it waits "can't
-  reach"; the group, by default the idle army and the army within r + 8 tiles, taken once when it starts, never from the
-  home pool while a wave draws on it and never a lone unit (but explicit ids); done when none is known there; with too
-  few units it waits "no units": at the start fewer than 2, after its group fell fewer than 6 or half the group it last
-  started with, whichever is more (a selector's count caps that), then goes again as one group; explicit units that all
-  fell fail it). Points are world pixels, radii tiles, building spots tiles. A group is explicit ids (the seat's own;
-  dead members dropped; unknown or foreign ids refuse the edit) or a selector `{kinds, x, y, r, count}`, resolved once,
-  when the item starts; a selector never takes a unit another item under way holds. The newest word wins: units an item
-  takes leave earlier items for good, and an item left with none fails "units taken by #n".
+  2 minutes (else the last seen) or 70% of the largest ever seen, whichever is more, refused while the enemy was last
+  looked at over 60 s ago (an enemy building in sight with no army by it is a look: an army of none) ("waiting: estimate
+  1:40 old, scout first") or never ("no estimate yet, scout first"), the whole pool group attack-moves at the target;
+  its units out are its members until home again; once every one of them is idle with no enemy seen within 12 tiles for
+  10 s, they walk to the nearest base and rejoin the pool (with `stay`, they are let go where they are); again for the
+  next n while `repeat`, else done once its units are home), `scout {group?, places?}` (visits its places, or the mines
+  the seat has not seen, nearest first, each kept in hand until seen or its scouts stop; by default one free unit, the
+  fastest idle army unit, else a free worker, never one another item holds nor the home pool while a wave draws on it;
+  done once all are seen; a headquarters by a mine scouts its ground the same way, its status "scouting with a
+  Villager") and `raze {group?, x, y, r}` (every enemy building the plan knows of within r tiles, seen now or remembered
+  until its spot is seen empty (`Commander::known`, hashed), nearest the group first: an attack-move to it, an attack on
+  it once within 10 tiles and in sight; a target it got nowhere with three times running (its group idle again, no
+  damage done) skipped for 60 s, and with only such targets left it waits "can't reach"; the group, by default the idle
+  army and the army within r + 8 tiles, taken once when it starts, never from the home pool while a wave draws on it and
+  never a lone unit (but explicit ids); done when none is known there; with too few units it waits "no units": at the
+  start fewer than 2, after its group fell fewer than 6 or half the group it last started with, whichever is more (a
+  selector's count caps that), then goes again as one group; explicit units that all fell fail it). Points are world
+  pixels, radii tiles, building spots tiles. A group is explicit ids (the seat's own; dead members dropped; unknown or
+  foreign ids refuse the edit) or a selector `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector
+  never takes a unit another item under way holds. The newest word wins: units an item takes leave earlier items for
+  good, and an item left with none fails "units taken by #n".
 - `when` (optional): gold ≥ n, n of a unit kind, a building kind finished, item n done (its failing fails this one), the
   game at tick n. Items start in queue order once their condition holds; a waiting item never blocks the others, except
   that once a spend item (build, train, research) waits for gold no later spend item spends ("after #n"). There is no

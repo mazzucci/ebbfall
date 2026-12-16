@@ -1,5 +1,5 @@
 //! The enemy army a commander seat has seen (sight only): each second with some in sight, its count, value, kinds and
-//! middle, kept over the last `ARMY_WINDOW`, the last such sample however old, and the largest ever (by value). A wave's
+//! middle (or, with none in sight but an enemy building, an army of none there: a look), kept over the last `ARMY_WINDOW`, the last such sample however old, and the largest ever (by value). A wave's
 //! strength check reads it, and the header shows it (`enemy.army`). Plan state: hashed while on, taken in every second
 //! whoever drives.
 
@@ -61,6 +61,24 @@ impl World {
             })
             .collect();
         if seen.is_empty() {
+            // (a look at their buildings with no army there is a look too: an army of none, the age fresh again; the
+            // largest ever still floors the estimate)
+            let mut looked = self
+                .bldgs
+                .iter()
+                .filter(|b| self.enemies(seat, b.team) && self.sees_bldg(seat, b));
+            if let Some(b) = looked.next() {
+                let at = ArmyAt {
+                    tick,
+                    count: 0,
+                    value: 0,
+                    kinds: Vec::new(),
+                    x: b.x,
+                    y: b.y,
+                };
+                c.army.samples.push(at.clone());
+                c.army.last = Some(at);
+            }
             return;
         }
         let mut kinds: Vec<(UnitKind, u16)> = Vec::new();

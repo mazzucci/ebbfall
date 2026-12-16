@@ -167,6 +167,45 @@ fn a_waves_strength_check_floors_at_the_largest_army_seen_and_never_trusts_a_sta
 }
 
 #[test]
+fn a_look_at_their_buildings_with_no_army_there_refreshes_the_estimate_and_the_floor_holds() {
+    let mut w = world(159);
+    let at = ground(&w, BldgKind::Depot);
+    let far = inward(&w, at, 26.0 * 32.0, 0.0);
+    edit(
+        &mut w,
+        item(
+            1,
+            None,
+            Body::Wave {
+                pool: None,
+                n: 3,
+                target: Target::Area(far.0, far.1),
+                repeat: true,
+                extra: Some((100, false)),
+            },
+        ),
+    )
+    .unwrap();
+    // Twenty Guards (1000) seen once, then gone; fifteen of ours (750) at home.
+    for e in seen_once(&mut w, 20, far) {
+        w.damage(e, 1e9, None);
+    }
+    troopers(&mut w, 15, at);
+    run(&mut w, 125);
+    assert_eq!(bought(&w, 1), 0, "an estimate 2 minutes old");
+    assert!(w.plan_json(ME).contains("old, scout first"));
+    // An enemy Barracks seen with no army by it: a fresh look, their army ~700 at the floor.
+    let (tx, ty) = ((far.0 / 32.0) as i32, (far.1 / 32.0) as i32);
+    w.make_building(BldgKind::Barracks, ENEMY, tx, ty, true);
+    seen_once(&mut w, 0, far);
+    assert!(
+        run_until(&mut w, 3, |w| bought(w, 1) == 1),
+        "750 against 700, fresh: {}",
+        w.plan_json(ME)
+    );
+}
+
+#[test]
 fn the_header_names_the_enemy_production_seen_and_the_estimates_age() {
     let mut w = world(151);
     let mut s = stream(&w);

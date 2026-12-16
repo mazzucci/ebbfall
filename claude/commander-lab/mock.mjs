@@ -13,7 +13,7 @@ const BOOK = {
 };
 /** Waves of this many idle units, two production buildings, the expansion from 10:00 with an army of 15, a raze only
  *  with 10 idle units to send (a raze with none fails at once). */
-const WAVE = 20, WAVE_VS = 1.2, PRODS = 2, EXPAND_AT = 10 * 60 * 30, EXPAND_ARMY = 15, RAZE_IDLE = 10;
+const WAVE = 20, PRODS = 2, EXPAND_AT = 10 * 60 * 30, EXPAND_ARMY = 15, RAZE_IDLE = 10;
 
 const line = (o) => JSON.stringify(o);
 const open = (status, pred) => (status.items ?? []).some(it => (it.state === 'waiting' || it.state === 'active') && pred(it));
@@ -56,13 +56,18 @@ export function mockTurn(view) {
       if (at) out.push(line({ id: id(), build: book.prod, at }));
     }
     out.push(line({ id: id(), produce: { from: book.prod, mix: book.mix, supply: true } }));
-    out.push(line({ id: id(), wave: { n: WAVE, to: 'their main', repeat: true, vs: WAVE_VS } }));
+    // (no strength check: the mock looks at their main once, and a check refuses an estimate over a minute old)
+    out.push(line({ id: id(), wave: { n: WAVE, to: 'their main', repeat: true } }));
     out.push(line({ id: id(), defend: 'your main', r: 14 }));
     return out;
   }
   if (st.paused) return out; // the player said stop: wait for "your turn"
   // a look at their main and natural once, early (by default the fastest idle unit, else a worker)
   if (view.turn === 2) out.push(line({ id: id(), scout: { places: ['their natural', 'their main'] } }));
+  // a wave held by an old estimate ("scout first"): a fresh look at their main
+  if (open(st, it => it.kind === 'wave' && it.what.includes('scout first')) && !open(st, it => it.kind === 'scout')) {
+    out.push(line({ id: id(), scout: { places: ['their main'] } }));
+  }
   // workers up to the book's count (more once a second base stands)
   const bases = h.buildings.filter(b => b.name === book.hq).length;
   const want = book.workers + (bases > 1 ? 8 : 0);

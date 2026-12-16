@@ -61,7 +61,8 @@ export function headerLines(h) {
   const eu = h.enemy.units, eb = h.enemy.buildings;
   if (eu.length) out.push('enemy units in sight: ' + clusters(eu).join('; '));
   const ea = h.enemy.army;
-  if (ea) {
+  // (an army object with no army seen yet carries only the enemy production known: seen null)
+  if (ea && ea.seen) {
     const ago = Math.max(0, secsOf(h.at) - secsOf(ea.seen));
     const kinds = Object.entries(ea.units).map(([k, n]) => `${n} ${k}${n > 1 && !k.endsWith('s') ? 's' : ''}`).join(' ');
     out.push(`enemy army ${ago ? `last seen ${clock(ago * 30)} ago` : 'seen now'}: ${ea.count} (${kinds}) at ${ea.at},`

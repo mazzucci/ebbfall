@@ -110,7 +110,17 @@ impl World {
                 .unwrap_or_default()
         };
         match &r.item.body {
-            Body::Produce { .. } => format!("{words}: {} queued so far", r.count),
+            Body::Produce { .. } => {
+                let minute = r
+                    .spent
+                    .iter()
+                    .filter(|s| s.0 + 60 * crate::TICK_RATE > self.tick)
+                    .count();
+                format!(
+                    "{words}: {} queued so far, {minute} in the last minute",
+                    r.count
+                )
+            }
             Body::Wave { pool, extra, .. } => {
                 let mut w = format!("{words}: {} sent", r.count);
                 if pool.is_none() {

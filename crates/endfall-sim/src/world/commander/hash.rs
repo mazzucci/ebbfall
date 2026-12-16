@@ -56,6 +56,8 @@ impl World {
                 mix(run.bought.map_or(-1, |t| t as i32));
                 mix(run.hungry as i32);
                 mix(run.starved.map_or(-1, |t| t as i32));
+                mix(run.short.map_or(-1, |t| t as i32));
+                mix(run.want);
                 mix(run.skipped.len() as i32);
                 for &(b, t) in &run.skipped {
                     mix(b as i32);
@@ -91,6 +93,11 @@ impl World {
                 army(mix, a);
             }
             mix(c.army.looked.map_or(-1, |t| t as i32));
+            mix(c.mined.len() as i32);
+            for &(t, g) in &c.mined {
+                mix(t as i32);
+                mix(jsmath::to_i32(g as f64));
+            }
             mix(c.known.len() as i32);
             for k in &c.known {
                 mix(k.id as i32);

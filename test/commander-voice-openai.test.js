@@ -7,7 +7,7 @@ import { WebSocket } from 'ws';
 import { OpenAIRealtimeSession, realtimeSession } from '../src/client/commander/voice/openai-realtime.js';
 import { VOICE_TOOLS, VOICE_INSTRUCTIONS } from '../src/client/commander/voice/voice-tools.js';
 import { startFakeOpenAI } from '../claude/commander-voice/fake-openai.mjs';
-import { createCall, Sideband, usageCost } from '../src/client/commander/voice/server.js';
+import { createCall, nodeConnect, priceOf, Sideband, usageCost } from '../src/client/commander/voice/server.js';
 
 const CONFIG = { instructions: VOICE_INSTRUCTIONS, tools: VOICE_TOOLS };
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
@@ -93,7 +93,8 @@ test('speech is detected but not answered until the game asks; then a tool call 
   assert.equal(ev.find(e => e.t === 'audio').rate, 24000);
   assert.ok(ev.some(e => e.t === 'transcript' && e.role === 'model' && e.text === 'On it.'));
   assert.equal(ev.find(e => e.t === 'turnEnd').interrupted, false);
-  assert.ok(ev.find(e => e.t === 'usage').output_token_details.audio_tokens > 0);
+  assert.ok(ev.find(e => e.t === 'usage' && e.output_token_details).output_token_details.audio_tokens > 0);
+  assert.deepEqual(ev.find(e => e.t === 'usage' && e.transcription).transcription, { type: 'duration', seconds: 2 }, 'transcription usage too');
   s.close();
   await fake.close();
 });
@@ -151,7 +152,7 @@ test('push-to-talk: no voice detection; the key clears and commits the buffer', 
   await fake.close();
 });
 
-test('server: the Worker creates the call with the server key, the sideband meters usage and hangs up at the cap', async () => {
+test('server: the Worker creates the call with the server key; the sideband meters responses and transcriptions and hangs up at the cap', async () => {
   const fake = await startFakeOpenAI({ respond: async (api) => { await api.speak('ok', 400); } });
   const session = { type: 'realtime', model: 'gpt-realtime-2.1-mini' };
   const { answer, callId } = await createCall({ sdp: 'v=0 offer', session, apiKey: 'server-key', api: fake.http });
@@ -161,27 +162,66 @@ test('server: the Worker creates the call with the server key, the sideband mete
   assert.match(fake.created[0].body, /name="sdp"[\s\S]*v=0 offer/);
   assert.match(fake.created[0].body, /name="session"[\s\S]*gpt-realtime-2.1-mini/);
   await assert.rejects(createCall({ sdp: 'x', session }), /server key/);
-  // the call's own socket (the browser's WebRTC call stands in as a socket here), and the sideband on it
-  const s = new OpenAIRealtimeSession({ apiKey: 'server-key', host: fake.host, WebSocket });
-  s.o.host = fake.host;
-  const ends = [];
-  const sb = new Sideband({ callId, apiKey: 'server-key', capUsd: 0.000005, api: fake.http, host: fake.host, WebSocket, onEnd: e => ends.push(e) });
+  assert.throws(() => new Sideband({ callId, apiKey: 'k', model: 'gpt-unpriced', connect: nodeConnect(WebSocket) }), /no price/);
+  assert.throws(() => new Sideband({ callId, apiKey: 'k' }), /connect/);
+  const ends = [], usage = [];
+  // (the transcription costs $0.0001, the response about $0.0003: the cap falls on the response)
+  const sb = new Sideband({ callId, apiKey: 'server-key', capUsd: 0.0003, api: fake.http, host: fake.host, connect: nodeConnect(WebSocket),
+    onEnd: e => ends.push(e), onUsage: u => usage.push(u) });
   await sb.opened;
-  // (the call's session: a client socket on the same call id)
+  // (the call's own session: a client socket on the same call id, standing in for the browser's WebRTC call)
   const client = new WebSocket(`${fake.host}/v1/realtime?call_id=${callId}`, { headers: { Authorization: 'Bearer server-key' } });
   await new Promise(r => client.on('open', r));
+  // a transcription (the fake reports 2 s of it) is metered too
+  for (const f of [...speech(300), ...speech(600, false)]) client.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: Buffer.from(f.buffer).toString('base64') }));
+  client.send(JSON.stringify({ type: 'session.update', session: { type: 'realtime', audio: { input: { format: { type: 'audio/pcm', rate: 24000 } } } } }));
+  client.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
+  await until(() => usage.length >= 1);
+  assert.ok(usage[0].spent > 0 && usage[0].responses === 0, 'a transcription: metered, not a response');
   client.send(JSON.stringify({ type: 'response.create', response: { output_modalities: ['audio'] } }));
   await until(() => sb.responses === 1);
-  assert.ok(sb.spent > 0);
   await until(() => fake.hangups.includes(callId));
   assert.equal(ends[0].why, 'cap');
   client.close();
   sb.close();
-  s.close();
   await fake.close();
 });
 
-test('usage cost: audio and text, cached at their own rates', () => {
+test('the sideband: a lost socket reconnects once, then hangs up; a failed connect rejects and hangs up; hangups retry', async () => {
+  const fake = await startFakeOpenAI({});
+  const { callId } = await createCall({ sdp: 'v=0', session: {}, apiKey: 'k', api: fake.http });
+  const ends = [];
+  const sb = new Sideband({ callId, apiKey: 'k', api: fake.http, host: fake.host, connect: nodeConnect(WebSocket), onEnd: e => ends.push(e), backoffMs: 5 });
+  await sb.opened;
+  fake.drop();
+  await until(() => sb.opens === 2 && sb.ws?.readyState === 1, 3000);
+  assert.equal(ends.length, 0, 'reconnected once');
+  fake.drop();
+  await until(() => ends.length === 1);
+  assert.equal(ends[0].why, 'lost');
+  assert.ok(fake.hangups.includes(callId), 'a call nobody meters is hung up');
+  // a connect that fails: opened rejects, and the call is hung up
+  const ends2 = [];
+  const bad = new Sideband({ callId: 'rtc_x', apiKey: 'k', api: fake.http, host: fake.host, onEnd: e => ends2.push(e), backoffMs: 5,
+    connect: async () => { throw Error('refused'); } });
+  await assert.rejects(bad.opened, /refused/);
+  assert.deepEqual([ends2[0].why, fake.hangups.includes('rtc_x')], ['lost', true]);
+  // a hangup that keeps failing: retried with backoff, then reported
+  let tries = 0;
+  const ends3 = [];
+  const flaky = new Sideband({ callId: 'rtc_y', apiKey: 'k', api: 'http://x', host: fake.host, connect: nodeConnect(WebSocket), backoffMs: 1, hangupTries: 3,
+    fetch: async () => { tries++; return { ok: false }; }, onEnd: e => ends3.push(e) });
+  await flaky.opened;
+  await flaky.hangupCall('cap');
+  assert.deepEqual([tries, ends3[0].why], [3, 'hangup failed']);
+  sb.close(); flaky.close();
+  await fake.close();
+});
+
+
+test('usage cost: audio and text, cached at their own rates; an unpriced model is refused', () => {
+  assert.throws(() => priceOf('gpt-unpriced'), /no price/);
+  assert.throws(() => usageCost({}, 'gpt-unpriced'), /no price/);
   const u = { input_token_details: { text_tokens: 1000, audio_tokens: 2000, cached_tokens: 1500, cached_tokens_details: { text_tokens: 500, audio_tokens: 1000 } },
     output_token_details: { text_tokens: 100, audio_tokens: 1000 } };
   // audio in 1000 x 10 + cached audio 1000 x 0.30 + text in 500 x 0.60 + cached text 500 x 0.06 + out 100 x 2.40 + 1000 x 20

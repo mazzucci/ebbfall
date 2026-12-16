@@ -160,15 +160,20 @@ test('the voice prompt keeps the rules, swaps the turn reading for the session a
 
 /** A fake game handle for the gate: inserts and cancels against a list, refusals on demand. */
 function fakeGame(refuse = () => '') {
-  const items = [];
+  const items = [], bodies = new Map();
   return {
-    items,
+    items, bodies,
     ctx: () => ({ vocab: VOCAB, plan: { items: items.map(id => ({ id })) } }),
     apply(w) {
       const why = refuse(w);
       if (why) return why;
-      if (w[0] === 2) { if (items.includes(w[2])) return `Item #${w[2]} is in the plan already`; items.push(w[2]); }
-      if (w[0] === 4) { const i = items.indexOf(w[1]); if (i < 0) return `No item #${w[1]}`; items.splice(i, 1); }
+      if (w[0] === 2) { if (items.includes(w[2])) return `Item #${w[2]} is in the plan already`; items.push(w[2]); bodies.set(w[2], Array.from(w.slice(2))); }
+      if (w[0] === 3) {
+        const i = items.indexOf(w[1]);
+        if (i < 0) return `No item #${w[1]}`;
+        items[i] = w[2]; bodies.delete(w[1]); bodies.set(w[2], Array.from(w.slice(2)));
+      }
+      if (w[0] === 4) { const i = items.indexOf(w[1]); if (i < 0) return `No item #${w[1]}`; items.splice(i, 1); bodies.delete(w[1]); }
       return '';
     },
   };
@@ -206,7 +211,7 @@ test('the gate: all-or-nothing takes its inserts back out; cancel_last and stop'
   gate.editQueue({ lines: [line({ id: 21, train: 'Guard' }), line({ id: 22, train: 'Archer' })], epoch: 0, key: 'c', order: true });
   assert.deepEqual(g.items, [21, 22]);
   r = gate.cancelLast(5);
-  assert.deepEqual(r.results, ['#21 cancelled', '#22 cancelled']);
+  assert.deepEqual(r.results, ['#22 cancelled', '#21 cancelled'], 'undone last first');
   assert.deepEqual(g.items, []);
   assert.equal(gate.epoch, 1);
   assert.equal(gate.cancelLast().status, 'refused');
@@ -224,6 +229,48 @@ test('the echo guard: the commander\'s own recent words and the announcer\'s are
   assert.equal(isEcho('Train two villagers', spoken, 3000), false);
   assert.equal(isEcho('Attack their main base now', spoken, 3000), false);
   assert.equal(isEcho('', spoken, 3000), false);
+});
+
+test('the gate: "cancel that" after a correction restores the item as it was, not deletes it', { skip }, () => {
+  const g = fakeGame(), gate = new CommandGate(g);
+  gate.editQueue({ lines: [line({ id: 5, train: 'Guard', n: 5 })], epoch: 0, key: 'b1' });
+  const five = g.bodies.get(5);
+  gate.editQueue({ lines: [line({ op: 'replace', id: 5, train: 'Guard', n: 10 })], epoch: 0, key: 'b2', order: true });
+  assert.notDeepEqual(g.bodies.get(5), five);
+  const r = gate.cancelLast();
+  assert.deepEqual(r.results, ['#5 restored']);
+  assert.deepEqual(g.items, [5], 'still there');
+  assert.deepEqual(g.bodies.get(5), five, 'back to train 5');
+});
+
+test('the gate: a rolled-back "all" batch can be retried; an order that changed no items is undone as nothing', { skip }, () => {
+  let block = true;
+  const g = fakeGame((w) => block && w[0] === 2 && w[2] === 32 ? 'Not enough room' : ''), gate = new CommandGate(g);
+  const batch = { lines: [line({ id: 31, train: 'Guard' }), line({ id: 32, train: 'Guard' })], epoch: 0, key: 'retry-me', mode: 'all' };
+  assert.equal(gate.editQueue(batch).status, 'refused');
+  assert.deepEqual(g.items, []);
+  block = false;
+  const again = gate.editQueue(batch);
+  assert.equal(again.status, 'ok', 'the same key applies once the first try was rolled back');
+  assert.deepEqual(g.items, [31, 32]);
+  // an order with items, then one without (a hand-back): "cancel that" says so, and the next one undoes the first
+  gate.editQueue({ lines: [line({ id: 40, train: 'Archer' })], epoch: gate.epoch, key: 'o1', order: true, what: 'train' });
+  gate.editQueue({ lines: [line({ op: 'resume' })], epoch: gate.epoch, key: 'o2', order: true, what: 'your_turn' });
+  assert.deepEqual(gate.cancelLast().results, ['nothing to undo: the last order (your_turn) changed no items']);
+  assert.ok(g.items.includes(40), 'the train before it stays');
+  gate.stop();
+  assert.match(gate.cancelLast().results[0], /nothing to undo: the last order \(stop\)/);
+  assert.deepEqual(gate.cancelLast().results, ['#40 cancelled']);
+});
+
+test('logged errors are scrubbed of keys', { skip }, async () => {
+  const { VoiceRun } = await import('../claude/commander-voice/runner.mjs');
+  const run = new VoiceRun({ seed: 11, vs: 'easy', provider: 'mock', speed: 0, secrets: ['the-secret-value'] });
+  await run.start();
+  run.log('error', { message: 'Bearer the-secret-value refused; also sk-abcdefghijklmnop' });
+  const e = run.events.find(x => x.type === 'error');
+  assert.equal(e.message, 'Bearer [redacted] refused; also [redacted]');
+  run.close();
 });
 
 test('the speech policy: one acknowledgment per batch, none for autonomous work, warnings once per place', () => {
@@ -295,11 +342,14 @@ test('direct orders: the four kinds become plan lines; the rest is not theirs', 
   assert.deepEqual(readDirect('train', { unit: 'Guard', n: 'five' }), { kind: 'train', unit: 'Guard', n: 5 });
   assert.match(readDirect('train', { unit: 'Guard', n: 99 }).error, /1 to 50/);
   assert.equal(readDirect('dispatch_order', {}), null);
-  assert.deepEqual(directLines({ kind: 'train', unit: 'Guard', n: 5 }, ctx).lines, ['{"id":60001,"train":"Guard","n":5,"pos":0}']);
+  assert.deepEqual(directLines({ kind: 'train', unit: 'Guard', n: 5 }, ctx).lines, ['{"id":60001,"train":"Guard","n":5}'], 'appended last, no pos');
+  assert.equal(directLines({ kind: 'train', unit: 'Guard', n: 21 }, ctx).toBrain, true, 'more than 20: the brain');
   assert.equal(directLines({ kind: 'train', unit: 'Guard', n: 5 }, { ...ctx, nextId: () => 1 }).words, 'Training 5 Guards.');
-  assert.deepEqual(directLines({ kind: 'hold' }, ctx).lines, ['{"id":60002,"hold":"home","to":[11,10],"r":4}', '{"id":60003,"hold":"g1","to":[40,41],"r":3}']);
+  assert.deepEqual(directLines({ kind: 'hold' }, ctx).lines, ['{"id":60002,"hold":"g1","to":[40,41],"r":3}'], 'the army out, not home');
   assert.deepEqual(directLines({ kind: 'your_turn' }, ctx).lines, ['{"op":"drive","commander":1}', '{"op":"resume"}']);
-  assert.match(directLines({ kind: 'hold' }, { ...ctx, header: { groups: {} } }).error, /no army/);
+  assert.match(directLines({ kind: 'hold' }, { ...ctx, header: { groups: { home: { units: [1] } } } }).error, /no army out/);
+  assert.equal(route('Hold on.', { direct: true })[0].name, 'stop', '"hold on" is a stop');
+  assert.equal(route('Train 30 guards.', { direct: true })[0].name, 'dispatch_order', 'more than 20: the brain');
   assert.deepEqual(route('Train 3 villagers.', { direct: true })[0], { name: 'train', args: { unit: 'villagers', n: 3 } });
   assert.equal(route('Hold.', { direct: true })[0].name, 'hold');
   assert.equal(route('Your turn.', { direct: true })[0].name, 'your_turn');
@@ -330,4 +380,18 @@ test('a direct order lands through the gate without the brain, and "undo that" t
   assert.ok(!run.status().items.some(i => i.id === 60001), 'undone');
   assert.equal(run.measures().voice.byKind.four.n, 1);
   run.close();
+});
+
+test('the browser entry imports none of the server side, Gemini, the mock or the one-model tools', () => {
+  const dir = new URL('../src/client/commander/voice/', import.meta.url);
+  const seen = new Set(), todo = ['client.js'];
+  while (todo.length) {
+    const f = todo.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const src = readFileSync(new URL(f, dir), 'utf8');
+    for (const m of src.matchAll(/from '\.\/([\w-]+\.js)'/g)) todo.push(m[1]);
+  }
+  for (const bad of ['server.js', 'gemini-live.js', 'mock.js', 'tools.js', 'details.js', 'brain.js', 'index.js']) assert.ok(!seen.has(bad), bad);
+  assert.ok(seen.has('openai-realtime.js') && seen.has('gate.js') && seen.has('policy.js'));
 });

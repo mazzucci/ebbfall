@@ -142,6 +142,12 @@ research page, Dec 15) with checks:
 - **The brain**, until `--brain openai:...` runs: the mock brain with no thinking time, so the latencies exclude a
   model brain's time.
 
+## The browser's entry
+
+`src/client/commander/voice/client.js` is all the client imports: the OpenAI WebRTC session, the gate, the voice
+tools and its own orders, the speech policy (with `ackFor`), headlines and `joinSpeech`. About 50 KB minified, 17 KB
+gzipped, adapter.js included; a test checks it imports no server side, prices, Gemini, mock or one-model tools.
+
 ## Server side (for the relay: site/commander/ is the relay agent's)
 
 `src/client/commander/voice/server.js` holds the pieces as plain functions (no DOM), shared: the relay imports it, as does the runner; tested against the fake. The browser never holds a key, and
@@ -151,9 +157,12 @@ no client secret is minted: a secret can open several sessions and override its 
   - It does `POST https://api.openai.com/v1/realtime/calls`, multipart with `sdp` (the browser's offer) and `session`
     (`realtimeSession()`'s config), and the server key.
   - It returns the answer SDP, and the call id from `Location`.
-- `Sideband({callId, apiKey, capUsd})`: the per-game Durable Object's socket on the call
-  (`wss://api.openai.com/v1/realtime?call_id=...`, server key).
-  - It meters every `response.done` and hangs up (`POST /v1/realtime/calls/{id}/hangup`) at the cap.
+- `Sideband({callId, apiKey, capUsd, model, connect})`: the per-game Durable Object's socket on the call
+  (`wss://api.openai.com/v1/realtime?call_id=...`, server key), opened through `connect(url, headers)`:
+  `workerConnect(fetch)` in a Worker (a fetch with `Upgrade: websocket`, then `accept()`), `nodeConnect(WebSocket)` with
+  `ws`. A lost socket reconnects once, then the call is hung up; `opened` rejects if it can't connect; a hangup is
+  retried with backoff, a final failure reported to `onEnd`. A model with no price is refused.
+  - It meters every `response.done` and every input transcription, and hangs up (`POST /v1/realtime/calls/{id}/hangup`) at the cap.
   - Audio still flows browser to OpenAI directly.
   - Reported pitfall: a call created with an ephemeral key can't be joined by a sideband (forum reports of 404
     call_id_not_found). Creating the call server side avoids it.

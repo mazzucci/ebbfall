@@ -1371,6 +1371,8 @@ src/client/           everything that touches the browser
                       - direct.js: the four orders the voice may carry out itself (the speed test).
                       - server.js: the Realtime call's server side, shared with the relay (site/commander/): the
                         session config (`voiceSessionConfig`), `createCall`, the `Sideband` and its cap, prices.
+                      - client.js: the browser's only entry (the WebRTC session, gate, tools, policy, headlines,
+                        joinSpeech; no server side, prices, Gemini, mock or one-model tools: a test walks its imports).
                       - gate.js: epoch, idempotency, plan version.
                       - policy.js: when the voice speaks.
                       - headlines.js: the stream as short sentences.

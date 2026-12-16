@@ -20,6 +20,8 @@ import { startFakeGemini } from './fake-gemini.mjs';
 import { route } from '../../src/client/commander/voice/mock.js';
 import { startFakeOpenAI } from './fake-openai.mjs';
 import { braintrustKey, openaiKey } from './key.mjs';
+import { redact } from '../commander-lab/keys.mjs';
+import { priceOf } from '../../src/client/commander/voice/server.js';
 import { Tracer } from './trace.mjs';
 import { Spend } from './spend.mjs';
 import data from '../../src/engine/pkg/data.js';
@@ -101,6 +103,7 @@ export async function runGame(o) {
   if (o.ready) await o.ready();
 
   let fake = null, providerOpts = {}, spend = null;
+  const secrets = [];
   let run;
   if (provider === 'gemini-live' || provider === 'openai-realtime') {
     const { WebSocket } = await import('ws');
@@ -110,7 +113,10 @@ export async function runGame(o) {
       providerOpts = { apiKey: 'fake', host: fake.host, WebSocket };
     } else if (o.live && provider === 'openai-realtime') {
       // the owner's go-ahead (Dec 15): OpenAI only, the key read in code from its one file, a spend cap per run and in all
+      // (the voice model must have a price, or the ledger would count it as free: refused before any call)
+      priceOf(o.model ?? 'gpt-realtime-2.1-mini');
       providerOpts = { apiKey: openaiKey(), WebSocket };
+      secrets.push(providerOpts.apiKey);
       spend = new Spend({ runCap: Number(o['run-cap'] ?? 1.5), label: `${out} ${o.vs ?? 'easy'} ${o.minutes ?? 30} min` });
       if (spend.over) throw Error(`runaway guard: $${spend.everything} of $${spend.guard} spent on the commander`);
     } else throw Error(`${provider}: --fake, or --live (OpenAI only: live runs need the owner's go-ahead)`);
@@ -129,13 +135,14 @@ export async function runGame(o) {
     if (!o.live) throw Error('--brain openai:... is a live run: pass --live');
     const { OpenAIBrain } = await import('./openai-brain.mjs');
     brain = new OpenAIBrain({ model: m[1], apiKey: openaiKey(), effort: o['brain-effort'] });
+    secrets.push(brain.apiKey);
     brainName = m[1];
     spend ??= new Spend({ runCap: Number(o['run-cap'] ?? 1.5), label: `${out} ${o.vs ?? 'easy'} ${o.minutes ?? 30} min` });
   }
   // traces: on for live runs, opt-in (--trace) for the rest, off with --no-trace; never in a run's way
   let trace = null;
   if (!o['no-trace'] && (o.live || o.trace)) {
-    try { trace = await Tracer.create({ key: braintrustKey() }); } catch { trace = null; }
+    try { const k = braintrustKey(); secrets.push(k); trace = await Tracer.create({ key: k }); } catch { trace = null; }
     if (!trace) console.error('voice: tracing unavailable, running without it');
   }
 
@@ -152,7 +159,7 @@ export async function runGame(o) {
       seed: Number(o.seed ?? 1), vs: o.vs ?? 'easy', people, map: o.map === undefined ? undefined : Number(o.map), provider,
       brainMs: o['brain-ms'] === undefined ? 800 : Number(o['brain-ms']), spend, wrapBrain: o.wrapBrain, brain, brainName, trace,
       providerName: provider,
-      newsResponse: !!o['news-response'], direct: !o['no-direct'],
+      newsResponse: !!o['news-response'], direct: !o['no-direct'], secrets,
       providerOpts, capTicks, speak: cmdVoice ? (text) => cmdVoice.say(text, 24000) : null, model: o.model, voice: o.voice,
       onAudio: (e) => {
         speaker.play(e.pcm, e.rate);
@@ -272,5 +279,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.stdout.write(summary(measures));
     process.stdout.write(`files: ${Object.values(files).join(' ')}\n`);
     process.exit(0);
-  }).catch(e => { console.error('voice: ' + (e.stack ?? e.message)); process.exit(1); });
+  }).catch(e => { console.error('voice: ' + redact(e.stack ?? e.message)); process.exit(1); });
 }

@@ -191,6 +191,13 @@ export class VoiceRun {
       if (t) {
         // the words said with a dispatch are its acknowledgment (one per order batch)
         if (t.words) for (const o of t.orderObjs ?? []) o.acked = true;
+        // the voice routed without a word (it mostly does): the app says the acknowledgment now, the batch's one
+        else if (t.cause === 'utterance' && !e.interrupted && t.tools.length) {
+          const kind = t.tools.find(x => !x.error)?.name;
+          const words = kind === 'stop' ? 'Stopping.' : kind === 'cancel_last' ? 'Cancelled.' : kind === 'dispatch_order' ? 'On it.' : null;
+          for (const o of t.orderObjs ?? []) o.acked = true;
+          if (words) this.sayAfterTurn = { text: words, why: 'ack' };
+        }
         for (const fn of t.after) fn();
         this.log('turnEnd', { ...e, cause: t.cause, audio: t.audio });
         this.traceTurn(t, e);
@@ -198,6 +205,7 @@ export class VoiceRun {
       this.voiceTurn = null;
       this.policy.talking({ model: false });
       this.o.onTurnEnd?.(e);
+      if (this.sayAfterTurn) { const s = this.sayAfterTurn; this.sayAfterTurn = null; this.say(s.text, s.why); }
     });
     s.on('toolCall', (e) => this.voiceTool(e));
     s.on('usage', (e) => {

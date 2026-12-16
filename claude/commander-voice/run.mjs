@@ -39,7 +39,7 @@ function args(argv) {
 
 /** The fakes' "voice": it cannot hear, so it reads the utterance the runner just logged (a stand-in for recognition)
  *  and routes it as the voice instructions say (mock.js `route`); the app's own lines ("Say exactly ...") it says. */
-function fakeVoice(run, provider) {
+function fakeVoice(run, provider, silent = false) {
   const quoted = (s) => /Say exactly this, nothing more: "(.*)"/.exec(s ?? '')?.[1];
   if (provider === 'openai-realtime') {
     return async (api, { response }) => {
@@ -48,7 +48,7 @@ function fakeVoice(run, provider) {
       if (!(response.output_modalities ?? ['audio']).includes('audio') || !run.lastUtterance) return;
       const [call, words] = route(run.lastUtterance.text);
       api.call(call.name, call.args);
-      await api.speak(words, Math.min(3000, 60 * words.length));
+      if (!silent) await api.speak(words, Math.min(3000, 60 * words.length));
     };
   }
   return async (api, why) => {
@@ -104,7 +104,7 @@ export async function runGame(o) {
     const { WebSocket } = await import('ws');
     if (o.fake) {
       fake = provider === 'gemini-live' ? await startFakeGemini({ respond: (api, why) => fakeVoice(run, provider)(api, why) })
-        : await startFakeOpenAI({ respond: (api, why) => fakeVoice(run, provider)(api, why), hear: () => run.lastUtterance?.text ?? '' });
+        : await startFakeOpenAI({ respond: (api, why) => fakeVoice(run, provider, o.silentVoice)(api, why), hear: () => run.lastUtterance?.text ?? '' });
       providerOpts = { apiKey: 'fake', host: fake.host, WebSocket };
     } else if (o.live && provider === 'openai-realtime') {
       // the owner's go-ahead (Dec 15): OpenAI only, the key read in code from its one file, a spend cap per run and in all

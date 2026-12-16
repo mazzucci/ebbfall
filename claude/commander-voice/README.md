@@ -24,6 +24,10 @@ like the lab (`npm run build:wasm`), against the computer, in real time (30 tick
   "how much energy?") the voice answers itself from the `details` tool, on by default (`answers`), and never sends to
   the brain: the app runs `details(args, header, status, rules)`, returns it as the tool's result and asks the voice to
   say it (`respond`). The scripts `orders/aware-*.json` add three questions and an enemy-unit order.
+- **Speech in, text out** (Stelian, Dec 16): the session writes text (`realtimeSession`'s `output_modalities:
+  ['text']`, no audio output; `audioOut: true` gives this runner its audio back for the old measures), the game shows
+  each reply as one line in a bubble, terse and enforced (`terse.js`), in the player's language (`lang.js`: English or
+  Romanian, no fixed transcription language). The app's own lines (`speak`) are shown, never sent to the model.
 - **One voice** (Stelian, Dec 16): the player hears one entity. The voice speaks as "I" and never mentions a commander,
   a brain, a planner, a teammate or handing off; `dispatch_order` goes out silently with a short acknowledgment ("On
   it.", "Building now."); the context lines of what was done start "Done:". Rules questions ("how many Wind turbines

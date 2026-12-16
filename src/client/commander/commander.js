@@ -14,7 +14,9 @@ import { marker } from '../fx.js';
 import { commanderOn } from '../options.js';
 import { accountLapsed, commanderNotOpen, commanderConfig } from './account.js';
 import { micToggle } from './mic.js';
-import { unlockAudio, duck, voiceAudio } from '../audio.js';
+import { unlockAudio, duck, voiceAudio, sfx } from '../audio.js';
+import { alerts } from '../tools.js';
+import { Bubble } from './bubble.js';
 import { wake } from '../wake-lock.js';
 import { Guard, guardConfig, GUARD } from './guard.js';
 import { paused, togglePause } from '../pause.js';
@@ -34,7 +36,7 @@ const PEOPLE = { humans: 'kingdom', vael: 'expedition' };
 const URGENT_TICKS = 15 * TICK_RATE;
 const mockModule = mockAsked() ? import('./mock.js') : null;
 
-let mic = null, vocab = null;
+let mic = null, vocab = null, bubble = null, lastWarning = null;
 /** The link as the dot shows it: the loop's status, the last refusal (red), the last time it was up, orders waiting. */
 let net = { status: 'connecting', refused: null, lastLive: 0, queued: 0 };
 /** This tab's live game id, kept for a refresh: its hello says `prev`, so the relay counts it as the same play. */
@@ -55,7 +57,7 @@ const game = {
 
 /** What the commander shows now (the debug handle's read for the tests): whether it runs, who drives, the turns sent
  *  and whether the relay is ready, and what visible play draws. */
-export const commanderShown = () => ({ voice: mic?.shown() ?? null, awake: wake.reasons(), net: { ...dotOf(net), status: net.status, lastLive: net.lastLive, queued: net.queued }, active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
+export const commanderShown = () => ({ voice: mic?.shown() ?? null, warning: lastWarning, awake: wake.reasons(), net: { ...dotOf(net), status: net.status, lastLive: net.lastLive, queued: net.queued }, active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
 
 /** Whether the commander runs in this game (main.js keeps the screen awake while it does and the game runs). */
 export const commanderActive = () => active;
@@ -165,7 +167,7 @@ function start() {
   director = new CameraDirector({ cam, view, clamp: clampCam, ping: (x, y) => ping(x, y, 'notice') });
   $('cmdBar').hidden = false; $('helpCommander').hidden = false; openBox(false);
   // (the mic: off at each game's start, offered once the relay's config says voice is on)
-  mic.reset(); mic.show(false, false);
+  mic.reset(); mic.show(false, false); bubble?.clear(); lastWarning = null;
   for (const id of ['cmdChip', 'btnOrder']) $(id).hidden = false;
   drawNet();
   if (debugAsked()) debugPanel().hidden = false;
@@ -362,14 +364,27 @@ function voiceRefused() {
   return '';
 }
 
+/** The voice's line (speech in, text out): in the bubble beside the portrait (bubble.js); a warning bold, with a ping on
+ *  the minimap at its place (the tile the header names, else the game's own last attack if fresh) and a short cue. */
+function showLine(text, { warning = false, tile = null } = {}) {
+  bubble?.say(text, { warning });
+  if (!warning) return;
+  const fresh = alerts.last && performance.now() - alerts.last.t < 15000 ? alerts.last : null;
+  const at = tile ? { x: (tile[0] + 0.5) * engine.TILE, y: (tile[1] + 0.5) * engine.TILE } : fresh;
+  if (at) ping(at.x, at.y, 'danger');
+  sfx('cue');
+  lastWarning = { text, ping: at ? { x: Math.round(at.x), y: Math.round(at.y) } : null };
+}
+
 /** Wire the chip, the order box and the selection watch once. */
 export function initCommander() {
+  bubble = new Bubble({ host: $('cmdBar') });
   mic = micToggle({
     button: $('btnMic'), line: $('cmdVoice'), unlock: unlockAudio, wake, refuse: voiceRefused,
     load: () => import('./voice-run.js'),
     runDeps: () => ({ callUrl: relayBase() + '/api/commander/voice/call', getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
       supported: () => !!navigator.mediaDevices?.getUserMedia && typeof RTCPeerConnection === 'function',
-      game: voiceGame, loop, audio: { duck, voiceAudio },
+      game: voiceGame, loop, audio: { duck, voiceAudio }, show: showLine,
       // (the game's rules for the voice's answers: the page's own tables)
       tables: () => ({ units: engine.UNITS, buildings: engine.BUILDINGS, upgrades: engine.UPGRADES, factions: engine.FACTIONS }),
       present: () => guard?.input(Date.now()) }), // (the player talking: there, as a tap or a key says)

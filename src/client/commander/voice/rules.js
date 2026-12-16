@@ -2,6 +2,7 @@
 // BUILDINGS, UPGRADES, FACTIONS: names, costs, requirements, limits, build times and the descriptions players read) as
 // one short line per unit, building and research, per people. Only what the tables say: a description names no other
 // unit (constants.js, Stelian, 2026-11-11), and nothing here adds a matchup. Pure: the page passes its tables in.
+import { gameName } from './lang.js';
 
 const word = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const an = (s) => /^[aeiou]/i.test(s) ? `an ${s}` : `a ${s}`;
@@ -68,7 +69,8 @@ const singular = (s) => s.replace(/ies$/, 'y').replace(/(?<!s)s$/, '');
 
 /** The lines that name `about` (a unit, building or research, as said: "wind turbines", "the Portal"). */
 function linesAbout(lines, about) {
-  const a = norm(about).replace(/^(a|an|the) /, '');
+  // (a Romanian name read as the game's: "turbine eoliene", "cavaleri")
+  const a = norm(gameName(String(about).replace(/^\s*(a|an|the|o|un)\s+/i, ''))).replace(/^(a|an|the) /, '');
   if (!a) return [];
   const forms = [a, singular(a), a.split(' ').map(singular).join(' ')];
   // (the line's own name first; then any line that names it: "Wind turbine" also finds what the Data center limits)

@@ -575,7 +575,8 @@ export class VoiceRun {
   /** The app's own words through the voice (an acknowledgment, a failure, a warning): never over anyone. */
   say(text, why) {
     if (this.session.busy || this.hearing) { this.sayQueue.push({ text, why }); return; }
-    this.cause = 'policy';
+    // (a text session shows the line without a response: no turn of its own to label)
+    if (!this.session.textOut) this.cause = 'policy';
     this.spokenLines.push({ text, at: this.now() });
     this.log('say', { text, why });
     this.session.speak(text);

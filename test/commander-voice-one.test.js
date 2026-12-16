@@ -10,6 +10,7 @@ import { sidesFor, sideCheck } from '../src/client/commander/voice/sides.js';
 import { SpeechPolicy, ackFor } from '../src/client/commander/voice/policy.js';
 import { details } from '../src/client/commander/voice/details.js';
 import { rulesBook, rulesAnswer } from '../src/client/commander/voice/rules.js';
+import { linesFor, LANGS } from '../src/client/commander/voice/lang.js';
 
 const built = existsSync(new URL('../src/engine/pkg/data.js', import.meta.url));
 if (!built && process.env.ENDFALL_REQUIRE_WASM) throw new Error('src/engine/pkg/ is missing: run npm run build:wasm');
@@ -19,10 +20,11 @@ const tables = async () => {
   return { units: c.UNITS, buildings: c.BUILDINGS, upgrades: c.UPGRADES, factions: c.FACTIONS };
 };
 
-/** Another entity on our side, named. */
-const OTHER = /\b(commanders?|brains?|planners?|teammates?)\b/i;
-/** Asking anywhere in a line the voice says. */
-const ASK = /\bask(s|ed|ing)?\b/i;
+/** Another entity on our side, named (English and Romanian: "comandant", "creier"; \b is ASCII-only, so the Romanian
+ *  words are bounded by letters). */
+const OTHER = /\b(commanders?|brains?|planners?|teammates?)\b|(?<![\p{L}])(comandant\w*|creier\w*)(?![\p{L}])/iu;
+/** Asking anywhere in a line the voice says ("întreb", "întrebăm": asking someone, in Romanian). */
+const ASK = /\bask(s|ed|ing)?\b|(?<![\p{L}])[îi]ntreb(?!ar)\p{L}*/iu;
 /** Handing off, in the instructions' prose: allowed only in a sentence that forbids it. */
 const HANDOFF = /\b(ask(s|ed|ing)?\s+(the |a |my |our )?(\w+ )?(commander|brain|planner|team|teammate|someone|anyone|others?|him|her|them)|(i'll|i will|let me|going to|we'll)\s+ask|check(s|ed|ing)? with|hand(s|ed|ing)? (it |them )?(off|over|to)|pass(es|ed|ing)? (it |them )?(on|along)|wait(s|ed|ing)? for (someone|anyone|the))\b/i;
 
@@ -65,20 +67,27 @@ test('one voice: the example lines in the instructions never ask anyone or name 
 
 /** What the app has the voice say, or hands it to read back, in its own words. */
 async function scripted() {
-  const lines = ['Stopping.', 'Cancelled.'];
-  // (voice-run.js's own words when the voice routed without a word, and its tool results: read from the source, so
-  // a new line there is scanned too)
+  const lines = [];
+  // (the app's own lines in each language: stop, cancel, the direct orders, refusals, acknowledgments, warnings)
+  for (const lang of LANGS) {
+    const l = linesFor(lang);
+    lines.push(l.stop, l.cancel, l.resume, l.hold, l.train(5, 'Knight'), l.theirs('Knights'), l.none('Dragons'), l.routed('Barracks'),
+      l.routed(''), l.attack('your main base'), l.attack('near the east mine'), l.attacks('your natural', 'the north mine'));
+    for (const o of ['build a barracks by the east mine', 'attack their natural', 'make 3 knights', '', 'how many turbines can i build'])
+      lines.push(ackFor(o, lang));
+  }
+  // (voice-run.js's tool results and other words: read from the source, so a new line there is scanned too)
   const run = readFileSync(new URL('../src/client/commander/voice-run.js', import.meta.url), 'utf8');
   const toolPart = run.slice(run.indexOf('  wire(s) {'), run.indexOf('  nextDirectId()'));
-  for (const w of lines) assert.ok(toolPart.includes(`'${w}'`), `voice-run.js still says "${w}"`);
+  assert.ok(toolPart.includes('linesFor(lang)'), 'voice-run.js takes its own lines from lang.js');
   lines.push(...[...toolPart.matchAll(/'([^'\n]{3,})'/g)].map(m => m[1]).filter(s => /\s/.test(s)));
-  for (const o of ['build a barracks by the east mine', 'attack their natural', 'make 3 knights', '', 'how many turbines can i build'])
-    lines.push(ackFor(o));
   const header = { groups: { g1: { units: [7] }, home: { units: [9] } } };
-  const ctx = { header, unitTile: () => [10, 10], nextId: () => 60001 };
-  for (const o of [{ kind: 'train', unit: 'Guard', n: 3 }, { kind: 'train', unit: 'Guard', n: 40 }, { kind: 'your_turn' }, { kind: 'hold' }]) {
-    const r = directLines(o, ctx);
-    lines.push(r.words ?? '', r.error ?? '', r.say ?? '');
+  for (const lang of LANGS) {
+    const ctx = { header, unitTile: () => [10, 10], nextId: () => 60001, lang };
+    for (const o of [{ kind: 'train', unit: 'Guard', n: 3 }, { kind: 'train', unit: 'Guard', n: 40 }, { kind: 'your_turn' }, { kind: 'hold' }]) {
+      const r = directLines(o, ctx);
+      lines.push(r.words ?? '', r.error ?? '', r.say ?? '');
+    }
   }
   const p = new SpeechPolicy();
   lines.push(p.warn([{ text: 'Under attack at your main base.', place: 'your main base' }], 0)?.text ?? '');
@@ -90,8 +99,10 @@ async function scripted() {
     const data = (await import('../src/engine/pkg/data.js')).default;
     for (const [me, them] of [['Kingdom', 'Expedition'], ['Expedition', 'Kingdom']]) {
       const sides = sidesFor(data, me, them);
-      for (const u of sides.theirs) { const r = sideCheck(u, sides); lines.push(r?.say ?? '', r?.error ?? ''); }
-      lines.push(sideCheck('Dragon', sides)?.say ?? '');
+      for (const lang of LANGS) {
+        for (const u of sides.theirs) { const r = sideCheck(u, sides, lang); lines.push(r?.say ?? '', r?.error ?? ''); }
+        lines.push(sideCheck('Dragon', sides, lang)?.say ?? '');
+      }
     }
     const book = rulesBook(await tables());
     for (const people of Object.keys(book)) {
@@ -101,6 +112,13 @@ async function scripted() {
   }
   return lines.filter(Boolean);
 }
+
+test('one voice: the scan itself catches English and Romanian hand-offs', () => {
+  for (const bad of ['I will ask the commander.', 'Întreb comandantul.', 'Îl întreb pe creier.', 'Let me ask.', 'The brain says no.', 'Comandantul decide.'])
+    assert.ok(OTHER.test(bad) || ASK.test(bad), bad);
+  for (const ok of ['Antrenez 5 Knights.', 'On it: Barracks.', 'Atac la baza noastră principală.', 'Am înțeles.'])
+    assert.ok(!OTHER.test(ok) && !ASK.test(ok), ok);
+});
 
 test("one voice: the app's scripted replies and the tool results it reads never name another entity nor ask", async () => {
   const lines = await scripted();

@@ -5,7 +5,9 @@
 // its release shows), and POST /api/commander/voice/call answered by the test (an SDP answer, or a refusal). The
 // config's `voice` flag is set on the server's own answer until the relay sends it. Checked: the toggle (off by
 // default, live and muted states, the voice code loaded only then), the mic's constraints, a spoken order and a direct
-// one, the app's acknowledgment, ducking and the announcer off; busy, a cap, a hang-up and a lost link each told; the
+// one, text responses only (speech in, text out), the app's acknowledgment in the bubble, ducking while the player
+// talks and the announcer off; the bubble: a reply with its narration taken out, the history on the portrait's tap,
+// the fade, and a real attack's warning, bold, with its minimap ping; busy, a cap, a hang-up and a lost link each told; the
 // mic let go on every way out (tapped off, the game left, sign-out, the page hidden, the game paused, the link dropped),
 // the screen's wake lock held while it is on and let go with it; the in-app browser's notice.
 // Echo cancellation itself can't be proven headless (the PR's manual check).
@@ -142,7 +144,8 @@ for (const [size, device, unit] of [['phone', PHONE, 'sellswords'], ['desktop', 
         V.server({ type: 'response.function_call_arguments.done', call_id: 'c1', name: 'dispatch_order', arguments: JSON.stringify({ order: `train 2 ${u}` }) });
         V.server({ type: 'response.done', response: { id: 'r1', status: 'completed' } });
       }, unit);
-      await page.waitForFunction(() => window.__voice.peer().dc.sent.some(e => e.type === 'response.create' && /On it/.test(e.response?.instructions ?? '')));
+      // the app's acknowledgment in the bubble, never sent to the model to say
+      await page.locator('#cmdBubble.show').getByText(`On it: Train 2 ${unit}.`).waitFor();
       for (let i = 0; i < 100 && !frames.some(f => f.t === 'turn' && f.typed); i++) await page.waitForTimeout(50);
       const turn = frames.find(f => f.t === 'turn' && f.typed);
       assert.equal(turn.typed, `train 2 ${unit}`); assert.equal(turn.spoken, true, 'a spoken typed turn');
@@ -159,10 +162,13 @@ for (const [size, device, unit] of [['phone', PHONE, 'sellswords'], ['desktop', 
       const direct = await page.evaluate(() => JSON.parse(window.__voice.peer().dc.sent.find(e => e.item?.call_id === 'c2').item.output));
       assert.equal(direct.status, 'ok', `the voice's own order through the gate: ${JSON.stringify(direct)}`);
       assert.equal(await d.eval(() => endfall.engine.planStatus().driver), 'commander');
-      // the game's sound ducks while the voice speaks
-      await page.evaluate(() => window.__voice.server({ type: 'output_audio_buffer.started' }));
+      // text out: every response asked for is text, and nothing is sent to be said
+      const asked = await page.evaluate(() => window.__voice.peer().dc.sent.filter(e => e.type === 'response.create').map(e => [e.response.output_modalities, e.response.instructions ?? null]));
+      assert.ok(asked.length >= 1 && asked.every(([m, i]) => JSON.stringify(m) === '["text"]' && i === null), JSON.stringify(asked));
+      // the game's sound ducks while the player talks to the voice
+      await page.evaluate(() => window.__voice.server({ type: 'input_audio_buffer.speech_started' }));
       await page.waitForFunction(() => endfall.sound.ducked === true);
-      await page.evaluate(() => window.__voice.server({ type: 'output_audio_buffer.stopped' }));
+      await page.evaluate(() => window.__voice.server({ type: 'input_audio_buffer.speech_stopped' }));
       await page.waitForFunction(() => endfall.sound.ducked === false);
       // tapped off: the call closed, the mic let go
       await press(mic);
@@ -170,6 +176,69 @@ for (const [size, device, unit] of [['phone', PHONE, 'sellswords'], ['desktop', 
       assert.equal(await mic.getAttribute('aria-pressed'), 'false');
       assert.equal(await d.eval(() => endfall.sound.voiceOn), false);
       await capture(page, 'mic-off');
+      assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
+    } finally { await d.close(); }
+  });
+
+  test(`Commander voice on ${size}: replies in the bubble beside the portrait, the last lines on its tap, the fade, a warning bold with its ping`, async () => {
+    const { d, page, press } = await commanderGame(device);
+    try {
+      await press(page.locator('#btnMic'));
+      await live(page);
+      // a question answered in text: the narration before it taken out, one line in the bubble
+      await page.evaluate(() => {
+        const V = window.__voice;
+        V.server({ type: 'input_audio_buffer.speech_started' }); V.server({ type: 'input_audio_buffer.speech_stopped' });
+        V.server({ type: 'response.created', response: { id: 'q1' } });
+        V.server({ type: 'response.output_item.added', item: { type: 'message', id: 'm1' } });
+        V.server({ type: 'response.output_text.delta', delta: 'Let me check. ' });
+        V.server({ type: 'response.output_text.delta', delta: 'Five per finished Data center.' });
+        V.server({ type: 'response.done', response: { id: 'q1', status: 'completed' } });
+      });
+      const bubble = page.locator('#cmdBubble');
+      await page.locator('#cmdBubble.show').getByText('Five per finished Data center.', { exact: true }).waitFor();
+      assert.equal(await page.locator('#cmdPortrait').isVisible(), true, 'the portrait beside it');
+      const box = await bubble.boundingBox(), vw = await page.evaluate(() => innerWidth);
+      assert.ok(box.x >= 0 && box.x + box.width <= vw, `on screen: ${JSON.stringify(box)} in ${vw}`);
+      assert.ok(Number.parseFloat(await bubble.evaluate(e => getComputedStyle(e).fontSize)) >= 15, 'readable on a phone');
+      // a second line: an order routed without a word, the app's acknowledgment
+      await page.evaluate(() => {
+        const V = window.__voice;
+        V.server({ type: 'input_audio_buffer.speech_started' }); V.server({ type: 'input_audio_buffer.speech_stopped' });
+        V.server({ type: 'response.created', response: { id: 'o1' } });
+        V.server({ type: 'response.function_call_arguments.done', call_id: 'o1c', name: 'dispatch_order', arguments: JSON.stringify({ order: 'build a barracks by the east mine' }) });
+        V.server({ type: 'response.done', response: { id: 'o1', status: 'completed' } });
+      });
+      await page.locator('#cmdBubble.show').getByText('On it: Barracks.', { exact: true }).waitFor();
+      // the portrait's tap: the last lines, oldest first; tapped again, gone
+      await press(page.locator('#cmdPortrait'));
+      await page.locator('#cmdHistory').waitFor();
+      assert.deepEqual(await page.locator('#cmdHistory li').allInnerTexts(), ['Five per finished Data center.', 'On it: Barracks.']);
+      assert.equal(await page.locator('#cmdPortrait').getAttribute('aria-expanded'), 'true');
+      // (beside the chip's right edge, the history under it: never pushed across the map)
+      const chip = await page.locator('#cmdChip').boundingBox(), por = await page.locator('#cmdPortrait').boundingBox(), hist = await page.locator('#cmdHistory').boundingBox();
+      assert.ok(Math.abs(por.x + por.width - (chip.x + chip.width)) < 12, `portrait ${JSON.stringify(por)} under the chip ${JSON.stringify(chip)}`);
+      assert.ok(hist.y >= por.y + por.height - 2, `history ${JSON.stringify(hist)} under the portrait ${JSON.stringify(por)}`);
+      await capture(page, 'bubble-history');
+      await press(page.locator('#cmdPortrait'));
+      await page.locator('#cmdHistory').waitFor({ state: 'hidden' });
+      // the line fades after a few seconds (the portrait stays, for the history)
+      await page.waitForFunction(() => !document.getElementById('cmdBubble').classList.contains('show'), null, { timeout: 9000 });
+      await page.waitForFunction(() => getComputedStyle(document.getElementById('cmdBubble')).opacity === '0', null, { timeout: 3000 });
+      assert.equal(await page.locator('#cmdPortrait').isVisible(), true);
+      // a real attack on our base: the game's own stream says it, the bubble shows it bold, the minimap pinged there
+      const core = await d.eval(() => { const c = endfall.G.bldgs.find(b => b.team === endfall.G.me && b.d.hq); return { x: c.x, y: c.y }; });
+      await d.eval(([x, y]) => { for (let i = 0; i < 5; i++) endfall.engine.debugSpawn(1, 'knight', x + 70 + i * 22, y + 60); }, [core.x, core.y]);
+      await page.waitForFunction(() => document.querySelector('#cmdBubble.show.warn'), null, { timeout: 45000 });
+      const warn = await bubble.evaluate(e => ({ text: e.textContent, weight: getComputedStyle(e).fontWeight, border: getComputedStyle(e).borderTopWidth }));
+      assert.match(warn.text, /^(Under attack|Attacks) /, warn.text);
+      assert.equal(warn.weight, '700', 'bold'); assert.equal(warn.border, '2px');
+      const w = await d.eval(() => endfall.commander().warning);
+      assert.equal(w.text, warn.text);
+      assert.ok(w.ping && Math.hypot(w.ping.x - core.x, w.ping.y - core.y) < 20 * 32, `pinged at the base: ${JSON.stringify(w.ping)} vs ${JSON.stringify(core)}`);
+      await capture(page, 'bubble-warning');
+      await press(page.locator('#cmdPortrait'));
+      assert.match((await page.locator('#cmdHistory li.warn').allInnerTexts()).at(-1), /^(Under attack|Attacks) /);
       assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
     } finally { await d.close(); }
   });

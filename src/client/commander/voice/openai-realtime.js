@@ -30,7 +30,9 @@ export const OPENAI_REALTIME = {
   transcription: 'gpt-4o-mini-transcribe',
 };
 
-/** The session config (session.update's `session`, and the Worker's `session` form field). */
+/** The session config (session.update's `session`, and the Worker's `session` form field). Text out (Stelian, Dec
+ *  16: speech in, text out: the replies are a line in a bubble); `audioOut` gives the voice its audio back (the
+ *  prototype's measures only: the relay prices and checks a text session). */
 export function realtimeSession(config, o = {}) {
   // semantic voice detection by default (it waits for the end of a thought, not a fixed silence); server_vad with a
   // silence in ms as the alternative to measure against. Either way the game decides when the model answers.
@@ -42,16 +44,17 @@ export function realtimeSession(config, o = {}) {
     type: 'realtime',
     model: config.model ?? OPENAI_REALTIME.model,
     instructions: config.instructions,
-    output_modalities: ['audio'],
+    output_modalities: [o.audioOut ? 'audio' : 'text'],
     audio: {
       input: {
         format: { type: 'audio/pcm', rate: OPENAI_REALTIME.rate },
-        transcription: { model: o.transcription ?? OPENAI_REALTIME.transcription, language: 'en' },
+        // (no fixed language: the player may speak English or Romanian, and the voice answers in theirs)
+        transcription: { model: o.transcription ?? OPENAI_REALTIME.transcription },
         turn_detection: turn,
         // (an open mic on a laptop or a phone on the table: far field; null turns it off)
         noise_reduction: o.noise === null || o.noise === 'off' ? null : { type: o.noise === 'near' ? 'near_field' : 'far_field' },
       },
-      output: { format: { type: 'audio/pcm', rate: OPENAI_REALTIME.rate }, voice: config.voice ?? OPENAI_REALTIME.voice },
+      ...(o.audioOut ? { output: { format: { type: 'audio/pcm', rate: OPENAI_REALTIME.rate }, voice: config.voice ?? OPENAI_REALTIME.voice } } : {}),
     },
     tools: (config.tools ?? []).map(t => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters })),
     tool_choice: 'auto',
@@ -260,7 +263,8 @@ export class OpenAIRealtimeSession extends VoiceSession {
   }
 
   respond({ audio = true, instructions, tools = 'auto' } = {}) {
-    const response = { output_modalities: [audio ? 'audio' : 'text'], tool_choice: tools };
+    // (a text session's responses are text: a response asking for audio would be priced and checked as another session)
+    const response = { output_modalities: [audio && this.o.audioOut ? 'audio' : 'text'], tool_choice: tools };
     if (instructions) response.instructions = instructions;
     const ev = { type: 'response.create', response };
     // one response at a time: a second waits for the first's response.done (the newest ask wins the slot)
@@ -269,7 +273,13 @@ export class OpenAIRealtimeSession extends VoiceSession {
     this.send(ev);
   }
 
+  /** Whether the session writes text (speech in, text out), not audio. */
+  get textOut() { return !this.o.audioOut; }
+
+  /** The app's own line (an acknowledgment, a warning). Text out: shown as it is, no model call (`said`); audio out:
+   *  the voice says it. */
   speak(text) {
+    if (!this.o.audioOut) { this.emit('said', { text }); return; }
     this.respond({ audio: true, tools: 'none', instructions: `Say exactly this, nothing more: "${text}"` });
   }
 

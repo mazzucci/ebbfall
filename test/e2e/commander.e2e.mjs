@@ -3,8 +3,8 @@
 // all, as Vite's dev server does): turned on in OPTIONS, the sign-in sheet with its required box, the Lieutenant hidden
 // meanwhile; an order typed in the box, Claude's acknowledgment (the relay's mock model), the plan changing (read through
 // the debug handle) and the units acting, the drawn cursor at work; a unit selected takes control ("You drive"), the
-// chip hands it back; the updates choice, sign out and delete my data in OPTIONS; and the toggle explaining that the
-// commander is not available yet. Screenshots of each size go to target/commander-shots/.
+// chip hands it back; the updates choice, sign out and delete my data in OPTIONS; the toggle explaining that the
+// commander is not available yet; no toggle where the config does not list it (production), not even by a link. Screenshots of each size go to target/commander-shots/.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -331,43 +331,59 @@ test('Commander: the toggle says it is not available yet when the relay says it 
   }
 });
 
-test("Commander, the owner's stage: the toggle only on a page opened with ?commander=1, kept for the session; open to all, for everyone", async () => {
-  const ctx = await browserContext(DESKTOP), page = await ctx.newPage();
+test("Commander's listing: no toggle where the config does not list it (production), not by ?commander=1, not kept by being on; listed (staging, this machine): shown", async () => {
+  /** OPTIONS opened on `url` in `page`: whether the commander's toggle is there once the config was read. */
+  const options = async (page, relay, url) => {
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.locator('#btnOptions').click();
+    await eventually(() => relay.answers.includes('config 200'), 'the config read');
+    await page.locator('[data-setting="lieutenant"]').waitFor();
+    await page.waitForTimeout(300); // (the config's answer drawn)
+    relay.answers.length = 0;
+    return await page.locator('[data-setting="commander"]').count() > 0;
+  };
+  const unlisted = await relayAt({ COMMANDER_LISTED: 'off' });
+  site.commander = unlisted.url;
+  const ctx = await browserContext(DESKTOP);
   try {
-    const relay = watchRelay(page);
-    const options = async (url) => {
-      await page.goto(url, { waitUntil: 'networkidle' });
-      await page.locator('#btnOptions').click();
-      await eventually(() => relay.answers.filter(a => a === 'config 200').length >= 1, 'the config read');
-      await page.locator('[data-setting="lieutenant"]').waitFor();
-      await page.waitForTimeout(300); // (the config's answer drawn)
-      const shown = await page.locator('[data-setting="commander"]').count() > 0;
-      relay.answers.length = 0;
-      return shown;
-    };
-    await ownerStage(async () => {
-      assert.equal(await options(baseUrl()), false, 'the owner stage: no toggle on a plain page');
-      assert.equal(await options(`${baseUrl()}?commander=1`), true, 'the owner page');
-      assert.equal(await options(baseUrl()), true, 'kept for this browser session');
-    });
-    const other = await ctx.browser().newContext(DESKTOP), fresh = await other.newPage();
+    const page = await ctx.newPage(), relay = watchRelay(page);
+    assert.equal(await options(page, relay, baseUrl()), false, 'not listed: no toggle');
+    assert.equal(await options(page, relay, `${baseUrl()}?commander=1`), false, 'not by a link');
+    assert.equal(await options(page, relay, baseUrl()), false, 'nothing kept from it');
+    // a device that had it on (before it was unlisted): off once the config is read, at the page's load, no toggle
+    const was = await ctx.browser().newContext(DESKTOP);
     try {
-      const watch = watchRelay(fresh); // (the default relay: open to all)
-      await fresh.goto(baseUrl(), { waitUntil: 'networkidle' });
-      await fresh.locator('#btnOptions').click();
-      await fresh.locator('[data-setting="commander"]').waitFor();
-      assert.ok(watch.calls.includes('GET config'));
-    } finally { await other.close(); }
-  } finally {
-    await ctx.close();
-  }
+      await was.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('endfall.commander', 'on'); sessionStorage.setItem('seeded', '1'); } });
+      const p2 = await was.newPage(), r2 = watchRelay(p2);
+      await p2.goto(baseUrl(), { waitUntil: 'networkidle' });
+      await eventually(() => r2.calls.includes('GET config'), 'the config read at load');
+      await p2.waitForFunction(() => localStorage.getItem('endfall.commander') === 'off');
+      assert.equal(await options(p2, r2, baseUrl()), false, 'and no toggle');
+    } finally { await was.close(); }
+  } finally { site.commander = relayServer.url; await ctx.close(); await unlisted.server.close(); }
+  // the owner stage: no toggle either, whatever the link
+  await ownerStage(async () => {
+    const c = await browserContext(DESKTOP);
+    try {
+      const page = await c.newPage(), relay = watchRelay(page);
+      assert.equal(await options(page, relay, `${baseUrl()}?commander=1`), false, 'the owner stage: no toggle');
+    } finally { await c.close(); }
+  });
+  // listed (the default here, as on staging): shown
+  const c = await browserContext(DESKTOP);
+  try {
+    const page = await c.newPage(), relay = watchRelay(page);
+    assert.equal(await options(page, relay, baseUrl()), true, 'listed: the toggle');
+  } finally { await c.close(); }
 });
 
 test("Commander: a relay that is not open yet ('notopen') is told kindly and turns the commander off", async () => {
-  // (the owner's stage, and the local test account is not the owner: its game's hello is refused, `notopen`, 4007)
+  // (the owner's stage, and the local test account is not the owner: its game's hello is refused, `notopen`, 4007; the
+  // page told the relay is open, so its toggle shows, as a relay whose stage changed under an open page)
   await ownerStage(async () => {
-  const d = await newGame(DESKTOP, 0, 17, { ai: false, race: 'humans', nativeView: true, query: '&commander=1' });
+  const d = await newGame(DESKTOP, 0, 17, { ai: false, race: 'humans', nativeView: true });
   const page = d.page, press = (loc) => loc.click();
+  await page.route(/\/api\/commander\/config$/, async (r) => { const res = await r.fetch(); return r.fulfill({ response: res, json: { ...(await res.json()), allow: 'all' } }); });
   try {
     await press(page.locator('#btnPause')); await press(page.locator('#btnPauseOptions'));
     // (signed in, the commander starts in the game under the card: the relay refuses it, said in the card at once,

@@ -22,20 +22,11 @@ export const socketUrl = (base) => base.replace(/^http/, 'ws') + PATH + 'ws';
 
 /** `?commanderMock=1`: the in-page mock model, no relay and no sign-in (development and tests). */
 export const mockAsked = (loc = location) => new URLSearchParams(loc.search).get('commanderMock') === '1';
-/** `?commander=1`: the owner's test stage (the config's `allow: "owner"`): the toggle shows only on a page opened with
- *  it, remembered for the browser session. */
-export function ownerAsked(loc = location, session = globalThis.sessionStorage) {
-  const asked = new URLSearchParams(loc.search).get('commander') === '1';
-  try {
-    if (asked) session.setItem('endfall.commanderOwner', '1');
-    return asked || session.getItem('endfall.commanderOwner') === '1';
-  } catch { return asked; }
-}
-/** Whether the toggle is offered: always while it is on (so it can be turned off), on a `?commander=1` page, or once
- *  the config was read, is open to all (`allow` "all", or none: a relay from before the owner stage) and is listed
- *  (`listed` not false: until "enable for real", the toggle shows only on a `?commander=1` page). */
-export const offered = (config, { on = false, owner = false, mock = false } = {}) =>
-  mock || on || owner || (!!config && config.allow !== 'owner' && config.listed !== false);
+/** Whether the toggle is offered: once the config was read, is open to all (`allow` "all", or none: a relay from before
+ *  the owner stage) and is listed (`listed` not false). Not listed (production until "enable for real"), no toggle at
+ *  all: the commander is tried on staging. The in-page mock always. */
+export const offered = (config, { mock = false } = {}) =>
+  mock || (!!config && config.allow !== 'owner' && config.listed !== false);
 /** `?commander=debug`: the plan's queue in a small panel (the player never sees it otherwise). */
 export const debugAsked = (loc = location) => new URLSearchParams(loc.search).get('commander') === 'debug';
 

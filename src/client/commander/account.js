@@ -6,7 +6,7 @@ import { $ } from '../ui.js';
 import { chipRow } from '../seats.js';
 import { store } from '../store.js';
 import { audio, setBattleSound } from '../audio.js';
-import { accountApi, available, mockAsked, ownerAsked, offered } from './api.js';
+import { accountApi, available, mockAsked, offered } from './api.js';
 import { openSignin, closeSignin, initSignin } from './signin.js';
 import './account.css';
 
@@ -16,10 +16,8 @@ const api = accountApi();
 export const account = { tried: false, config: null, asked: false, failed: false, offline: false, player: null, note: '', confirm: false, busy: false };
 
 let on = store.get('commander') === 'on' ? 'on' : 'off';
-/** This page is the owner's (`?commander=1`, or earlier in this browser session). */
-const owner = ownerAsked();
-/** The relay is open to this page: not the owner stage, or the owner's page. */
-const open = (c) => !c || c.allow !== 'owner' || owner;
+/** The relay is open to every player: not the owner stage. */
+const open = (c) => !c || c.allow !== 'owner';
 export const NOT_OPEN = "The commander isn't open yet.";
 /** Whether the player has the commander on (it plays in solo games only: main.js and commander.js decide where). */
 export const commanderOn = () => on === 'on';
@@ -37,9 +35,13 @@ function config() {
     asking = null;
     account.asked = true; account.failed = !r.ok; account.offline = r.status === 0;
     account.config = r.ok && r.data ? r.data : null;
+    // (a commander left on where it is no longer offered, not listed: off, never playing without its toggle)
+    if (account.config && on === 'on' && !mockAsked() && !offered(account.config)) setOn('off');
     return account.config;
   });
 }
+// (on from an earlier visit: the config read at once, so a page where it is not offered turns it off before a game)
+if (on === 'on' && !mockAsked()) config();
 /** The config was read and says the commander is not to be offered (off, or no client id): not a failed read. */
 const refusedByConfig = () => account.asked && !account.failed && !available(account.config);
 
@@ -99,7 +101,7 @@ async function turnOn() {
 }
 
 /** Whether OPTIONS offers the toggle now (api.js `offered`). */
-const shown = () => offered(account.config, { on: on === 'on', owner, mock: mockAsked() });
+const shown = () => offered(account.config, { mock: mockAsked() });
 
 function lineText() {
   if (mockAsked()) return on === 'on' ? 'On for solo games, answered by a practice stand-in in this page: no sign-in.' : 'Practice mode: a stand-in answers in this page, no sign-in.';

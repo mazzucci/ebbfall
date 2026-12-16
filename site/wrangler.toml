@@ -155,7 +155,7 @@ database_id = "dfcdcb01-993f-44ef-ae9f-75c50778c729"
 [vars]
 # Who may play: "owner" (turns only for COMMANDER_OWNER, so the owner tests live first; anyone may sign in) or "all".
 COMMANDER_ALLOW = "all"
-# Whether OPTIONS lists the commander's toggle for everyone ("on": "enable for real") or only on a ?commander=1 page.
+# Whether OPTIONS lists the commander's toggle for everyone ("on": "enable for real") or not at all ("off").
 COMMANDER_LISTED = "off"
 COMMANDER_CLIENT_ID = "1066214711566-3jqkv4ho9m0k3le2ibgk5pmh3cf5vbvf.apps.googleusercontent.com" # Google Identity Services' OAuth client id (public)
 COMMANDER_TERMS_VERSION = "2026-12-16-3" # (site/commander/terms.js TERMS_VERSION: a test keeps them equal; a new one asks every player again)

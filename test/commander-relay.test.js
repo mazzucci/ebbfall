@@ -836,10 +836,10 @@ test('the owner: plain or hashed, trimmed and case-insensitive; no secret, no ow
   assert.equal(settings({}).allow, 'owner', 'owner-only by default');
   assert.equal(settings({ COMMANDER_ALLOW: 'all' }).allow, 'all');
   assert.equal(settings({ COMMANDER_ALLOW: 'everyone' }).allow, 'owner', 'anything else: owner-only');
-  assert.equal(settings({}).listed, false, 'the toggle unlisted by default (only on a ?commander=1 page)');
+  assert.equal(settings({}).listed, false, 'the toggle unlisted by default (no toggle at all)');
   assert.equal(settings({ COMMANDER_LISTED: 'on' }).listed, true);
   const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
-  // the live site (Stelian's test, Dec 16): everyone signed in may play, but the toggle is not listed (only ?commander=1)
+  // the live site (Stelian's test, Dec 16): everyone signed in may play, but the toggle is not listed (no toggle at all: Stelian tests on staging)
   assert.match(toml.slice(toml.indexOf('[vars]')), /^COMMANDER_ALLOW = "all"$/m, 'everyone on the live site, under [vars]');
   assert.match(toml.slice(toml.indexOf('[vars]')), /^COMMANDER_LISTED = "off"$/m, 'not listed on the live site, under [vars]');
 });

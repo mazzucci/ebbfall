@@ -20,7 +20,7 @@ import { CommanderBudget } from '../site/commander/budget.js';
 import { memoryStorage } from '../site/commander/rpc.js';
 import { TERMS_VERSION } from '../site/commander/terms.js';
 import { fakeVerify as serverFakeVerify } from '../tools/commander-server.mjs';
-import { parseEnv, parseSetCookie } from '../tools/staging-signin.mjs';
+import { parseEnv, parseSetCookie, onOrigin, warnIfNotStaging } from '../tools/staging-signin.mjs';
 import { assetsBinding } from './cloudflare-assets.mjs';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -114,9 +114,14 @@ async function token(claims = {}, { key = keys.main, kid = 'k1' } = {}) {
   const sig = await crypto.subtle.sign(ALG.name, pair.privateKey, new TextEncoder().encode(`${head}.${body}`));
   return `${head}.${body}.${b64url(new Uint8Array(sig))}`;
 }
-/** A certs endpoint: the team's keys, counted. */
-function certs() {
-  const get = async (url) => { get.calls.push(String(url)); return String(url) === CERTS ? Response.json((await setup()).body, { headers: { 'Cache-Control': 'max-age=600' } }) : new Response('no', { status: 404 }); };
+/** A certs endpoint: the team's keys (after `before`, any others), counted; `maxAge`: its Cache-Control's. */
+function certs({ before = [], maxAge = 600 } = {}) {
+  const get = async (url) => {
+    get.calls.push(String(url));
+    if (String(url) !== CERTS) return new Response('no', { status: 404 });
+    const body = (await setup()).body;
+    return Response.json({ ...body, keys: [...before, ...body.keys] }, { headers: { 'Cache-Control': `max-age=${maxAge}` } });
+  };
   get.calls = [];
   return get;
 }
@@ -166,6 +171,18 @@ test('Access\'s keys: kept for their max-age, fetched again after it or for a ne
   t += 600 * 1000;
   await verify(await token({ iat: Math.floor(t / 1000), nbf: Math.floor(t / 1000), exp: Math.floor(t / 1000) + 60 }));
   assert.equal(get.calls.length, 3, 'past max-age: fetched again');
+});
+
+test('Access\'s keys: one that will not import leaves the others; max-age=0 still keeps them a minute', async () => {
+  const bad = [{ kty: 'RSA', kid: 'k0', alg: 'RS256', n: '!!', e: 'AQAB' }, { kty: 'RSA', kid: 'k00', n: 'AQAB' }, null, 'x'];
+  assert.equal((await accessVerifier({ domain: TEAM, aud: AUD, fetch: certs({ before: bad }) })(await token())).sub, 'svc');
+  let t = Date.now();
+  const get = certs({ maxAge: 0 }), verify = accessVerifier({ domain: TEAM, aud: AUD, fetch: get, now: () => t });
+  for (let i = 0; i < 5; i++) { await verify(await token()); t += 10 * 1000; }
+  assert.equal(get.calls.length, 1, 'five tokens over 50 s: one fetch');
+  t += 20 * 1000;
+  await verify(await token());
+  assert.equal(get.calls.length, 2, 'past the minute: fetched again');
 });
 
 // --- the staging entry ---
@@ -261,6 +278,13 @@ test('the fake sign-in: the local server\'s and staging\'s one verifier; the hel
   for (const t of ['eyJ.x.y', 'fake:{', 'fake:{"sub":""}', 7]) assert.throws(() => fakeVerify(t), TokenError, String(t));
   assert.deepEqual(parseEnv('# rotated\nCF_ACCESS_CLIENT_ID=abc.access\nexport CF_ACCESS_CLIENT_SECRET="s e"\n\nSTAGING_URL = \'https://x\'\n'),
     { CF_ACCESS_CLIENT_ID: 'abc.access', CF_ACCESS_CLIENT_SECRET: 's e', STAGING_URL: 'https://x' });
+  const warned = [];
+  for (const u of ['https://staging.ebbfall.com/', 'https://staging.ebbfall.com', 'https://staging.example.com/', 'http://staging.ebbfall.com/']) warnIfNotStaging(u, (m) => warned.push(m));
+  assert.equal(warned.length, 2, 'a warning for each address but staging\'s own');
+  assert.ok(warned.every(m => !/secret|CF_ACCESS/i.test(m)));
+  // stagingContext's one origin (its Playwright side: test/e2e/staging-context.e2e.mjs)
+  for (const u of ['https://staging.ebbfall.com/', 'wss://staging.ebbfall.com/api/commander/ws', new URL('https://staging.ebbfall.com/x?y')]) assert.equal(onOrigin(u, ORIGIN), true, String(u));
+  for (const u of ['http://staging.ebbfall.com/', 'ws://staging.ebbfall.com/', 'https://accounts.google.com/gsi/client', 'https://staging.ebbfall.com.evil.example/', 'https://staging.ebbfall.com:8443/', 'data:text/plain,x', 'nonsense']) assert.equal(onOrigin(u, ORIGIN), false, String(u));
   assert.deepEqual(parseSetCookie('ebc=v1.v2; HttpOnly; Secure; SameSite=Lax; Path=/api/commander; Max-Age=60', 'staging.ebbfall.com', 1000e3),
     { name: 'ebc', value: 'v1.v2', domain: 'staging.ebbfall.com', path: '/api/commander', expires: 1060, httpOnly: true, secure: true, sameSite: 'Lax' });
 });

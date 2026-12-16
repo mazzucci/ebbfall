@@ -2,13 +2,15 @@
 // behind the Access application on its hostname). Access adds `Cf-Access-Jwt-Assertion` to each request it lets through
 // (a page, an API call, a WebSocket's upgrade), an RS256 JWT signed by the team's keys, published at
 // https://<team>.cloudflareaccess.com/cdn-cgi/access/certs. Checked here with WebCrypto alone: the signature against
-// those keys (kept as long as their Cache-Control says, an hour without one, a day at most), `aud` holding the
-// application's AUD tag, `iss` the team's address, `exp` not past and `nbf` (when there) not in the future. The team and
-// the tag are vars (ACCESS_TEAM_DOMAIN, ACCESS_AUD): without either, nothing passes. Nothing is logged.
+// those keys (kept as long as their Cache-Control says, an hour without one, a minute at least and a day at most; a
+// key that will not import is skipped, the others kept), `aud` holding the application's AUD tag, `iss` the team's
+// address, `exp` not past and `nbf` (when there) not in the future. The team and the tag are vars (ACCESS_TEAM_DOMAIN,
+// ACCESS_AUD): without either, nothing passes. Nothing is logged.
 export const HEADER = 'Cf-Access-Jwt-Assertion';
 const SKEW = 60; // seconds of clock difference allowed either way
 const MAX_TOKEN = 16 * 1024;
-const TTL = 3600 * 1000, MAX_TTL = 24 * 3600 * 1000; // keys kept without a max-age, and at most
+// keys kept without a max-age; at least (max-age=0 must not mean a fetch on every request); at most
+const TTL = 3600 * 1000, MIN_TTL = 60 * 1000, MAX_TTL = 24 * 3600 * 1000;
 const BACKOFF = 30000; // after a failed fetch of the keys, this long before the next
 const REFETCH = 60000; // a token naming a key not in the cache refetches at most this often (a made-up kid cannot make every request fetch)
 
@@ -38,14 +40,16 @@ export function accessVerifier({ domain, aud, fetch: get = (...a) => fetch(...a)
       if (!res.ok) no('no Access keys');
       const { keys = [] } = await res.json();
       const map = new Map();
-      for (const k of keys) {
+      for (const k of Array.isArray(keys) ? keys : []) {
         if (k?.kty !== 'RSA' || typeof k.kid !== 'string' || (k.alg && k.alg !== 'RS256')) continue;
-        map.set(k.kid, await crypto.subtle.importKey('jwk', { kty: 'RSA', n: k.n, e: k.e, alg: 'RS256', ext: true },
-          { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']));
+        try {
+          map.set(k.kid, await crypto.subtle.importKey('jwk', { kty: 'RSA', n: k.n, e: k.e, alg: 'RS256', ext: true },
+            { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']));
+        } catch { /* (one key that will not import: the others still serve) */ }
       }
       const age = /max-age=(\d+)/.exec(res.headers.get('Cache-Control') || '');
       loaded = now();
-      cache = { keys: map, until: loaded + Math.min(age ? Number(age[1]) * 1000 : TTL, MAX_TTL) };
+      cache = { keys: map, until: loaded + Math.min(Math.max(age ? Number(age[1]) * 1000 : TTL, MIN_TTL), MAX_TTL) };
       return cache;
     } catch (e) {
       failedAt = now();

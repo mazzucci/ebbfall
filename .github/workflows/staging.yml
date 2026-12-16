@@ -1,5 +1,6 @@
 # The staging Worker, ebbfall-staging at https://staging.ebbfall.com/ (site/wrangler.staging.toml, site/staging.js;
-# ARCHITECTURE.md "Staging"): only by hand (Actions, Staging, Run workflow; any branch), never on a push. The game is
+# ARCHITECTURE.md "Staging"): only by hand (Actions, Staging, Run workflow), never on a push, and only from main (a
+# branch's run is skipped: no branch deploys with a workflow of its own editing). The game is
 # built as CI's build job builds it (no relay address: no online play there), then deployed with the staging config.
 # The first run creates the Worker, its Durable Objects and its custom domain; its secrets (COMMANDER_SECRET,
 # OPENAI_API_KEY) are set in the dashboard afterwards, and stay across deploys. Uses the CLOUDFLARE_API_TOKEN and
@@ -18,6 +19,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

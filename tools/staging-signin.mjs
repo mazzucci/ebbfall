@@ -1,7 +1,7 @@
 // Sign an agent in to the commander on staging (https://staging.ebbfall.com/, site/staging.js; ARCHITECTURE.md
 // "Staging") with the staging Worker's fake sign-in, through Cloudflare Access with the agents' service token, and
-// keep the session in a Playwright storage state file (the cookies: the commander's `ebc`, and Access's own if it set
-// one). Prints the file's path and who signed in, never a cookie or a credential.
+// keep the session in a Playwright storage state file (the commander's `ebc` cookie; Access sets none for a service
+// token). Prints the file's path and who signed in, never a cookie or a credential.
 //
 //   node tools/staging-signin.mjs [--sub agent] [--name "Staging agent"] [--email agent@example.com] [--out FILE] [--url URL]
 //
@@ -11,19 +11,25 @@
 // in as that player for 30 days, so it stays out of the repo and out of logs. Each --sub is its own player (its own
 // day's games: COMMANDER_DAILY_GAMES).
 //
-// A game in a headless browser (playwright-core, as test/e2e): Access wants the service token on every request, so
-// the context sends it as extra headers (to every host the page talks to: stay on staging's pages), and the state file
-// signs the commander in, so OPTIONS, COMMANDER ON turns it on without Google:
+// A game in a headless browser (playwright-core, as test/e2e): `stagingContext(browser)`, below, and nothing else.
+// Access wants the service token on every request to staging, the commander's WebSocket upgrade included, and
+// staging's Access organization has strict service token authentication (on for every organization made since
+// 2026-10-05, ours on 2026-12-16): Access sets no CF_Authorization cookie for a service token and ignores one sent with
+// it, so no cookie can carry the socket. Playwright's route() never sees a WebSocket, so the only way the token reaches
+// the upgrade is the context's extraHTTPHeaders, which Chromium puts on every request, to any host. So the context
+// lets nothing leave for any other host: every other request is aborted before it is sent (route), every other
+// WebSocket closed unopened (routeWebSocket), and service workers blocked (their fetches would pass the routes). The
+// state file signs the commander in, so OPTIONS, COMMANDER ON turns it on without Google:
 //
 //   import { chromium } from 'playwright-core';
-//   import { accessHeaders, STATE } from './tools/staging-signin.mjs';
+//   import { stagingContext } from './tools/staging-signin.mjs';
 //   const browser = await chromium.launch();
-//   const context = await browser.newContext({ storageState: STATE, extraHTTPHeaders: accessHeaders() });
+//   const context = await stagingContext(browser);   // (Playwright's context options as a second argument: viewport, ...)
 //   const page = await context.newPage();
 //   await page.goto('https://staging.ebbfall.com/');
 //   // then as test/e2e/commander.e2e.mjs: a solo game, pause, OPTIONS, [data-k="commander:on"] ("Signed in as ..."),
 //   // back to the game, an order in the box; window.endfall.planStatus() and commanderStream() read what it does
-import { mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +61,40 @@ export function stagingEnv() {
 export function accessHeaders(e = stagingEnv()) {
   if (!e.clientId || !e.clientSecret) throw new Error(`no CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET (in ${ENV_FILE} or the environment)`);
   return { 'CF-Access-Client-Id': e.clientId, 'CF-Access-Client-Secret': e.clientSecret };
+}
+
+/** A warning (stderr) before the service token goes to an address that is not staging's (--url, STAGING_URL, `origin`). */
+export function warnIfNotStaging(origin, log = console.error) {
+  if (new URL(origin).origin !== URL_DEFAULT) log(`staging-signin: warning: ${new URL(origin).origin} is not ${URL_DEFAULT}; Access's service token goes there`);
+}
+
+/** Whether `url` (a URL or a string; ws: and wss: as http: and https:) is on `origin`. */
+export function onOrigin(url, origin) {
+  try {
+    const u = new URL(String(url));
+    const scheme = { 'ws:': 'http:', 'wss:': 'https:' }[u.protocol] ?? u.protocol;
+    return `${scheme}//${u.host}` === new URL(origin).origin;
+  } catch { return false; }
+}
+
+/**
+ * A Playwright context for staging (see the header): the service token on every request (extraHTTPHeaders: the only
+ * way it reaches the WebSocket's upgrade), every request and WebSocket to any other host stopped before it leaves,
+ * service workers blocked, and the sign-in's state file (when there is one). `options`: Playwright's context options,
+ * and `origin`, `state`, `headers` for another address, file or token.
+ */
+export async function stagingContext(browser, { origin, state = STATE, headers, ...options } = {}) {
+  const own = new URL(origin || stagingEnv().url || URL_DEFAULT).origin;
+  if (!headers) warnIfNotStaging(own);
+  const context = await browser.newContext({
+    ...options,
+    ...(state && existsSync(state) ? { storageState: state } : {}),
+    serviceWorkers: 'block',
+    extraHTTPHeaders: { ...options.extraHTTPHeaders, ...(headers ?? accessHeaders()) },
+  });
+  await context.route((url) => !onOrigin(url, own), (route) => route.abort('blockedbyclient'));
+  await context.routeWebSocket((url) => !onOrigin(url, own), (ws) => ws.close({ code: 1008, reason: 'not staging' }));
+  return context;
 }
 
 /** One Set-Cookie header as a Playwright cookie for `host`. */
@@ -128,6 +168,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
     const o = args(process.argv.slice(2)), e = stagingEnv();
     const base = (o.url || e.url || URL_DEFAULT).replace(/\/+$/, '') + '/';
+    warnIfNotStaging(base);
     const sub = o.sub || 'staging-agent';
     const who = { sub, email: o.email || `${sub}@example.com`, name: o.name || 'Staging agent' };
     const { player, out } = await stagingSignin({ base, headers: accessHeaders(e), who, out: o.out || STATE });

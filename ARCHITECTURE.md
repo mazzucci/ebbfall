@@ -717,11 +717,11 @@ ebbfall.com zone, `workers_dev` and preview URLs off), for testing the commander
 Objects, its sockets, real model calls) before the live site, by the owner and by agents. Linked from nowhere. It is the
 site's Worker and the same built game: its entry, site/staging.js, imports worker.js and adds three things. (1)
 Cloudflare Access: an Access application covers the hostname (the owner's email, and a service token for agents), and
-the Worker checks Access's token again on every request, files included (`run_worker_first = true`; the files come
-from the assets binding with the site's headers, cache.js), the socket's upgrade too: `Cf-Access-Jwt-Assertion`, an
-RS256 JWT verified against the team's keys (`https://<team>/cdn-cgi/access/certs`, cached by their max-age), `aud`
-holding `ACCESS_AUD`, `iss` the team, `exp` and `nbf` (site/access.js); without a valid one, or with `ACCESS_TEAM_DOMAIN`
-or `ACCESS_AUD` unset, 403. (2) The fake sign-in (site/fake-signin.js, the local server's too): the commander's sign-in
+the Worker checks Access's token again on every request, files included (`run_worker_first = true`; the files come from
+the assets binding with the site's headers, cache.js), the socket's upgrade too: `Cf-Access-Jwt-Assertion`, an RS256 JWT
+verified against the team's keys (`https://<team>/cdn-cgi/access/certs`, cached by their max-age), `aud` holding
+`ACCESS_AUD`, `iss` the team, `exp` and `nbf` (site/access.js); without a valid one, or with `ACCESS_TEAM_DOMAIN` or
+`ACCESS_AUD` unset, 403. (2) The fake sign-in (site/fake-signin.js, the local server's too): the commander's sign-in
 takes a `fake:{...}` credential beside Google's (Google's works too, with the live site's client id, staging's origin
 added in Google's console). worker.js never imports it: test/site-staging.test.js walks worker.js's imports, and CI's
 build job runs `node site/bundle-check.mjs`, which builds both bundles with `wrangler deploy --dry-run` and fails if the
@@ -732,14 +732,18 @@ calls on, allow all, listed, the voice on, tracing off, `BRAINTRUST_PROJECT` `eb
 var as the live site's (the test holds them equal: a var added to wrangler.toml goes into wrangler.staging.toml too).
 Secrets, set in the Cloudflare dashboard on ebbfall-staging (never vars; they stay across deploys): `COMMANDER_SECRET`
 (random, its own, set by the PM; without it the commander is off there) and `OPENAI_API_KEY` (set by the owner).
-Deployed only by hand: Actions, Staging, Run workflow (.github/workflows/staging.yml: the build job's build, then
-`wrangler deploy --config wrangler.staging.toml`, with CI's Cloudflare secrets; the first run creates the Worker, its
-objects and its custom domain). An agent signs in with `node tools/staging-signin.mjs [--sub S]`: the service token from
-~/.config/ebbfall/staging.env (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`, written by a rotation job) as Access's
-`CF-Access-Client-Id` and `CF-Access-Client-Secret` headers, the fake sign-in, and the session written to a Playwright
-storage state file (~/.cache/ebbfall/staging-state.json, 0600), whose path it prints, never a cookie or the token. A
-headless game: a Playwright context with that `storageState` and the two headers as `extraHTTPHeaders` (the script's
-header has the snippet), then OPTIONS, COMMANDER ON, as test/e2e/commander.e2e.mjs.
+Deployed only by hand, from main: Actions, Staging, Run workflow (.github/workflows/staging.yml: the build job's build,
+then `wrangler deploy --config wrangler.staging.toml`, with CI's Cloudflare secrets; the first run creates the Worker,
+its objects and its custom domain). An agent signs in with `node tools/staging-signin.mjs [--sub S]`: the service token
+from ~/.config/ebbfall/staging.env (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`, written by a rotation job) as
+Access's `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers, the fake sign-in, and the session written to a
+Playwright storage state file (~/.cache/ebbfall/staging-state.json, 0600), whose path it prints, never a cookie or the
+token. A headless game: the script's `stagingContext(browser)`, then OPTIONS, COMMANDER ON, as
+test/e2e/commander.e2e.mjs. The token must reach the commander's WebSocket upgrade too, and the Access organization has
+strict service token authentication (Access sets no `CF_Authorization` cookie for a service token), while Playwright's
+`route` never sees a WebSocket: so the context sends the two headers as `extraHTTPHeaders` and lets nothing leave for
+another host (every other request aborted before it is sent, every other WebSocket closed unopened, service workers
+blocked). test/e2e/staging-context.e2e.mjs holds it to that against two local servers.
 
 ### The gameplay tests' rules in detail
 
@@ -789,8 +793,8 @@ room's and a challenge's card addresses (/r/CODE, /vs/CODE), the docs' feedback 
 to write to instead), the CSP's reports and the docs' videos (/docs/media/*.mp4, the Worker's for their byte ranges,
 which the assets do not serve and Safari needs: their posters stay). The deploy's build step (site/build.mjs) writes dist/_headers and, from the repo
 variable CF_ANALYTICS_TOKEN, the analytics beacon into every page. The build job ends with `node site/bundle-check.mjs`
-(the fake sign-in in the staging Worker's bundle only). The **Staging** workflow (`staging.yml`, by hand only) builds
-the game and deploys the staging Worker to https://staging.ebbfall.com/ (Commander, "Staging"). The **Devices** workflow (`devices.yml`, by hand and weekly) checks an
+(the fake sign-in in the staging Worker's bundle only). The **Staging** workflow (`staging.yml`, by hand, from main
+only) builds the game and deploys the staging Worker to https://staging.ebbfall.com/ (Commander, "Staging"). The **Devices** workflow (`devices.yml`, by hand and weekly) checks an
 iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices").
 
 

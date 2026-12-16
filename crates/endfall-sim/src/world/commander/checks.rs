@@ -65,11 +65,15 @@ impl World {
                     y: *y,
                 }
             }
-            Body::Attack { group, target } => {
+            Body::Attack { group, target, r } => {
                 self.check_target(seat, *target)?;
+                if let Some(r) = r {
+                    check_radius(*r)?;
+                }
                 Body::Attack {
                     group: self.checked_group(seat, group)?,
                     target: *target,
+                    r: *r,
                 }
             }
             Body::Gather { group, mine } => {
@@ -217,9 +221,18 @@ impl World {
                     extra: *extra,
                 }
             }
-            Body::Raze { group, x, y, r } => {
+            Body::Raze {
+                group,
+                x,
+                y,
+                r,
+                min,
+            } => {
                 self.check_point(*x, *y)?;
                 check_radius(*r)?;
+                if min.is_some_and(|m| !(1..=50).contains(&m)) {
+                    return Err("Raze min 1 to 50 units".into());
+                }
                 let group = match group {
                     None => None,
                     Some(g) => Some(self.checked_group(seat, g)?),
@@ -229,6 +242,7 @@ impl World {
                     x: *x,
                     y: *y,
                     r: *r,
+                    min: *min,
                 }
             }
             Body::Rules {

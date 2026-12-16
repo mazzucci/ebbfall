@@ -466,6 +466,7 @@ mod tests {
             Body::Attack {
                 group: pick.clone(),
                 target: Target::Unit(77),
+                r: None,
             },
             Body::Attack {
                 group: Group::Pick {
@@ -476,6 +477,7 @@ mod tests {
                     count: 0,
                 },
                 target: Target::Area(300.0, 400.0),
+                r: Some(6.0),
             },
             Body::Gather {
                 group: units.clone(),
@@ -572,12 +574,14 @@ mod tests {
                 x: 3.0,
                 y: 4.0,
                 r: 8.0,
+                min: None,
             },
             Body::Raze {
                 group: Some(units.clone()),
                 x: 3.0,
                 y: 4.0,
                 r: 0.0,
+                min: None,
             },
         ];
         let whens = [

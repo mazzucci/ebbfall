@@ -5,8 +5,15 @@
 // by the call's id, once (a settlement repeated changes nothing). A reservation never settled (the object that made the
 // call went away) is charged in full after an hour: a call never runs that long, and a lost settlement never frees
 // money. One small record, as TrainingBudget's.
+//
+// It also keeps the account registry's leftovers (registry.js): a player's row DELETE MY DATA could not delete after
+// the player's object was gone (D1 down), its key alone (the HMAC key, nothing else) on a list the alarm works through
+// until D1 takes every delete, with a back-off; one log line per failure, the key's first 8 hex digits only.
 import { serve } from './rpc.js';
 import { settings } from './config.js';
+import { registry } from './registry.js';
+
+const RETRY_KEY = 'registry-retry', RETRY_FIRST_MS = 30 * 1000, RETRY_MAX_MS = 3600 * 1000;
 
 const month = (t = Date.now()) => new Date(t).toISOString().slice(0, 7);
 const STALE_MS = 3600 * 1000;
@@ -14,7 +21,37 @@ const SETTLED_KEPT = 500;
 
 export class CommanderBudget {
   constructor(state, env) { this.storage = state.storage; this.env = env || {}; }
-  fetch(req) { return serve(this, req, ['check', 'reserve', 'settle', 'status']); }
+  fetch(req) { return serve(this, req, ['check', 'reserve', 'settle', 'status', 'forget']); }
+
+  /** A registry row to delete, kept until D1 takes it (the alarm tries, at once and then with a back-off). */
+  async forget({ key } = {}) {
+    if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) return { ok: false };
+    const list = (await this.storage.get(RETRY_KEY)) ?? {};
+    list[key] ??= { tries: 0, next: Date.now() };
+    await this.storage.put(RETRY_KEY, list);
+    await this.storage.setAlarm(Date.now());
+    return { ok: true };
+  }
+
+  /** The registry's leftovers deleted, each when its time comes; those D1 refuses again tried later (doubling, at most
+   *  an hour apart). */
+  async alarm() {
+    const list = (await this.storage.get(RETRY_KEY)) ?? {}, reg = registry(this.env.COMMANDER_ACCOUNTS ?? null), now = Date.now();
+    for (const [key, r] of Object.entries(list)) {
+      if (r.next > now) continue;
+      try {
+        await reg.remove(key);
+        delete list[key];
+      } catch {
+        r.tries++;
+        r.next = now + Math.min(RETRY_FIRST_MS * 2 ** (r.tries - 1), RETRY_MAX_MS);
+        console.log(`commander registry delete failed p="${key.slice(0, 8)}" tries=${r.tries}`);
+      }
+    }
+    const left = Object.values(list);
+    if (left.length) { await this.storage.put(RETRY_KEY, list); await this.storage.setAlarm(Math.min(...left.map(r => r.next))); }
+    else await this.storage.delete(RETRY_KEY);
+  }
 
   /** The record now: this month's settled spend, the reservations outstanding (stale ones charged), the ids settled. */
   async record() {

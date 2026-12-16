@@ -587,9 +587,14 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   that it waits for approval, may sign out or delete the data, and starts no game until approved); an approved player
   signs in as ever and is never asked again; rows from before the waitlist stay approved. Sign-in never reads the
   status: it gates games, never a sign-in, a sign-out or a deletion.
-  Written at sign-in, at a change of the updates choice, at a terms acceptance, and on `/me` when missing (once an
-  isolate); deleted by DELETE MY DATA in the same request, before the player's object (a failed write or delete fails
-  the request: the player tries again, so no opt-out is lost and no row outlives a deletion). The table makes itself
+  Written at sign-in and at a terms acceptance best effort (D1 down never refuses a sign-in or locks anyone out after
+  new terms; a sign-in with updates off whose write missed fails, so no opt-out is lost), at a change of the updates
+  choice or the request fails, and on `/me` once an isolate (an upsert: a missing or stale row put right). Deleted by
+  DELETE MY DATA in the same request (a cookie that no longer signs in: 401, nothing deleted), before the player's
+  object and again after it (a /me or sign-in elsewhere in between cannot bring it back): the first failing fails the
+  request; the last failing three times hands the key (nothing else) to the budget object, whose alarm deletes the row
+  once D1 takes it (doubling back-off from 30 s, at most an hour; one log line a failure, the key's first 8 hex
+  digits). The table makes itself
   on the first write. To read it: the D1 console in the Cloudflare dashboard (Storage & Databases, D1,
   `commander-accounts`), or `npx wrangler d1 execute commander-accounts --remote --command "SELECT name, email,
   first_signup, last_signin, updates FROM accounts ORDER BY first_signup"` from `site/`. Personal data: never copy it

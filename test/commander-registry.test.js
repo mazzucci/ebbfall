@@ -198,14 +198,50 @@ test('a deletion the row cannot outlive: a /me in between brings it back, the de
   ({ cookie } = await signIn(env));
   assert.equal((await api(env, 'delete', { method: 'POST', cookie })).status, 200);
   assert.deepEqual(db.rows(), [], 'deleted after all');
-  // the second delete failing: the player is told, the cookie cleared (their data is gone)
-  let fails = 0;
-  const db2 = fakeD1({ fail: (stmts) => stmts.some(s => /^DELETE/.test(s.text)) && fails++ > 0 }), env2 = environment(db2);
-  const c2 = (await signIn(env2)).cookie;
-  const r2 = await api(env2, 'delete', { method: 'POST', cookie: c2 });
-  assert.equal(r2.status, 503);
-  assert.match((await r2.json()).message, /deleted, but our account list/);
-  assert.match(r2.headers.get('Set-Cookie') ?? '', /^ebc=;/);
+});
+
+test('the last delete failing: the player\'s deletion done all the same, the key queued in the budget object, its alarm deleting the row once D1 is back', async t => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ keys: [key.jwk] }, { headers: { 'Cache-Control': 'max-age=3600' } });
+  t.after(() => { globalThis.fetch = realFetch; });
+  const logged = [];
+  t.mock.method(console, 'log', (...a) => logged.push(a.join(' ')));
+  // (the first delete takes; every later one fails until D1 comes back, and a /me in between brought the row back)
+  let deletes = 0, down = false, env;
+  const db = fakeD1({
+    fail: (stmts) => stmts.some(s => /^DELETE/.test(s.text)) && down,
+    after: async (stmts) => {
+      if (stmts.some(s => /^DELETE/.test(s.text)) && deletes++ === 0) {
+        await api({ ...env, COMMANDER_ACCOUNTS: { ...db } }, 'me', { cookie });
+        down = true;
+      }
+    },
+  });
+  env = environment(db);
+  const k = await playerKey('test secret', 'g-1');
+  const { cookie } = await signIn(env);
+  const res = await api(env, 'delete', { method: 'POST', cookie });
+  assert.equal(res.status, 200, 'the player\'s data deleted: the leftover is ours');
+  assert.match(res.headers.get('Set-Cookie') ?? '', /^ebc=;/);
+  assert.equal(db.rows().length, 1, 'the row still there for now');
+  const budget = env.COMMANDER_BUDGET.get();
+  assert.deepEqual(Object.keys(await budget.storage.get('registry-retry')), [k], 'its key queued, nothing else');
+  assert.ok(await budget.storage.getAlarm(), 'an alarm set');
+  // D1 still down: the alarm tries, fails, logs one line with the key's prefix only, and backs off
+  await budget.alarm();
+  assert.equal(db.rows().length, 1);
+  assert.deepEqual(logged, [`commander registry delete failed p="${k.slice(0, 8)}" tries=1`]);
+  assert.ok(!logged.join().includes(k), 'never the whole key');
+  const r = (await budget.storage.get('registry-retry'))[k];
+  assert.ok(r.next > Date.now() + 20000, 'backed off');
+  // D1 back, the time come: the row deleted, the list gone
+  down = false;
+  await budget.storage.put('registry-retry', { [k]: { ...r, next: Date.now() } });
+  await budget.alarm();
+  assert.deepEqual(db.rows(), []);
+  assert.equal(await budget.storage.get('registry-retry'), undefined);
+  // (a key not a player key is refused)
+  assert.deepEqual(await budget.forget({ key: 'ada@example.com' }), { ok: false });
 });
 
 test('/me makes a missing row once; no route but those writes ever touches the binding, and none reads it', async t => {

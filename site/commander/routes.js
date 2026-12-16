@@ -167,10 +167,11 @@ async function remove(req, env, s, deps) {
   try { await registryOf(deps).remove(p.key); } catch { return error(503, 'busy', 'Your data could not be deleted just now: try again.'); }
   await call(deps.players(p.key), 'remove');
   // and again once the player's object is gone: a /me or a sign-in elsewhere in between may have written the row back
-  // (tried a few times: the player's object is gone, so the cookie no longer works for a retry)
-  // (the account is gone either way: the cookie cleared)
+  // (tried a few times; then the key handed to the budget object, whose alarm deletes it once D1 takes it: the player's
+  // data is deleted, the leftover is ours)
   if (!(await removedAgain(deps, p.key))) {
-    return json(503, { error: 'busy', message: 'Your data is deleted, but our account list could not be updated just now: write to us through Feedback and we will remove it.' }, { 'Set-Cookie': clearCookie() });
+    const queued = await call(deps.budget(), 'forget', { key: p.key }).then(r => r?.ok).catch(() => false);
+    if (!queued) return json(503, { error: 'busy', message: 'Your data is deleted, but our account list could not be updated just now: write to us through Feedback and we will remove it.' }, { 'Set-Cookie': clearCookie() });
   }
   return json(200, {}, { 'Set-Cookie': clearCookie() });
 }

@@ -1,17 +1,19 @@
-// Visible play: while the commander drives, each action the sim announces (the `commander` event, LEAD ticks before it
-// is carried out: its units, its spot and a building's tile) is shown as a player would make it. A drawn cursor (never
-// the real mouse) glides to the units, a selection box goes round them, the cursor glides on to the target and clicks
-// there as the order lands: the game's own order ripple, or, for a build, the building's ghost on its tile. Plain DOM
-// over the canvas in the HUD's colors (no new art); the rings round the selected units and the ghost are the
-// renderer's own (main.js passes `sel()` and `ghost()` to it). The timeline (`timeline`) is pure.
+// Visible play: while the commander drives, each action the sim announces (the `commander` event, its lead before it is
+// carried out: its units, its spot and a building's tile) is made as a player makes it, through the real HUD. A drawn
+// cursor (never the real mouse) takes the steps (choreo.js): a selection box round the units, or a click on the
+// building, selects them for real (the rings, the panel and the command card show them); the cursor moves on to the
+// command card and presses the order's button (the build menu, then the building's); then it clicks the target: the
+// game's own order ripple, or, for a build, the building's ghost carried to its tile. A repeat (the same building or
+// units already selected) skips the selection. The selection and the card's page go through `hud` (commander.js: never
+// over a selection the player made just now). Plain DOM in the HUD's colors (no new art): the cursor on a layer of its
+// own over the page (it reaches the command card, outside the battlefield), the box over the canvas.
 import { G, UNITS, BUILDINGS, UPGRADES } from '../../engine/index.js';
+import { stepsOf, stepTimes, phaseAt } from './choreo.js';
 
-/** The sim's LEAD (12 ticks at 30 a second): from the announcement to the action carried out. */
-export const LEAD_MS = 400;
 const TICK_MS = 1000 / 30;
-/** After the click: the box fades this long, the rings stay this long, the cursor dims after this long idle (the ghost
- *  goes as the click lands: the sim's own site takes its place). */
-export const AFTER = { box: 600, rings: 1100, idle: 2600 };
+/** After the last click: the box fades this long, the cursor's press shows this long, the cursor dims after this long
+ *  idle. */
+export const AFTER = { box: 600, press: 140, idle: 2600 };
 /** Each order's ripple, in the colors the player's own orders use (input.js). */
 const RIPPLE = { attack: '#e2457a', move: '#5ad67d', hold: '#5ad67d', gather: '#f5a524', repair: '#f5a524', build: '#f5a524', train: '#4fd1c5', research: '#4fd1c5' };
 
@@ -20,16 +22,6 @@ export function caption(kind, key) {
   const name = (BUILDINGS[key] ?? UNITS[key] ?? UPGRADES[key])?.name;
   const verb = { build: 'Build', train: 'Train', research: 'Research', attack: 'Attack', move: 'Move', gather: 'Gather', hold: 'Hold', repair: 'Repair' }[kind] ?? '';
   return name ? `${verb} ${name}` : verb;
-}
-
-/**
- * The phases of one action as times in ms from its start, for `total` ms until it is carried out: with units, the
- * cursor glides to them (`toUnits`), the box shows (`select`), it glides on (`go`) and clicks at `click`; without (a
- * train or research at a building), it glides to the building and clicks there.
- */
-export function timeline(total, withUnits) {
-  const T = Math.max(160, total);
-  return withUnits ? { toUnits: 0.3 * T, select: 0.3 * T, go: 0.5 * T, click: T } : { toUnits: 0, select: 0.6 * T, go: 0, click: T };
 }
 
 const ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
@@ -41,94 +33,158 @@ function boxOf(us) {
   for (const u of us) { const r = (u.r || 10) + 6; x0 = Math.min(x0, u.x - r); x1 = Math.max(x1, u.x + r); y0 = Math.min(y0, u.y - r * 1.6); y1 = Math.max(y1, u.y + r * 0.8); }
   return { x0, y0, x1, y1 };
 }
+/** Whether the selection `sel` is exactly these units. */
+/** How far into action `a` the cursor is at `now`: wall time, never ahead of the sim by more than a tick (a slow device
+ *  runs fewer ticks a second: the last click still comes as the sim carries the action out). */
+const into = (a, now) => Math.min(now - a.start, (G.tick - a.tick0 + 1) * TICK_MS);
+const sameUnits = (us, sel) => us.length === sel.length && us.every(u => sel.some(e => e.kind === 'unit' && e.id === u.id));
 
 export class VisiblePlay {
-  /** `root`: the stage (the overlay goes in it, over the canvas); `cam`, `view`: the renderer's; `mark(x, y, color)`:
-   *  the order ripple (fx.js marker). */
-  constructor({ root, cam, view, mark }) {
-    Object.assign(this, { cam, view, mark });
+  /**
+   * `root`: the stage (the box goes in it, over the canvas); `cam`, `view`: the renderer's; `mark(x, y, color)`: the
+   * order ripple (fx.js marker); `hud`: `{sel(), select(list), mode(m), button(id), advanced(key)}` (commander.js: the
+   * selection now; select for real, unless the player just chose their own; the command card's page; a card button by
+   * its id, or null; whether a building is on the build menu's second page).
+   */
+  constructor({ root, cam, view, mark, hud }) {
+    Object.assign(this, { root, cam, view, mark, hud });
     const fx = this.el = document.createElement('div'); fx.id = 'cmdFx'; fx.setAttribute('aria-hidden', 'true');
-    fx.innerHTML = '<div class="cmd-box" hidden></div><div class="cmd-cursor" hidden><svg viewBox="0 0 20 24"><path d="M2 1.5v18.2l4.6-4.3 3.1 6.9 3.3-1.5-3.1-6.8 6.4-.3z"/></svg><span class="cmd-cap"></span></div>';
+    fx.innerHTML = '<div class="cmd-box" hidden></div>';
     root.appendChild(fx);
-    this.boxEl = fx.querySelector('.cmd-box'); this.cursorEl = fx.querySelector('.cmd-cursor'); this.capEl = fx.querySelector('.cmd-cap');
-    this.at = null; this.act = null; this.lastAt = -Infinity;
+    const layer = this.layer = document.createElement('div'); layer.id = 'cmdCursorLayer'; layer.setAttribute('aria-hidden', 'true');
+    layer.innerHTML = '<div class="cmd-cursor" hidden><svg viewBox="0 0 20 24"><path d="M2 1.5v18.2l4.6-4.3 3.1 6.9 3.3-1.5-3.1-6.8 6.4-.3z"/></svg><span class="cmd-cap"></span></div>';
+    document.body.appendChild(layer);
+    this.boxEl = fx.querySelector('.cmd-box'); this.cursorEl = layer.querySelector('.cmd-cursor'); this.capEl = layer.querySelector('.cmd-cap');
+    this.anchor = null; this.act = null; this.lastAt = -Infinity; this.pressed = null; this.pressAt = -Infinity;
   }
+
+  /** A world point on the page (px), keeping the world point. */
+  page(w) {
+    const r = this.root.getBoundingClientRect(), c = this.cam;
+    return { x: r.left + (w.x - c.x) * c.zoom, y: r.top + (w.y - c.y) * c.zoom, world: { x: w.x, y: w.y } };
+  }
+
+  /** Where the cursor rests between actions, on the page: a world spot moves with the map, a button stays put. */
+  rest() { return !this.anchor ? null : this.anchor.world ? this.page(this.anchor.world) : this.anchor.page; }
 
   /** A `commander` event at `now` (ms), the sim at `tick`. Stale ones (a fast-forward) only move the cursor. */
   action(e, now, tick) {
     if (e.kind === 'other' || !Number.isFinite(e.x)) return;
     const dst = { x: e.x, y: e.y };
-    if (e.at < tick) { this.at = dst; this.act = null; return; }
+    if (e.at < tick) { this.anchor = { world: dst }; this.act = null; return; }
     const byId = new Map(G.units.map(u => [u.id, u]));
-    const ids = e.units ?? [], withUnits = ids.length > 0 && e.kind !== 'train' && e.kind !== 'research';
-    const us = ids.map(id => byId.get(id)).filter(u => u && !u.dead && u.team === G.me);
-    const bldg = !withUnits ? G.bldgs.find(b => b.team === G.me && Math.abs(b.x - e.x) < 1 && Math.abs(b.y - e.y) < 1) : null;
-    const t = timeline((e.at - tick) * TICK_MS, withUnits && us.length > 0);
-    const from = this.at ?? (us.length ? { x: us[0].x - 60, y: us[0].y - 40 } : { x: e.x - 60, y: e.y - 40 });
-    this.act = { e, us, bldg, t, start: now, from, dst, clicked: false, kind: e.kind,
+    const prod = e.kind === 'train' || e.kind === 'research';
+    const us = prod ? [] : (e.units ?? []).map(id => byId.get(id)).filter(u => u && !u.dead && u.team === G.me);
+    const bldg = prod ? G.bldgs.find(b => b.team === G.me && !b.dead && Math.abs(b.x - e.x) < 1 && Math.abs(b.y - e.y) < 1) ?? null : null;
+    const sel = this.hud.sel();
+    const selected = us.length ? sameUnits(us, sel) : !!bldg && sel.length === 1 && sel[0].kind === 'bldg' && sel[0].id === bldg.id;
+    const steps = stepsOf(e.kind, e.key, { units: us.length > 0, selected, advanced: e.kind === 'build' && this.hud.advanced(e.key) });
+    const times = stepTimes(steps.length, (e.at - tick) * TICK_MS);
+    const from = this.rest() ?? this.page(us.length ? { x: us[0].x - 60, y: us[0].y - 40 } : { x: e.x - 60, y: e.y - 40 });
+    this.act = { e, us, bldg, steps, times, start: now, tick0: tick, from, dst, done: -1, kind: e.kind,
       place: e.kind === 'build' && e.tile && BUILDINGS[e.key] ? { type: e.key, tx: e.tile[0], ty: e.tile[1], commander: true } : null };
     this.capEl.textContent = caption(e.kind, e.key);
     this.lastAt = now;
   }
 
-  /** Stop at once (the player took control). */
-  clear() { this.act = null; this.boxEl.hidden = true; this.cursorEl.hidden = true; this.at = null; }
+  /** Stop at once (the player took control, or the commander stopped). */
+  clear() { this.act = null; this.boxEl.hidden = true; this.cursorEl.hidden = true; this.anchor = null; this.pressed = null; }
 
-  /** The units (or building) the commander has selected now, for the renderer's rings; [] when none. */
-  sel(now = performance.now()) {
-    const a = this.act;
-    if (!a || now - a.start < a.t.select || now - a.start > a.t.click + AFTER.rings) return [];
-    return a.us.length ? a.us.filter(u => !u.dead) : a.bldg && !a.bldg.dead ? [a.bldg] : [];
+  /** A step's target on the page now: the units' box, the building, a command card button (or, while the card does not
+   *  show it, what it is for), the order's spot. */
+  pointOf(a, s) {
+    if (s.to === 'button') {
+      const r = this.hud.button(s.id)?.getBoundingClientRect();
+      if (r && r.width > 0) return { x: r.left + r.width * 0.45, y: r.top + r.height * 0.55 };
+    }
+    const live = a.us.filter(u => !u.dead);
+    if (s.to !== 'target' && live.length) { const b = boxOf(live); return this.page({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }); }
+    if (s.to !== 'target' && a.bldg) return this.page(a.bldg);
+    return this.page(a.dst);
   }
 
-  /** The building's ghost while the cursor carries it to its tile, for the renderer (`render`'s `place`). */
+  /** A step's click: what a player's click there does. */
+  carry(a, s, now) {
+    this.pressAt = now;
+    if (s.act === 'select') {
+      const list = s.to === 'units' ? a.us.filter(u => !u.dead) : a.bldg && !a.bldg.dead ? [a.bldg] : [];
+      if (list.length) this.hud.select(list);
+    } else if (s.act === 'mode') { this.press(s.id, now); this.hud.mode(s.mode); }
+    else if (s.act === 'press') this.press(s.id, now);
+    else if (s.act === 'click') {
+      this.mark(a.dst.x, a.dst.y, RIPPLE[a.kind] ?? '#5ad67d');
+      if (a.kind === 'build') this.hud.mode(null); // (placed: the worker's own card again)
+    }
+  }
+
+  /** A command card button pressed (its press shown on the card). */
+  press(id, now) {
+    const b = this.hud.button(id);
+    this.pressed = { id, at: now, shown: !!b };
+    if (!b) return;
+    b.classList.add('cmd-press');
+    setTimeout(() => b.classList.remove('cmd-press'), 180);
+  }
+
+  /** The units the commander is selecting now, for the renderer's rings while its box is drawn (once selected, they
+   *  are the real selection); [] when none. */
+  sel(now = performance.now()) {
+    const a = this.act;
+    if (!a || a.steps[0].act !== 'select' || a.done >= 0) return [];
+    return phaseAt(a.times, into(a, now)).glide < 1 ? [] : a.us.length ? a.us.filter(u => !u.dead) : a.bldg && !a.bldg.dead ? [a.bldg] : [];
+  }
+
+  /** The building's ghost while the cursor carries it to its tile (after its button), for the renderer. */
   ghost(now = performance.now()) {
     const a = this.act;
     if (!a?.place) return null;
-    const k = now - a.start;
-    return k >= a.t.go && k < a.t.click ? a.place : null;
+    const g = a.steps.findIndex(s => s.ghost);
+    return g >= 0 && a.done >= g && into(a, now) < a.times.at(-1) ? a.place : null;
   }
 
-  /** Where the cursor is now (world px), and the phase's work: the click's ripple, once. */
+  /** Where the cursor is now (page px); the steps whose clicks have come are carried out (in order, once). */
   cursorAt(now) {
     const a = this.act;
-    if (!a) return this.at;
-    const k = now - a.start, t = a.t;
-    const src = a.us.length ? (() => { const b = boxOf(a.us); return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }; })() : a.dst;
-    let p;
-    if (a.us.length) p = k < t.toUnits ? lerp(a.from, src, ease(k / t.toUnits)) : k < t.go ? src : lerp(src, a.dst, ease((k - t.go) / (t.click - t.go)));
-    else p = lerp(a.from, a.dst, ease(k / t.select));
-    if (!a.clicked && k >= t.click) { a.clicked = true; this.mark(a.dst.x, a.dst.y, RIPPLE[a.kind] ?? '#5ad67d'); }
-    this.at = p;
-    return p;
+    if (!a) return this.rest();
+    const k = into(a, now);
+    while (a.done < a.steps.length - 1 && k >= a.times[a.done + 1]) { a.done++; this.carry(a, a.steps[a.done], now); }
+    const ph = phaseAt(a.times, k);
+    const to = this.pointOf(a, a.steps[ph.i]), from = ph.i ? this.pointOf(a, a.steps[ph.i - 1]) : a.from;
+    // (resting there after it: on the world spot it went to, or on the button it pressed)
+    this.anchor = to.world ? { world: to.world } : { page: { x: to.x, y: to.y } };
+    return ph.clicked ? to : lerp(from, to, ease(ph.glide));
   }
 
   /** Draw this frame. */
   frame(now) {
-    const p = this.cursorAt(now), a = this.act, c = this.cam, z = c.zoom;
-    const sx = p ? (p.x - c.x) * z : 0, sy = p ? (p.y - c.y) * z : 0;
-    const shown = !!p && sx > -20 && sy > -20 && sx < this.view.w + 20 && sy < this.view.h + 20;
+    const p = this.cursorAt(now), a = this.act;
+    const shown = !!p && p.x > -20 && p.y > -20 && p.x < innerWidth + 20 && p.y < innerHeight + 20;
     this.cursorEl.hidden = !shown;
     if (shown) {
-      this.cursorEl.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px)`;
-      const k = a ? now - a.start : Infinity;
-      this.cursorEl.classList.toggle('press', !!a && k >= a.t.click && k < a.t.click + 140);
+      this.cursorEl.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
+      this.cursorEl.classList.toggle('press', now - this.pressAt < AFTER.press);
       this.cursorEl.classList.toggle('idle', now - this.lastAt > AFTER.idle);
-      this.cursorEl.classList.toggle('cap', !!a && k < a.t.click + 700);
+      this.cursorEl.classList.toggle('cap', !!a && into(a, now) < a.times.at(-1) + 700);
     }
-    const k = a ? now - a.start : 0, boxOn = !!a && a.us.length > 0 && k >= a.t.select && k < a.t.click + AFTER.box;
+    // the box: while the cursor draws it round the units (the selecting step's rest), fading after its click
+    const k = a ? into(a, now) : 0, boxing = !!a && a.us.length > 0 && a.steps[0].act === 'select';
+    const boxOn = boxing && (a.done < 0 ? phaseAt(a.times, k).glide >= 1 : k < a.times[0] + AFTER.box);
     this.boxEl.hidden = !boxOn;
     if (boxOn) {
-      const b = boxOf(a.us.filter(u => !u.dead).length ? a.us.filter(u => !u.dead) : a.us);
+      const c = this.cam, z = c.zoom, live = a.us.filter(u => !u.dead), b = boxOf(live.length ? live : a.us);
       this.boxEl.style.transform = `translate(${Math.round((b.x0 - c.x) * z)}px, ${Math.round((b.y0 - c.y) * z)}px)`;
       this.boxEl.style.width = `${Math.round((b.x1 - b.x0) * z)}px`; this.boxEl.style.height = `${Math.round((b.y1 - b.y0) * z)}px`;
-      this.boxEl.style.opacity = String(k <= a.t.click ? 1 : Math.max(0, 1 - (k - a.t.click) / AFTER.box));
+      this.boxEl.style.opacity = String(k <= a.times[0] ? 1 : Math.max(0, 1 - (k - a.times[0]) / AFTER.box));
     }
-    if (a && k > a.t.click + Math.max(AFTER.rings, AFTER.box)) this.act = null;
+    if (a && k > a.times.at(-1) + Math.max(AFTER.box, AFTER.press)) this.act = null;
   }
 
   /** Tests: what is drawn now. */
   shown() {
-    return { cursor: !this.cursorEl.hidden, box: !this.boxEl.hidden, ghost: !!this.ghost(), at: this.at && { ...this.at }, caption: this.capEl.textContent, acting: !!this.act };
+    const a = this.act, step = a ? a.steps[phaseAt(a.times, into(a, performance.now())).i] : null;
+    const at = this.anchor && (this.anchor.world ?? this.anchor.page);
+    return { cursor: !this.cursorEl.hidden, box: !this.boxEl.hidden, ghost: !!this.ghost(), at: at && { x: at.x, y: at.y },
+      caption: this.capEl.textContent, acting: !!a, started: a?.start ?? null, kind: a?.kind ?? null, steps: a ? a.steps.map(s => `${s.act}:${s.id ?? s.to}`) : null,
+      step: step && `${step.act}:${step.id ?? step.to}`, pressed: this.pressed && { ...this.pressed } };
   }
 }

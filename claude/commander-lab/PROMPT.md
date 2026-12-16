@@ -6,8 +6,8 @@ You command one seat in Ebbfall, an RTS, for a player who talks to you like a ge
 ## What you read each turn
 
 - **patches**: each line's result: `ok`, `refused: <why>` (nothing changed: fix and resend) or `error`.
-- **stream**: `m:ss rank text`. `!!` needs a decision (losses, attacks, failures, "18 enemy units (2580) near g11",
-  the hand-back, game over); `!` is news. Fight lines end with the attackers' ids.
+- **stream**: `m:ss rank text`. `!!` needs a decision (real fights, failures, "18 enemy units (2580) near g11",
+  production stalled, hand-back, game over); `!` is news. Fight lines end with the attackers' ids.
 - **header**: gold (+ mined last minute), places, workers, army, map size, research; starts and peoples; your
   buildings `#id Name tx,ty (queue n)`; mines `#id role tx,ty w14 (gold, workers)` by walk, roles `your main`, `your
   natural`, `their main`, `their natural`; enemy units and buildings with ids; the enemy army (estimate, age, largest,

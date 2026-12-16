@@ -3,22 +3,25 @@
 // plan lines the brain would write, and goes through the same gate (epoch, idempotency, an order batch "undo that" can
 // take back); the brain is shown them on its next call so it can correct them. Pure.
 
+/** The most a direct train takes; a larger count goes to the brain. */
+export const DIRECT_MAX = 20;
+
 export const DIRECT_TOOLS = [
   {
     name: 'train',
-    description: 'The player asks for a number of one unit kind ("train five guards", "make three villagers"): do it yourself.',
+    description: 'The player asks for a number of one unit kind ("train five guards", "make three villagers"), at most 20: do it yourself. More than 20 goes to dispatch_order.',
     parameters: {
       type: 'object',
       properties: {
         unit: { type: 'string', description: 'The unit kind as said, e.g. "Guard"' },
-        n: { type: 'integer', description: '1 to 50' },
+        n: { type: 'integer', description: '1 to 20' },
       },
       required: ['unit', 'n'],
     },
   },
   {
     name: 'hold',
-    description: 'The player says "hold", "hold position", "hold there": the army holds where it stands.',
+    description: 'The player says "hold", "hold position", "hold there": the army out in the field holds where it stands. ("Hold on" means wait: that is stop.)',
     parameters: { type: 'object', properties: {}, required: [] },
   },
   {
@@ -32,8 +35,8 @@ export const DIRECT_INSTRUCTIONS = `
 
 ## Orders you carry out yourself
 
-Four kinds of order you do yourself, without the commander: "stop" (call stop), "hold" (call hold), "train N <unit>"
-(call train with the unit and the number) and "your turn" or "carry on" (call your_turn). Say two or three words with
+Four kinds of order you do yourself, without the commander: "stop" or "hold on" (call stop), "hold" or "hold position"
+(call hold), "train N <unit>" up to 20 (call train with the unit and the number) and "your turn" or "carry on" (call your_turn). Say two or three words with
 it ("Five Guards.", "Holding.", "Carrying on."). Anything else, or anything with more to it ("train five knights and
 attack"), goes to dispatch_order.`;
 
@@ -57,7 +60,9 @@ export function readDirect(name, args) {
  */
 export function directLines(order, ctx) {
   if (order.kind === 'train') {
-    return { lines: [JSON.stringify({ id: ctx.nextId(), train: order.unit, n: order.n, pos: 0 })],
+    // (appended last, like any other order: a direct train jumps no queue)
+    if (order.n > DIRECT_MAX) return { error: `train: more than ${DIRECT_MAX} goes to the commander`, toBrain: true };
+    return { lines: [JSON.stringify({ id: ctx.nextId(), train: order.unit, n: order.n })],
       words: `Training ${order.n} ${order.n > 1 && !/s$/i.test(order.unit) ? order.unit + 's' : order.unit}.` };
   }
   if (order.kind === 'your_turn') {
@@ -65,14 +70,15 @@ export function directLines(order, ctx) {
   }
   if (order.kind === 'hold') {
     const lines = [];
-    for (const [label, g] of Object.entries(ctx.header?.groups ?? {}).slice(0, 6)) {
+    // (the army out in the field: home stays home)
+    for (const [label, g] of Object.entries(ctx.header?.groups ?? {}).filter(([l]) => l !== 'home').slice(0, 6)) {
       const tiles = g.units.map(ctx.unitTile).filter(Boolean);
       if (!tiles.length) continue;
       const tx = Math.round(tiles.reduce((a, t) => a + t[0], 0) / tiles.length);
       const ty = Math.round(tiles.reduce((a, t) => a + t[1], 0) / tiles.length);
       lines.push(JSON.stringify({ id: ctx.nextId(), hold: label, to: [tx, ty], r: Math.ceil(2 + Math.sqrt(tiles.length)) }));
     }
-    if (!lines.length) return { error: 'hold: no army to hold' };
+    if (!lines.length) return { error: 'hold: no army out to hold (it is at home)' };
     return { lines, words: 'Holding.' };
   }
   return { error: `no direct order "${order.kind}"` };

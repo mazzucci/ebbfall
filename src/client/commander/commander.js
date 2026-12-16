@@ -5,7 +5,7 @@
 // panel. main.js calls in: `initCommander`, `resetCommander` at a game's start, `commanderFrame` each frame,
 // `commanderAction` for each `commander` event, `updateCommander` at the HUD's pace, `endCommander` at the end.
 import * as engine from '../../engine/index.js';
-import { G, DIFF_NAMES, foes } from '../../engine/index.js';
+import { G, foes } from '../../engine/index.js';
 import data from '../../engine/pkg/data.js';
 import { cam, view, clampCam, ping } from '../gl/render.js';
 import { $, ui, toast, selectWatch } from '../ui.js';
@@ -71,8 +71,10 @@ function start() {
   active = true; drives = null; loop = null;
   const token = ++starts, me = G.factions[G.me];
   const levels = foes().map(s => engine.diffOf(s)).filter(d => d >= 0);
-  const level = String(DIFF_NAMES[Math.max(0, ...levels)] ?? 'Easy').toLowerCase();
-  const hello = { build: typeof __SIM_BUILD__ === 'string' ? __SIM_BUILD__ : 'dev', people: PEOPLE[me] ?? me, level, map: info.map ?? null, size: info.size ?? engine.MW };
+  // (the relay takes the computer's level and the map's id as whole numbers, 0-3 and 0-63, and drops anything else)
+  const level = Math.min(3, Math.max(0, ...levels.filter(Number.isInteger)));
+  const map = Number.isInteger(info.map) && info.map >= 0 && info.map <= 63 ? info.map : null;
+  const hello = { build: typeof __SIM_BUILD__ === 'string' ? __SIM_BUILD__ : 'dev', people: PEOPLE[me] ?? me, level, map, size: info.size ?? engine.MW };
   const make = (connect) => {
     if (token !== starts || !active) return;
     const l = loop = new TurnLoop({

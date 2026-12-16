@@ -125,6 +125,8 @@ for (const [size, device, race, unit, prod] of [
       assert.equal(relay.frames[0].t, 'hello');
       assert.equal(relay.frames[0].people, race === 'vael' ? 'expedition' : 'kingdom');
       assert.match(relay.frames[0].game, /^[0-9a-f]{16}$/);
+      assert.ok(Number.isInteger(relay.frames[0].level) && relay.frames[0].level >= 0 && relay.frames[0].level <= 3, `level ${relay.frames[0].level}`);
+      assert.ok(Number.isInteger(relay.frames[0].map) && relay.frames[0].map >= 0 && relay.frames[0].map <= 63, `map ${relay.frames[0].map}`);
       // off again: the bar goes, the Lieutenant comes back
       await options();
       await press(chip('commander:off'));

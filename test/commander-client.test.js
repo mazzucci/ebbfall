@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { TurnLoop, MINUTE, clock, gameId, contextOf, RECONNECTS, RELAY, capResults } from '../src/client/commander/turns.js';
 import { parseFrame, socketTransport, ERRORS, PROTO } from '../src/client/commander/transport.js';
 import { chipState, selectionTakes, TAKE } from '../src/client/commander/driver.js';
-import { signinBody, relayBase, socketUrl, available, accountApi, mockAsked, debugAsked } from '../src/client/commander/api.js';
+import { signinBody, relayBase, socketUrl, available, accountApi, mockAsked, debugAsked, ownerAsked, offered } from '../src/client/commander/api.js';
 import { smoothDamp, inside, plan, CameraDirector, CAMERA } from '../src/client/commander/camera.js';
 
 // ---- the turn loop, with a fake game and a fake transport ----
@@ -334,6 +334,29 @@ test("the relay: this page's origin; ?commanderRelay= only from loopback to loop
   assert.equal(available({ enabled: false, clientId: 'id.apps' }), false, 'the kill switch');
   assert.equal(available({ enabled: true, clientId: '' }), false, 'no client id');
   assert.equal(available(null), false);
+});
+
+test('the owner stage: the toggle only on a ?commander=1 page (kept for the session) while the relay allows the owner', () => {
+  const at = (href) => { const u = new URL(href); return { search: u.search }; };
+  const session = new Map(), store = { setItem: (k, v) => session.set(k, v), getItem: (k) => session.get(k) ?? null };
+  assert.equal(ownerAsked(at('http://x/'), store), false);
+  assert.equal(ownerAsked(at('http://x/?commander=1'), store), true);
+  assert.equal(ownerAsked(at('http://x/?seed=4'), store), true, 'remembered for the session');
+  assert.equal(ownerAsked(at('http://x/?commander=1'), { setItem() { throw new Error('private'); }, getItem() { throw new Error('private'); } }), true);
+  assert.equal(offered(null), false, 'the config not read yet: hidden');
+  assert.equal(offered({ allow: 'owner' }), false);
+  assert.equal(offered({ allow: 'owner' }, { owner: true }), true);
+  assert.equal(offered({ allow: 'owner' }, { on: true }), true, 'on: always, so it can be turned off');
+  assert.equal(offered({ allow: 'all' }), true);
+  assert.equal(offered({ enabled: false }), true, 'a relay before the owner stage: shown, to say it is not available');
+  assert.equal(offered(null, { mock: true }), true);
+});
+
+test("turn loop: 'notopen' is final and told kindly", () => {
+  const { link, loop, errors } = ready();
+  link.deliver({ t: 'error', code: 'notopen', message: 'x' });
+  assert.equal(loop.stopped, true); assert.deepEqual(errors, [['notopen', 'x', true]]);
+  assert.equal(ERRORS.notopen, "The commander isn't open yet.");
 });
 
 test('account calls: same-origin JSON with the cookie; a failed request is status 0', async () => {

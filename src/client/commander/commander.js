@@ -12,7 +12,7 @@ import { $, ui, toast, selectWatch } from '../ui.js';
 import { input, drag } from '../input.js';
 import { marker } from '../fx.js';
 import { commanderOn } from '../options.js';
-import { accountLapsed } from './account.js';
+import { accountLapsed, commanderNotOpen } from './account.js';
 import { vocabulary } from './adapter.js';
 import { relayBase, socketUrl, mockAsked, debugAsked } from './api.js';
 import { socketTransport, ERRORS } from './transport.js';
@@ -84,12 +84,14 @@ function start() {
         if (code === 'proto' && started) { console.warn('commander relay:', message); return; }
         // (the relay's own words for a refusal, written for players: a day's games used, a game's turns used, another
         // tab; ours for a failed answer or a lost link)
-        const theirs = !['model', 'proto', 'closed'].includes(code) && typeof message === 'string' && message.length > 0 && message.length <= 160;
+        const theirs = !['model', 'proto', 'closed', 'notopen'].includes(code) && typeof message === 'string' && message.length > 0 && message.length <= 160;
         toast(theirs ? message : ERRORS[code] ?? 'The commander had a problem. Your plan carries on.', true, true, '', 5000);
         // (never heard back: nothing in the plan, so the player gets the seat back at once)
         if (!started) { engine.planEdit([1]); stopUi(); }
         // (signed out elsewhere, the sign-in lapsed or the terms changed: off, so turning it on in OPTIONS asks again)
         if (code === 'auth') accountLapsed(theirs ? message : undefined);
+        // (not open to this player yet, the owner's test stage: off)
+        if (code === 'notopen') commanderNotOpen();
       },
       onReady: () => { if (l === loop && !l.started) toast('The commander plays your side. Type an order, or select a unit to take over.', false, true, '', 4500); },
     });

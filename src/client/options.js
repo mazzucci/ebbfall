@@ -24,8 +24,12 @@ export { commanderOn };
 
 /** Draw the rows; `focus`: the name of the row whose lit chip takes the focus (its chips are made anew). */
 function render(settings, focus = '') {
-  const list = $('optionsList'); list.replaceChildren();
+  const list = $('optionsList');
+  // (drawn again while open, a row appearing when the relay's config comes: the focused chip keeps the focus)
+  const held = list.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+  list.replaceChildren();
   for (const o of settings) {
+    if (o.shown && !o.shown()) continue; // (the commander's, only where it is offered: account.js)
     const row = document.createElement('div'); row.className = 'setting';
     const opt = document.createElement('div'); opt.className = 'opt';
     const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = o.label;
@@ -42,6 +46,7 @@ function render(settings, focus = '') {
     list.appendChild(row);
     if (focus === o.name) ctl.querySelector('[aria-checked="true"]')?.focus();
   }
+  if (!focus && held) list.querySelector(`[data-k="${CSS.escape(held)}"]`)?.focus();
 }
 
 let opener = null;

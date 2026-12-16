@@ -13,12 +13,13 @@ export const ERRORS = {
   proto: 'A newer version of Ebbfall is out: reload the page to use the commander.',
   model: 'The commander could not answer just now. Your plan carries on.',
   closed: 'The commander lost its connection. Your plan carries on.',
+  notopen: "The commander isn't open yet.",
 };
 /** The codes after which this game's commander stops asking (reconnecting would get the same answer). Any refusal at
  *  hello is final too (turns.js), and so is a socket the relay closed with a code of its own (4000-4099: a refusal, or
  *  another tab taking the game over, which taking it back would only close); a `busy` without a close ("try again
  *  soon") and a later `proto` (one bad frame) are told and survived. */
-export const FINAL = new Set(['auth', 'limit', 'cap', 'off']);
+export const FINAL = new Set(['auth', 'limit', 'cap', 'off', 'notopen']);
 /** Whether a close code is the relay's own refusal (site/commander/session.js: 4000 + the refusal). */
 export const refused = (code) => Number.isInteger(code) && code >= 4000 && code < 4100;
 

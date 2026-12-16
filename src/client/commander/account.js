@@ -5,16 +5,21 @@
 import { $ } from '../ui.js';
 import { chipRow } from '../seats.js';
 import { store } from '../store.js';
-import { accountApi, available, mockAsked } from './api.js';
+import { accountApi, available, mockAsked, ownerAsked, offered } from './api.js';
 import { openSignin, closeSignin, initSignin } from './signin.js';
 import './account.css';
 
 const api = accountApi();
 /** What OPTIONS knows: the relay's config (null until asked; `failed` if it could not be read), the signed-in player
  *  (null: none known), a note to show once (signed out, deleted), a delete waiting for its confirmation, a call out. */
-export const account = { config: null, asked: false, failed: false, offline: false, player: null, note: '', confirm: false, busy: false };
+export const account = { tried: false, config: null, asked: false, failed: false, offline: false, player: null, note: '', confirm: false, busy: false };
 
 let on = store.get('commander') === 'on' ? 'on' : 'off';
+/** This page is the owner's (`?commander=1`, or earlier in this browser session). */
+const owner = ownerAsked();
+/** The relay is open to this page: not the owner stage, or the owner's page. */
+const open = (c) => !c || c.allow !== 'owner' || owner;
+export const NOT_OPEN = "The commander isn't open yet.";
 /** Whether the player has the commander on (it plays in solo games only: main.js and commander.js decide where). */
 export const commanderOn = () => on === 'on';
 let changed = () => {}, redraw = () => {};
@@ -40,6 +45,9 @@ const refusedByConfig = () => account.asked && !account.failed && !available(acc
 const known = () => store.get('commanderAccount') === '1';
 const remember = (yes) => store.set('commanderAccount', yes ? '1' : '0');
 
+/** The relay said the commander is not open to this player yet (`notopen`): off, with a line saying so. */
+export function commanderNotOpen() { account.note = NOT_OPEN; setOn('off'); redraw(); }
+
 /** The sign-in lapsed or the terms changed (OPTIONS found it, or the relay refused the game's socket): signed out
  *  here, the commander off, so turning it on asks again. */
 export function accountLapsed(note = 'Signed out: turn the commander on to sign in again.') {
@@ -55,10 +63,13 @@ async function whoIs() {
   return me.status === 401 ? null : undefined;
 }
 
-/** OPTIONS opened: the config, and who is signed in (only where the commander was used: on, or signed in before). */
+/** OPTIONS opened: the config (whether to offer the toggle at all), and who is signed in (only where the commander was
+ *  used: on, or signed in before). */
 async function look() {
-  if (mockAsked() || !(known() || on === 'on')) return;
-  const c = await config();
+  if (mockAsked()) return;
+  const shownBefore = shown(), c = await config();
+  if (shown() !== shownBefore) redraw();
+  if (!(known() || on === 'on')) return;
   if (!available(c)) { if (refusedByConfig() && on === 'on') setOn('off'); redraw(); return; } // (a failed read changes nothing)
   const player = await whoIs();
   if (player === undefined) return;
@@ -69,12 +80,13 @@ async function look() {
 }
 
 async function turnOn() {
-  account.note = '';
+  account.note = ''; account.tried = true;
   if (mockAsked()) { setOn('on'); redraw(); return; }
   account.busy = true; redraw();
   try {
     const c = await config();
     if (!available(c)) return;
+    if (!open(c)) { account.note = NOT_OPEN; return; }
     let player = await whoIs();
     if (player === undefined) { account.note = "Couldn't reach the commander: check your connection and try again."; return; }
     if (player && player.termsCurrent === false) player = await openSignin('terms', c, api).then(p => p && { ...player, ...p, termsCurrent: true });
@@ -83,9 +95,13 @@ async function turnOn() {
   } finally { account.busy = false; redraw(); }
 }
 
+/** Whether OPTIONS offers the toggle now (api.js `offered`). */
+const shown = () => offered(account.config, { on: on === 'on', owner, mock: mockAsked() });
+
 function lineText() {
   if (mockAsked()) return on === 'on' ? 'On for solo games, answered by a practice stand-in in this page: no sign-in.' : 'Practice mode: a stand-in answers in this page, no sign-in.';
-  if (account.asked && !available(account.config)) {
+  // (said once the player tried to turn it on, or while it is on: not on every opening of OPTIONS)
+  if (account.asked && !available(account.config) && (account.tried || on === 'on')) {
     return account.offline ? "The commander isn't available right now: check your connection." : "The commander isn't available yet.";
   }
   if (account.note) return account.note;
@@ -137,10 +153,12 @@ export function commanderSetting(rerender, onChange) {
   initSignin();
   return {
     name: 'commander', label: 'COMMANDER (EXPERIMENTAL)', choices: () => [['on', 'ON'], ['off', 'OFF']], value: () => on,
+    shown,
     pick(value) { if (value === 'on') turnOn(); else { closeSignin(); account.note = ''; setOn('off'); } },
     line: lineText,
     extra: controls,
-    open: () => { account.note = ''; account.confirm = false; look(); },
-    close: closeSignin,
+    // (a note from last time is shown once: one set while OPTIONS was closed, a game's "not open yet", waits for it)
+    open: () => { if (account.noteSeen) account.note = ''; account.noteSeen = !!account.note; account.confirm = false; look(); },
+    close: () => { closeSignin(); if (account.note) account.noteSeen = true; }, // (a note shown while it was open: seen)
   };
 }

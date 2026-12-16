@@ -80,6 +80,7 @@ export function openSignin(mode, config, api) {
     $('cmdUpdatesRow').hidden = mode === 'terms';
     // (the terms the relay asks players to accept: its own address for them, on this site)
     if (typeof config.termsUrl === 'string' && /^\/[\w\-/]*$/.test(config.termsUrl)) $('cmdTermsLink').href = '.' + config.termsUrl;
+    if (typeof config.privacyUrl === 'string' && /^\/[\w\-/]*(#[\w-]+)?$/.test(config.privacyUrl)) $('cmdPrivacyLink').href = '.' + config.privacyUrl;
     $('cmdGoogle').hidden = mode === 'terms'; $('cmdAccept').hidden = mode !== 'terms';
     $('cmdGoogle').replaceChildren();
     lock(); show(true);
@@ -104,7 +105,7 @@ export function openSignin(mode, config, api) {
           if (b.error) { say(b.error); return; }
           const r = await api.signin(b.body);
           if (r.ok && r.data?.player) finish(r.data.player);
-          else say(SIGNIN_ERRORS[r.status] ?? 'Sign-in failed. Try again later.');
+          else say(r.data?.error === 'notopen' ? "The commander isn't open yet." : SIGNIN_ERRORS[r.status] ?? 'Sign-in failed. Try again later.');
         },
       });
       // (the sheet's primary action: Google's filled button, wide)

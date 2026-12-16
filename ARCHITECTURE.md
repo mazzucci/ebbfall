@@ -552,10 +552,12 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   /api/commander/voice/call/<call id>` out. Checked as the game socket is (on, this origin, signed in, the terms, the
   owner-only stage), then the call guards (`COMMANDER_CALLS` on, `COMMANDER_MONTHLY_USD` above 0, OpenAI's key: 503
   `off` "Voice needs the commander's model calls, which are switched off for now." otherwise), rate-limited with the
-  sign-ins, and needing the player's live game on its game object (409 `nogame`). The session is the voice's own
-  (src/client/commander/voice/: `realtimeSession` with `gpt-realtime-2.1-mini`, semantic voice detection at the default
-  eagerness, far-field noise reduction, the tools stop, cancel_last, dispatch_order and the direct orders train, hold,
-  your_turn, and their instructions). The browser handles the tool calls (its gate): a dispatched order goes to the
+  sign-ins, and needing the player's live game on its game object (409 `nogame`). The session, the call's creation, its
+  hang-up and the prices are the voice's shared server side (src/client/commander/voice/server.js: `voiceSessionConfig`,
+  `gpt-realtime-2.1-mini`, semantic voice detection at the default eagerness, far-field noise reduction, the tools stop,
+  cancel_last, dispatch_order and the direct orders train, hold, your_turn, and their instructions; realtime.js adds the
+  Worker's sideband connect, an upgrade over fetch carrying the key). Its `Sideband` class is the local runner's: the
+  game object's (voice.js) keeps its state in storage, to survive an eviction. The browser handles the tool calls (its gate): a dispatched order goes to the
   game socket as a turn's `typed` text with `spoken: true` (the model reads `player (spoken): "..."`), a direct order
   becomes plan lines there. The game object reserves the call's allowance (`COMMANDER_VOICE_GAME_USD`, 0.5, or what is
   left of the player's day under `COMMANDER_VOICE_DAY_USD`, 2) in the month's budget before OpenAI is asked; the

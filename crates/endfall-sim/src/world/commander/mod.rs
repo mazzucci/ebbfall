@@ -8,7 +8,7 @@
 //! One driver at a time: the commander or the player. Any ordinary order the seat's player gives (`World::apply`) takes
 //! control at once, failing the items under way ("control taken"); the player hands back with a drive edit. While the
 //! player drives the runner gives no orders; edits are still taken. Play is visible: the runner announces each action
-//! (`Event::CommanderAction`, for the client's cursor, selection box, ripple or ghost) and carries it out `LEAD` ticks
+//! (`Event::CommanderAction`, for the client's cursor, selection box, ripple or ghost) and carries it out `lead` ticks
 //! later, checked again then (`pending.rs`); one action in flight at a time, charged to the Master level's hands when
 //! announced (`hands.rs`).
 
@@ -39,11 +39,29 @@ pub use status::counted;
 
 /// The most items a plan holds.
 pub const PLAN_MAX: usize = 32;
-/// The runner's turn: every this many ticks. With one action in flight at a time and `LEAD`, about two actions a second
-/// at most (some 120 a minute, under the Master hands' 150), each watchable.
+/// The runner's turn: every this many ticks. With one action in flight at a time and its `lead`, between one and two
+/// actions a second at most (some 45 to 80 a minute, under the Master hands' 150), each watchable step by step.
 pub const RUN_EVERY: u32 = 5;
-/// An announced action is carried out this many ticks later (0.4 s): the client's cursor has time to get there.
+/// The shortest lead an announced action had before visible play drove the HUD (0.4 s).
 pub const LEAD: u32 = 12;
+/// An announced action is carried out `lead` ticks later: `LEAD_BASE` plus `LEAD_STEP` for each step a player takes to
+/// give it (the client's cursor makes them: select, a command card button, the target), about a quarter of a second a
+/// step. Train or research: the building, its button (2: 20 ticks); move, gather, repair, hold: the units, the target
+/// or Hold (2: 20); attack: the units, Attack, the target (3: 27, 0.9 s); build: the worker, Build, the building's
+/// button, its tile (4: 34, 1.13 s). Standing production's repeats are a lighter touch: the button pressed again (1:
+/// 13 ticks, `REPEAT_LEAD`), so a produce item keeps its buildings as busy as it did at the old fixed lead. The hands
+/// are charged once an action, whatever its steps.
+pub const LEAD_BASE: u32 = 6;
+pub const LEAD_STEP: u32 = 7;
+pub const REPEAT_LEAD: u32 = LEAD_BASE + LEAD_STEP;
+pub const fn lead(cmd: &Command) -> u32 {
+    let steps = match cmd {
+        Command::Attack { .. } | Command::AttackMove { .. } | Command::GroupAttackMove { .. } => 3,
+        Command::Place { .. } | Command::Build { .. } => 4,
+        _ => 2,
+    };
+    LEAD_BASE + LEAD_STEP * steps
+}
 /// An item done or failed stays in the queue this long (ticks) to be reported, then leaves it.
 pub const KEEP_ENDED: u32 = 2 * crate::TICK_RATE;
 /// A produce item yields to a spend item that has waited for gold this long (ticks, 20 s).

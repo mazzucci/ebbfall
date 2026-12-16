@@ -1,6 +1,6 @@
 //! Visible play: the runner announces an action (`Event::CommanderAction`: what, the units, the spot, a building's tile,
 //! for the client's cursor, selection box, right-click ripple or ghost), charges it to the hands, and carries it out
-//! `LEAD` ticks later through the ordinary checked `execute` path. Checked again then: an action whose item is gone or
+//! `lead` ticks later (by its steps: mod.rs `lead`) through the ordinary checked `execute` path. Checked again then: an action whose item is gone or
 //! ended, whose units all fell, or that the world refuses (no gold, the spot taken) drops, changing nothing; the item
 //! tries again on a later turn. Taking control drops it (`Commander::player_takes`). One action in flight at a time: the
 //! items bid on the runner's turn and the most pressing bid goes (`settle_bids`).
@@ -68,7 +68,11 @@ impl World {
             return;
         }
         let Bid { item, cmds, effect } = bids.into_iter().nth(best).unwrap();
-        let at = self.tick + LEAD;
+        // (a produce item's training: a repeat, the button pressed again)
+        let repeat = matches!(cmds[0], Command::Queue { .. })
+            && c.at(item)
+                .is_some_and(|i| matches!(c.items[i].item.body, Body::Produce { .. }));
+        let at = self.tick + if repeat { REPEAT_LEAD } else { lead(&cmds[0]) };
         let event = self.action_event(seat, item, at, &cmds);
         self.emit(event);
         if let Some(i) = c.at(item) {

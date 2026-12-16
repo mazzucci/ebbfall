@@ -1,5 +1,5 @@
 //! The commander (world/commander/): a seat's plan of typed items, carried out by the runner as ordinary orders,
-//! announced `LEAD` ticks ahead, with one driver at a time. Every item kind, `when`, spend order, the driver, announced
+//! announced `lead` ticks ahead (by its steps), with one driver at a time. Every item kind, `when`, spend order, the driver, announced
 //! actions, refusals, the hands' cap, duties, off, pause, the stream, lockstep and replays.
 
 use super::common::*;
@@ -7,8 +7,12 @@ use endfall_sim::world::commander::*;
 use endfall_sim::world::{Command, Event};
 
 pub(super) const ME: u8 = PLAYER;
-/// Ticks within which an item inserted now has its first action carried out: a runner's turn, then `LEAD`.
-pub(super) const ACT: u32 = RUN_EVERY + LEAD + 1;
+/// A move's lead (two steps: the units, the target).
+pub(super) const MOVE_LEAD: u32 = LEAD_BASE + 2 * LEAD_STEP;
+/// The longest lead an action has (a build's: four steps).
+pub(super) const LONGEST: u32 = LEAD_BASE + 4 * LEAD_STEP;
+/// Ticks within which an item inserted now has its first action carried out: a runner's turn, then the longest lead.
+pub(super) const ACT: u32 = RUN_EVERY + LONGEST + 1;
 
 pub(super) fn edit(w: &mut World, edit: PlanEdit) -> Result<(), String> {
     w.apply(ME, &Command::Plan { owner: ME, edit })
@@ -211,7 +215,8 @@ fn a_train_item_queues_its_count_two_deep_at_its_buildings() {
             at: None,
         },
     );
-    ticks(&mut w, 40);
+    // (two trains, one at a time: a runner's turn and a train's lead each)
+    ticks(&mut w, 2 * (RUN_EVERY + LEAD_BASE + 2 * LEAD_STEP) + 10);
     assert_eq!(
         w.bldg(rax).unwrap().queue.len(),
         QUEUE_DEPTH,
@@ -450,7 +455,8 @@ fn the_rules_send_hurt_units_home_from_a_fight_and_keep_repairers_at_work() {
         .id;
     let hp = w.bldg(hq).unwrap().maxhp * 0.5;
     w.damage(hq, hp, None);
-    assert!(run_until(&mut w, 5, |w| w
+    // (a free worker: one walking to its mine with nothing carried; past the start, a mining round at most)
+    assert!(run_until(&mut w, 10, |w| w
         .units
         .iter()
         .any(|u| u.team == ME && u.task == Task::Repair { b: hq })));
@@ -577,7 +583,8 @@ fn spend_items_keep_their_order_while_moves_go_past_a_build_waiting_for_gold() {
             y: to.1,
         },
     );
-    ticks(&mut w, ACT);
+    // (the move's turn and lead: the workers not yet sent to mine, one free to build once there is gold)
+    ticks(&mut w, RUN_EVERY + MOVE_LEAD + 1);
     assert_eq!(state(&w, 1), Some(State::Waiting(Why::Gold)));
     assert_eq!(
         state(&w, 2),
@@ -587,7 +594,8 @@ fn spend_items_keep_their_order_while_moves_go_past_a_build_waiting_for_gold() {
     assert_eq!(w.res[0][0], 60, "nothing spent");
     assert!(run_until(&mut w, 40, |w| done(w, 3)), "the move went on");
     w.res[0][0] = 1000;
-    assert!(run_until(&mut w, 2, |w| run_of(w, 1)
+    // (the build's lead: four steps)
+    assert!(run_until(&mut w, 3, |w| run_of(w, 1)
         .is_some_and(|r| r.site.is_some())));
     assert!(run_until(&mut w, 2, |w| done(w, 2)));
 }
@@ -690,6 +698,133 @@ fn the_commander_drives_once_on_and_any_ordinary_order_takes_control_failing_the
     assert!(!player_drives(&w));
 }
 
+/// The first action announced for item 1 in `w`: its kind, and its lead (ticks from the announcement to `at`).
+fn first_lead(w: &mut World) -> (&'static str, u32) {
+    for _ in 0..90 {
+        w.step();
+        for e in announced(w) {
+            if let Event::CommanderAction {
+                item: 1, kind, at, ..
+            } = e
+            {
+                return (kind, at - w.tick);
+            }
+        }
+    }
+    panic!("nothing announced in 3 s");
+}
+
+#[test]
+fn each_action_s_lead_is_its_steps_of_visible_play_a_produce_repeat_one() {
+    let barracks = |w: &mut World| {
+        let (tx, ty) = spot_for(w, ME, BldgKind::Barracks);
+        w.make_building(BldgKind::Barracks, ME, tx, ty, true);
+        let (dx, dy) = spot_for(w, ME, BldgKind::Depot);
+        w.make_building(BldgKind::Depot, ME, dx, dy, true);
+        w.recalc_supply(ME);
+    };
+    let two = LEAD_BASE + 2 * LEAD_STEP;
+    // a move: the units, the target
+    let mut w = world(61);
+    let home = ground(&w, BldgKind::Depot);
+    let units = troopers(&mut w, 2, home);
+    let to = ground(&w, BldgKind::Barracks);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Move {
+            group: Group::Units(units.clone()),
+            x: to.0,
+            y: to.1,
+        },
+    );
+    assert_eq!(first_lead(&mut w), ("move", two));
+    // an attack: the units, Attack, the target
+    let mut w = world(62);
+    let home = ground(&w, BldgKind::Depot);
+    let units = troopers(&mut w, 2, home);
+    let to = ground(&w, BldgKind::Barracks);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Attack {
+            group: Group::Units(units),
+            target: Target::Area(to.0, to.1),
+            r: None,
+        },
+    );
+    assert_eq!(first_lead(&mut w), ("attack", LEAD_BASE + 3 * LEAD_STEP));
+    // a build: the worker, Build, the building's button, its tile
+    let mut w = world(63);
+    w.res[0][0] = 2000;
+    let (tx, ty) = spot_for(&w, ME, BldgKind::Barracks);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Build {
+            kind: BldgKind::Barracks,
+            tx,
+            ty,
+            builder: None,
+        },
+    );
+    assert_eq!(first_lead(&mut w), ("build", LEAD_BASE + 4 * LEAD_STEP));
+    assert_eq!(LEAD_BASE + 4 * LEAD_STEP, LONGEST);
+    // a train: the building, the unit's button
+    let mut w = world(64);
+    barracks(&mut w);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Train {
+            kind: UnitKind::Trooper,
+            count: 1,
+            at: None,
+        },
+    );
+    assert_eq!(first_lead(&mut w), ("train", two));
+    // standing production: the button pressed again
+    let mut w = world(65);
+    barracks(&mut w);
+    add(
+        &mut w,
+        1,
+        None,
+        Body::Produce {
+            at: Producers::Kind(BldgKind::Barracks),
+            mix: vec![(UnitKind::Trooper, 1)],
+            supply: false,
+            cap: 0,
+            rally: None,
+            share: None,
+        },
+    );
+    assert_eq!(first_lead(&mut w), ("train", REPEAT_LEAD));
+    assert_eq!(REPEAT_LEAD, LEAD_BASE + LEAD_STEP);
+    // a research: the building, its button
+    let mut w = world(66);
+    let (lab, up) = HUMANS
+        .build_basic
+        .iter()
+        .chain(HUMANS.build_advanced)
+        .find_map(|k| k.def().researches.first().map(|u| (*k, *u)))
+        .unwrap();
+    if let Some(req) = up.def().req {
+        let (tx, ty) = spot_for(&w, ME, req);
+        w.make_building(req, ME, tx, ty, true);
+    }
+    let (tx, ty) = spot_for(&w, ME, lab);
+    w.make_building(lab, ME, tx, ty, true);
+    add(&mut w, 1, None, Body::Research { up });
+    assert_eq!(first_lead(&mut w), ("research", two));
+    // the hands: one action charged, whatever its steps
+    assert_eq!(w.commander_of(ME).unwrap().recent_actions(w.tick).0, 1);
+}
+
 #[test]
 fn an_announced_action_is_carried_out_exactly_lead_ticks_later() {
     let mut w = world(42);
@@ -729,7 +864,7 @@ fn an_announced_action_is_carried_out_exactly_lead_ticks_later() {
         ] => {
             assert_eq!(
                 (*team, *item, *kind, *tile, *at),
-                (ME, 1, "move", None, t + LEAD)
+                (ME, 1, "move", None, t + MOVE_LEAD)
             );
             assert_eq!((*x, *y), to);
             let mut us = us.clone();
@@ -743,16 +878,16 @@ fn an_announced_action_is_carried_out_exactly_lead_ticks_later() {
         1,
         "charged when announced"
     );
-    for _ in 1..LEAD {
+    for _ in 1..MOVE_LEAD {
         w.step();
         assert!(
             units.iter().all(|&u| w.unit(u).unwrap().task == Task::Idle),
             "not before tick {}",
-            t + LEAD
+            t + MOVE_LEAD
         );
     }
     w.step();
-    assert_eq!(w.tick, t + LEAD);
+    assert_eq!(w.tick, t + MOVE_LEAD);
     assert!(
         units
             .iter()
@@ -864,7 +999,8 @@ fn taking_control_drops_the_announced_action_and_the_runner_then_gives_no_orders
             y: at.1,
         },
     );
-    ticks(&mut w, ACT);
+    // (announced, in flight: a runner's turn, not yet its lead)
+    ticks(&mut w, RUN_EVERY + 2);
     edit(&mut w, PlanEdit::Drive { commander: false }).unwrap();
     assert!(player_drives(&w));
     assert_eq!(state(&w, 4), Some(State::Failed(Why::ControlTaken)));
@@ -1423,7 +1559,8 @@ fn the_runner_is_held_to_the_master_hands_one_action_in_flight_a_group_order_one
         out + c.finished.len()
     };
     let mut most = (0, 0);
-    for tick in 1..=30 * 20 {
+    // (32 moves one at a time, each a runner's turn and a move's lead: some 27 s)
+    for tick in 1..=30 * 30 {
         w.step();
         let (m, s) = w.commander_of(ME).unwrap().recent_actions(w.tick);
         most = (most.0.max(m), most.1.max(s));
@@ -1432,7 +1569,7 @@ fn the_runner_is_held_to_the_master_hands_one_action_in_flight_a_group_order_one
         }
     }
     assert!(most.1 <= 3 && most.0 <= 150, "{most:?}");
-    assert_eq!(given(&w), 32, "all given within 20 s");
+    assert_eq!(given(&w), 32, "all given within 30 s");
     // A group order is one action: 30 units sent by one item.
     let mut w = world(28);
     let units = troopers(&mut w, 30, at);
@@ -1446,7 +1583,8 @@ fn the_runner_is_held_to_the_master_hands_one_action_in_flight_a_group_order_one
             y: to.1,
         },
     );
-    ticks(&mut w, ACT);
+    // (announced: charged once, its last second counted while it is in flight)
+    ticks(&mut w, RUN_EVERY + 2);
     assert_eq!(w.commander_of(ME).unwrap().recent_actions(w.tick), (1, 1));
 }
 

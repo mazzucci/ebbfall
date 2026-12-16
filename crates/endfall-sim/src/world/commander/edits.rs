@@ -35,6 +35,15 @@ impl World {
                 let mut run = self.new_run(seat, item);
                 run.seq = c.next_seq;
                 c.next_seq += 1;
+                // (produce replacing produce keeps its count and its spending: "queued so far" and its share)
+                let old = &c.items[i];
+                if matches!(old.item.body, Body::Produce { .. })
+                    && matches!(run.item.body, Body::Produce { .. })
+                {
+                    run.count = old.count;
+                    run.spent = old.spent.clone();
+                    run.bought = old.bought;
+                }
                 c.items[i] = run;
                 c.drop_pending_of(*id);
             }

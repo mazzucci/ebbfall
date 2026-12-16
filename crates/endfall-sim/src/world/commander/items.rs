@@ -453,6 +453,10 @@ pub struct Run {
     pub bought: Option<u32>,
     pub hungry: bool,
     pub starved: Option<u32>,
+    /// A produce item: since when it has been first to buy and short of gold, and the gold the unit it wants costs (it
+    /// holds the others while it could pay within `TURN_HOLD` at the seat's income, for `TURN_HOLD` at most).
+    pub short: Option<u32>,
+    pub want: i32,
 }
 
 /// An action an item bids for on the runner's turn (pending.rs `settle_bids`: the best is announced).
@@ -489,6 +493,8 @@ impl Run {
             bought: None,
             hungry: false,
             starved: None,
+            short: None,
+            want: 0,
         }
     }
 }

@@ -13,12 +13,14 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { VoiceRun } from './runner.mjs';
 import { Mouth, secondsOf } from './mouth.mjs';
-import { renderClips, Tts, VOICES, wavBytes } from './tts.mjs';
+import { readWav, renderClips, Tts, VOICES, wavBytes } from './tts.mjs';
+import { resample } from '../../src/client/commander/voice/pcm.js';
 import { mix, Speaker, Track } from './soundtrack.mjs';
 import { startFakeGemini } from './fake-gemini.mjs';
 import { route } from '../../src/client/commander/voice/mock.js';
 import { startFakeOpenAI } from './fake-openai.mjs';
-import { openaiKey } from './key.mjs';
+import { braintrustKey, openaiKey } from './key.mjs';
+import { Tracer } from './trace.mjs';
 import { Spend } from './spend.mjs';
 import data from '../../src/engine/pkg/data.js';
 import { clock } from '../commander-lab/game.mjs';
@@ -29,7 +31,7 @@ function args(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i].replace(/^--/, '');
-    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet', 'push-to-talk'].includes(k)) o[k] = true;
+    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet', 'push-to-talk', 'trace', 'no-trace'].includes(k)) o[k] = true;
     else o[k] = argv[++i];
   }
   return o;
@@ -77,7 +79,14 @@ export async function runGame(o) {
   // scenario hooks: [{at, fn, name}] at game times; background speech in the room: [{at, text, gain}]
   const hooks = (o.hooks ?? []).map(h => ({ ...h, tick: secondsOf(h.at) * 30 })).sort((a, b) => a.tick - b.tick);
   const bg = (o.background ?? []).map(b => ({ ...b, tick: secondsOf(b.at) * 30 })).sort((a, b) => a.tick - b.tick);
-  const bgClips = bg.length ? (await renderClips(bg.map(b => b.text), { dir: 'target/voice/clips', rate, voice: VOICES.commander })).clips : [];
+  // (a background is spoken text in the commander's voice, or a WAV: the game's battle sound from sfx.mjs)
+  const spokenBg = bg.filter(b => !b.wav);
+  const rendered = spokenBg.length ? (await renderClips(spokenBg.map(b => b.text), { dir: 'target/voice/clips', rate, voice: VOICES.commander })).clips : [];
+  const bgClips = bg.map(b => {
+    if (!b.wav) return rendered[spokenBg.indexOf(b)];
+    const w = readWav(b.wav);
+    return { text: b.wav, pcm: resample(w.pcm, w.rate, rate), rate };
+  });
   const cmdVoice = tts && provider === 'mock' && Tts.available(VOICES.commander) ? new Tts(VOICES.commander) : null;
   if (cmdVoice) await cmdVoice.ready;
 
@@ -101,10 +110,30 @@ export async function runGame(o) {
       // the owner's go-ahead (Dec 15): OpenAI only, the key read in code from its one file, a spend cap per run and in all
       providerOpts = { apiKey: openaiKey(), WebSocket };
       spend = new Spend({ runCap: Number(o['run-cap'] ?? 1.5), label: `${out} ${o.vs ?? 'easy'} ${o.minutes ?? 30} min` });
-      if (spend.over) throw Error(`spend cap reached: $${spend.total} of $${spend.cap}`);
+      if (spend.over) throw Error(`runaway guard: $${spend.everything} of $${spend.guard} spent (ours and the lab's)`);
     } else throw Error(`${provider}: --fake, or --live (OpenAI only: live runs need the owner's go-ahead)`);
     if (o['push-to-talk']) providerOpts.pushToTalk = true;
     if (o['silence-ms']) providerOpts.silenceMs = Number(o['silence-ms']);
+    if (o.vad) providerOpts.vad = o.vad;
+    if (o.noise) providerOpts.noise = o.noise;
+  }
+
+  // the brain: the mock (the lab's phrase matcher), or an OpenAI text model (`openai:<model id>`, server side)
+  let brain = null, brainName = 'mock';
+  if (o.brain && o.brain !== 'mock') {
+    const m = /^openai:(.+)$/.exec(o.brain);
+    if (!m) throw Error('--brain mock|openai:<model id>');
+    if (!o.live) throw Error('--brain openai:... is a live run: pass --live');
+    const { OpenAIBrain } = await import('./openai-brain.mjs');
+    brain = new OpenAIBrain({ model: m[1], apiKey: openaiKey(), effort: o['brain-effort'] });
+    brainName = m[1];
+    spend ??= new Spend({ runCap: Number(o['run-cap'] ?? 1.5), label: `${out} ${o.vs ?? 'easy'} ${o.minutes ?? 30} min` });
+  }
+  // traces: on for live runs, opt-in (--trace) for the rest, off with --no-trace; never in a run's way
+  let trace = null;
+  if (!o['no-trace'] && (o.live || o.trace)) {
+    try { trace = await Tracer.create({ key: braintrustKey() }); } catch { trace = null; }
+    if (!trace) console.error('voice: tracing unavailable, running without it');
   }
 
   const track = new Track();
@@ -118,9 +147,14 @@ export async function runGame(o) {
     };
     run = new VoiceRun({
       seed: Number(o.seed ?? 1), vs: o.vs ?? 'easy', people, map: o.map === undefined ? undefined : Number(o.map), provider,
-      brainMs: o['brain-ms'] === undefined ? 800 : Number(o['brain-ms']), spend, wrapBrain: o.wrapBrain,
+      brainMs: o['brain-ms'] === undefined ? 800 : Number(o['brain-ms']), spend, wrapBrain: o.wrapBrain, brain, brainName, trace,
       providerOpts, capTicks, speak: cmdVoice ? (text) => cmdVoice.say(text, 24000) : null, model: o.model, voice: o.voice,
-      onAudio: (e) => { speaker.play(e.pcm, e.rate); viewer?.audio('model', e.pcm, e.rate); },
+      onAudio: (e) => {
+        speaker.play(e.pcm, e.rate);
+        viewer?.audio('model', e.pcm, e.rate);
+        // the speakers heard by the mic: the commander's own voice comes back in (no echo cancellation here)
+        if (o.echo && mouth) mouth.background(resample(e.pcm, e.rate, mouth.rate), Number(o.echo));
+      },
       onTurnEnd: (e) => { if (e.interrupted) { speaker.stop(); viewer?.send({ t: 'stop' }); } },
       onLog: (e) => {
         if (!viewer) return;
@@ -175,7 +209,8 @@ export async function runGame(o) {
   await new Promise(r => setTimeout(r, 1500)); // (the last words finish)
   const m = run.measures();
   m.clips = kind;
-  if (spend) m.spend = { run: spend.run.usd, total: spend.total, cap: spend.cap };
+  if (spend) m.spend = { run: spend.run.usd, ours: spend.total, withLab: spend.everything, guard: spend.guard };
+  if (trace) { await trace.close(); m.trace = { sent: trace.sent, failed: trace.failed, gameId: run.root?.gameId ?? null }; }
   m.commanderVoice = cmdVoice ? VOICES.commander : null;
   const files = { events: join(out, 'events.jsonl'), turns: join(out, 'turns.jsonl'), measures: join(out, 'measures.json'),
     soundtrack: join(out, 'soundtrack.wav') };

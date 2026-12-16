@@ -3,8 +3,8 @@
 // - One acknowledgment per order batch: the voice model's own quick words when it dispatched count; otherwise one line
 //   once the batch lands, or a short reason when it failed.
 // - Warnings (attacks, losses) spoken once per place, then quiet for `cooldownMs`; several at once are one line.
-// - Ducking: the game's sound dips while anyone speaks (`ducked` and the `duck` callback; 12 to 18 dB in the client).
-// - Push-to-talk is a mode of the session (pushToTalk), offered by the client; nothing here changes with it.
+// - Ducking: the game's sound dips a little while the commander speaks (`ducked` and the `duck` callback); the open
+//   mic relies on the browser's echo cancellation and the provider's noise reduction, not on silencing the game.
 
 export class SpeechPolicy {
   constructor({ cooldownMs = 30000, duck = () => {} } = {}) {
@@ -61,11 +61,11 @@ export class SpeechPolicy {
     return s;
   }
 
-  /** Who is talking: the game's sound ducks while either is. */
+  /** Who is talking: the game's sound ducks while the commander is. */
   talking({ player = this.playerTalking, model = this.modelTalking }) {
     this.playerTalking = player;
     this.modelTalking = model;
-    const d = player || model;
+    const d = model;
     if (d !== this.ducked) { this.ducked = d; this.duck(d); }
   }
 }

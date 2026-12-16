@@ -11,7 +11,7 @@ like the lab (`npm run build:wasm`), against the computer, in real time (30 tick
   placements. OpenAI Realtime (`openai-realtime.js`, gpt-realtime-2.1-mini) is the default. Gemini Live
   (`gemini-live.js`) sits behind the same interface and is tested against a fake only. `mock.js` routes from transcripts
   for key-free runs.
-- **Brain** (`brain.js`): the text commander. A request carries the player's orders not yet carried out, in order, so a
+- **Brain** (`brain.js`; `openai-brain.mjs`, `--brain openai:<model id>`): the text commander. A request carries the player's orders not yet carried out, in order, so a
   correction reads with what it corrects. It also carries the news since the last request and, once, the refusals to
   retry. The answer is the lab's JSON lines. `MockBrain` is the lab's phrase matcher and scripted play. `RelayBrain`
   documents the relay's call (below).
@@ -28,11 +28,16 @@ like the lab (`npm run build:wasm`), against the computer, in real time (30 tick
     line once the batch lands, or a short reason when it failed.
   - Warnings once per place, with a 30 s cooldown; two places at once make one line.
   - Spoken lines without tiles or ids.
-  - Ducking hooks for the game's sound, and push-to-talk as a session mode.
+  - The game's sound ducks a little only while the commander speaks.
+  - Open mic (the owner's call, Dec 16): the mic button toggles on and stays on until tapped again or the game ends,
+    on phones and desktop. No hold-to-talk. The guards are the browser's WebRTC echo cancellation, OpenAI's input
+    noise reduction (`far_field` by default) and `semantic_vad`. No headphones hint unless the speaker-echo test shows
+    false turns. `pushToTalk` stays in the interface for tests.
 - **Headlines** (`headlines.js`): the stream as short sentences. The brain gets them all. The voice gets only urgent
   ones (silently, with a text-only response) and one-line summaries of what the commander did.
 
-OpenAI session control: voice detection with `create_response: false` and `interrupt_response: true`, so the game
+OpenAI session control: `semantic_vad` by default (`--vad server --silence-ms 350` is the alternative to measure),
+with `create_response: false` and `interrupt_response: true`, so the game
 decides when the model runs (`respond`). Silent context is a `conversation.item.create` with no response. Urgent news
 asks for a `response.create` with text-only output. The app's lines use `speak` (audio, no tools). Only one response
 runs at a time: a second waits for the first's `response.done`. When the player finishes speaking during a response,
@@ -43,7 +48,8 @@ that response is cut off first.
 ```sh
 node claude/commander-voice/run.mjs --out target/voice/g1 --seed 1 --vs easy [--people kingdom|expedition] \
   [--provider mock|openai-realtime|gemini-live] [--fake | --live] [--minutes 30] [--brain-ms 800] [--silence-ms 350] \
-  [--push-to-talk] [--orders orders/kingdom.json] [--no-tts] [--viewer 8765 --wait-viewer] [--run-cap 1.5]
+  [--vad semantic|server] [--noise far|near|off] [--brain mock|openai:<model id>] [--brain-effort low]
+  [--trace | --no-trace] [--push-to-talk] [--orders orders/kingdom.json] [--no-tts] [--viewer 8765 --wait-viewer] [--run-cap 1.5]
 ```
 
 - **The player agent** (`mouth.mjs`) speaks the order script (`orders/*.json`: `{at: "m:ss", text}`) into the session
@@ -73,7 +79,23 @@ research page, Dec 15) with checks:
 - a site taken while the brain thinks;
 - two attacks at once;
 - the session dropped while a wave gathers;
-- game speech through the speakers.
+- game speech through the speakers;
+- the speaker-echo test: a battle's effects and the announcer's lines (`sfx.mjs` renders them through the game's own
+  `renderSfx` and `speak` in headless Chromium into `target/voice/sfx/battle.wav`), with the commander's own voice
+  coming back into the mic (`--echo`). Node has no browser echo cancellation, so live it is the worst case. The
+  OpenAI fake fails it on purpose: its energy-only detector fires on the battle (54 false turns).
+
+## Traces (Braintrust)
+
+`trace.mjs` posts to the project "ebbfall-commander" over the REST API (`POST /v1/project`, then
+`/v1/project_logs/{id}/insert`).
+- One root span per game: a random game id, mode `voice-lab`, the provider, the models and the result.
+- Child spans: each voice response (what was heard and said, the tool calls, tokens, cost, the model), each brain
+  call (the orders, the news and refusals in; the lines and the gate's results out; tokens, cost, the model), and
+  each utterance's latency chain (end of speech to tool call, accepted, first audio, announced).
+- Text only, never audio. Fire and forget: batched, a 3 s timeout, failures counted and never thrown.
+- On for live runs, opt-in with `--trace` for the rest, off with `--no-trace`.
+- `BRAINTRUST_API_KEY` is read in code only from `~/.config/ebbfall/braintrust.env` (`key.mjs`).
 
 ## Live runs (OpenAI only)
 
@@ -84,9 +106,15 @@ research page, Dec 15) with checks:
   - audio $10 in, $0.30 cached, $20 out;
   - text $0.60 in, $0.06 cached, $2.40 out;
   - gpt-4o-mini-transcribe at its own rates.
-- **The caps**: the ledger (`target/voice/spend.json`) keeps the running total. A run stops at once at the total cap
-  ($10) or its own cap (`--run-cap`).
-- **The brain** in these runs is the mock brain with no thinking time: the latencies exclude a model brain's time.
+- **The caps**: the ledger (`target/voice/spend.json`, per run) keeps the running total, the brain's responses
+  included. A runaway guard stops a run at once when ours and the commander lab's ledger
+  (`ebbfall-commander-lab/target/commander-lab/spend.json`, read only) reach $45 together (the owner's, Dec 16), or at
+  the run's own cap (`--run-cap`).
+- **The OpenAI brain** (`--brain openai:gpt-6-luna`, the lab's bake-off decides between luna and terra): the
+  Responses API with strict structured output `{lines, say}`. gpt-6-luna is $0.10 in / $0.01 cached / $0.50 out per
+  1M; gpt-6.1-terra $1 / $0.05 / $5.
+- **The brain**, until `--brain openai:...` runs: the mock brain with no thinking time, so the latencies exclude a
+  model brain's time.
 
 ## Server side (for the relay: site/commander/ is the relay agent's)
 
@@ -115,6 +143,15 @@ The interface the relay is asked to serve:
   - Out: `{lines: [JSON line], says?: [text], usage?}`.
   - Cancellable: a newer epoch aborts it.
 - The DO stores the running spend with the game and refuses a new call once a game, a player or a day is over its cap.
+
+What the commander client must do on phones (the client agent's job):
+- Start audio from a tap: the mic toggle's tap creates and resumes the AudioContext and the WebRTC session (iOS needs
+  a user gesture for both).
+- Keep the game's sounds and the voice playing together on iOS Safari and Android Chrome. Open the mic once and keep
+  it: iOS switches the audio session to play-and-record. Route the remote voice through the same output as the game.
+- Show a clear listening indicator while the mic is on, and another while the commander speaks.
+- Detect in-app browsers (Instagram, Facebook, LinkedIn, TikTok webviews: no mic or no WebRTC) and show "Open in your
+  browser" instead of the mic button.
 
 ## The demo capture
 
@@ -159,4 +196,5 @@ This needs a real Chrome with network speech recognition (Google's servers); it 
 - test/commander-voice.test.js: headlines, details, PCM, the prompt, the gate, the policy, and the voice layer over the
   mock brain on a game;
 - test/commander-voice-openai.test.js: the Realtime client and the server stubs against the fake;
-- test/commander-voice-gemini.test.js: the Gemini client against its fake.
+- test/commander-voice-gemini.test.js: the Gemini client against its fake;
+- test/commander-voice-live.test.js: the tracer, the OpenAI brain and the runaway guard against fake fetches.

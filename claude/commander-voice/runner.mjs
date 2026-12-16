@@ -105,6 +105,10 @@ export class VoiceRun {
     this.file = newFile({ seed: o.seed, map: o.map, people: o.people, vs: o.vs });
     this.lab = new VoiceGame(this.file);
     this.lab.onEvent = (e, at) => this.log('commander', { item: e.item, kind: e.kind, key: e.key, announced: at, at: e.at, x: e.x, y: e.y });
+    const tr = o.trace;
+    if (tr) this.root = tr.game({ input: { seed: o.seed, vs: o.vs, people: o.people, map: this.file.settings.mapName },
+      metadata: { provider: o.provider, voiceModel: o.provider === 'openai-realtime' ? (o.model ?? 'gpt-realtime-2.1-mini') : o.provider,
+        brain: o.brainName ?? 'mock', vad: o.providerOpts?.vad ?? 'semantic', live: !!o.spend } });
     this.lab.fresh();
     this.tickWall[0] = 0;
     this.gate = new CommandGate({ ctx: () => { this.lab.fresh(); return this.lab.ctx(); }, apply: (w) => this.lab.apply(w, this.turn) });
@@ -118,7 +122,7 @@ export class VoiceRun {
     this.voicePump = new HeadlinePump({ gapMs: 0, pulse: null, trim: (t) => t,
       // (a cause already waiting, a warning or the player's words, keeps its turn: news asks for text only)
       send: (text) => { this.cause ??= 'news'; this.session.sendContext(text, { respond: true }); this.log('voiceContext', { text, respond: true }); } });
-    if (o.spend?.over) throw Error(`spend cap reached ($${o.spend.total} of $${o.spend.cap})`);
+    if (o.spend?.over) throw Error(`runaway guard: $${o.spend.everything} of $${o.spend.guard} spent (ours and the lab's)`);
     const opts = o.provider === 'mock' ? { speak: o.speak ?? null, ...o.providerOpts } : { ...o.providerOpts };
     this.session = createVoiceSession(o.provider, opts);
     this.wire();
@@ -155,12 +159,13 @@ export class VoiceRun {
       if (e.role === 'model') {
         const u = this.answering();
         if (u && u.wordAt === null && ['utterance', 'policy'].includes(this.voiceTurn?.cause)) u.wordAt = this.now();
-        if (this.voiceTurn) this.voiceTurn.words = true;
-      }
+        if (this.voiceTurn) { this.voiceTurn.words = true; this.voiceTurn.text += e.text; }
+      } else this.lastHeard = e.text;
       this.log('transcript', e);
     });
     s.on('turnStart', () => {
-      this.voiceTurn = { cause: this.cause ?? 'none', at: this.now(), audio: false, words: false, orders: [], after: [] };
+      this.voiceTurn = { cause: this.cause ?? 'none', at: this.now(), audio: false, words: false, orders: [], after: [], text: '', tools: [],
+        heard: this.cause === 'utterance' ? this.lastHeard ?? this.lastUtterance?.text : null, utterance: this.cause === 'utterance' ? this.lastUtterance?.id : null };
       this.cause = null;
       this.policy.talking({ model: true });
       this.log('turnStart', { cause: this.voiceTurn.cause });
@@ -172,6 +177,7 @@ export class VoiceRun {
         if (t.words) for (const o of t.orderObjs ?? []) o.acked = true;
         for (const fn of t.after) fn();
         this.log('turnEnd', { ...e, cause: t.cause, audio: t.audio });
+        this.traceTurn(t, e);
       } else this.log('turnEnd', e);
       this.voiceTurn = null;
       this.policy.talking({ model: false });
@@ -180,14 +186,10 @@ export class VoiceRun {
     s.on('toolCall', (e) => this.voiceTool(e));
     s.on('usage', (e) => {
       this.usage.push(e);
+      if (this.voiceTurn && !e.transcription) this.voiceTurn.usage = e;
       this.log('usage', e);
       // live runs: every response priced into the ledger; the cap stops the run at once
-      if (this.o.spend && this.o.spend.add(usageCost(e, this.o.model)) && !this.capped) {
-        this.capped = true;
-        this.log('capReached', { total: this.o.spend.total, run: this.o.spend.run.usd });
-        this.stopped = true;
-        try { this.session.close(); } catch { /* closed */ }
-      }
+      if (this.o.spend && this.o.spend.add(usageCost(e, this.o.model)) && !this.capped) this.capOut();
     });
     s.on('error', (e) => this.log('error', e));
     s.on('close', (e) => this.log('close', e));
@@ -236,6 +238,7 @@ export class VoiceRun {
     const u = this.answering();
     const c = readVoiceCall({ name, args });
     if (u && u.toolAt === null) { u.toolAt = this.now(); u.firstTool = c.error ? 'invalid' : c.kind; }
+    this.voiceTurn?.tools.push({ name, args, error: c.error ?? null });
     if (c.error) {
       this.calls.invalid++;
       this.log('voiceTool', { id, name, args, error: c.error });
@@ -289,6 +292,8 @@ export class VoiceRun {
       return / refused: /.test(x) ? { line, refused: x.replace(/^line \d+ refused: /, '') } : / error: /.test(x) ? { line, error: x } : { line };
     }));
     this.log('brainLand', { key: req.key, why: req.why, status: r.status, results: r.results, items: r.items, ms: Math.round(this.now() - req.at), lines });
+    if (res.costUsd && this.o.spend && this.o.spend.add(res.costUsd) && !this.capped) this.capOut();
+    this.traceBrain(req, res, r);
     if (r.status === 'superseded') {
       // the orders stay waiting; the next order (or the cough timer) sends them again
       this.news.unshift(...req.news);
@@ -324,6 +329,41 @@ export class VoiceRun {
     const open = req.orders.find(o => o.turn && o.turn === this.voiceTurn);
     if (open) open.turn.after.push(decide); else decide();
     if (r.items.length || res.says?.length) this.session.sendContext(`Commander: ${(res.says ?? []).join(' ') || r.results.join('; ')}`);
+  }
+
+  /** The runaway guard or the run's cap: stop at once. */
+  capOut() {
+    this.capped = true;
+    this.log('capReached', { ours: this.o.spend.total, everything: this.o.spend.everything, run: this.o.spend.run.usd });
+    this.stopped = true;
+    try { this.session.close(); } catch { /* closed */ }
+  }
+
+  /** Wall time in epoch seconds for a run time in ms. */
+  wall(ms) { return (this.epoch0 + ms) / 1000; }
+
+  /** A voice response as a span: what was heard, said and called, its tokens and cost. */
+  traceTurn(t, e) {
+    const tr = this.o.trace;
+    if (!tr || !this.root) return;
+    const u = t.usage, cost = u ? usageCost(u, this.o.model) : null, utt = t.utterance && this.utterances.get(t.utterance);
+    tr.span(this.root, { name: 'voice response', type: 'llm', input: { cause: t.cause, heard: t.heard ?? null },
+      output: { said: t.text || null, toolCalls: t.tools, audio: t.audio, interrupted: !!e.interrupted },
+      metadata: { model: this.o.provider === 'openai-realtime' ? (this.o.model ?? 'gpt-realtime-2.1-mini') : this.o.provider, utterance: t.utterance,
+        msFromEndOfSpeech: utt ? { tool: utt.toolAt === null ? null : Math.round(utt.toolAt - utt.end), firstAudio: utt.audioAt === null ? null : Math.round(utt.audioAt - utt.end) } : null },
+      metrics: { start: this.wall(t.at), end: this.wall(this.now()), prompt_tokens: u?.input_tokens, completion_tokens: u?.output_tokens,
+        tokens: u?.total_tokens, cost } });
+  }
+
+  /** A brain call as a span: the orders and news in, the lines and the gate's results (refusals included) out. */
+  traceBrain(req, res, r) {
+    const tr = this.o.trace;
+    if (!tr || !this.root) return;
+    tr.span(this.root, { name: 'brain', type: 'llm', input: { why: req.why, orders: req.orders.map(o => o.text), news: req.news, retry: req.retry },
+      output: { lines: res.lines ?? [], says: res.says ?? [], status: r.status, results: r.results },
+      metadata: { model: res.model ?? 'mock', epoch: req.epoch },
+      metrics: { start: this.wall(req.at), end: this.wall(this.now()), prompt_tokens: res.usage?.input_tokens, completion_tokens: res.usage?.output_tokens,
+        tokens: res.usage?.total_tokens, cost: res.costUsd ?? null } });
   }
 
   /** The app's own words through the voice (an acknowledgment, a failure, a warning): never over anyone. */
@@ -422,7 +462,25 @@ export class VoiceRun {
     this.boundary();
     this.done = { ...this.lab.result(), at: clock(this.lab.tick), settings: this.file.settings };
     this.log('end', this.done);
+    this.traceEnd();
     this.o.onEnd?.(this);
+  }
+
+  /** The utterances' latency chains as spans, and the game's result on its root span. */
+  traceEnd() {
+    const tr = this.o.trace;
+    if (!tr || !this.root) return;
+    const ms = (u, k) => u[k] === null ? null : Math.round(u[k] - u.end);
+    for (const u of this.utterances.values()) {
+      tr.span(this.root, { name: 'utterance', type: 'task', input: { said: u.text, heard: null },
+        output: { firstTool: u.firstTool, items: u.items },
+        metadata: { msFromEndOfSpeech: { tool: ms(u, 'toolAt'), accepted: ms(u, 'acceptedAt'), firstAudio: ms(u, 'audioAt'), announced: ms(u, 'announcedAt') } },
+        metrics: { start: this.wall(u.end - u.ms), end: this.wall(u.end) } });
+    }
+    const m = this.measures();
+    tr.update(this.root, { output: { result: this.done.result, at: this.done.at }, metadata: { bakeoff: m.bakeoff, gate: m.gate,
+      latency: { toFirstTool: m.voice.toFirstTool, toAccepted: m.voice.toAccepted, toFirstAudio: m.voice.toFirstAudio } },
+      metrics: { end: this.wall(this.now()), cost: m.bakeoff.costUsd } });
   }
 
   /** The play measures (the lab's), the voice latencies and the bake-off's safety and cost measures. */

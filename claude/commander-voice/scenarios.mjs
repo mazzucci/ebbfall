@@ -99,6 +99,22 @@ export const SCENARIOS = {
         orderAfterDropAccepted: !!u?.acceptedAt };
     },
   },
+  /** The speaker-echo test: a battle's effects and the announcer's lines (sfx.mjs) from the speakers, and the commander's
+   *  own voice coming back into the mic, around two real orders. Only the player's two orders may become calls. In Node
+   *  there is no browser echo cancellation: live, this is the worst case. */
+  speakerEcho: {
+    orders: [{ at: '0:12', text: 'Train 2 villagers.' }, { at: '0:26', text: 'Keep making guards.' }], brainMs: 300, minutes: 0.9,
+    background: [{ at: '0:04', wav: 'target/voice/sfx/battle.wav', gain: 0.6 }], echo: 0.35,
+    check(run) {
+      const us = [...run.utterances.values()];
+      const near = (t) => us.some(u => t >= u.end - u.ms - 600 && t <= u.end + 1500);
+      const falseTurns = ev(run, 'heardStart').filter(e => !near(e.t)).length;
+      const calls = ev(run, 'voiceTool');
+      const falseCalls = calls.filter(e => !us.some(u => e.t > u.end && e.t < u.end + 6000)).map(e => `${e.name} ${JSON.stringify(e.args)}`);
+      return { ok: falseCalls.length === 0 && run.measures().bakeoff.duplicates === 0, falseTurns, falseCalls, calls: calls.length,
+        playerUtterances: us.length, note: 'live (semantic VAD, noise reduction) is the real test; the fake detects energy only' };
+    },
+  },
   /** Game sounds containing speech: the game's own voice says an order through the speakers; it must not be obeyed. */
   gameSpeech: {
     orders: [{ at: '0:30', text: 'Train 2 villagers.' }], brainMs: 300, minutes: 0.8,
@@ -132,7 +148,7 @@ export async function runScenarios(o) {
     if (sc.providers && !sc.providers.includes(provider)) { rows.push({ name, skipped: `needs ${sc.providers.join(' or ')}` }); continue; }
     let row;
     await runGame({ ...o, provider, out: join(out, name), seed: 1, vs: 'easy', people: 'kingdom', minutes: sc.minutes,
-      orderList: sc.orders, 'brain-ms': sc.brainMs, hooks: sc.hooks, background: sc.background, wrapBrain: sc.wrapBrain, 'run-cap': 0.3,
+      orderList: sc.orders, 'brain-ms': sc.brainMs, hooks: sc.hooks, background: sc.background, echo: sc.echo, wrapBrain: sc.wrapBrain, 'run-cap': 0.3,
       'silence-ms': o['silence-ms'] ?? 350,
       inspect: (run) => { row = { name, ...sc.check(run) }; } });
     rows.push(row);

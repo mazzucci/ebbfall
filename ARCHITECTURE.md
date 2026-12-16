@@ -604,7 +604,10 @@ claude/commander-voice/ the commander's voice prototype (README.md there): run.m
                       viewer.mjs and viewer.html), scenarios.mjs (the awkward cases), capture.mjs (the demo video),
                       fake-openai.mjs and fake-gemini.mjs (local fakes of the protocols), server/realtime.mjs (the
                       Worker's call creation and the Durable Object's sideband and cap, as stubs for the relay),
-                      key.mjs (the OpenAI key, read in code only) and spend.mjs (the live runs' spend ledger and cap)
+                      key.mjs (the OpenAI and Braintrust keys, read in code only), spend.mjs (the live runs' spend
+                      ledger and the runaway guard shared with the lab's), trace.mjs (Braintrust spans per game),
+                      openai-brain.mjs (an OpenAI text model as the brain, the Responses API) and sfx.mjs (a battle's
+                      sound rendered through audio.js for the speaker-echo test)
 claude/commander-lab/lab.mjs  the commander's offline lab (README.md there): a model or the scripted mock (mock.mjs) plays
                       the player's seat through plan edits against the computer, a turn per wake; PROMPT.md is the
                       draft system prompt it tunes. Each game directory (target/commander-lab/) holds game.json (setup
@@ -1564,6 +1567,8 @@ test/commander-voice-openai.test.js the OpenAI Realtime client against a local f
                       and truncation, push-to-talk, one response at a time, a dropped session; the server stubs
 test/commander-voice-gemini.test.js the Gemini Live client against a local fake: setup, audio, tool calls, context,
                       barge-in, resuming on goAway
+test/commander-voice-live.test.js the voice's live-run pieces against fake fetches: Braintrust spans, the OpenAI brain's
+                      request and parsing, the runaway guard over both ledgers
 test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuilt game telling what the live one did
 test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (teams as they
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a

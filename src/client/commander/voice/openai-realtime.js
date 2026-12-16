@@ -32,10 +32,12 @@ export const OPENAI_REALTIME = {
 
 /** The session config (session.update's `session`, and the Worker's `session` form field). */
 export function realtimeSession(config, o = {}) {
-  const turn = o.pushToTalk ? null : {
-    type: 'server_vad', threshold: o.vadThreshold ?? 0.5, prefix_padding_ms: 300, silence_duration_ms: o.silenceMs ?? 500,
+  // semantic voice detection by default (it waits for the end of a thought, not a fixed silence); server_vad with a
+  // silence in ms as the alternative to measure against. Either way the game decides when the model answers.
+  const turn = o.pushToTalk ? null : o.vad === 'server' ? {
+    type: 'server_vad', threshold: o.vadThreshold ?? 0.5, prefix_padding_ms: 300, silence_duration_ms: o.silenceMs ?? 350,
     create_response: false, interrupt_response: true,
-  };
+  } : { type: 'semantic_vad', eagerness: o.eagerness ?? 'auto', create_response: false, interrupt_response: true };
   return {
     type: 'realtime',
     model: config.model ?? OPENAI_REALTIME.model,
@@ -46,6 +48,8 @@ export function realtimeSession(config, o = {}) {
         format: { type: 'audio/pcm', rate: OPENAI_REALTIME.rate },
         transcription: { model: o.transcription ?? OPENAI_REALTIME.transcription, language: 'en' },
         turn_detection: turn,
+        // (an open mic on a laptop or a phone on the table: far field; null turns it off)
+        noise_reduction: o.noise === null || o.noise === 'off' ? null : { type: o.noise === 'near' ? 'near_field' : 'far_field' },
       },
       output: { format: { type: 'audio/pcm', rate: OPENAI_REALTIME.rate }, voice: config.voice ?? OPENAI_REALTIME.voice },
     },

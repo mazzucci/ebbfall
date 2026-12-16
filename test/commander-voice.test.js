@@ -208,6 +208,7 @@ test('the speech policy: one acknowledgment per batch, none for autonomous work,
   assert.equal(p.warn([w('Lost 1 Guard at ~115 tiles southeast of your main base.')], 12000).text, 'Under attack near your main base.');
   assert.equal(p.warn([w('Under attack at your main base by 1 Knight.')], 40000).text, 'Under attack at your main base.');
   p.talking({ player: true });
+  assert.deepEqual(ducks, [], 'the player talking ducks nothing');
   p.talking({ model: true });
   p.talking({ player: false });
   p.talking({ model: false });

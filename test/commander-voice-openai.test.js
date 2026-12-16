@@ -54,7 +54,9 @@ test('the session config: 24 kHz PCM both ways, voice detection that never answe
   assert.deepEqual(st.audio.output.format, { type: 'audio/pcm', rate: 24000 });
   assert.equal(st.audio.output.voice, 'marin');
   const td = st.audio.input.turn_detection;
-  assert.equal(td.type, 'server_vad');
+  assert.equal(td.type, 'semantic_vad');
+  assert.deepEqual(st.audio.input.noise_reduction, { type: 'far_field' });
+  assert.equal(realtimeSession(CONFIG, { vad: 'server', silenceMs: 350 }).audio.input.turn_detection.silence_duration_ms, 350);
   assert.equal(td.create_response, false);
   assert.equal(td.interrupt_response, true);
   assert.deepEqual(st.tools.map(t => [t.type, t.name]), [['function', 'stop'], ['function', 'cancel_last'], ['function', 'dispatch_order']]);

@@ -12,6 +12,7 @@ import { mockOrder, mockTurn } from './mock.js';
 import { headerLines, patchLine, planLines, streamLines } from './render.js';
 import { ModelError, costUsd } from './model.js';
 import { scrub } from './scrub.js';
+import { logLine, errorFields } from './log.js';
 
 export const PROTO = 1;
 export const WHY = ['start', 'wake', 'minute', 'typed', 'handback'];
@@ -104,6 +105,8 @@ export class Session {
   }
 
   fail(e) {
+    // (each one logged for the diagnosis: its kind and message, never the frame)
+    logLine(e instanceof Proto ? 'proto' : 'exception', { where: 'session', ...errorFields(e) }, e instanceof Proto ? 'log' : 'error');
     if (e instanceof Proto) this.send({ t: 'error', code: 'proto', message: e.message });
     else this.send({ t: 'error', code: 'model', message: 'The commander hit a snag.' });
   }
@@ -112,7 +115,11 @@ export class Session {
   async refused() {
     let why;
     try { why = this.ports.gate ? await this.ports.gate() : ((await (this.ports.authorized?.() ?? true)) ? null : 'auth'); }
-    catch { this.send({ t: 'error', code: 'busy', message: 'The commander is unavailable: try again soon.' }); return 'busy'; }
+    catch (e) {
+      logLine('exception', { where: 'gate', ...errorFields(e) }, 'error');
+      this.send({ t: 'error', code: 'busy', message: 'The commander is unavailable: try again soon.' });
+      return 'busy';
+    }
     if (!why) return null;
     this.send({ t: 'error', code: why, message: MESSAGES[why] });
     this.close(4000 + CLOSE[why], why);
@@ -152,7 +159,7 @@ export class Session {
     }
     if (!resume) {
       this.forget();
-      this.meta = { setup, turns: 0, results: [], carry: [], ended: false };
+      this.meta = { setup, turns: 0, results: [], carry: [], ended: false, started: Date.now() };
       if (this.ports.trace) this.meta.trace = { root: this.ports.trace.game(setup), last: null };
       await this.ports.clear?.();
       await this.save([]);

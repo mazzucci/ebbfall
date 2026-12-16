@@ -18,6 +18,11 @@ routes = [
 workers_dev = false # (one address: the game's storage and service worker belong to its origin)
 preview_urls = false
 
+# Workers Logs: every invocation's console lines and outcome (the commander's diagnostic lines: site/commander/log.js)
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 [limits]
 cpu_ms = 50
 

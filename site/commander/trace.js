@@ -80,6 +80,13 @@ export function tracer(s, { fetch: get = (...a) => fetch(...a), now = () => Date
     results(root, span, results) {
       send([{ id: span, span_id: span, root_span_id: root, _is_merge: true, output: { results } }]);
     },
+    /** The game's socket closed: a row under its span with the code, the reason, who closed it and the game's age and
+     *  turns (no text of the player's). */
+    closed(root, { game, code, reason, side, ageS, turns }) {
+      const span = newId(), t = secs(now());
+      send([{ id: span, span_id: span, root_span_id: root, span_parents: [root], span_attributes: { name: 'commander socket closed', type: 'function' },
+        input: { side }, output: { code, reason }, metadata: { game, mode: 'live', ageS, turns }, metrics: { start: t, end: t } }]);
+    },
     /** Until the rows sent so far are posted or dropped (each within its timeout). */
     async flush() { await Promise.allSettled([...pending]); },
   };

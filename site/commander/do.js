@@ -9,6 +9,7 @@ import { Session, MESSAGES } from './session.js';
 import { sessionPorts } from './ports.js';
 import { settings } from './config.js';
 import { tracer } from './trace.js';
+import { logLine, errorFields, who, clean } from './log.js';
 
 const FORGET_MS = 2 * 3600 * 1000;
 const pad = (i) => String(i).padStart(6, '0');
@@ -18,6 +19,19 @@ export class CommanderGame {
     this.state = state;
     this.env = env || {};
     this.session = null;
+    // (a new instance: the first, or after a sleep, an eviction, a reset or a deploy; with the sockets it inherits)
+    let sockets = 0, key = null;
+    try { for (const ws of state.getWebSockets?.() ?? []) { sockets++; key ??= ws.deserializeAttachment?.()?.key ?? null; } } catch { /* none */ }
+    logLine('game object up', { p: who(key), sockets });
+  }
+
+  /** One line and one trace row for a socket's close: its code and reason, who closed it (`client`, or the server's
+   *  path), and the game's age and turns. */
+  closed(side, code, reason, meta = this.session?.meta ?? null) {
+    const att = this.att ?? null;
+    const ageS = Number.isFinite(meta?.started) ? Math.round((Date.now() - meta.started) / 1000) : null, turns = meta?.turns ?? null;
+    logLine('socket closed', { p: who(att?.key), side, code: Number.isInteger(code) ? code : null, reason: reason ?? '', ageS, turns });
+    if (this.tracer && meta?.trace?.root) this.tracer.closed(meta.trace.root, { game: meta.setup?.game, code, reason: clean(reason, 60), side, ageS, turns });
   }
 
   /** The upgrade, from the Worker (routes.js) once the cookie checked out: the player's key in X-Commander-Player. Or
@@ -29,7 +43,7 @@ export class CommanderGame {
     if (!/^[0-9a-f]{64}$/.test(key || '') || !signIn) return new Response(null, { status: 400 });
     const att = { key, g: Number(signIn[1]), e: Number(signIn[2]) };
     for (const old of this.state.getWebSockets()) {
-      try { old.send(JSON.stringify({ t: 'error', code: 'busy', message: MESSAGES.busy })); old.close(4005, 'busy'); } catch { /* gone */ }
+      try { old.send(JSON.stringify({ t: 'error', code: 'busy', message: MESSAGES.busy })); old.close(4005, 'busy'); this.closed('server:replaced', 4005, 'busy'); } catch { /* gone */ }
     }
     const [client, server] = Object.values(new WebSocketPair());
     this.state.acceptWebSocket(server);
@@ -42,7 +56,7 @@ export class CommanderGame {
   /** The player signed out or was deleted: the socket closed, the game dropped, nothing kept. */
   async closeAll() {
     for (const ws of this.state.getWebSockets()) {
-      try { ws.send(JSON.stringify({ t: 'error', code: 'auth', message: MESSAGES.auth })); ws.close(4001, 'auth'); } catch { /* gone */ }
+      try { ws.send(JSON.stringify({ t: 'error', code: 'auth', message: MESSAGES.auth })); ws.close(4001, 'auth'); this.closed('server:signout', 4001, 'auth'); } catch { /* gone */ }
     }
     await this.session?.stop();
     this.session = null;
@@ -80,7 +94,7 @@ export class CommanderGame {
     // (sent to the socket of the moment: a reconnect gets the rest of a turn running)
     const session = new Session({
       send: (m) => { try { this.socket?.send(JSON.stringify(m)); } catch { /* closed */ } },
-      close: (code, reason) => { try { this.socket?.close(code, reason); } catch { /* closed */ } },
+      close: (code, reason) => { try { this.socket?.close(code, reason); this.closed('server:refused', code, reason); } catch { /* closed */ } },
       ports, state: meta ? { meta, history } : null,
     });
     this.session = session;
@@ -88,17 +102,36 @@ export class CommanderGame {
   }
 
   async webSocketMessage(ws, data) {
-    const session = await this.sessionFor(ws);
-    await session.receive(typeof data === 'string' ? data : '');
-    await session.idle(); // (the object stays awake while a turn runs)
-    await this.tracer?.flush(); // (and while its trace rows go, each within its timeouts, after the client has its answer)
+    try {
+      const session = await this.sessionFor(ws);
+      await session.receive(typeof data === 'string' ? data : '');
+      await session.idle(); // (the object stays awake while a turn runs)
+      await this.tracer?.flush(); // (and while its trace rows go, each within its timeouts, after the client has its answer)
+    } catch (e) {
+      logLine('exception', { where: 'webSocketMessage', p: who(this.att?.key), ...errorFields(e) }, 'error');
+      throw e;
+    }
   }
 
-  webSocketClose(ws) { if (this.socket === ws) this.socket = null; }
-  webSocketError(ws) { this.webSocketClose(ws); }
+  async webSocketClose(ws, code, reason) {
+    try { if (!this.att) this.att = ws.deserializeAttachment?.() ?? null; } catch { /* none */ }
+    if (this.socket === ws || !this.socket) {
+      // (after a sleep: the game read back for its age and turns, and a tracer made for the row)
+      const meta = this.session?.meta ?? (await this.state.storage.get('meta').catch(() => null)) ?? null;
+      this.tracer ??= tracer(settings(this.env));
+      this.closed('client', code, reason, meta);
+      await this.tracer?.flush();
+    }
+    if (this.socket === ws) this.socket = null;
+  }
+  webSocketError(ws, error) {
+    logLine('socket error', { p: who(this.att?.key), ...errorFields(error) }, 'error');
+    if (this.socket === ws) this.socket = null;
+  }
 
   /** Two hours after the last change: the conversation forgotten (the session too, if the object is awake). */
   async alarm() {
+    logLine('game object alarm', { p: who(this.att?.key), live: !!this.session });
     if (this.session?.running) { await this.state.storage.setAlarm(Date.now() + FORGET_MS); return; }
     this.session = null;
     await this.state.storage.deleteAll();

@@ -165,7 +165,7 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   const [[k, obj]] = [...env.players];
   assert.equal(k, await playerKey('test secret', '1098765'), 'named by the HMAC of the sub');
   const row = await obj.get();
-  assert.deepEqual(Object.keys(row).sort(), ['adult', 'email', 'gen', 'name', 'signup', 'sub', 'terms', 'today', 'todayUsage', 'updates', 'usage']);
+  assert.deepEqual(Object.keys(row).sort(), ['adult', 'email', 'gen', 'lastSignin', 'name', 'signup', 'sub', 'terms', 'today', 'todayUsage', 'updates', 'usage']);
   assert.equal(row.sub, '1098765');
   assert.doesNotMatch(JSON.stringify(row), /picture|given_name|example\.com\/p/);
   const cookie = 'ebc=' + cookieOf(res);

@@ -204,7 +204,7 @@ function refusedSocket({ code, message }) {
 
 let verifier = null, accountsOf = null;
 /** The registry over this deploy's D1 binding, kept per isolate (its rows made sure of, once). */
-const accounts = (db) => { if (accountsOf?.db !== db) accountsOf = { db, reg: registry(db ?? null) }; return accountsOf.reg; };
+const accounts = (db) => { if (!accountsOf || accountsOf.db !== db) accountsOf = { db, reg: registry(db ?? null) }; return accountsOf.reg; };
 /** The Worker's objects: each player's, the budget, each player's game; Google's keys cached per isolate. */
 export function workerDeps(env) {
   const s = settings(env);

@@ -408,7 +408,8 @@ test('a sideband lost while the object lives reconnects once, then hangs up; a h
 
 test('a refused call or sideband: one line for the logs (status, OpenAI\'s code, type and message), never a key, a header or the SDP; the client a 502', { timeout: 60000 }, async t => {
   const logged = [];
-  for (const m of ['log', 'info', 'warn', 'error', 'debug']) t.mock.method(console, m, (...a) => logged.push(a.join(' ')));
+  // (the voice's own lines: other diagnostic lines may come too)
+  for (const m of ['log', 'info', 'warn', 'error', 'debug']) t.mock.method(console, m, (...a) => { const l = a.join(' '); if (l.startsWith('commander voice')) logged.push(l); });
   const refusal = (status) => Response.json({ error: { message: 'Incorrect API key provided: sk-proj-abc123456789xyz (sk-proj-****abcd). Authorization: Bearer sk-test from 203.0.113.9 and 2001:db8::7 was refused for ada@example.com',
     type: 'invalid_request_error', code: 'invalid_api_key', param: null } }, { status });
   // the call refused
@@ -428,7 +429,8 @@ test('a refused call or sideband: one line for the logs (status, OpenAI\'s code,
   assert.match(logged[1], /^commander voice sideband failed: status=403 code=invalid_api_key type=invalid_request_error /);
   for (const line of logged) {
     assert.ok(line.length < 400 && !/[\r\n]/.test(line));
-    assert.doesNotMatch(line, /sk-|\*\*\*|abcd|Authorization: Bearer sk|Bearer sk|v=0|IN IP4|ada@example\.com|203\.0\.113|2001:db8/, line);
+    assert.doesNotMatch(line, /sk-|\*\*\*|abcd|Authorization: Bearer sk|Bearer sk|v=0|IN IP4|ada@example\.com|203\.0\.113|2001:db8|\[phone\]/, line);
+    assert.match(line, /from \[ip\] and \[ip\]/, line);
   }
   assert.equal((await call(y.budget, 'status')).reserved, 0, 'nothing left reserved');
 });

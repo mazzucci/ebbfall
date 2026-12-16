@@ -89,9 +89,9 @@ test('the server\'s closes say which path: another tab, a sign-out, a refusal', 
 
 test('exceptions: in a handler (logged, then thrown as before), in the session, a socket error; nothing personal', async t => {
   const x = await setup(t);
-  const g = x.make();
+  // (a socket with no player on it, the object holding no other)
   const broken = { ...x.ws, deserializeAttachment: () => { throw new Error('no attachment for ada@example.com'); } };
-  g.att = null;
+  const g = new CommanderGame({ storage: memoryStorage(), getWebSockets: () => [] }, x.env);
   await assert.rejects(g.webSocketMessage(broken, hello()));
   assert.ok(x.logged.some(l => /^commander exception where="webSocketMessage" p="-" error="Error" message="no player on this socket"$/.test(l)), x.logged.join('\n'));
   const g2 = x.make();

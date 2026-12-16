@@ -318,3 +318,10 @@ test('play with an urgent and a background effort records why and sends each tur
     rmSync(ledgerDir, { recursive: true, force: true });
   }
 });
+
+test('unset, both efforts are none; --effort sets both and the split flags one each', async () => {
+  const { effortsOf } = await import('../claude/commander-lab/play.mjs');
+  assert.deepEqual(effortsOf({}), { urgent: 'none', background: 'none' });
+  assert.deepEqual(effortsOf({ effort: 'low' }), { urgent: 'low', background: 'low' });
+  assert.deepEqual(effortsOf({ effort: 'low', effortBackground: 'medium' }), { urgent: 'low', background: 'medium' });
+});

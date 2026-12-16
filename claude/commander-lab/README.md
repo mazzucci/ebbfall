@@ -69,7 +69,8 @@ node claude/commander-lab/lab.mjs play target/commander-lab/luna-k51 --model ope
   [--no-trace] [--turns N] --seed 51 --map 8 --vs hard --people kingdom
 ```
 
-`--effort` sets the reasoning effort for every turn; `--effort-urgent` and `--effort-background` split it: a turn with a
+`--effort` sets the reasoning effort for every turn (default `none`: terra at `none` won both Easy games of the bake-off
+with a first line at about 1.1 s); `--effort-urgent` and `--effort-background` split it: a turn with a
 `!!` line (attacks, losses, failures, the hand-back) is urgent, the heartbeat and `!`-only turns background, and each
 call records its `why` and effort (the report gives latency per urgency). The model sits behind a provider-neutral brain
 (brain.mjs: `estimate`, `reply`), so a Claude brain can come back.

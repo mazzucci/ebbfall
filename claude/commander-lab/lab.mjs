@@ -7,7 +7,7 @@
 //   lab.mjs report [--json] <dir>...
 //   lab.mjs samples [--n 5] <dir>...
 //   lab.mjs play <dir> --model openai:<id> [--effort E | --effort-urgent E --effort-background E] [--no-trace] [--turns N]
-//     [new's options when <dir> is new]; E: none, low, medium, high (unset: the model's default)
+//     [new's options when <dir> is new]; E: none, low, medium, high (unset: none)
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adapt } from '../../src/client/commander/adapter.js';

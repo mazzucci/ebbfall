@@ -17,9 +17,11 @@ export const PROMPT = new URL('./PROMPT.md', import.meta.url);
 /** Consecutive failed calls before play stops (the game stays resumable). */
 const FAILS_MAX = 3;
 
-/** The efforts a game plays with: `effort` sets both; `effortUrgent`/`effortBackground` set one each (unset: the
- *  model's default, nothing sent). */
-export const effortsOf = (opts) => ({ urgent: opts.effortUrgent ?? opts.effort, background: opts.effortBackground ?? opts.effort });
+/** The efforts a game plays with: `effort` sets both; `effortUrgent`/`effortBackground` set one each; unset, `none`
+ *  (terra at `none` on every turn won both Easy games of the Dec 16 bake-off, a first line at about 1.1 s). */
+export const DEFAULT_EFFORT = 'none';
+export const effortsOf = (opts) => ({ urgent: opts.effortUrgent ?? opts.effort ?? DEFAULT_EFFORT,
+  background: opts.effortBackground ?? opts.effort ?? DEFAULT_EFFORT });
 const effortName = (e) => e ?? 'default';
 
 /** A turn's text as the user message: the lab's CLI pointers left out (the model has the rules as its system prompt and

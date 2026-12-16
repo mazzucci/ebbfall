@@ -209,7 +209,7 @@ export class CommanderGame {
     }
     // the game's last socket closed (not an old one replaced by a newer, closing late): the voice never outlives it (a
     // page left, parked or dropped hangs it up; it starts again on the player's word), and a page leaving is a bye
-    const others = (this.state.getWebSockets?.() ?? []).filter(w => w !== ws && w.readyState !== 3);
+    const others = (this.state.getWebSockets?.() ?? []).filter(w => w !== ws && w.readyState !== 2 && w.readyState !== 3);
     if (!others.length) {
       const meta = this.session?.meta ?? (await this.state.storage.get('meta').catch(() => null)) ?? null;
       if (await this.state.storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('closed').catch(() => {});

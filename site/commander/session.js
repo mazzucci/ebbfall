@@ -209,16 +209,21 @@ export class Session {
    *  it used is still counted), what waits dropped; the game itself kept, for a resume. */
   async halt() {
     const meta = this.meta, cur = this.current, t = this.inflight, w = this.waiting;
-    this.current?.abort.abort();
-    this.epoch++;
     this.waiting = null;
+    // a call whose lines have started going out runs to its end (its lines applied, or replayed from the outbox; its
+    // reply into the history, its done told: answered once, never asked again); any other is stopped
+    const streaming = !!cur?.streaming;
+    if (!streaming) {
+      this.current?.abort.abort();
+      this.epoch++;
+    }
     if (!meta) return;
-    // nothing lost: what the halted call had taken from earlier turns (orders a failed turn carried, reports) goes back,
+    // nothing lost: what a stopped call had taken from earlier turns (orders a failed turn carried, reports) goes back,
     // and its turns and those waiting are taken back (`lastN`: the client sends again every turn above it, with its own
     // orders, at its resume), so every order lands once
-    if (cur?.carried?.length) meta.carry = [...cur.carried, ...(meta.carry ?? [])].slice(-LIMITS.waitingTyped);
-    if (cur?.told?.length) meta.results = [...cur.told, ...(meta.results ?? [])];
-    const ns = [...(t?.ns ?? []), ...(w?.ns ?? [])];
+    if (!streaming && cur?.carried?.length) meta.carry = [...cur.carried, ...(meta.carry ?? [])].slice(-LIMITS.waitingTyped);
+    if (!streaming && cur?.told?.length) meta.results = [...cur.told, ...(meta.results ?? [])];
+    const ns = [...(streaming ? [] : t?.ns ?? []), ...(w?.ns ?? [])];
     if (ns.length) {
       const first = Math.min(...ns);
       meta.lastN = first - 1;

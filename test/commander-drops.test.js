@@ -32,6 +32,22 @@ async function setup(t, { calls = false, envOver = {} } = {}) {
     api.requests++;
     api.bodies.push(String(init?.body ?? ''));
     if (api.failNext) { api.failNext = false; return new Response('{}', { status: 500 }); }
+    if (api.split) {
+      // (one line out at once, the rest when released: a call caught mid-stream)
+      api.split = false;
+      const line = '{"id":7,"train":"Knight","n":5}', rest = '{"say":"Five knights coming."}', enc = new TextEncoder();
+      let release;
+      api.pending.push(() => release());
+      return new Response(new ReadableStream({
+        async start(c) {
+          c.enqueue(enc.encode(oev({ type: 'response.created', response: { model: 'm' } }) + oev({ type: 'response.output_text.delta', delta: line + '\n' })));
+          await new Promise(r => { release = r; });
+          c.enqueue(enc.encode(oev({ type: 'response.output_text.delta', delta: rest }) + oev({ type: 'response.output_text.done', text: line + '\n' + rest })
+            + 'data: [DONE]\n\n' + oev({ type: 'response.completed', response: { model: 'm', status: 'completed', usage: { input_tokens: 100, output_tokens: 10 } } })));
+          c.close();
+        },
+      }), { headers: { 'content-type': 'text/event-stream' } });
+    }
     await new Promise((resolve, reject) => {
       api.pending.push(resolve);
       init?.signal?.addEventListener('abort', () => { api.aborted++; reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
@@ -277,4 +293,29 @@ test('out of time with no socket: the live game marked too; a grace that ends wh
   z.ws.sent.length = 0;
   await z.make().webSocketMessage(z.ws, hello({ seen: 98 }));
   assert.ok(!z.ws.sent.some(m => m.t === 'gap'), 'nothing missed: no gap');
+});
+
+test('a turn halted once its lines started going out runs to its end: answered once, never asked again, its reply in the history', async t => {
+  const x = await setup(t, { calls: true });
+  const g = x.make();
+  await g.webSocketMessage(x.ws, hello());
+  x.api.split = true;
+  const first = g.webSocketMessage(x.ws, turn(1, { why: 'typed', typed: 'train five knights' }));
+  while (!x.ws.sent.some(m => m.t === 'line')) await new Promise(r => setTimeout(r, 5));
+  // the page leaves with the line out
+  await g.fetch(new Request('https://do/bye', { method: 'POST', body: JSON.stringify({ game: GAME }) }));
+  assert.equal(x.api.aborted, 0, 'not cut');
+  x.api.release();
+  await first;
+  assert.ok(x.ws.sent.some(m => m.t === 'done' && m.n === 1), 'answered');
+  // back: turn 1 is not taken back, so nothing asks the model again
+  x.ws.sent.length = 0;
+  await g.webSocketMessage(x.ws, hello({ seen: 0 }));
+  assert.equal(x.ws.sent.find(m => m.t === 'ready').turn, 1);
+  await g.webSocketMessage(x.ws, turn(1, { why: 'typed', typed: 'train five knights' })); // (a client resending anyway: its done again, nothing more)
+  assert.equal(x.api.requests, 1, 'the model asked once');
+  const lines = x.ws.sent.filter(m => m.t === 'line').map(m => JSON.stringify(m.line));
+  assert.equal(lines.filter(l => l.includes('"train":"Knight"')).length, 1, 'the line replayed once from the outbox, for the client that missed it');
+  const history = [...(await x.storage.list({ prefix: 'h:' })).values()];
+  assert.ok(JSON.stringify(history).includes('Knight'), 'its reply in the history: the model knows what it ordered');
 });

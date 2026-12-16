@@ -365,11 +365,11 @@ test('account calls: same-origin JSON with the cookie; a failed request is statu
   const api = accountApi('https://ebbfall.com', f);
   assert.deepEqual(await api.me(), { status: 200, ok: true, data: { player: { name: 'A' } } });
   await api.signin({ credential: 'c', adult: true, terms: 1, updates: false });
-  await api.terms(2); await api.updates(1); await api.signout(); await api.remove(); await api.config();
+  await api.terms(2); await api.updates(1); await api.signout(); await api.remove(); await api.config(); await api.nonce();
   assert.deepEqual(calls.map(([u, i]) => `${i.method ?? 'GET'} ${u.replace('https://ebbfall.com', '')} ${i.body ?? ''}`), [
     'GET /api/commander/me ', 'POST /api/commander/signin {"credential":"c","adult":true,"terms":1,"updates":false}',
     'POST /api/commander/terms {"terms":2,"adult":true}', 'POST /api/commander/updates {"updates":true}',
-    'POST /api/commander/signout {}', 'POST /api/commander/delete {}', 'GET /api/commander/config ',
+    'POST /api/commander/signout {}', 'POST /api/commander/delete {}', 'GET /api/commander/config ', 'GET /api/commander/nonce ',
   ]);
   assert.ok(calls.every(([, i]) => i.credentials === 'include'));
   const down = accountApi('https://ebbfall.com', async () => { throw new TypeError('offline'); });

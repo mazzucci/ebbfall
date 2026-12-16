@@ -22,13 +22,13 @@ function loadGis() {
 
 /** A stand-in for Google's button against the local server: the same callback, a made-up credential. */
 function fakeGis() {
-  let callback = null;
+  let callback = null, nonce = '';
   return {
-    initialize: (o) => { callback = o.callback; },
+    initialize: (o) => { callback = o.callback; nonce = o.nonce; },
     renderButton: (el) => {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'ib'; b.id = 'cmdFakeGoogle';
       b.textContent = 'Sign in (local test account)';
-      b.addEventListener('click', () => callback?.({ credential: 'fake:' + JSON.stringify({ sub: 'local', email: 'player@example.com', name: 'Local player' }) }));
+      b.addEventListener('click', () => callback?.({ credential: 'fake:' + JSON.stringify({ sub: 'local', email: 'player@example.com', name: 'Local player', nonce }) }));
       el.appendChild(b);
     },
   };
@@ -40,7 +40,9 @@ const SIGNIN_ERRORS = {
   401: 'Google could not confirm your sign-in. Try again.',
 };
 
-let session = null; // the sheet open now: { mode, done(player|null) }
+let session = null; // the sheet open now: { mode, done(player|null), timer }
+/** A sign-in nonce is good for 10 minutes (the relay's `expiresIn`): a fresh one a minute before. */
+const NONCE_EARLY_S = 60;
 
 const show = (on) => {
   $('cmdSignin').hidden = !on;
@@ -59,7 +61,7 @@ function lock() {
 /** Close the sheet (cancelled when it was still open). */
 export function closeSignin() {
   if (!session) return;
-  const s = session; session = null; show(false);
+  const s = session; session = null; show(false); clearTimeout(s.timer);
   s.done(null);
 }
 
@@ -71,7 +73,7 @@ export function openSignin(mode, config, api) {
   closeSignin();
   return new Promise((resolve) => {
     const s = session = { mode, done: resolve };
-    const finish = (player) => { if (session !== s) return; session = null; show(false); resolve(player); };
+    const finish = (player) => { if (session !== s) return; session = null; show(false); clearTimeout(s.timer); resolve(player); };
     $('cmdAdult').checked = false; $('cmdUpdates').checked = false; say('');
     $('cmdSigninTitle').textContent = mode === 'terms' ? 'Commander: the terms changed' : 'Commander: sign in';
     $('cmdSigninText').textContent = mode === 'terms'
@@ -95,22 +97,36 @@ export function openSignin(mode, config, api) {
     // The relay's local server (tools/commander-server.mjs --fake-google) takes a made-up credential: on this machine
     // only, a plain button gives one and Google's script is never loaded.
     const fake = config.fakeGoogle === true && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-    (fake ? Promise.resolve(fakeGis()) : loadGis()).then((id) => {
+    const gis = fake ? Promise.resolve(fakeGis()) : loadGis();
+    // Google's button with a fresh single-use nonce from the relay (its ID token carries it back): at the sheet's
+    // opening, again a minute before it expires, and after a failed sign-in (a nonce is good once).
+    const arm = async () => {
+      clearTimeout(s.timer);
+      let id;
+      try { id = await gis; } catch { if (session === s) say('Google sign-in could not load. Check your connection, then try again.'); return; }
+      const n = await api.nonce();
       if (session !== s) return;
+      if (!n.ok || typeof n.data?.nonce !== 'string') { say(SIGNIN_ERRORS[n.status] ?? 'Sign-in is not available right now. Try again later.'); return; }
       id.initialize({
-        client_id: config.clientId, ux_mode: 'popup', context: 'signin', auto_select: false, itp_support: true,
+        client_id: config.clientId, nonce: n.data.nonce, ux_mode: 'popup', context: 'signin', auto_select: false, itp_support: true,
         callback: async (answer) => {
           if (session !== s) return;
           const b = signinBody({ credential: answer?.credential, adult: $('cmdAdult').checked, updates: $('cmdUpdates').checked, terms: config.termsVersion });
           if (b.error) { say(b.error); return; }
           const r = await api.signin(b.body);
-          if (r.ok && r.data?.player) finish(r.data.player);
-          else say(r.data?.error === 'notopen' ? "The commander isn't open yet." : SIGNIN_ERRORS[r.status] ?? 'Sign-in failed. Try again later.');
+          if (r.ok && r.data?.player) { finish(r.data.player); return; }
+          const relay = typeof r.data?.message === 'string' && r.data.message.length <= 160 ? r.data.message : '';
+          say(r.data?.error === 'notopen' ? "The commander isn't open yet." : relay || (SIGNIN_ERRORS[r.status] ?? 'Sign-in failed. Try again later.'));
+          arm(); // (its nonce spent or refused: a fresh one for the next try)
         },
       });
       // (the sheet's primary action: Google's filled button, wide)
+      $('cmdGoogle').replaceChildren();
       id.renderButton($('cmdGoogle'), { type: 'standard', theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', logo_alignment: 'left', width: 280 });
-    }, () => { if (session === s) say('Google sign-in could not load. Check your connection, then try again.'); });
+      const life = Number.isFinite(n.data.expiresIn) ? n.data.expiresIn : 600;
+      s.timer = setTimeout(arm, Math.max(30, life - NONCE_EARLY_S) * 1000);
+    };
+    arm();
   });
 }
 

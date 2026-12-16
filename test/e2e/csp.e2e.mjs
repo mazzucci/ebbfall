@@ -118,9 +118,9 @@ test("the CSP: no violation in the commander's sign-in, Google's script, frame, 
     if (path === '/gsi/button') return r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>button</title><p>Sign in</p>' });
     return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': new URL(baseUrl()).origin, 'access-control-allow-credentials': 'true' }, body: '{}' });
   });
-  await ctx.route(/\/api\/commander\/(config|me|signin)$/, (r) => {
+  await ctx.route(/\/api\/commander\/(config|me|signin|nonce)$/, (r) => {
     const path = new URL(r.request().url()).pathname.split('/').pop();
-    const body = path === 'config' ? { clientId: 'test.apps.googleusercontent.com', termsVersion: 1, termsUrl: '/docs/terms/commander/', mock: true, enabled: true }
+    const body = path === 'nonce' ? { nonce: 'n0nce', expiresIn: 600 } : path === 'config' ? { clientId: 'test.apps.googleusercontent.com', termsVersion: 1, termsUrl: '/docs/terms/commander/', mock: true, enabled: true }
       : path === 'me' ? { error: 'auth' } : { player: { name: 'T', email: 't@example.com', updates: false, termsVersion: 1, termsCurrent: true, today: { games: 0, limit: 5 } } };
     return r.fulfill({ status: path === 'me' ? 401 : 200, contentType: 'application/json', body: JSON.stringify(body) });
   });

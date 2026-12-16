@@ -65,6 +65,7 @@ export function accountApi(base = relayBase(), f = (...a) => fetch(...a)) {
   return {
     config: () => call('config'),
     me: () => call('me'),
+    nonce: () => call('nonce'),
     signin: (body) => call('signin', body),
     terms: (terms) => call('terms', { terms, adult: true }),
     updates: (updates) => call('updates', { updates: !!updates }),

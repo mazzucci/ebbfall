@@ -254,7 +254,9 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   it isn't available yet and stays off; else `GET me`, and the sheet (signin.js) in the card in place of its list when
   nobody is signed in: Google Identity Services' button (the script loaded only then; the ID-token callback with the
   config's client id), locked until the required "I am 18 or older and accept the commander terms and privacy notice"
-  box is ticked (linking the config's `termsUrl`), an optional unticked "Send me updates", then `POST signin`
+  box ("I'm 18 or older, I agree to the Terms, and I've read the Privacy notice.": the config's `termsUrl` and the
+  About page's #privacy) is ticked, an optional unticked "Send me occasional updates about Ebbfall by email.", the
+  approved small print (Notion: the commander's terms and privacy wording), then `POST signin`
   (`signinBody` checks the box again; against the local server's `fakeGoogle`, on loopback only, a plain button gives
   its made-up credential and Google's script is never loaded); a player whose terms are not current ticks the box
   again and `POST terms`. Who is signed in is asked anew each time (OPTIONS opening, ON); a lapsed sign-in, changed
@@ -264,13 +266,13 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   shared mock model), no sign-in. The CSP allows exactly Google's script (`https://accounts.google.com/gsi/client`) and
   its /gsi/ frames, styles and calls (site/cache.js `GIS`); the service worker leaves /api/ to the browser.
 - In a game (solo against the computer: not online, the guided game, a watched or planned game, or the device test;
-  commander.js): the plan turned on for the seat, a chip with who drives ("Claude drives" / "You drive") and ORDER, a
+  commander.js): the plan turned on for the seat, a chip with who drives ("Commander drives" / "You drive"; no model or provider named anywhere the player sees but the terms and the sign-in's small print) and ORDER, a
   small box at the top right (Enter sends; Enter opens it from a keyboard; it closes after sending) with the other
-  tools; the model's `say` lines are toasts in Claude's italic; relay errors are told kindly (transport.js `ERRORS`: the
+  tools; the model's `say` lines are toasts in italics; relay errors are told kindly (transport.js `ERRORS`: the
   daily limit, not available right now, sign in again) and, before the relay ever answered, give the seat back. A
   selection with one of the player's own units sends the drive edit `[10, 0]` (ui.js `playerSelected`, from input.js,
   tools.js and hud.js); the player's orders take control in the sim; camera moves never do. A tap on "You drive" hands
-  back (`[10, 1]` and a handback turn); on "Claude drives" it takes control.
+  back (`[10, 1]` and a handback turn); on "Commander drives" it takes control.
 - The turn loop (turns.js, pure): the stream drained each frame; a `turn` (the lines since the last as
   `commanderStream` gives them, `{tick, rank, line, groups?}`, with `commanderHeader`) at the start, on each `!!` wake,
   every 60 game-seconds without one, at once on a typed order (`typed`), and on a hand-back; none while the tab is
@@ -304,7 +306,7 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   when the player merely selects something; selection is client-only; camera moves never take control). Taking control
   drops the announced action and fails every item under way ("control taken"; standing rules and waiting items stay);
   units keep their orders, nothing is stopped. While the player drives the runner gives no orders; edits are still
-  taken and the stream flows. The hand-back is `[10, 1]` (a "Claude drives" chip, "your turn"): the stream's `!!`
+  taken and the stream flows. The hand-back is `[10, 1]` (a "Commander drives" chip, "your turn"): the stream's `!!`
   "your turn: Claude drives" wakes the model to replan from where things stand (a hand-back while the commander drives
   already changes nothing and says nothing).
 - Visible play: on its turn (every `RUN_EVERY`, 5 ticks) the items bid, each for its next action, and the runner

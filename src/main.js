@@ -18,7 +18,8 @@ import { initPause, gamePaused, paused, closePause, roomPaused, roomResumed } fr
 import { updateClock } from './client/clock.js';
 import { launchPage, showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
 import { initLieutenant, resetLieutenant, syncLieutenant, updateLieutenant } from './client/lieutenant.js';
-import { initCommander, resetCommander, syncCommander, updateCommander, commanderFrame, commanderAction, endCommander, commanderSel, commanderGhost, commanderShown } from './client/commander/commander.js';
+import { initCommander, resetCommander, syncCommander, updateCommander, commanderFrame, commanderAction, endCommander, commanderSel, commanderGhost, commanderShown, commanderActive } from './client/commander/commander.js';
+import { wake } from './client/wake-lock.js';
 import { initHelp, closeHelp } from './client/help.js';
 import { initShare, showShare } from './client/share.js';
 import { MAP_KINDS, onlineMap } from './client/maps.js';
@@ -332,7 +333,9 @@ function loop(now) {
   const draw = started && now - drawn >= (running() ? 12 : 50);
   if (draw) { drawn = now; render(commanderSel(ui.sel), commanderGhost(ui.place), drag); }
   if (probe.on) probe.lap('render', draw);
-  hudTimer += el; if (hudTimer > 0.12) { hudTimer = 0; if (started) { updateHud(); updateClock(); updateTools(); updateLieutenant(); updateCommander(); updateTutorial(); } }
+  // The screen kept awake while the commander plays a running game (the player may only watch it): not paused, not
+  // under a card, not over, not at the menu (src/client/wake-lock.js).
+  hudTimer += el; if (hudTimer > 0.12) { hudTimer = 0; wake.set('commander', running() && commanderActive()); if (started) { updateHud(); updateClock(); updateTools(); updateLieutenant(); updateCommander(); updateTutorial(); } }
   if (probe.on) probe.lap('end');
   requestAnimationFrame(loop);
 }

@@ -300,7 +300,7 @@ test('a CSP report: logged (2 KB at most) and answered 204, never stored or serv
 test('security headers: nosniff, the referrer policy, the device powers and the CSP, on every file (_headers) and every Worker answer', async () => {
   assert.equal(SECURITY['Strict-Transport-Security'], 'max-age=31536000');
   const policy = SECURITY['Permissions-Policy'];
-  for (const powers of ['fullscreen=(self)', 'autoplay=(self)', 'clipboard-write=(self)', 'camera=()', 'microphone=()', 'geolocation=()', 'payment=()']) assert.ok(policy.split(', ').includes(powers), powers);
+  for (const powers of ['fullscreen=(self)', 'autoplay=(self)', 'clipboard-write=(self)', 'camera=()', 'microphone=(self)', 'geolocation=()', 'payment=()']) assert.ok(policy.split(', ').includes(powers), powers);
   assert.ok(!policy.includes('web-share'), 'no web-share: the page may share by default, and Chromium logs the name as an unrecognized feature');
   for (const path of ['/', '/docs/kingdom/', '/art/new/bldg-0.webp', '/r/BCDFGH', '/nope.js', '/nope']) {
     const { res } = await site(path, { headers: NAVIGATE });
@@ -344,7 +344,7 @@ test('wrangler.toml: dist/ as the assets, the pages at their canonical addresses
   assert.doesNotMatch(toml, /custom_domain/, 'routes over the proxied records: a custom domain needs the records gone first');
   assert.doesNotMatch(toml, /relay\.ebbfall\.com/, "the relay's domain is the relay Worker's");
   assert.match(toml, /^workers_dev = false/m);
-  assert.match(toml, /\[limits\]\ncpu_ms = 50/);
+  assert.match(toml, /^cpu_ms = 5000$/m, 'a commander turn runs in one invocation of its game object: 50 ms reset it and dropped its socket');
   assert.match(toml, /name = "FEEDBACK_WIDE_LIMIT"\nnamespace_id = "1102"\nsimple = \{ limit = 8, period = 60 \}/);
   // The feedback form's bindings: the email to one address only, ours; a minute's limit per address, its namespace not
   // the relay's; the budget object, its class exported by worker.js.

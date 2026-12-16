@@ -147,7 +147,8 @@ export class Session {
     // (nothing of the client's own words: its build label is not kept, the level and map are the game's numbers, so
     // nothing personal rides on them)
     const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
-    const setup = { game: m.game, people, level: int(m.level, 0, LEVEL_MAX), map: int(m.map, 0, MAP_MAX), size: int(m.size, 16, 1024) };
+    // (`them`: the enemy's people when the client says, for the voice's sides; else the other people)
+    const setup = { game: m.game, people, them: PEOPLE[m.them] ?? null, level: int(m.level, 0, LEVEL_MAX), map: int(m.map, 0, MAP_MAX), size: int(m.size, 16, 1024) };
     // the same game, not ended, still held (a reconnect) carries on with its history and counts nothing; anything else
     // is a new game, counted (a game id used again after its end counts again)
     const resume = !!this.meta && this.meta.setup.game === setup.game && !this.meta.ended;
@@ -201,6 +202,7 @@ export class Session {
     }
     if (m.header !== undefined && m.header !== null && (!isObj(m.header) || JSON.stringify(m.header).length > LIMITS.header)) bad('header: the commander header');
     if (m.typed !== undefined && m.typed !== null && (typeof m.typed !== 'string' || m.typed.length > LIMITS.typed)) bad(`typed: at most ${LIMITS.typed} characters`);
+    if (m.spoken !== undefined && typeof m.spoken !== 'boolean') bad('spoken: true or false');
     // a turn number already taken (a client's retry, a replay) buys no second answer: its done again, nothing more
     if (m.n <= (this.meta.lastN ?? -1)) { this.send({ t: 'done', n: m.n }); return; }
     const w = this.waiting;
@@ -210,7 +212,8 @@ export class Session {
     this.meta.lastN = m.n;
     // (a turn sent, its results awaited: one report each, bounded)
     this.meta.open = [...(this.meta.open ?? []), m.n].slice(-LIMITS.reported);
-    const typed = typeof m.typed === 'string' && m.typed.trim() ? [scrub(m.typed.trim())] : [];
+    // (an order, typed or spoken: `spoken` marks the voice's, its transcript as the player said it)
+    const typed = typeof m.typed === 'string' && m.typed.trim() ? [{ text: scrub(m.typed.trim()), spoken: m.spoken === true }] : [];
     const urgent = URGENT.includes(m.why) || typed.length > 0;
     if (w) {
       // waiting already: one turn, everything in order, the latest header
@@ -308,7 +311,8 @@ export class Session {
     this.meta.calls = (this.meta.calls ?? 0) + 1;
     this.meta.turns++;
     // orders a failed turn left, then this turn's; the patch reports so far (those arriving while it runs: the next's)
-    const typed = [...(this.meta.carry ?? []), ...t.typed], told = this.meta.results;
+    const typed = [...(this.meta.carry ?? []), ...t.typed].map(o => (typeof o === 'string' ? { text: o, spoken: false } : o)), told = this.meta.results;
+    const words = typed.map(o => o.text), heard = typed.map(o => (o.spoken ? '(spoken) ' : '') + o.text);
     this.meta.carry = [];
     this.meta.results = [];
     const effort = t.urgent ? this.ports.efforts?.urgent : this.ports.efforts?.background;
@@ -324,11 +328,11 @@ export class Session {
       const results = t.ns.flatMap(k => this.early.get(k) ?? []);
       t.ns.forEach(k => this.early.delete(k));
       const span = this.ports.trace.turn(this.meta.trace.root, { game: this.meta.setup.game, ns: t.ns, why: t.why, text: user.content,
-        typed, lines, bad, start, end: Date.now(), model: brain.mock ? 'mock' : (result?.model ?? this.ports.model ?? ''), results, ...extra });
+        typed: heard, lines, bad, start, end: Date.now(), model: brain.mock ? 'mock' : (result?.model ?? this.ports.model ?? ''), results, ...extra });
       this.meta.trace.last = { ns: t.ns, span };
     };
     try {
-      for await (const out of brain.turn({ messages: [...this.history, user], view, typed, effort, signal: abort.signal })) {
+      for await (const out of brain.turn({ messages: [...this.history, user], view, typed: words, effort, signal: abort.signal })) {
         if (epoch !== this.epoch) continue; // (dropped: read to the end for its usage, tell nothing)
         if (out.line) {
           // (once a line is out the client has acted on it: this call runs to its end, never cut)
@@ -393,7 +397,7 @@ export class Session {
       head.push(`game: you play ${PEOPLE_NAME[s.people]}` + (s.level !== null ? ` against the computer (${s.level})` : '')
         + (s.map !== null ? ` on map ${s.map}` : '') + (s.size ? `, ${s.size}x${s.size} tiles` : ''));
     }
-    for (const o of typed) head.push(`player: ${JSON.stringify(o)}`);
+    for (const o of typed) head.push(`player${o.spoken ? ' (spoken)' : ''}: ${JSON.stringify(o.text)}`);
     if (told.length) head.push('patches: ' + told.map(patchLine).join(' | '));
     if (t.header) {
       try { tail.push(...headerLines(t.header), ...planLines(t.header.plan)); } catch { tail.push('header: unreadable this turn'); }

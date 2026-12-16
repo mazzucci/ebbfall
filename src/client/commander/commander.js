@@ -43,6 +43,9 @@ const game = {
  *  and whether the relay is ready, and what visible play draws. */
 export const commanderShown = () => ({ active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
 
+/** Whether the commander runs in this game (main.js keeps the screen awake while it does and the game runs). */
+export const commanderActive = () => active;
+
 /** A new game (or none: `ok` false): solo, not the guided game, not a watched or planned one (main.js decides).
  *  `about`: `{map, size}` for the relay's hello. */
 export function resetCommander(ok, about = {}) {

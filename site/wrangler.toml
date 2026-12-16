@@ -24,7 +24,11 @@ enabled = true
 head_sampling_rate = 1
 
 [limits]
-cpu_ms = 50
+# CPU per invocation, Durable Objects included: each commander socket message is one, and a turn (the session restored,
+# the header rendered, the model's reply parsed, history and traces stored) passed 50 ms within a couple of turns, so the
+# game object was reset and its socket dropped (Dec 16). The site's fetch handlers stay small and bounded; this is a
+# ceiling, not a cost.
+cpu_ms = 5000
 
 [assets]
 directory = "../dist"
@@ -161,5 +165,11 @@ COMMANDER_EFFORT_BACKGROUND = "none"
 COMMANDER_CALLS = "on"
 COMMANDER_MONTHLY_USD = "20" # the month's model spend cap
 COMMANDER_TRACE = "on" # Braintrust tracing of commander turns (site/commander/trace.js)
+# The voice (site/commander/voice.js: OpenAI Realtime): its own switch, on top of the model calls' two guards and
+# OPENAI_API_KEY; then a call's spend, a player's day's, and a call's length
+COMMANDER_VOICE = "off"
+COMMANDER_VOICE_GAME_USD = "0.5"
+COMMANDER_VOICE_DAY_USD = "2"
+COMMANDER_VOICE_MINUTES = "30"
 BRAINTRUST_PROJECT = "ebbfall-commander-prod"
 # COMMANDER_OFF = "1"  # the kill switch: the whole commander off

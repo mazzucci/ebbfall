@@ -82,14 +82,15 @@ export const CSP_HEADER = 'Content-Security-Policy';
 /**
  * Headers every response carries, the Worker's and the files': no type sniffing, a referrer that is only the origin to
  * another site, none of the device's powers the game does not use, and the CSP. It uses full screen (screen.js), sound
- * that starts on a tap (audio.js: autoplay), the share sheet and the clipboard (share.js, online.js: a room's link);
- * never a camera, a microphone, the location, the motion sensors, payment, USB or screen capture.
+ * that starts on a tap (audio.js: autoplay), the share sheet and the clipboard (share.js, online.js: a room's link),
+ * the microphone for the commander's voice (this site's pages only, and the browser still asks the player); never a
+ * camera, the location, the motion sensors, payment, USB or screen capture.
  */
 export const SECURITY = {
   'Strict-Transport-Security': 'max-age=31536000',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'accelerometer=(), autoplay=(self), camera=(), clipboard-write=(self), display-capture=(), fullscreen=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()', // (sharing, the Web Share API, is the page's own by default: naming `web-share` only made Chromium log "Unrecognized feature" on every page)
+  'Permissions-Policy': 'accelerometer=(), autoplay=(self), camera=(), clipboard-write=(self), display-capture=(), fullscreen=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(self), payment=(), usb=()', // (sharing, the Web Share API, is the page's own by default: naming `web-share` only made Chromium log "Unrecognized feature" on every page)
   [CSP_HEADER]: cspValue(),
   'Reporting-Endpoints': `csp="${CSP_REPORT}"`,
 };

@@ -53,8 +53,8 @@ test('ID tokens: a good one gives sub, email and name only; a bad signature, aud
   const key = await rsaKey('k1'), other = await rsaKey('k1');
   let now = Date.now();
   const get = jwks([key]), v = googleVerifier({ clientId: CLIENT, fetch: get, now: () => now });
-  assert.deepEqual(await v(await idToken(key)), { sub: '1098765', email: 'ada@example.com', name: 'Ada' }, 'every other claim dropped');
-  assert.deepEqual(await v(await idToken(key, { iss: 'accounts.google.com' })), { sub: '1098765', email: 'ada@example.com', name: 'Ada' });
+  assert.deepEqual(await v(await idToken(key, { nonce: 'n1' })), { sub: '1098765', email: 'ada@example.com', name: 'Ada', nonce: 'n1' }, 'every other claim dropped (the nonce only for the sign-in to check)');
+  assert.deepEqual(await v(await idToken(key, { iss: 'accounts.google.com' })), { sub: '1098765', email: 'ada@example.com', name: 'Ada', nonce: '' });
   const refused = async (token, why) => assert.rejects(v(token), (e) => e instanceof TokenError && e.message === why, why);
   await refused(await idToken(other), 'bad signature');
   const good = await idToken(key), [h, p, s] = good.split('.');
@@ -89,7 +89,9 @@ test('the cookie: signed, tamper-proof, expiring', async () => {
   assert.match(k, /^[0-9a-f]{64}$/);
   assert.notEqual(k, await playerKey('other secret', 'sub-1'));
   const c = await sign('secret', k, 3);
-  assert.deepEqual(await verify('secret', c), { k, g: 3 });
+  const v = await verify('secret', c);
+  assert.deepEqual([v.k, v.g], [k, 3]);
+  assert.ok(Math.abs(v.e - (Date.now() / 1000 + 30 * 86400)) < 5, 'its expiry, for the socket');
   assert.equal(await verify('other secret', c), null);
   const [p, m] = c.split('.');
   assert.equal(await verify('secret', `${b64url(JSON.stringify({ k, g: 4, e: 9e9 }))}.${m}`), null);
@@ -116,6 +118,11 @@ const api = (env, path, { method = 'GET', body, cookie, origin = ORIGIN } = {}) 
   body: body === undefined ? undefined : JSON.stringify(body),
 }), env);
 const cookieOf = (res) => /^ebc=([^;]*)/.exec(res.headers.get('Set-Cookie') ?? '')?.[1];
+/** An ID token for a sign-in: carrying a nonce the Worker made (GET nonce), as Google's sign-in does. */
+async function signinToken(env, key, claims = {}) {
+  const { nonce } = await (await api(env, 'nonce')).json();
+  return idToken(key, { nonce, ...claims });
+}
 
 test('sign-in through the Worker: config, the cookie set and read, terms, updates, sign-out and delete', async t => {
   const key = await workerKey, realFetch = globalThis.fetch;
@@ -125,7 +132,9 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   const config = await (await api(env, 'config')).json();
   assert.deepEqual(config, { clientId: CLIENT, termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all' });
   assert.equal((await api(env, 'me')).status, 401);
-  const credential = await idToken(key);
+  const credential = await signinToken(env, key);
+  assert.equal((await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key), adult: true, terms: TERMS_VERSION } })).status, 401, 'no nonce: refused');
+  assert.equal((await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key, { nonce: 'made.up.here' }), adult: true, terms: TERMS_VERSION } })).status, 401, 'a nonce not made here: refused');
   // the checkboxes and the terms version first
   assert.equal((await api(env, 'signin', { method: 'POST', body: { credential, terms: TERMS_VERSION, updates: false } })).status, 400);
   assert.equal((await api(env, 'signin', { method: 'POST', body: { credential, adult: true, terms: 'old', updates: false } })).status, 400);
@@ -160,18 +169,20 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   assert.deepEqual(env.closed, [[k, '/close']], 'the live game closed and dropped');
   assert.equal((await api(env, 'me', { cookie })).status, 401);
   // sign in again (the same row), then delete: the row and its counters gone, the cookie cleared
-  const again = await api(env, 'signin', { method: 'POST', body: { credential, adult: true, terms: 'v2' } });
+  assert.equal((await api(env, 'signin', { method: 'POST', body: { credential, adult: true, terms: 'v2' } })).status, 401, 'the credential copied: used already');
+  const again = await api(env, 'signin', { method: 'POST', body: { credential: await signinToken(env, key), adult: true, terms: 'v2' } });
   const cookie2 = 'ebc=' + cookieOf(again);
   assert.equal((await obj.get()).signup, row.signup, 'the same player');
   const del = await api(env, 'delete', { method: 'POST', cookie: cookie2 });
   assert.equal(del.status, 200);
   assert.match(del.headers.get('Set-Cookie'), /^ebc=; Max-Age=0/);
   assert.equal(await obj.get(), null);
-  assert.equal(obj.storage.data.size, 0, 'nothing left of the player');
+  assert.deepEqual([...obj.storage.data.keys()], ['nonces'], 'nothing left of the player but the used nonces (random ids, until they expire)');
+  assert.doesNotMatch(JSON.stringify([...obj.storage.data.values()]), /Ada|ada@example\.com|1098765/);
   assert.equal((await api(env, 'me', { cookie: cookie2 })).status, 401);
   assert.equal(env.closed.length, 2, 'delete closes the live game too');
   // a new signup after the delete: a cookie from before it does not sign in
-  const third = await api(env, 'signin', { method: 'POST', body: { credential, adult: true, terms: 'v2' } });
+  const third = await api(env, 'signin', { method: 'POST', body: { credential: await signinToken(env, key), adult: true, terms: 'v2' } });
   assert.equal(third.status, 200);
   assert.equal((await api(env, 'me', { cookie: cookie2 })).status, 401, 'the old cookie stays dead');
   assert.equal((await api(env, 'me', { cookie })).status, 401);
@@ -223,7 +234,7 @@ test('the Node server: a fake sign-in, then the mock answering a game over the W
   assert.deepEqual(await (await fetch(base + 'config')).json(), { clientId: 'fake', termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all', fakeGoogle: true });
   const origin = `http://127.0.0.1:${port}`;
   const signin = await fetch(base + 'signin', { method: 'POST', headers: { Origin: origin }, body: JSON.stringify({
-    credential: 'fake:' + JSON.stringify({ sub: 'e2e-1', email: 'tester@example.com', name: 'Tester' }), adult: true, terms: TERMS_VERSION, updates: false }) });
+    credential: 'fake:' + JSON.stringify({ sub: 'e2e-1', email: 'tester@example.com', name: 'Tester', nonce: (await (await fetch(base + 'nonce')).json()).nonce }), adult: true, terms: TERMS_VERSION, updates: false }) });
   assert.equal(signin.status, 200);
   const cookie = 'ebc=' + cookieOf(signin);
   assert.equal((await fetch(base + 'signin', { method: 'POST', headers: { Origin: origin }, body: JSON.stringify({ credential: 'not fake', adult: true, terms: TERMS_VERSION }) })).status, 401);
@@ -264,9 +275,9 @@ test('fact (c): from Google only the name, email and sub are kept; the picture a
   globalThis.fetch = jwks([key]);
   t.after(() => { globalThis.fetch = realFetch; });
   const v = googleVerifier({ clientId: CLIENT, fetch: jwks([key]) });
-  assert.deepEqual(Object.keys(await v(await idToken(key, { locale: 'en', hd: 'example.com' }))).sort(), ['email', 'name', 'sub']);
+  assert.deepEqual(Object.keys(await v(await idToken(key, { locale: 'en', hd: 'example.com' }))).sort(), ['email', 'name', 'nonce', 'sub'], '(the nonce: checked, used once, never kept)');
   const env = environment();
-  await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key), adult: true, terms: TERMS_VERSION } });
+  await api(env, 'signin', { method: 'POST', body: { credential: await signinToken(env, key), adult: true, terms: TERMS_VERSION } });
   const stored = JSON.stringify([...[...env.players.values()][0].storage.data.values()]);
   assert.doesNotMatch(stored, /picture|p\.png|given_name/);
 });
@@ -281,7 +292,7 @@ test('fact (d): the commander logs nothing, so its requests leave no IP beyond C
   const env = environment();
   const call = (path, o = {}) => worker.fetch(new Request(`${ORIGIN}/api/commander/${path}`, { method: o.method ?? 'GET',
     headers: { Origin: ORIGIN, 'CF-Connecting-IP': IP, ...(o.cookie ? { Cookie: o.cookie } : {}) }, body: o.body && JSON.stringify(o.body) }), env);
-  const res = await call('signin', { method: 'POST', body: { credential: await idToken(key), adult: true, terms: TERMS_VERSION } });
+  const res = await call('signin', { method: 'POST', body: { credential: await signinToken(env, key), adult: true, terms: TERMS_VERSION } });
   const cookie = 'ebc=' + cookieOf(res);
   await call('config'); await call('me', { cookie });
   await call('signin', { method: 'POST', body: { credential: 'garbage', adult: true, terms: TERMS_VERSION } });
@@ -313,8 +324,53 @@ test('owner-only through the Worker: config says the mode, never who; an unverif
   const text = await res.text();
   assert.equal(JSON.parse(text).allow, 'owner');
   assert.ok(!text.includes(owner) && !text.toLowerCase().includes('owner@'), 'the owner never in config');
-  assert.equal((await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key, { email_verified: false }), adult: true, terms: TERMS_VERSION } })).status, 401);
+  assert.equal((await api(env, 'signin', { method: 'POST', body: { credential: await signinToken(env, key, { email_verified: false }), adult: true, terms: TERMS_VERSION } })).status, 401);
   // anyone may sign in under owner-only (the flow can be tested), the row made
-  const other = await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key, { sub: 'other', email: 'bo@example.com' }), adult: true, terms: TERMS_VERSION } });
+  const other = await api(env, 'signin', { method: 'POST', body: { credential: await signinToken(env, key, { sub: 'other', email: 'bo@example.com' }), adult: true, terms: TERMS_VERSION } });
   assert.equal(other.status, 200);
+});
+
+test('review 1 and 12: only the routes route (no inherited names, no cookie echoed); the origin must match scheme and all', async () => {
+  const env = environment();
+  for (const path of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+    for (const method of ['GET', 'POST']) {
+      const res = await worker.fetch(new Request(`${ORIGIN}/api/commander/${path}`, { method, headers: { Origin: ORIGIN, Cookie: 'ebc=SECRET-COOKIE' } }), env);
+      assert.equal(res.status, 404, `${method} ${path}`);
+      assert.ok(![...res.headers.values()].some(v => v.includes('SECRET-COOKIE')) && !(await res.text()).includes('SECRET-COOKIE'), `${path}: no cookie echoed`);
+    }
+  }
+  const res = await worker.fetch(new Request(`${ORIGIN}/api/commander/signout`, { method: 'POST', headers: { Origin: 'http://ebbfall.com' } }), env);
+  assert.equal(res.status, 403, 'http:// is not this site');
+});
+
+test('review 7: nonces are made here, expire, and are good once', async () => {
+  const { makeNonce, checkNonce } = await import('../site/commander/token.js');
+  const n = await makeNonce('s');
+  assert.ok(await checkNonce('s', n));
+  assert.equal(await checkNonce('other', n), null);
+  assert.equal(await checkNonce('s', n, Date.now() + 601 * 1000), null, 'expired after ten minutes');
+  assert.equal(await checkNonce('s', n.replace(/^./, c => (c === 'A' ? 'B' : 'A'))), null);
+  const p = new CommanderPlayer({ storage: memoryStorage() });
+  const { id, exp } = await checkNonce('s', n);
+  assert.equal(await p.useNonce({ id, exp }), true);
+  assert.equal(await p.useNonce({ id, exp }), false);
+});
+
+test('review 13: Google\'s keys: one fetch for concurrent misses, a back-off after a failure, stale keys never past a day', async () => {
+  const key = await rsaKey('j1');
+  let now = Date.now(), count = 0, down = false;
+  const get = async () => { count++; await new Promise(r => setTimeout(r, 5)); if (down) throw new Error('down');
+    return Response.json({ keys: [key.jwk] }, { headers: { 'Cache-Control': 'max-age=60' } }); };
+  const v = googleVerifier({ clientId: CLIENT, fetch: get, now: () => now });
+  const tokens = await Promise.all(Array.from({ length: 5 }, () => idToken(key)));
+  await Promise.all(tokens.map(tk => v(tk)));
+  assert.equal(count, 1, 'one fetch for five sign-ins at once');
+  down = true;
+  now += 120 * 1000; // (the max-age past: refetch fails, the keys of two minutes ago serve)
+  await v(await idToken(key, { iat: Math.floor(now / 1000) - 5, exp: Math.floor(now / 1000) + 600 }));
+  assert.equal(count, 2);
+  await v(await idToken(key, { iat: Math.floor(now / 1000) - 5, exp: Math.floor(now / 1000) + 600 }));
+  assert.equal(count, 2, 'backed off: no fetch within 30 s of a failure');
+  now += 25 * 3600 * 1000;
+  await assert.rejects(v(await idToken(key, { iat: Math.floor(now / 1000) - 5, exp: Math.floor(now / 1000) + 600 })), /no Google keys|down/, 'keys a day old never serve (Google down: refused)');
 });

@@ -8,6 +8,7 @@ import { anthropicBrain } from './model.js';
 import { openaiBrain } from './openai.js';
 import SYSTEM from './prompt.js';
 import { isOwner } from './owner.js';
+import { costUsd, MAX_OUTPUT } from './prices.js';
 
 /**
  * The brain settings `s` call for: the mock unless model calls are on (config.js `mock`), then the provider's. Every
@@ -23,13 +24,31 @@ export function brainFor(s, { fetch } = {}) {
   return make({ apiKey: s.apiKey, model: s.model, effort: s.efforts.background, system: SYSTEM, fetch });
 }
 
-/** `s`: settings(env); `player`, `budget`: the objects' stubs; `fetch`: for the model (tests). */
-export function sessionPorts({ s, player, budget, fetch, save, clear, trace = null }) {
+/** What a call reserves before it goes out: its whole input (`chars` of history and turn, and the system prompt) as
+ *  uncached and the longest reply it may write, at the model's prices: more than any call costs. */
+export function reservation(s, chars) {
+  return costUsd(s.model, { input: Math.ceil((chars + SYSTEM.length) / 4), cacheRead: 0, cacheWrite: 0, output: MAX_OUTPUT });
+}
+
+/**
+ * `s`: settings(env); `player`, `budget`: the objects' stubs; `fetch`: for the model (tests); `auth`: the socket's
+ * sign-in as its cookie had it (`{g, e}`: the generation and expiry), checked against the player's row before every
+ * turn, so a socket outlives no sign-out, deletion, expiry or new terms.
+ */
+export function sessionPorts({ s, player, budget, fetch, save, clear, trace = null, auth = null }) {
   const brain = brainFor(s, { fetch });
+  /** Whether the socket's sign-in still holds. */
+  const authorized = async () => {
+    const a = typeof auth === 'function' ? auth() : auth; // (a game object's: the socket of the moment's)
+    if (!a) return auth === null; // (a session made without a socket: the tests'; a socket's lost sign-in: refused)
+    const row = await call(player, 'get');
+    return !!row && row.gen === a.g && a.e > Date.now() / 1000 && row.terms?.version === s.termsVersion;
+  };
   return {
-    brain, save, clear, trace, model: s.model, efforts: s.efforts,
+    brain, save, clear, trace, model: s.model, efforts: s.efforts, authorized,
     async hello({ resume }) {
       if (!s.enabled) return { ok: false, code: 'off' };
+      if (!(await authorized())) return { ok: false, code: 'auth' };
       // the owner-only stage: no turn of any brain for anyone else (checked before the game counts)
       if (s.allow !== 'all' && !(await isOwner(s.owner, (await call(player, 'get'))?.email))) return { ok: false, code: 'notopen' };
       if (!brain.mock) {
@@ -38,10 +57,13 @@ export function sessionPorts({ s, player, budget, fetch, save, clear, trace = nu
       }
       return call(player, 'game', { limit: s.daily, resume }); // (no game id: nothing links the game to the player)
     },
-    allow: () => call(budget, 'check'),
-    async spent({ usage, usd }) {
-      await call(budget, 'spend', { usd });
-      await call(player, 'usage', { ...usage, usd });
+    /** Reserve a conservative amount for call `id` (its input `chars`) before it goes out: `{ok}` or `{ok: false, code}`. */
+    reserve: ({ id, chars }) => call(budget, 'reserve', { id, usd: reservation(s, chars) }),
+    /** Settle call `id` at its cost (0: it never went out); the player's usage too. A failure leaves the reservation
+     *  standing, charged in full later (budget.js). */
+    async settle({ id, usage, usd }) {
+      await call(budget, 'settle', { id, usd });
+      if (usage) await call(player, 'usage', { ...usage, usd });
     },
   };
 }

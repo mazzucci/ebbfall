@@ -45,7 +45,7 @@ const tick = () => new Promise(r => setImmediate(r));
 
 function session(brain, ports = {}) {
   const out = [];
-  const s = new Session({ send: (m) => out.push(m), ports: { brain, hello: async () => ({ ok: true, today: { games: 1, limit: 5 } }), allow: async () => ({ ok: true }), spent: async () => {}, ...ports } });
+  const s = new Session({ send: (m) => out.push(m), ports: { brain, hello: async () => ({ ok: true, today: { games: 1, limit: 5 } }), reserve: async () => ({ ok: true }), settle: async () => {}, ...ports } });
   return { s, out };
 }
 
@@ -148,12 +148,24 @@ test('limits: a player\'s games a day (a reconnect counts nothing), the kill swi
   assert.deepEqual(await o.ports().hello({ game: 'a'.repeat(16) }), { ok: false, code: 'off' });
   assert.deepEqual(await call(o.budget, 'check'), { ok: false, code: 'off' });
   delete o.env.COMMANDER_OFF;
-  // the cap: $1 this month
+  // the cap: $1 this month; calls reserve before they go out (concurrent ones too) and settle after, once
   assert.deepEqual(await call(o.budget, 'check'), { ok: true });
-  await call(o.budget, 'spend', { usd: 0.6 });
-  assert.deepEqual(await call(o.budget, 'check'), { ok: true });
-  await call(o.budget, 'spend', { usd: 0.5 });
-  assert.deepEqual(await call(o.budget, 'check'), { ok: false, code: 'cap' });
+  const [r1, r2, r3] = await Promise.all(['a', 'b', 'c'].map(id => call(o.budget, 'reserve', { id, usd: 0.4 })));
+  assert.deepEqual([r1.ok, r2.ok, r3.ok], [true, true, false], 'the third would pass the cap: refused, though nothing is spent yet');
+  await call(o.budget, 'settle', { id: 'a', usd: 0.1 });
+  await call(o.budget, 'settle', { id: 'a', usd: 0.1 });
+  assert.equal((await call(o.budget, 'status')).usd, 0.1, 'a settlement repeated changes nothing');
+  assert.deepEqual(await call(o.budget, 'reserve', { id: 'd', usd: 0.4 }), { ok: true }, 'a settled call frees what it held beyond its cost');
+  await call(o.budget, 'settle', { id: 'b', usd: null });
+  assert.equal(Math.round((await call(o.budget, 'status')).usd * 100) / 100, 0.5, 'no cost given: the reservation stands as the charge');
+  // a reservation never settled (its object went away) is charged in full after an hour
+  t.mock.timers.tick(3601 * 1000);
+  const st = await call(o.budget, 'status');
+  assert.equal(Math.round(st.usd * 100) / 100, 0.9);
+  assert.equal(st.reserved, 0);
+  await call(o.budget, 'settle', { id: 'd', usd: 0 });
+  assert.equal(Math.round((await call(o.budget, 'status')).usd * 100) / 100, 0.9, 'a late settlement after the charge changes nothing');
+  assert.deepEqual(await call(o.budget, 'reserve', { id: 'e', usd: 0.2 }), { ok: false, code: 'cap' });
   t.mock.timers.tick(20 * 86400 * 1000);
   assert.deepEqual(await call(o.budget, 'check'), { ok: true }, 'a new month');
   o.env.COMMANDER_MONTHLY_USD = '0';
@@ -267,11 +279,11 @@ test('the game object sleeps and wakes with its conversation, and forgets it whe
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
   const env = { ...o.env, COMMANDER_PLAYER: { idFromName: k => k, get: () => o.player }, COMMANDER_BUDGET: { idFromName: k => k, get: () => o.budget } };
   const storage = memoryStorage(), state = { storage, getWebSockets: () => [] };
-  await storage.put('player', 'f'.repeat(64));
+  const att = { key: 'f'.repeat(64), g: (await call(o.player, 'get')).gen, e: Date.now() / 1000 + 3600 };
   const realFetch = globalThis.fetch;
   globalThis.fetch = api.fetch;
   try {
-    const sent = [], ws = { send: (m) => sent.push(JSON.parse(m)), close() {} };
+    const sent = [], ws = { send: (m) => sent.push(JSON.parse(m)), close() {}, deserializeAttachment: () => att };
     let game = new CommanderGame(state, env);
     await game.webSocketMessage(ws, hello());
     await game.webSocketMessage(ws, turn(1));
@@ -283,7 +295,8 @@ test('the game object sleeps and wakes with its conversation, and forgets it whe
     assert.equal(api.calls[1].body.messages.length, 3, 'the conversation came back from storage');
     assert.deepEqual(api.calls[1].body.messages[0], api.calls[0].body.messages[0]);
     await game.webSocketMessage(ws, JSON.stringify({ t: 'end', result: 'won', at: '12:00' }));
-    assert.deepEqual([...storage.data.keys()].sort(), ['player'], 'the conversation deleted at the end');
+    assert.deepEqual([...storage.data.keys()], [], 'everything deleted at the end');
+    assert.ok(!JSON.stringify([...storage.data.values()]).includes(att.key), 'the player\'s key never stored');
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -348,8 +361,8 @@ test('the patch reports, a failed turn\'s typed orders and an empty reply surviv
     },
   };
   const saved = [];
-  const out = [], s = new Session({ send: (m) => out.push(m), ports: { brain, hello: async () => ({ ok: true }), allow: async () => ({ ok: true }),
-    spent: async () => { throw new Error('budget unreachable'); }, save: async (m, added) => saved.push([structuredClone(m), added]) } });
+  const out = [], s = new Session({ send: (m) => out.push(m), ports: { brain, hello: async () => ({ ok: true }), reserve: async () => ({ ok: true }),
+    settle: async () => { throw new Error('budget unreachable'); }, save: async (m, added) => saved.push([structuredClone(m), added]) } });
   await s.receive(hello());
   await s.receive(turn(0, { typed: 'build a castle', why: 'typed' }));
   await s.idle();
@@ -390,11 +403,11 @@ test('the game object: a reconnect mid-turn takes the turn over; sign-out closes
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
   const env = { ...o.env, COMMANDER_PLAYER: { idFromName: k => k, get: () => o.player }, COMMANDER_BUDGET: { idFromName: k => k, get: () => o.budget } };
   const storage = memoryStorage(), sockets = [], state = { storage, getWebSockets: () => sockets };
-  await storage.put('player', 'f'.repeat(64));
+  const att = { key: 'f'.repeat(64), g: (await call(o.player, 'get')).gen, e: Date.now() / 1000 + 3600 };
   const realFetch = globalThis.fetch;
   globalThis.fetch = slow;
   try {
-    const sock = () => { const ws = { got: [], send: (m) => ws.got.push(JSON.parse(m)), close() { ws.closed = true; } }; return ws; };
+    const sock = () => { const ws = { got: [], send: (m) => ws.got.push(JSON.parse(m)), close() { ws.closed = true; }, deserializeAttachment: () => att }; return ws; };
     const a = sock(), b = sock(), game = new CommanderGame(state, env);
     await game.webSocketMessage(a, hello());
     const running = game.webSocketMessage(a, turn(1));
@@ -751,9 +764,9 @@ test('an urgent turn arriving during the budget check cuts the background turn b
   let openGate;
   const gate = new Promise(r => { openGate = r; });
   const ports = o.ports({ fetch: api.fetch });
-  const allow = ports.allow;
+  const reserve = ports.reserve;
   let checks = 0;
-  ports.allow = async () => { if (checks++ === 0) await gate; return allow(); };
+  ports.reserve = async (a) => { if (checks++ === 0) await gate; return reserve(a); };
   const out = [], s = new Session({ send: (x) => out.push(x), ports });
   await s.receive(hello());
   await s.receive(turn(1, { why: 'minute' }));
@@ -853,4 +866,164 @@ test('owner-only: anyone else is refused (notopen) before any turn or count; the
   // the other guards still apply under all: off is off
   const off = await play({ COMMANDER_ALLOW: 'all', COMMANDER_OFF: '1' }, OWNER);
   assert.equal(off.out[0].code, 'off');
+});
+
+// The security review's findings (Codex, Dec 16), each kept fixed.
+
+test('review 2: a settlement lost leaves the reservation standing; review 4: cut calls count, a turn number buys one answer', async () => {
+  const o = objects({ ...OPENAI, COMMANDER_EFFORT_BACKGROUND: 'low' });
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const api = fakeApi([oreply(['{"say":"a"}']), oreply(['{"say":"b"}'])]);
+  const ports = o.ports({ fetch: api.fetch });
+  const settle = ports.settle;
+  let lose = true;
+  ports.settle = async (a) => { if (lose) throw new Error('budget unreachable'); return settle(a); };
+  const out = [], s = new Session({ send: (m) => out.push(m), ports });
+  await s.receive(hello());
+  await s.receive(turn(1));
+  await s.idle();
+  const st = await call(o.budget, 'status');
+  assert.ok(st.reserved > 0 && st.usd === 0, 'the reservation stands, nothing lost');
+  lose = false;
+  // the same turn number again: its done, no second call
+  out.length = 0;
+  await s.receive(turn(1));
+  await s.receive(turn(0));
+  await s.idle();
+  assert.deepEqual(out, [{ t: 'done', n: 1 }, { t: 'done', n: 0 }]);
+  assert.equal(api.calls.length, 1);
+  // every call counts against the game's limit, cut ones too
+  assert.equal(s.meta.calls, 1);
+  const m = heldModel();
+  const s2 = new Session({ send: () => {}, ports: o.ports({ fetch: m.fetch }) });
+  await s2.receive(hello({ game: 'c'.repeat(16) }));
+  await s2.receive(turn(1, { why: 'minute' }));
+  while (!m.calls.length) await tick();
+  await s2.receive(turn(2, { why: 'typed', typed: 'go' }));
+  await s2.idle();
+  assert.equal(s2.meta.calls, 2, 'the cut call and the urgent one');
+  assert.equal(s2.meta.turns, 1, 'one turn answered');
+});
+
+test('review 5: a stream ending without its last event is incomplete: an error, the estimate charged, nothing kept', async () => {
+  const cut = oev({ type: 'response.output_text.delta', delta: '{"say":"half' });
+  const api = fakeApi([cut]);
+  const o = objects(OPENAI);
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const out = [], s = new Session({ send: (m) => out.push(m), ports: o.ports({ fetch: api.fetch }) });
+  await s.receive(hello());
+  await s.receive(turn(1));
+  await s.idle();
+  assert.deepEqual(out.filter(m => m.t === 'error'), [{ t: 'error', code: 'model', message: 'The model stopped early.' }]);
+  assert.equal(s.history.length, 0);
+  assert.ok((await call(o.budget, 'status')).usd > 0, 'charged the estimate, never nothing');
+  // Anthropic's: no message_stop
+  const a = reply(['{"say":"x"}']).replace(/event: message_stop[^\n]*\ndata: [^\n]*\n\n$/, '');
+  const brain = modelBrain({ apiKey: 'k', model: 'claude-sonnet-5-5', effort: 'low', system: 'S', fetch: fakeApi([a]).fetch });
+  await assert.rejects(async () => { for await (const x of brain.turn({ messages: [{ role: 'user', content: 'x' }] })) void x; },
+    (e) => e.message === 'the model stopped early' && e.usage.output >= 2000);
+});
+
+test('review 6: a socket\'s sign-in is checked before every turn: signed out, expired or new terms, the turn is refused and the socket closed', async () => {
+  for (const change of ['signout', 'expired', 'terms', 'deleted']) {
+    const o = objects();
+    await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+    const auth = { g: (await call(o.player, 'get')).gen, e: Date.now() / 1000 + 3600 };
+    let turns = 0;
+    const brain = { ...mockBrain, async *turn(x) { turns++; yield* mockBrain.turn(x); } };
+    const out = [], closed = [];
+    const s = new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: { ...o.ports({ auth: () => auth }), brain } });
+    await s.receive(hello());
+    await s.receive(turn(1));
+    await s.idle();
+    assert.equal(turns, 1);
+    if (change === 'signout') await call(o.player, 'signout');
+    if (change === 'expired') auth.e = Date.now() / 1000 - 1;
+    if (change === 'terms') o.env.COMMANDER_TERMS_VERSION = 'next';
+    if (change === 'deleted') await call(o.player, 'remove');
+    // (the settings are read when the ports are made: new terms reach a new session's ports)
+    const s2 = change === 'terms' ? new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: { ...o.ports({ auth: () => auth }), brain }, state: { meta: s.meta, history: [] } }) : s;
+    await s2.receive(turn(2));
+    await s2.idle();
+    assert.equal(turns, 1, `${change}: no turn ran`);
+    assert.equal(out.at(-1).t === 'done' ? out.at(-2).code : out.at(-1).code, 'auth', change);
+    assert.deepEqual(closed, [4001], change);
+  }
+});
+
+test('review 8: a whole frame is checked before it changes anything; waiting turns, repeated and unsent reports are bounded', async () => {
+  const brain = heldBrain(), { s, out } = session(brain);
+  await s.receive(hello());
+  await s.receive(turn(1));
+  await tick();
+  for (let n = 2; n < 2 + LIMITS.waitingTurns; n++) await s.receive(turn(n));
+  out.length = 0;
+  await s.receive(turn(100));
+  assert.deepEqual(out.map(m => m.code), ['proto'], `at most ${LIMITS.waitingTurns} turns wait`);
+  brain.release(); await tick(); brain.release();
+  await s.idle();
+  const before = JSON.stringify(s.meta.results);
+  await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { id: 1 }, ok: false, reason: 'x' }, { ok: 'nope' }] }));
+  assert.equal(JSON.stringify(s.meta.results), before, 'a bad frame changed nothing');
+  await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { id: 1 }, ok: false, reason: 'no gold' }] }));
+  await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { id: 1 }, ok: false, reason: 'again' }] }));
+  await s.receive(JSON.stringify({ t: 'results', n: 9999, results: [{ line: { id: 1 }, ok: false, reason: 'never sent' }] }));
+  assert.deepEqual(s.meta.results.slice(-1), [{ label: '#1', refused: 'no gold' }], 'one report a turn, only for turns sent');
+  assert.equal(s.meta.results.length, 1);
+});
+
+test('review 9 and 11: the scrubber stays cheap on long words; phones side by side and long runs go; edit labels from a list', async () => {
+  const { scrub } = await import('../site/commander/scrub.js');
+  const long = 'a'.repeat(200000), t0 = Date.now();
+  scrub(long + ' ' + long.replace(/a/g, 'b.') + ' at x dot');
+  assert.ok(Date.now() - t0 < 200, `scrubbed in ${Date.now() - t0} ms`);
+  assert.equal(scrub('call 617 555 0142 617 555 0143 now'), 'call [phone] now');
+  assert.equal(scrub('id 1234567890123456789'), 'id [phone]');
+  const brain = heldBrain(), { s } = session(brain);
+  await s.receive(hello({ build: 'Ada Lovelace +1 617 555 0142' }));
+  assert.equal(s.meta.setup.build, '', 'a client label that is not plain words is dropped');
+  await s.receive(turn(1));
+  await tick(); brain.release(); await s.idle();
+  await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { op: 'ada@example.com', id: 2 }, ok: false, reason: 'r' }] }));
+  assert.deepEqual(s.meta.results.at(-1), { label: 'edit #2', refused: 'r' }, 'an op not on the list: "edit"');
+});
+
+test('review 10: at a game\'s end the game object keeps nothing, the player\'s key never stored beside the game', async () => {
+  const o = objects();
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const env = { ...o.env, COMMANDER_PLAYER: { idFromName: k => k, get: () => o.player }, COMMANDER_BUDGET: { idFromName: k => k, get: () => o.budget } };
+  const storage = memoryStorage(), state = { storage, getWebSockets: () => [] };
+  const att = { key: 'e'.repeat(64), g: (await call(o.player, 'get')).gen, e: Date.now() / 1000 + 3600 };
+  const ws = { send() {}, close() {}, deserializeAttachment: () => att };
+  const game = new CommanderGame(state, env);
+  await game.webSocketMessage(ws, hello());
+  await game.webSocketMessage(ws, turn(1));
+  assert.ok(storage.data.has('meta'));
+  assert.ok(!JSON.stringify([...storage.data.entries()]).includes(att.key), 'the key not in storage while the game runs');
+  await game.webSocketMessage(ws, JSON.stringify({ t: 'end', result: 'left', at: '3:00' }));
+  assert.equal(storage.data.size, 0);
+  assert.equal(await storage.getAlarm(), null);
+});
+
+test('review 3: deleting keeps the day\'s game count to the end of the UTC day, then it goes', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16, 10) });
+  const o = objects({ COMMANDER_DAILY_GAMES: '1' });
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const p = o.ports();
+  assert.equal((await p.hello({})).ok, true);
+  await call(o.player, 'remove');
+  assert.deepEqual([...o.player.storage.data.keys()], ['quota'], 'only the day\'s count');
+  assert.doesNotMatch(JSON.stringify([...o.player.storage.data.values()]), /a@example\.com|"A"|"1"/);
+  assert.equal(await o.player.storage.getAlarm(), Date.UTC(2026, 11, 17), 'gone at the end of the UTC day');
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  assert.deepEqual(await p.hello({}), { ok: false, code: 'limit', today: { games: 1, limit: 1 } }, 'a new sign-up the same day continues the count');
+  await call(o.player, 'remove');
+  t.mock.timers.tick(14 * 3600 * 1000);
+  await o.player.alarm();
+  assert.equal(o.player.storage.data.size, 0, 'the next day: nothing');
+});
+
+test('review 14: the dev server refuses a fake sign-in with paid calls, however it is started', async () => {
+  const { startCommanderServer } = await import('../tools/commander-server.mjs');
+  assert.throws(() => startCommanderServer({ port: 0, fakeGoogle: true, env: { COMMANDER_CALLS: 'on', OPENAI_API_KEY: 'sk', COMMANDER_MONTHLY_USD: '5' } }), /do not go together/);
 });

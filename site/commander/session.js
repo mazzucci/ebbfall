@@ -19,9 +19,12 @@ export const WHY = ['start', 'wake', 'minute', 'typed', 'handback'];
  *  coming back): the urgent effort, and they cut a background turn (a minute's) short. */
 export const URGENT = ['start', 'typed', 'wake', 'handback'];
 const REQUEUED = Symbol('requeued');
-/** Limits on what a client sends, per message and per game. */
+/** Limits on what a client sends, per message and per game. `turns`: brain calls a game (cut ones too); `waitingTurns`:
+ *  turns merged into one while a call runs; `reported`: the turns whose results are kept per socket. */
 export const LIMITS = { lines: 400, lineChars: 1000, typed: 500, header: 64 * 1024, results: 64, turns: 120, message: 128 * 1024,
-  waitingTyped: 20, turnText: 16 * 1024 };
+  waitingTyped: 20, waitingTurns: 32, turnText: 16 * 1024, reported: 64 };
+/** The edits a line may name (adapter.js's), for the labels kept and told; anything else is "line". */
+const OPS = ['insert', 'replace', 'cancel', 'reorder', 'clear', 'pause', 'resume', 'on', 'off', 'drive'];
 const PEOPLE = { kingdom: 'kingdom', humans: 'kingdom', expedition: 'expedition', vael: 'expedition' };
 const PEOPLE_NAME = { kingdom: 'the Kingdom', expedition: 'the Expedition' };
 
@@ -39,7 +42,7 @@ function label(line) {
   if (!isObj(line)) return 'line';
   if ('say' in line) return 'say';
   const id = Number.isInteger(line.id) && line.id >= 0 && line.id <= 65535 ? ` #${line.id}` : '';
-  if (typeof line.op === 'string') return line.op.slice(0, 12) + id;
+  if (typeof line.op === 'string') return (OPS.includes(line.op) ? line.op : 'edit') + id;
   return id ? id.trim() : 'line';
 }
 
@@ -77,6 +80,7 @@ export class Session {
     this.running = null; // the turn loop while it runs
     this.current = null; // the brain's call under way: {urgent, abort, ns, streaming}
     this.early = new Map(); // a turn's results the client sent before its trace row was made: n -> results
+    this.reported = new Set(); // the turns whose results came (one report each)
     this.waiting = null; // the turn that waits: {ns, lines, header, at, why, typed}
     this.chain = Promise.resolve();
     // the game's generation: an end, another game or a stop moves it on, and a turn still running then stores nothing
@@ -119,8 +123,9 @@ export class Session {
     const people = PEOPLE[m.people];
     if (!people) bad('people: kingdom or expedition');
     // (the client's words for its build, level and map: plain words only, so nothing personal rides on them)
-    const word = (v, n) => short(v, n) && /^[\w .:+-]*$/.test(v);
-    const setup = { game: m.game, people, build: word(m.build, 64) ? m.build : '', level: word(m.level, 32) || Number.isInteger(m.level) ? m.level : null,
+    // (and nothing the scrubber would change: a phone number or an address is no label)
+    const word = (v, n) => short(v, n) && /^[\w .:+-]*$/.test(v) && scrub(v) === v;
+    const setup = { game: m.game, people, build: word(m.build, 64) && !/\s/.test(m.build) ? m.build : '', level: word(m.level, 32) || Number.isInteger(m.level) ? m.level : null,
       map: word(m.map, 64) || Number.isInteger(m.map) ? m.map : null, size: Number.isInteger(m.size) && m.size > 0 && m.size <= 1024 ? m.size : null };
     // the same game, not ended, still held (a reconnect) carries on with its history and counts nothing; anything else
     // is a new game, counted (a game id used again after its end counts again)
@@ -175,12 +180,17 @@ export class Session {
     }
     if (m.header !== undefined && m.header !== null && (!isObj(m.header) || JSON.stringify(m.header).length > LIMITS.header)) bad('header: the commander header');
     if (m.typed !== undefined && m.typed !== null && (typeof m.typed !== 'string' || m.typed.length > LIMITS.typed)) bad(`typed: at most ${LIMITS.typed} characters`);
+    // a turn number already taken (a client's retry, a replay) buys no second answer: its done again, nothing more
+    if (m.n <= (this.meta.lastN ?? -1)) { this.send({ t: 'done', n: m.n }); return; }
+    const w = this.waiting;
+    if (w && w.ns.length >= LIMITS.waitingTurns) bad(`at most ${LIMITS.waitingTurns} turns waiting at once`);
+    if (w && w.typed.length + (m.typed?.trim?.() ? 1 : 0) > LIMITS.waitingTyped) bad(`at most ${LIMITS.waitingTyped} orders waiting at once`);
+    // (the frame is valid: from here on it changes the session)
+    this.meta.lastN = m.n;
     const typed = typeof m.typed === 'string' && m.typed.trim() ? [scrub(m.typed.trim())] : [];
     const urgent = URGENT.includes(m.why) || typed.length > 0;
-    const w = this.waiting;
     if (w) {
       // waiting already: one turn, everything in order, the latest header
-      if (w.typed.length + typed.length > LIMITS.waitingTyped) bad(`at most ${LIMITS.waitingTyped} orders waiting at once`);
       w.ns.push(m.n);
       w.lines = [...w.lines, ...m.lines].slice(-LIMITS.lines * 2);
       if (m.header) w.header = m.header;
@@ -244,19 +254,33 @@ export class Session {
   /** The reply to turn `t`; its usage as the client is told it, or null. */
   async reply(t, epoch) {
     const n = t.ns.at(-1), brain = this.ports.brain;
-    if (this.meta.turns >= LIMITS.turns) {
+    // the socket's sign-in still holds (not signed out, deleted, expired, nor terms outdated) before any turn runs
+    let signedIn;
+    try { signedIn = await (this.ports.authorized?.() ?? true); } catch { signedIn = null; }
+    if (epoch !== this.epoch) return null;
+    if (signedIn === null) { this.send({ t: 'error', code: 'busy', message: 'The commander is unavailable: try again soon.' }); return null; }
+    if (!signedIn) {
+      this.send({ t: 'error', code: 'auth', message: MESSAGES.auth });
+      this.close(4000 + CLOSE.auth, 'auth');
+      this.forget();
+      return null;
+    }
+    // every call counts, cut ones too
+    if ((this.meta.calls ?? 0) >= LIMITS.turns) {
       this.send({ t: 'error', code: 'limit', message: 'This game has had all its commander turns.' });
       return null;
     }
-    // the call under way, from its budget check on: an urgent turn may cut it short until its first line goes out
-    const abort = new AbortController();
+    // the call under way, from its budget reservation on: an urgent turn may cut it short until its first line goes out
+    const abort = new AbortController(), id = crypto.randomUUID();
     this.current = { urgent: !!t.urgent, abort, ns: t.ns, streaming: false };
     if (!brain.mock) {
       let ok;
-      try { ok = await this.ports.allow(); } catch { ok = { ok: false, code: 'busy', message: 'The commander is unavailable: try again soon.' }; }
-      if (epoch !== this.epoch) return null;
-      if (abort.signal.aborted) { // (cut during the check: nothing spent, the turn goes with the urgent one)
-        this.current = null;
+      try { ok = await this.ports.reserve({ id, chars: JSON.stringify(this.history).length + LIMITS.turnText }); }
+      catch { ok = { ok: false, code: 'busy', message: 'The commander is unavailable: try again soon.' }; }
+      if (epoch !== this.epoch || abort.signal.aborted) {
+        if (ok.ok) await this.settle(id, null, 0); // (reserved, never sent: freed)
+        if (epoch !== this.epoch) return null;
+        this.current = null; // (cut during the reservation: the turn goes with the urgent one)
         this.requeue(t);
         return REQUEUED;
       }
@@ -266,14 +290,16 @@ export class Session {
         return null;
       }
     }
+    this.meta.calls = (this.meta.calls ?? 0) + 1;
     this.meta.turns++;
     // orders a failed turn left, then this turn's; the patch reports so far (those arriving while it runs: the next's)
     const typed = [...(this.meta.carry ?? []), ...t.typed], told = this.meta.results;
     this.meta.carry = [];
     this.meta.results = [];
     const effort = t.urgent ? this.ports.efforts?.urgent : this.ports.efforts?.background;
-    // (scrubbed whole, then cut to size: a cut never leaves half an address the scrubber misses)
-    const user = { role: 'user', content: scrub(this.text(t, told, typed)).slice(0, LIMITS.turnText), ...(effort ? { effort } : {}) };
+    // (cut near size, scrubbed, then cut to size: a cut never leaves half an address the scrubber misses, and the
+    // scrubber never reads more than a turn holds)
+    const user = { role: 'user', content: scrub(this.text(t, told, typed).slice(0, LIMITS.turnText + 1024)).slice(0, LIMITS.turnText), ...(effort ? { effort } : {}) };
     const view = { turn: this.meta.turns, tick: t.header?.tick ?? ticksOf(t.at), header: t.header, status: t.header?.plan,
       people: this.meta.setup.people, size: t.header?.map?.w ?? this.meta.setup.size };
     const bad = [], lines = [], start = Date.now();
@@ -301,7 +327,7 @@ export class Session {
     } catch (e) {
       this.current = null;
       // what the failed call used is spent all the same (cut short: an estimate when the provider never said)
-      if (e.usage) await this.spend(e.usage, costUsd(e.served, e.usage));
+      if (!brain.mock) await this.settle(id, e.usage ?? null, e.usage ? costUsd(e.served, e.usage) : 0);
       if (epoch !== this.epoch) return null;
       if (abort.signal.aborted) {
         // cut short by an urgent turn: nothing of it enters the history; its turn, orders and reports go with the
@@ -321,10 +347,10 @@ export class Session {
       return null;
     }
     this.current = null;
-    if (result?.usage) await this.spend(result.usage, result.usd);
+    if (!brain.mock) await this.settle(id, result?.usage ?? null, result?.usage ? result.usd : null);
     if (epoch !== this.epoch) return null;
     // the model's lines that were not JSON: told back to it next turn, before the client's results
-    this.meta.results = [...bad.map(b => ({ label: 'line', error: 'not one JSON object: ' + scrub(b).slice(0, 60) })), ...this.meta.results];
+    this.meta.results = [...bad.slice(0, 16).map(b => ({ label: 'line', error: 'not one JSON object: ' + scrub(b.slice(0, 200)).slice(0, 60) })), ...this.meta.results];
     const added = [];
     if (!brain.mock) {
       // an empty reply (the prompt allows one) keeps the turn and no assistant message: the API takes no empty one
@@ -337,9 +363,10 @@ export class Session {
     return result?.usage ? { input: result.usage.input + result.usage.cacheWrite, cached: result.usage.cacheRead, output: result.usage.output } : null;
   }
 
-  /** A reply's cost counted (best effort: an object out of reach loses it, never the turn). */
-  async spend(usage, usd) {
-    try { await this.ports.spent({ usage, usd }); } catch { /* counted best effort */ }
+  /** Call `id` settled at its cost (`usd` null: the reservation stands as the charge). Best effort: a settlement lost
+   *  leaves the reservation, charged in full later (budget.js), never the turn. */
+  async settle(id, usage, usd) {
+    try { await this.ports.settle({ id, usage, usd }); } catch { /* the reservation stands */ }
   }
 
   /** The turn as the model reads it (render.js, as the lab renders it), at most LIMITS.turnText characters: the
@@ -356,27 +383,34 @@ export class Session {
     if (t.header) {
       try { tail.push(...headerLines(t.header), ...planLines(t.header.plan)); } catch { tail.push('header: unreadable this turn'); }
     }
-    const fixed = [...head, ...tail].join('\n').length;
-    let stream = streamLines(t.lines).map(l => '  ' + l), left = 0;
-    while (stream.length && fixed + stream.join('\n').length + 40 > LIMITS.turnText) { stream.shift(); left++; }
+    // the newest stream lines that fit, counted once from the end
+    const fixed = [...head, ...tail].join('\n').length, all = streamLines(t.lines);
+    let room = LIMITS.turnText - fixed - 40, keep = all.length;
+    while (keep > 0 && room - (all[keep - 1].length + 3) >= 0) { room -= all[keep - 1].length + 3; keep--; }
+    const stream = all.slice(keep).map(l => '  ' + l), left = keep;
     const lines = stream.length || left ? ['stream:' + (left ? ` (${left} earlier lines left out)` : ''), ...stream] : [];
     return [...head, ...lines, ...tail].join('\n') + '\n';
   }
 
   async results(m) {
     this.check(m);
+    // the whole frame checked before anything changes
     if (!Number.isInteger(m.n) || !Array.isArray(m.results) || m.results.length > LIMITS.results) bad('results: n and at most 64 results');
+    for (const r of m.results) if (!isObj(r) || typeof r.ok !== 'boolean' || (r.reason !== undefined && typeof r.reason !== 'string')) bad('results: {line, ok, reason?}');
+    // one report a turn, for a turn this game took (a repeat, or a turn never sent, changes nothing)
+    if (m.n > (this.meta.lastN ?? -1) || this.reported.has(m.n)) return;
+    this.reported.add(m.n);
+    if (this.reported.size > LIMITS.reported) this.reported.delete(this.reported.values().next().value);
+    const reasonOf = (r) => (r.reason ? scrub(r.reason.slice(0, 400)).slice(0, 200) : '');
     for (const r of m.results) {
-      if (!isObj(r) || typeof r.ok !== 'boolean') bad('results: {line, ok, reason?}');
-      const reason = typeof r.reason === 'string' ? scrub(r.reason).slice(0, 200) : '';
       if (isObj(r.line) && 'say' in r.line) continue; // (said: the model knows what it said)
-      this.meta.results.push(r.ok ? { label: label(r.line) } : { label: label(r.line), refused: reason || 'refused' });
+      this.meta.results.push(r.ok ? { label: label(r.line) } : { label: label(r.line), refused: reasonOf(r) || 'refused' });
     }
     this.meta.results.splice(0, Math.max(0, this.meta.results.length - LIMITS.results * 2));
     const last = this.meta.trace?.last;
     if (this.ports.trace && this.meta.trace) {
-      const traced = m.results.map(r => ({ line: isObj(r.line) ? JSON.stringify(r.line) : String(r.line ?? ''),
-        ok: !!r.ok, ...(r.reason ? { reason: scrub(String(r.reason)).slice(0, 200) } : {}) }));
+      const traced = m.results.map(r => ({ line: (isObj(r.line) ? JSON.stringify(r.line) : String(r.line ?? '')).slice(0, 500),
+        ok: !!r.ok, ...(r.reason ? { reason: reasonOf(r) } : {}) }));
       // (the turn's row made: merged into it; the turn still running, its row not yet made: kept for it)
       if (last?.ns.includes(m.n)) this.ports.trace.results(this.meta.trace.root, last.span, traced);
       else if (this.current?.ns.includes(m.n) && this.early.size < 8) this.early.set(m.n, [...(this.early.get(m.n) ?? []), ...traced]);

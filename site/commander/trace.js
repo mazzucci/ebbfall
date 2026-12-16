@@ -59,7 +59,7 @@ export function tracer(s, { fetch: get = (...a) => fetch(...a), now = () => Date
       const span = newId();
       send([{ id: span, span_id: span, root_span_id: span, span_attributes: { name: 'commander game', type: 'task' },
         input: { people: setup.people, level: setup.level, map: setup.map, size: setup.size },
-        metadata: { game: setup.game, mode: 'live', build: setup.build, provider: s.mock ? 'mock' : s.provider, model: s.mock ? 'mock' : s.model },
+        metadata: { game: setup.game, mode: 'live', provider: s.mock ? 'mock' : s.provider, model: s.mock ? 'mock' : s.model }, // (no client label)
         metrics: { start: secs(now()) } }]);
       return span;
     },

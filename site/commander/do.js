@@ -14,6 +14,7 @@ import { settings } from './config.js';
 import { tracer } from './trace.js';
 import { VoiceCalls, voiceAnswer } from './voice.js';
 import { logLine, errorFields, who, clean } from './log.js';
+import { accounts } from './registry.js';
 
 const FORGET_MS = 2 * 3600 * 1000;
 /** The heartbeat's frames, exactly as the client sends and reads them (session.js answers the same when awake). */
@@ -90,6 +91,8 @@ export class CommanderGame {
     const ports = sessionPorts({
       trace: this.tracer,
       auth: () => this.att ?? null,
+      // (a new game: the player seen in the account registry, once a UTC day)
+      seen: () => accounts(env.COMMANDER_ACCOUNTS).touch(key),
       s, player: env.COMMANDER_PLAYER.get(env.COMMANDER_PLAYER.idFromName(key)),
       budget: env.COMMANDER_BUDGET.get(env.COMMANDER_BUDGET.idFromName('global')),
       save: async (m, added) => {

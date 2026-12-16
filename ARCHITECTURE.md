@@ -651,7 +651,7 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   a game its game object still holds counts nothing; the game id never reaches the player's object).
 - **registry.js**: the account registry, the owner's one place to read the accounts: a D1 table `accounts` (binding
   `COMMANDER_ACCOUNTS`, database `commander-accounts`), one row per account (key, name, email, first sign-up, last
-  sign-in, updates, terms version and time), a mirror of the player's object the Worker only writes and never reads.
+  sign-in, updates, terms version and time, last seen), a mirror of the player's object the Worker only writes and never reads.
   Three more columns are reserved for a future access-by-request flow (a waitlist once the commander is listed):
   `status` ('approved' for now; 'pending' and 'denied' later), `requested_at`, `approved_at`, set at the row's first
   insert (approved, both at the first sign-up) and never changed by an upsert; nothing reads or enforces them yet.
@@ -671,7 +671,11 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   on the first write. To read it: the D1 console in the Cloudflare dashboard (Storage & Databases, D1,
   `commander-accounts`), or `npx wrangler d1 execute commander-accounts --remote --command "SELECT name, email,
   first_signup, last_signin, updates FROM accounts ORDER BY first_signup"` from `site/`. Personal data: never copy it
-  into the repo, logs, Notion or a chat.
+  into the repo, logs, Notion or a chat. `last_seen` (an ISO time, the terms' "activity") is the player's last use, written on `/me` and at a game's
+  start at most once a UTC day (the day cached per isolate, so most requests touch no D1; a row already seen that day
+  left as it is), best effort, never holding up `/me` or a game; the next `/me` backfills it; `last_signin` stays for
+  real sign-ins. Its column is added to a table made before it (`ALTER TABLE ... ADD COLUMN`, once an isolate; a
+  duplicate column refusal ignored).
 - **budget.js** `CommanderBudget`: one global object, this UTC month's spend against `COMMANDER_MONTHLY_USD` (0: every
   model call refused, the mock still answers) and the kill switch `COMMANDER_OFF`. Every model call reserves a
   conservative amount first, atomically (its whole input uncached at 2.5 characters a token and the longest reply it
@@ -786,9 +790,14 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
 - Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`, `OPENAI_API_KEY`,
   `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`, `COMMANDER_OWNER`. No var may share their names (it would shadow the secret): a test fails
   if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
-  id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16-2`, which the terms page
-  /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the commander goes public; a
-  new version asks every player to accept again; the privacy notice is About's privacy section, `/docs/about/#privacy`,
+  id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16-3`, also in wrangler.staging.toml,
+  which the terms page /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the
+  commander goes public; a new version asks every player to accept again. **The terms version**, its change policy
+  (Stelian, Dec 16): it changes only for a new category of personal data, a new purpose, a new kind of recipient, or
+  a material change to players' rights or to the service, as the PM or Stelian decides; a new field within a
+  category, a provider swap of the same kind, limits and clearer wording go on the privacy page only, with its "Last
+  updated" date, and no new acceptance; never bumped as a side effect of other work. The terms name data by category
+  (account details, choices, activity) and recipients by kind; providers are named on the privacy page only; the privacy notice is About's privacy section, `/docs/about/#privacy`,
   terms.js PRIVACY_URL; test/docs.test.js checks every anchor link in the docs lands on an id), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
   `COMMANDER_EFFORT_URGENT`, `COMMANDER_EFFORT_BACKGROUND`, `COMMANDER_ALLOW`, `COMMANDER_CALLS`, `COMMANDER_VOICE_GAME_USD`,
   `COMMANDER_VOICE_DAY_USD`, `COMMANDER_VOICE_MINUTES`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,

@@ -22,7 +22,7 @@ import { TokenError, googleVerifier } from './google.js';
 import { playerView } from './players.js';
 import { MESSAGES, CLOSE } from './session.js';
 import { isOwner } from './owner.js';
-import { registry } from './registry.js';
+import { registry, accounts } from './registry.js';
 import { readCapped } from '../body.js';
 import { addressKey } from '../../relay/limits.js';
 
@@ -130,6 +130,8 @@ async function me(req, env, s, deps) {
   if (!p) return error(401, 'auth', MESSAGES.auth);
   // (the row made, or put right after a sign-in or terms write that missed, once an isolate; best effort)
   await registryOf(deps).ensure(p.key, p.row).catch(() => {});
+  // (the player seen: last_seen once a UTC day, a missing one backfilled; best effort, never holding /me up)
+  await registryOf(deps).touch(p.key).catch(() => {});
   return json(200, { player: playerView(p.row, s) });
 }
 
@@ -265,9 +267,8 @@ function refusedSocket({ code, message }) {
   return new Response(null, { status: 101, webSocket: client });
 }
 
-let verifier = null, accountsOf = null;
-/** The registry over this deploy's D1 binding, kept per isolate (its rows made sure of, once). */
-const accounts = (db) => { if (!accountsOf || accountsOf.db !== db) accountsOf = { db, reg: registry(db ?? null) }; return accountsOf.reg; };
+let verifier = null;
+
 /** The Worker's objects: each player's, the budget, each player's game; Google's keys cached per isolate. */
 export function workerDeps(env) {
   const s = settings(env);

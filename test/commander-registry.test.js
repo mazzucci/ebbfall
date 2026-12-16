@@ -13,6 +13,10 @@ import { memoryStorage } from '../site/commander/rpc.js';
 import { JWKS_URL } from '../site/commander/google.js';
 import { playerKey } from '../site/commander/token.js';
 import { TERMS_VERSION } from '../site/commander/terms.js';
+import { registry, accounts, SCHEMA } from '../site/commander/registry.js';
+import { sessionPorts } from '../site/commander/ports.js';
+import { settings } from '../site/commander/config.js';
+import { call } from '../site/commander/rpc.js';
 
 const ORIGIN = 'https://ebbfall.com', CLIENT = '123-abc.apps.googleusercontent.com';
 const b64url = (b) => Buffer.from(b).toString('base64url');
@@ -291,7 +295,7 @@ test('/me makes a missing row once; no route but those writes ever touches the b
   await api(env, 'me', { cookie: c2 });
   await api(env, 'delete', { method: 'POST', cookie: c2 });
   assert.ok(db.log.length > 0);
-  for (const s of db.log) assert.match(s, /^(CREATE TABLE IF|INSERT INTO accounts|DELETE FROM accounts)$/, `only writes: ${s}`);
+  for (const s of db.log) assert.match(s, /^(CREATE TABLE IF|INSERT INTO accounts|DELETE FROM accounts|UPDATE accounts SET|ALTER TABLE accounts)$/, `only writes: ${s}`);
 });
 
 test('a stale /me never says yes to emails over a fresh no: its upsert leaves the updates choice alone', async t => {
@@ -311,4 +315,78 @@ test('a stale /me never says yes to emails over a fresh no: its upsert leaves th
   // a new row from /me takes the choice as it stands
   await registry(db).ensure('e'.repeat(64), { name: 'B', email: 'b@example.com', signup: 'x', updates: true });
   assert.equal(db.rows().find(r => r.key === 'e'.repeat(64)).updates, 1);
+});
+
+test('last_seen: /me backfills it, once a UTC day (most calls touch nothing), a new day moves it; last_signin stays the sign-in\'s', async t => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ keys: [key.jwk] }, { headers: { 'Cache-Control': 'max-age=3600' } });
+  t.after(() => { globalThis.fetch = realFetch; });
+  const db = fakeD1(), env = environment(db);
+  const { cookie } = await signIn(env);
+  const signedIn = db.rows()[0].last_signin;
+  assert.equal(db.rows()[0].last_seen, null, 'a sign-in is not a use');
+  // the backfill: the next /me
+  assert.equal((await api(env, 'me', { cookie })).status, 200);
+  const seen = db.rows()[0].last_seen;
+  assert.match(seen, /^\d{4}-\d\d-\d\dT/);
+  assert.equal(db.rows()[0].last_signin, signedIn, 'last_signin kept for sign-ins');
+  // the same day: no statement at all from this isolate
+  const before = db.log.length;
+  await api(env, 'me', { cookie });
+  await api(env, 'me', { cookie });
+  assert.equal(db.log.length, before, 'cached for the day: D1 untouched');
+  // another isolate the same day: one guarded write that changes nothing
+  const k = await playerKey('test secret', 'g-1'), other = registry(db);
+  assert.equal(await other.touch(k, new Date(Date.parse(seen) + 1000)), true);
+  assert.equal(db.rows()[0].last_seen, seen, 'the same UTC day: left as it was');
+  // the next day: moved
+  const tomorrow = new Date(Date.parse(seen) + 86400000);
+  assert.equal(await other.touch(k, tomorrow), true);
+  assert.equal(db.rows()[0].last_seen, tomorrow.toISOString());
+  assert.equal(await other.touch(k, tomorrow), false, 'and cached for that day');
+});
+
+test('last_seen at a game\'s start: once a day, no write when the day is already written; best effort, the game going on whatever D1 does', async t => {
+  const db = fakeD1(), env = environment(db);
+  const k = await playerKey('test secret', 'g-2');
+  const player = env.COMMANDER_PLAYER.get(k);
+  await call(player, 'signin', { sub: 'g-2', name: 'B', email: 'b@example.com', terms: TERMS_VERSION, updates: false });
+  await registry(db).put(k, await player.get());
+  const reg = accounts(db);
+  const ports = sessionPorts({ s: settings(env), player, budget: env.COMMANDER_BUDGET.get(), seen: () => reg.touch(k) });
+  const settle = () => new Promise(r => setTimeout(r, 20));
+  assert.equal((await ports.hello({ resume: false })).ok, true);
+  await settle();
+  assert.ok(db.rows()[0].last_seen, 'seen at its first game');
+  const before = db.log.length;
+  assert.equal((await ports.hello({ resume: false })).ok, true);
+  assert.equal((await ports.hello({ resume: true })).ok, true);
+  await settle();
+  assert.equal(db.log.length, before, 'the same day: no write');
+  // D1 down: the game starts all the same
+  const down = fakeD1({ fail: () => true });
+  const ports2 = sessionPorts({ s: settings(env), player, budget: env.COMMANDER_BUDGET.get(), seen: () => registry(down).touch(k) });
+  assert.equal((await ports2.hello({ resume: false })).ok, true);
+  await settle();
+});
+
+test('the last_seen column: added to a table made before it, its rows kept; on a table that has it, the ALTER changes nothing', async () => {
+  // a table as the live one was made, before last_seen
+  const old = fakeD1();
+  old.sql.exec(`CREATE TABLE accounts (key TEXT PRIMARY KEY, name TEXT, email TEXT, first_signup TEXT, last_signin TEXT,
+    updates INTEGER NOT NULL DEFAULT 0, terms_version TEXT, terms_at TEXT, status TEXT, requested_at TEXT, approved_at TEXT)`);
+  old.sql.exec(`INSERT INTO accounts (key, name, email, updates) VALUES ('${'a'.repeat(64)}', 'A', 'a@example.com', 1)`);
+  const at = new Date('2026-12-16T10:00:00Z');
+  assert.equal(await registry(old).touch('a'.repeat(64), at), true);
+  assert.deepEqual([old.rows()[0].name, old.rows()[0].updates, old.rows()[0].last_seen], ['A', 1, at.toISOString()]);
+  // a table made with it (SCHEMA): the ALTER refused as a duplicate, quietly; the write goes on
+  const fresh = fakeD1();
+  fresh.sql.exec(SCHEMA);
+  fresh.sql.exec(`INSERT INTO accounts (key, name, email) VALUES ('${'b'.repeat(64)}', 'B', 'b@example.com')`);
+  assert.equal(await registry(fresh).touch('b'.repeat(64), at), true);
+  assert.equal(fresh.rows()[0].last_seen, at.toISOString());
+  assert.ok(fresh.log.includes('ALTER TABLE accounts'), 'tried, and refused as a duplicate');
+  // a second isolate on the old table, now altered: the same
+  assert.equal(await registry(old).touch('a'.repeat(64), new Date('2026-12-17T10:00:00Z')), true);
+  assert.equal(old.rows()[0].last_seen, '2026-12-17T10:00:00.000Z');
 });

@@ -115,6 +115,10 @@ node claude/commander-lab/lab.mjs report target/commander-lab/bake-*/
 
 ## Tests
 
+After a balance change, run `npm run build:wasm` then `npm run prompt:peoples` to refresh the marked roster in
+PROMPT.md. Edit tactical advice in peoples-notes.json using the sim's stable kind keys. The commander-peoples test
+checks the generated text, roster coverage and note keys on every `npm test`.
+
 `npm test` runs test/commander-adapter.test.js, test/commander-lab.test.js and test/commander-play.test.js (model play
 against a recorded stream and a fake model: no live calls) (a few mock turns twice, and the rebuilt
 step path against the live auto path, on seed 11).

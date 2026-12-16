@@ -1396,6 +1396,9 @@ src/client/           everything that touches the browser
                       installed app (display fullscreen, the manifest's orientation `any`: the menu and the docs turn
                       with the phone) those same entries lock landscape with no page full screen (Chrome 124+; refused:
                       the page's full screen as in a tab), and the menu unlocks it (`releaseLandscape`)
+  wake-lock.js        the screen kept awake (Screen Wake Lock) while a reason holds: `commander` (main.js: a running game
+                      with the commander on; a pause, a card, the end and the menu let it sleep), `voice` (`wake.hold` /
+                      `wake.release`); asked again when the page is shown; silent where unsupported or refused
   corner.js           sound and full screen always in reach: the top bar's pair in a game, the screen's corner (#corner)
                       over every menu page, the lobby and every card (the pause card: full screen only, as it pauses the
                       sound); one sound setting; on iPad/iPhone the full-screen button opens the Add to Home Screen card
@@ -1495,6 +1498,8 @@ src/client/           everything that touches the browser
                       - voice-tools.js: the voice layer's tools and instructions.
                       - brain.js: the text brain's interface and the mock brain.
                       - direct.js: the four orders the voice may carry out itself (the speed test).
+                      - sides.js: both sides and their units for the voice's instructions, and the check that
+                        refuses a unit our side lacks.
                       - server.js: the Realtime call's server side, shared with the relay (site/commander/): the
                         session config (`voiceSessionConfig`), `createCall`, the `Sideband` and its cap, prices.
                       - client.js: the browser's only entry (the WebRTC session, gate, tools, policy, headlines,
@@ -1869,6 +1874,9 @@ test/build-stamp.test.js the build stamp: the commit and its date baked in, <met
 test/build-inputs.test.js every file the production build reads lies under vite.config.js `SHIPPED` (a path missing
                       there would ship a game update under an older stamp)
 test/store.test.js    the player's name: `cleanName` (and that the relay names a hello the same), `playerName`'s one key
+test/wake-lock.test.js the screen kept awake (src/client/wake-lock.js) on a fake `navigator.wakeLock` and visibility: the
+                      commander's reason, pause, end and menu, the page shown again, one request at a time, the voice's
+                      reason alone, silent when unsupported or refused
 test/plan.test.js     a plan link's code (src/client/plan.js): round-trips, strict, the sim taking exactly the codes
                       the link takes (WASM), plans and deltas refused in lockstep; the embed channel's checks
                       (src/client/embed.js): every message shape, the player's line, allowed origins only

@@ -3,6 +3,8 @@
 // plan lines the brain would write, and goes through the same gate (epoch, idempotency, an order batch "undo that" can
 // take back); the brain is shown them on its next call so it can correct them. Pure.
 
+import { sideCheck } from './sides.js';
+
 /** The most a direct train takes; a larger count goes to the brain. */
 export const DIRECT_MAX = 20;
 
@@ -60,6 +62,9 @@ export function readDirect(name, args) {
  */
 export function directLines(order, ctx) {
   if (order.kind === 'train') {
+    // (a unit our side lacks is refused by name, never guessed at: ctx.sides from sides.js)
+    const bad = sideCheck(order.unit, ctx.sides);
+    if (bad) return bad;
     // (appended last, like any other order: a direct train jumps no queue)
     if (order.n > DIRECT_MAX) return { error: `train: more than ${DIRECT_MAX} goes to the commander`, toBrain: true };
     return { lines: [JSON.stringify({ id: ctx.nextId(), train: order.unit, n: order.n })],

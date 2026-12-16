@@ -248,19 +248,23 @@ the client in src/client/commander/.
 
 The client (src/client/commander/; Notion: "PRD: the commander", "How it should feel" and "Sign-in"):
 
-- OPTIONS: "Commander (experimental)" beside the Lieutenant's toggle (account.js). Turning it on is the only way to the
-  sign-in, and the only time anything is asked of the relay (a device that signed in before also asks who it is when
-  OPTIONS opens, for its account rows): `GET /api/commander/config`; off (`enabled` false) or no client id, the row says
-  it isn't available yet and stays off; else `GET me`, and the sheet (signin.js) in the card in place of its list when
+- OPTIONS: "Commander (experimental)" beside the Lieutenant's toggle (account.js). Opening OPTIONS reads
+  `GET /api/commander/config` (once a page) to know whether to offer the toggle: with `allow: "owner"` (the owner's test
+  stage) only on a page opened with `?commander=1` (kept for the browser session) or while it is on; with `"all"` (or
+  none) for everyone. Turning it on is the only way to the sign-in (a device that signed in before also asks who it is
+  when OPTIONS opens, for its account rows); off (`enabled` false) or no client id, the row then says it isn't
+  available yet and stays off; else `GET me`, and the sheet (signin.js) in the card in place of its list when
   nobody is signed in: Google Identity Services' button (the script loaded only then; the ID-token callback with the
-  config's client id), locked until the required "I am 18 or older and accept the commander terms and privacy notice"
+  config's client id), locked until the required
   box ("I'm 18 or older, I agree to the Terms, and I've read the Privacy notice.": the config's `termsUrl` and the
   About page's #privacy) is ticked, an optional unticked "Send me occasional updates about Ebbfall by email.", the
   approved small print (Notion: the commander's terms and privacy wording), then `POST signin`
   (`signinBody` checks the box again; against the local server's `fakeGoogle`, on loopback only, a plain button gives
   its made-up credential and Google's script is never loaded); a player whose terms are not current ticks the box
   again and `POST terms`. Who is signed in is asked anew each time (OPTIONS opening, ON); a lapsed sign-in, changed
-  terms or the relay's `auth` turn the commander off with a line saying so, and ON asks again.
+  terms or the relay's `auth` turn the commander off with a line saying so, and ON asks again. The relay's `notopen`
+  (not open to this player yet) is final: "The commander isn't open yet.", and the commander off. The Privacy link is
+  the config's `privacyUrl`.
   Signed in, OPTIONS shows UPDATES (`POST updates`), SIGN OUT and DELETE MY DATA (asked twice). The Lieutenant hides
   while the commander is on. `?commanderMock=1`: an in-page mock relay (mock.js runs claude/commander-lab/mock.mjs, the
   shared mock model), no sign-in. The CSP allows exactly Google's script (`https://accounts.google.com/gsi/client`) and

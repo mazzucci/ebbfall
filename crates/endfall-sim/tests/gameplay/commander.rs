@@ -1027,7 +1027,8 @@ fn an_action_no_longer_valid_when_due_drops_harmlessly() {
     }
     w.res[0] = [0, 0];
     let spent = w.ledger[0].spent;
-    ticks(&mut w, LEAD);
+    // (past the build's lead: due, and dropped)
+    ticks(&mut w, LONGEST + 1);
     assert!(
         !w.bldgs.iter().any(|b| b.kind == BldgKind::Depot),
         "not placed"
@@ -1055,7 +1056,7 @@ fn an_action_no_longer_valid_when_due_drops_harmlessly() {
     for &u in &units {
         w.damage(u, 1e9, None);
     }
-    ticks(&mut w, LEAD + RUN_EVERY);
+    ticks(&mut w, MOVE_LEAD + RUN_EVERY);
     assert_eq!(state(&w, 2), Some(State::Failed(Why::Lost)));
     // An item cancelled before its action was due.
     let units = troopers(&mut w, 2, at);
@@ -1074,7 +1075,7 @@ fn an_action_no_longer_valid_when_due_drops_harmlessly() {
     }
     edit(&mut w, PlanEdit::Cancel { id: 3 }).unwrap();
     assert!(w.commander_of(ME).unwrap().pending.is_none());
-    ticks(&mut w, LEAD);
+    ticks(&mut w, MOVE_LEAD + 1);
     assert!(units.iter().all(|&u| w.unit(u).unwrap().task == Task::Idle));
 }
 
@@ -2162,7 +2163,7 @@ fn a_target_that_falls_in_sight_while_the_order_is_on_its_way_is_done() {
         w.step();
     }
     w.step();
-    w.damage(foe, 1e9, None); // (in sight, while its order waits out `LEAD`)
+    w.damage(foe, 1e9, None); // (in sight, while its order waits out its lead)
     assert!(run_until(&mut w, 5, |w| state(w, 1).is_none_or(|s| s.ended())));
     assert!(done(&w, 1), "{:?}", state(&w, 1));
 }

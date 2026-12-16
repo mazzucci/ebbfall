@@ -229,6 +229,36 @@ for (const [size, device, race, unit, prod] of [
         .then(h => h.jsonValue(), async () => assert.fail(`no train made through the HUD: ${JSON.stringify(await page.evaluate(() => window.__trainPresses))}`));
       assert.match(pressed.id, /^t_/);
       await capture(page, 'train-press'); // (the HUD a moment after: the building still selected, the cursor on its card)
+      // the commander's selection is lent, never the player's to order by accident: a tap or a click on open ground with
+      // its units up selects nothing there (no move: an order would take control), and it keeps driving
+      const spot = await d.eval(() => {
+        const G = endfall.G, h = G.bldgs.find(b => b.team === G.me && b.d.hq);
+        for (let r = 220; r < 700; r += 40) for (let a = 0; a < 6.28; a += 0.35) {
+          const x = h.x + Math.cos(a) * r, y = h.y + Math.sin(a) * r;
+          if (G.units.every(u => Math.hypot(u.x - x, u.y - y) > 90) && G.bldgs.every(b => Math.hypot(b.x - x, b.y - y) > 160) && endfall.map.nodes.every(n => Math.hypot(n.x - x, n.y - y) > 140)) return { x, y };
+        }
+        return null;
+      });
+      assert.ok(spot, 'open ground near home');
+      const rallies = () => d.eval(() => JSON.stringify(endfall.G.bldgs.filter(b => b.team === endfall.G.me).map(b => b.rally && [b.rally.x, b.rally.y])));
+      // (its units selected, the case that orders: a building's left click or tap never does)
+      const lentUnits = () => page.waitForFunction(() => endfall.ui.sel.length > 0 && endfall.ui.sel.every(e => e.kind === 'unit' && e.team === endfall.G.me) && endfall.engine.planStatus().driver === 'commander', null, { timeout: 45000 });
+      // (the selection as the tap or click lands, read then: the commander may select anew between our wait and it)
+      await page.evaluate(() => addEventListener('pointerdown', () => { window.__selAtTap = endfall.ui.sel.map(e => e.kind); }, true));
+      const onLent = async (act, what) => {
+        for (let i = 0; i < 6; i++) {
+          await lentUnits();
+          await act();
+          await page.waitForTimeout(400);
+          assert.equal(await d.eval(() => endfall.engine.planStatus().driver), 'commander', `${what} on the ground: still the commander driving`);
+          if ((await page.evaluate(() => window.__selAtTap)).every(k => k === 'unit')) return;
+        }
+        assert.fail(`${what}: never landed while the commander's units were selected`);
+      };
+      const rallied = await rallies();
+      await onLent(() => d.clickWorld(spot.x, spot.y), d.touch ? 'a tap' : 'a click');
+      assert.equal(await rallies(), rallied, 'no rally point set');
+      if (!d.touch) await onLent(() => d.rightClickWorld(spot.x, spot.y), 'a right click');
       // (a build's ghost on its tile as the cursor carries it there: its last step, shot when it is caught)
       if (await page.waitForFunction(() => endfall.commander().play?.ghost, null, { timeout: 20000 }).then(() => true, () => false)) await capture(page, 'ghost');
       await press(page.locator('#btnHelp'));

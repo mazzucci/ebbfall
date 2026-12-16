@@ -6,7 +6,7 @@ import { shownBldgs } from './memory.js';
 import { G, map, idx, TILE, WW, WH, BUILDINGS, inLockstep, liveGame, dist, visibleEnt, enemies, moveTo, attackMove, attackMoveGroup, attackEnt, startGather, startBuild, canRepair, repair, placeBuilding, formation, setRally, canHit } from '../engine/index.js';
 import { doCommand, cardItems, invalidateCard, updateHud, myFaction } from './hud.js';
 import { helpOpen, closeHelp } from './help.js';
-import { $, ui, ARMED, playerSel, toast, setHint, setBox, clearMode, setSelection, playerSelected } from './ui.js';
+import { $, ui, ARMED, playerSel, orderSel, lent, toast, setHint, setBox, clearMode, setSelection, playerSelected } from './ui.js';
 import { sfx } from './audio.js';
 import { marker } from './fx.js';
 import { askLeave } from './screen.js';
@@ -218,7 +218,7 @@ function releaseWorkers(units, left = false) {
 
 /** Right-click / tap-on-ground semantics: context-sensitive order for the selection. `left`: a mouse's left click. */
 function commandAt(wx, wy, hit = pick(wx, wy), left = false) {
-  const sel = playerSel(); if (!sel.length) return;
+  const sel = orderSel(); if (!sel.length) return;
   const units = sel.filter(x => x.kind === 'unit'), bl = sel.filter(x => x.kind === 'bldg');
   let job = false; // harvesters were given work
   if (bl.length && !units.length) {
@@ -319,7 +319,7 @@ export function placementReceipt(e) {
 
 function leftAction(wx, wy, add, at) {
   if (G.over) return;
-  const sel = playerSel(), units = sel.filter(x => x.kind === 'unit');
+  const sel = orderSel(), units = sel.filter(x => x.kind === 'unit');
   if (ui.place) {
     const p = ui.place;
     if (p.pending) return;
@@ -355,7 +355,7 @@ function leftAction(wx, wy, add, at) {
 function touchTap(wx, wy, at) {
   if (G.over) return;
   if (ui.place || ui.mode) { leftAction(wx, wy, false); return; }
-  const sel = playerSel(), units = sel.filter(x => x.kind === 'unit'), bl = sel.filter(x => x.kind === 'bldg'), hit = secondOf(pick(wx, wy), wx, wy, at);
+  const sel = orderSel(), units = sel.filter(x => x.kind === 'unit'), bl = sel.filter(x => x.kind === 'bldg'), hit = secondOf(pick(wx, wy), wx, wy, at);
   if (damagedMachine(hit) && units.some(u => u.d.worker && u !== hit)) { commandAt(wx, wy, hit); return; }
   // Only workers selected and a tap on a mine where another of ours stands: the mine (gather), not the worker by it.
   const node = field(hit && hit.kind === 'unit' && hit.team === G.me && hit.d.worker && !ui.sel.includes(hit) && units.length && units.every(u => u.d.worker) && nodeAt(wx, wy));
@@ -479,7 +479,7 @@ function bindMinimap() {
   const mmAt = (ev, cmd) => {
     const r = mm.getBoundingClientRect(); const wx = (ev.clientX - r.left) / r.width * WW, wy = (ev.clientY - r.top) / r.height * WH;
     if (!cmd) { centerOn(wx, wy); return; }
-    const units = playerSel().filter(x => x.kind === 'unit');
+    const units = orderSel().filter(x => x.kind === 'unit');
     if (!units.length) return;
     if (ui.mode === 'attack') { attackGround(units, wx, wy); return; }
     formation(units, wx, wy);
@@ -564,7 +564,8 @@ function bindKeys() {
     const grid = wasd();
     if (grid && PAN_CODES.includes(ev.code) && !ev.ctrlKey && !ev.metaKey) return;
     const is = (key) => (grid ? ev.code === 'Key' + key : key.toLowerCase() === k.toLowerCase());
-    const items = cardItems(); const it = items.find(i => i.key && i.key !== 'Esc' && is(i.key));
+    // (the commander's selection, lent to the HUD: its card's keys order nothing, letters pan as with nothing selected)
+    const items = lent.fn() ? [] : cardItems(); const it = items.find(i => i.key && i.key !== 'Esc' && is(i.key));
     if (it && !it.dis && !ev.ctrlKey && !ev.metaKey && !ev.repeat) { doCommand(it.id, ev.shiftKey ? 5 : 1); invalidateCard(); ev.preventDefault(); return; } // (Shift: five of a unit; a held key's repeats order nothing: a key held to pan must not toggle Dig In or queue on)
     if (!it && is('Q')) selectArmy();
   });
@@ -586,7 +587,7 @@ export function camKeys(dt) {
     const k = Math.exp(-3.2 * dt); fling.vx *= k; fling.vy *= k;
     if (Math.hypot(fling.vx, fling.vy) < FLING_MIN) fling.vx = fling.vy = 0;
   }
-  let dx = 0, dy = 0; const free = wasd() || !playerSel().length; // (classic: a selected enemy or field leaves WASD to the camera)
+  let dx = 0, dy = 0; const free = wasd() || !orderSel().length; // (classic: a selected enemy or field leaves WASD to the camera)
   const on = (arrow, letter) => held.has(arrow) || (free && held.has(letter));
   if (on('ArrowLeft', 'KeyA')) dx -= 1; if (on('ArrowRight', 'KeyD')) dx += 1;
   if (on('ArrowUp', 'KeyW')) dy -= 1; if (on('ArrowDown', 'KeyS')) dy += 1;

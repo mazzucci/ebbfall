@@ -8,7 +8,7 @@ import * as engine from '../../engine/index.js';
 import { G, foes } from '../../engine/index.js';
 import data from '../../engine/pkg/data.js';
 import { cam, view, clampCam, ping } from '../gl/render.js';
-import { $, ui, toast, selectWatch, setSelection } from '../ui.js';
+import { $, ui, toast, selectWatch, setSelection, lent } from '../ui.js';
 import { updateHud } from '../hud.js';
 import { buildPages, myFaction } from '../cards.js';
 import { input, drag } from '../input.js';
@@ -323,19 +323,26 @@ function takeOrGive() {
 }
 
 /** The HUD as visible play drives it (play.js): the commander's selection made for real (the rings, the panel and the
- *  command card show it), the card's build pages, its buttons. Never over a selection the player made just now (a look
- *  at an enemy or a mine while the commander drives): that one stays until they leave it. */
+ *  command card show it), the card's build pages, its buttons. Never over a selection the player made in the last 4 s
+ *  (a look at an enemy or a mine while the commander drives), nor over an order or a placement the player armed. The
+ *  selection is lent (ui.js `lent`): a tap or a click on the map selects what it hits, as with nothing selected, and the
+ *  card's letter keys order nothing; a tap on its card's buttons is the player's order. */
 const LOOK_MS = 4000;
 let pickedAt = -Infinity, chosen = null, paged = false;
 const looking = () => performance.now() - pickedAt < LOOK_MS;
+const ours = () => !!chosen && ui.sel.length > 0 && ui.sel.every(e => chosen.has(e.kind + e.id));
+// (an order or a placement the player armed on it: theirs now)
+const armed = () => !!ui.place || (!!ui.mode && !paged);
+const commanderDrives = () => active && engine.planStatus()?.driver !== 'player';
+lent.fn = () => active && drives !== 'player' && ours() && !armed();
 const playHud = {
   sel: () => ui.sel,
   select(list) {
-    if (looking() || !active || drives === 'player') return;
+    if (looking() || armed() || !commanderDrives()) return;
     setSelection(list); chosen = new Set(list.map(e => e.kind + e.id)); paged = false; updateHud();
   },
   mode(m) {
-    if (looking() || !active || drives === 'player' || !chosen) return;
+    if (looking() || !chosen || !ours() || (m && armed()) || !commanderDrives()) return;
     if (m) { ui.mode = m; paged = true; } else if (paged) { ui.mode = null; paged = false; }
     updateHud();
   },
@@ -345,10 +352,10 @@ const playHud = {
 /** The commander's selection and build page let go (it stopped, or the player took control by the chip): never left
  *  behind for the player to wonder at. A selection the player made themselves stays. */
 function letGo() {
-  const ours = !!chosen && ui.sel.length > 0 && ui.sel.every(e => chosen.has(e.kind + e.id));
+  const mine = ours();
   if (paged && /^build/.test(ui.mode || '')) ui.mode = null;
   chosen = null; paged = false;
-  if (ours) setSelection([]);
+  if (mine) setSelection([]);
   updateHud();
 }
 

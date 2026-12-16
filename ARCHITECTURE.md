@@ -337,8 +337,12 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   then it clicks the target: the game's own order ripple (fx.js `marker`, the player's colors), or for a build the
   renderer's ghost carried to its tile (`commanderGhost`); a move, gather or repair is a right click. A repeat (the same
   building or units already selected: standing production) is the button alone. Never over a selection the player
-  made in the last 4 s; the commander's selection and build page are let go when it stops or the chip takes control,
-  and one the player used for an order (taking control) stays theirs. The
+  made in the last 4 s, nor over an order or a placement the player armed; the commander's selection is lent (ui.js
+  `lent`, `orderSel`): a tap or a click on the map selects what it hits, as with nothing selected, and its card's letter
+  keys order nothing, while a tap on its card's buttons is the player's order. An action replaced before its last click
+  (the next one announced that tick) is finished at once (its ripple, its press, a build page closed). The commander's
+  selection and build page are let go when it stops or the chip takes control, and one the player used for an order
+  (taking control) stays theirs. The
   camera (camera.js) eases toward each action outside the view's comfortable middle (a critically damped ease with a
   top speed: no whip-pans), lingers after a pan, pings the minimap first for an urgent one off screen (an attack, or a
   `!!` in the last 15 s), and keeps its hands off for 4 s after the player moves the camera (any pan or zoom, or a

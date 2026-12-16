@@ -70,6 +70,7 @@ export class VisiblePlay {
   /** A `commander` event at `now` (ms), the sim at `tick`. Stale ones (a fast-forward) only move the cursor. */
   action(e, now, tick) {
     if (e.kind === 'other' || !Number.isFinite(e.x)) return;
+    this.finish(now); // (the one in hand, carried out this very tick as a rule: its last click never lost)
     const dst = { x: e.x, y: e.y };
     if (e.at < tick) { this.anchor = { world: dst }; this.act = null; return; }
     const byId = new Map(G.units.map(u => [u.id, u]));
@@ -85,6 +86,14 @@ export class VisiblePlay {
       place: e.kind === 'build' && e.tile && BUILDINGS[e.key] ? { type: e.key, tx: e.tile[0], ty: e.tile[1], commander: true } : null };
     this.capEl.textContent = caption(e.kind, e.key);
     this.lastAt = now;
+  }
+
+  /** The action in hand finished at once: the steps it has not taken yet, taken now (its ripple, its button's press,
+   *  a build page closed again). */
+  finish(now) {
+    const a = this.act;
+    if (!a) return;
+    while (a.done < a.steps.length - 1) { a.done++; this.carry(a, a.steps[a.done], now); }
   }
 
   /** Stop at once (the player took control, or the commander stopped). */

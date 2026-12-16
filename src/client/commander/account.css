@@ -4,16 +4,20 @@
 /* A short window (a desktop's small one, a phone on its side): the card a little tighter, so the list fits unscrolled. */
 @media (max-height: 420px) { #options .card { padding-top: 14px; padding-bottom: 14px; } }
 #cmdSignin h3 { margin: 0 0 6px; font: 600 15px var(--display); color: var(--fg); }
-#cmdSignin .line { font: 12px/1.4 var(--mono); color: var(--muted); margin: 0 0 8px; }
+#cmdSignin .line { font-family: inherit; font-size: 13px; line-height: 1.4; color: var(--muted); margin: 0 0 8px; } /* (the card's body font, never the mono) */
 .cmd-check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 4px 0; font-size: 13px; line-height: 1.35; cursor: pointer; }
 .cmd-check input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ally); }
 .cmd-check a { color: var(--ally2); }
-#cmdGoogle { min-height: 44px; margin: 8px 0; display: flex; align-items: center; }
+#cmdGoogle { min-height: 44px; margin: 10px 0 6px; display: flex; align-items: center; justify-content: center; }
 #cmdGoogle[hidden] { display: none; }
-#cmdGoogle.locked > * { opacity: .45; pointer-events: none; }
+#cmdGoogle.locked > * { opacity: .7; pointer-events: none; } /* (still the clear primary action: only a little dimmed until the box is ticked) */
 #cmdAccept { min-height: 44px; margin: 6px 0; padding: 0 16px; }
 #cmdAccept:disabled { opacity: .45; cursor: default; }
-#cmdSigninError { margin: 4px 0; font: 12px var(--mono); color: #ffb3b3; }
+#cmdSigninError { margin: 4px 0; font-size: 12px; color: #ffb3b3; text-align: center; }
+#cmdSignin .cmd-small { margin: 6px 0 8px; font-size: 11px; line-height: 1.4; color: var(--muted); } /* (over the card's own paragraph size) */
+#cmdSignin .cmd-cancel { display: block; margin: 0 auto; min-height: 36px; padding: 0 14px; background: transparent; color: var(--muted); }
+/* The local server's sign-in (loopback only): plain, but as readable as Google's light button. */
+#cmdFakeGoogle { min-height: 40px; padding: 0 18px; border: 1px solid #747775; border-radius: 20px; background: #fff; color: #1f1f1f; font: 600 14px var(--display); letter-spacing: .02em; }
 .cmd-account { margin-top: 6px; }
 .cmd-account .line { font: 11px var(--mono); color: var(--muted); margin: 4px 0; }
 .cmd-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

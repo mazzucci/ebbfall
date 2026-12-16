@@ -85,6 +85,14 @@ for (const [size, device, race, unit, prod] of [
       assert.equal(await page.locator('#optionsList').isVisible(), false);
       await page.locator('#cmdFakeGoogle').waitFor({ state: 'attached' });
       assert.equal(await page.locator('#cmdUpdates').isChecked(), false, 'updates: unticked');
+      // the approved wording: the required box with its two links, the optional one, the small print; no provider but
+      // in the small print, and no name for the commander but "the commander"
+      assert.equal((await page.locator('label:has(#cmdAdult)').innerText()).trim(), "I'm 18 or older, I agree to the Terms, and I've read the Privacy notice.");
+      assert.equal((await page.locator('label:has(#cmdUpdates)').innerText()).trim(), 'Send me occasional updates about Ebbfall by email.');
+      assert.match(await page.locator('#cmdTermsLink').getAttribute('href'), /\/docs\/terms\/commander\/$/);
+      assert.equal(await page.locator('#cmdPrivacyLink').getAttribute('href'), './docs/about/#privacy');
+      assert.match(await page.locator('#cmdSignin .cmd-small').innerText(), /^The commander is an AI\..*\(today OpenAI\)\..*don't share personal details with it\.$/s);
+      assert.doesNotMatch(await page.locator('#cmdSignin').innerText(), /Claude/);
       assert.equal(await page.locator('#cmdAdult').isChecked(), false);
       assert.equal(await page.locator('#cmdGoogle').getAttribute('aria-disabled'), 'true');
       await capture(page, 'signin');
@@ -161,7 +169,7 @@ for (const [size, device, race, unit, prod] of [
       await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
       await page.waitForFunction(() => endfall.commander().ready);
       await d.grant(3000, 0); // (gold to spend: the opening's builds go out at once, each with a builder to box)
-      await page.locator('#cmdChip').getByText('Claude drives').waitFor();
+      await page.locator('#cmdChip').getByText('Commander drives').waitFor();
       // the opening: the start turn, the mock's lines applied, its say shown as Claude's
       await page.locator('.toast.claude').getByText('Opening').waitFor();
       assert.equal(turns()[0].why, 'start'); assert.ok(turns()[0].header?.starts, 'the header with the turn');
@@ -206,7 +214,7 @@ for (const [size, device, race, unit, prod] of [
       // the chip hands it back: the drive edit and a handback turn
       const before = turns().length;
       await press(page.locator('#cmdChip'));
-      await page.locator('#cmdChip').getByText('Claude drives').waitFor();
+      await page.locator('#cmdChip').getByText('Commander drives').waitFor();
       assert.equal(await d.eval(() => endfall.engine.planStatus().driver), 'commander');
       await eventually(() => turns().length === before + 1, 'the handback turn');
       assert.equal(turns().at(-1).why, 'handback');

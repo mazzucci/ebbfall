@@ -28,7 +28,7 @@ export const debugAsked = (loc = location) => new URLSearchParams(loc.search).ge
 /** The sign-in's body from the sheet's state, or why it cannot go: the 18-and-terms box is required, the updates box
  *  optional (false unless ticked). */
 export function signinBody({ credential, adult, updates, terms }) {
-  if (adult !== true) return { error: 'Tick the box: you must be 18 or older and accept the commander terms.' };
+  if (adult !== true) return { error: 'Tick the box: you must be 18 or older and agree to the Terms.' };
   if (typeof credential !== 'string' || !credential) return { error: 'Google sign-in did not finish. Try again.' };
   if (terms === undefined || terms === null || terms === '') return { error: 'The commander terms could not be read. Try again later.' };
   return { body: { credential, adult: true, terms, updates: updates === true } };

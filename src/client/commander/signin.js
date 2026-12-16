@@ -75,17 +75,17 @@ export function openSignin(mode, config, api) {
     $('cmdAdult').checked = false; $('cmdUpdates').checked = false; say('');
     $('cmdSigninTitle').textContent = mode === 'terms' ? 'Commander: the terms changed' : 'Commander: sign in';
     $('cmdSigninText').textContent = mode === 'terms'
-      ? 'The commander terms or privacy notice changed. Read them, then tick the box to carry on.'
-      : 'Claude plays your side in solo games while you give orders. Sign in with Google to use it.';
+      ? 'The Terms or the Privacy notice changed. Read them, then tick the box to carry on.'
+      : 'The commander plays your side in solo games while you give it orders. Sign in with Google to use it.';
     $('cmdUpdatesRow').hidden = mode === 'terms';
     // (the terms the relay asks players to accept: its own address for them, on this site)
-    if (typeof config.termsUrl === 'string' && /^\/[\w\-/]*$/.test(config.termsUrl)) $('cmdAdult').closest('label').querySelector('a').href = '.' + config.termsUrl;
+    if (typeof config.termsUrl === 'string' && /^\/[\w\-/]*$/.test(config.termsUrl)) $('cmdTermsLink').href = '.' + config.termsUrl;
     $('cmdGoogle').hidden = mode === 'terms'; $('cmdAccept').hidden = mode !== 'terms';
     $('cmdGoogle').replaceChildren();
     lock(); show(true);
     $('cmdAdult').focus();
     $('cmdAccept').onclick = async () => {
-      if (!$('cmdAdult').checked) { say('Tick the box to accept the commander terms.'); return; }
+      if (!$('cmdAdult').checked) { say('Tick the box: you must be 18 or older and agree to the Terms.'); return; }
       const r = await api.terms(config.termsVersion);
       if (r.ok) finish(r.data?.player ?? { termsCurrent: true });
       else say(SIGNIN_ERRORS[r.status] ?? 'That did not work. Try again later.');
@@ -107,7 +107,8 @@ export function openSignin(mode, config, api) {
           else say(SIGNIN_ERRORS[r.status] ?? 'Sign-in failed. Try again later.');
         },
       });
-      id.renderButton($('cmdGoogle'), { type: 'standard', theme: 'outline', size: 'large', text: 'signin_with', shape: 'pill', logo_alignment: 'left', width: 250 });
+      // (the sheet's primary action: Google's filled button, wide)
+      id.renderButton($('cmdGoogle'), { type: 'standard', theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', logo_alignment: 'left', width: 280 });
     }, () => { if (session === s) say('Google sign-in could not load. Check your connection, then try again.'); });
   });
 }
@@ -117,5 +118,5 @@ export function initSignin() {
   $('cmdAdult').addEventListener('change', lock);
   $('cmdSigninCancel').addEventListener('click', closeSignin);
   // (a press on the locked button: say what is missing, as the box itself is the way on)
-  $('cmdGoogle').addEventListener('pointerdown', () => { if (!$('cmdAdult').checked) say('Tick the first box first: you must be 18 or older and accept the commander terms.'); }, true);
+  $('cmdGoogle').addEventListener('pointerdown', () => { if (!$('cmdAdult').checked) say('Tick the first box: you must be 18 or older and agree to the Terms.'); }, true);
 }

@@ -27,18 +27,13 @@ import { CommanderBudget } from '../site/commander/budget.js';
 import { memoryStorage } from '../site/commander/rpc.js';
 import { sessionPorts } from '../site/commander/ports.js';
 import { Session, LIMITS, MESSAGES, CLOSE } from '../site/commander/session.js';
-import { TokenError, googleVerifier } from '../site/commander/google.js';
+import { googleVerifier } from '../site/commander/google.js';
+import { fakeVerify } from '../site/fake-signin.js';
 
 export const PORT = 8790;
 
-/** The fake Google: `fake:` and the claims as JSON. */
-export function fakeVerify(token) {
-  if (typeof token !== 'string' || !token.startsWith('fake:')) throw new TokenError('not a fake credential');
-  let c;
-  try { c = JSON.parse(token.slice(5)); } catch { throw new TokenError('malformed fake credential'); }
-  if (typeof c?.sub !== 'string' || !c.sub) throw new TokenError('no subject');
-  return { sub: c.sub, email: String(c.email ?? ''), name: String(c.name ?? ''), nonce: String(c.nonce ?? '') };
-}
+/** The fake Google (site/fake-signin.js, shared with the staging Worker): `fake:` and the claims as JSON. */
+export { fakeVerify };
 
 /**
  * Start the server on `port` (0: any free one). `env`: the Worker's vars and secrets (merged over the defaults below).

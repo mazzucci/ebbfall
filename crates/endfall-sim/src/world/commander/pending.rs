@@ -218,7 +218,11 @@ impl World {
                     let run = &mut c.items[i];
                     run.count += 1;
                     run.site = Some(b);
-                    run.saving = None;
+                    // (a train batch keeps its wait for gold till its last unit: produce, having yielded once, yields
+                    // again at once rather than after another `SAVING_TICKS` a unit)
+                    if !matches!(run.item.body, Body::Train { count, .. } if run.count < count) {
+                        run.saving = None;
+                    }
                     if matches!(run.item.body, Body::Produce { .. }) {
                         run.spent.push((tick, cost));
                         run.bought = Some(tick);

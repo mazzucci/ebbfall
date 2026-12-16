@@ -36,6 +36,7 @@ fn units_an_attack_sent_come_home_after_10_s_idle_and_a_move_leaves_its_units_be
         Body::Attack {
             group: Group::Units(fighters.clone()),
             target: Target::Area(far.0, far.1),
+            r: None,
         },
     );
     add(

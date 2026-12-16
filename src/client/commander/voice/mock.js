@@ -9,7 +9,7 @@ import { frames } from './pcm.js';
 /** A transcript as a matcher reads it: no punctuation, single spaces. */
 export const heard = (text) => text.replace(/[.,!?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-const STOP = /^(stop|halt|hold on|wait)\b/i;
+const STOP = /^(stop|halt|hold on|wait)\b/i; // ("hold on" is a stop; "hold" alone an order)
 const CANCEL = /^(cancel that|cancel it|scrap that|never mind|nevermind|undo that)\b/i;
 
 const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
@@ -23,9 +23,9 @@ export function route(text, { direct = false } = {}) {
     let m;
     if ((m = /^(?:train|make) (\d+|one|two|three|four|five|six|seven|eight|nine|ten) ([a-z ]+)$/i.exec(t))) {
       const n = Number(m[1]) || WORDS[m[1].toLowerCase()];
-      return [{ name: 'train', args: { unit: m[2].trim(), n } }, `${n} ${m[2].trim()}.`];
+      if (n <= 20) return [{ name: 'train', args: { unit: m[2].trim(), n } }, `${n} ${m[2].trim()}.`];
     }
-    if (/^hold\b/i.test(t)) return [{ name: 'hold', args: {} }, 'Holding.'];
+    if (/^hold\b(?! on\b)/i.test(t)) return [{ name: 'hold', args: {} }, 'Holding.'];
     if (/^(your turn|carry on|go ahead|resume)\b/i.test(t)) return [{ name: 'your_turn', args: {} }, 'Carrying on.'];
   }
   if (STOP.test(t)) return [{ name: 'stop', args: {} }, 'Stopping.'];

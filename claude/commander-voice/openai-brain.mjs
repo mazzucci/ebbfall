@@ -55,9 +55,16 @@ function outputText(j) {
   return '';
 }
 
-export function textCost(model, u) {
+/** A text model's prices; a model with none is refused (never charged as free). */
+export function textPrice(model) {
   const p = TEXT_PRICES[model];
-  if (!p || !u) return 0;
+  if (!p) throw Error(`no price for "${model}" (priced: ${Object.keys(TEXT_PRICES).join(', ')}): add it before using it`);
+  return p;
+}
+
+export function textCost(model, u) {
+  const p = textPrice(model);
+  if (!u) return 0;
   const cached = u.input_tokens_details?.cached_tokens ?? 0;
   return ((u.input_tokens - cached) * p.in + cached * p.cached + u.output_tokens * p.out) / 1e6;
 }
@@ -65,7 +72,7 @@ export function textCost(model, u) {
 /** A request's cost when no usage came back (aborted or failed): its text as tokens at the full input price (about
  *  4 characters a token) and 300 output tokens. Charged, never assumed free. */
 export function estimateCost(model, body) {
-  const p = TEXT_PRICES[model] ?? TEXT_PRICES['gpt-6.2-sol'];
+  const p = textPrice(model);
   return ((body.instructions.length + body.input.length) / 4 * p.in + 300 * p.out) / 1e6;
 }
 
@@ -77,6 +84,7 @@ export class OpenAIBrain {
    */
   constructor({ model, apiKey, rules, effort, fetch = globalThis.fetch, api = 'https://api.openai.com' }) {
     if (!apiKey) throw Error('openai brain: needs apiKey (server side)');
+    textPrice(model); // (an unpriced model would be charged as free: refused at startup)
     Object.assign(this, { model, apiKey, effort, fetchFn: fetch, api });
     this.instructions = brainInstructions(rules ?? readFileSync(new URL('../commander-lab/PROMPT.md', import.meta.url), 'utf8'));
     this.nextId = 1;

@@ -84,7 +84,8 @@ test('the OpenAI brain: one Responses request with strict output, the orders, he
   assert.deepEqual(res.says, []);
   assert.equal(b.nextId, 122);
   assert.equal(Math.round(res.costUsd * 1e7) / 1e7, Math.round(((1000 * 0.10 + 2000 * 0.01 + 200 * 0.50) / 1e6) * 1e7) / 1e7);
-  assert.equal(textCost('unknown', {}), 0);
+  assert.throws(() => textCost('unknown', {}), /no price for "unknown"/);
+  assert.throws(() => new OpenAIBrain({ model: 'gpt-unpriced', apiKey: 'k', rules: '#', fetch }), /no price/, 'refused at startup');
   assert.match(brainInput({ orders: [], news: [], why: 'clock', header: HEADER, status: STATUS }, 5), /^no order: your minute/);
   const failing = new OpenAIBrain({ model: 'gpt-6-luna', apiKey: 'k', rules: '#', api: 'http://oa',
     fetch: fakeFetch(() => ({ status: 429, json: { error: { code: 'insufficient_quota' } } })) });

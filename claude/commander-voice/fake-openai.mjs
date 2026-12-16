@@ -69,7 +69,8 @@ export async function startFakeOpenAI({ respond = async () => {}, hear = () => '
       broadcast({ type: 'input_audio_buffer.committed', item_id: item });
       call.lastTranscript = hear();
       broadcast({ type: 'conversation.item.input_audio_transcription.delta', item_id: item, content_index: 0, delta: call.lastTranscript.split(' ')[0] ?? '' });
-      broadcast({ type: 'conversation.item.input_audio_transcription.completed', item_id: item, content_index: 0, transcript: call.lastTranscript });
+      broadcast({ type: 'conversation.item.input_audio_transcription.completed', item_id: item, content_index: 0, transcript: call.lastTranscript,
+        usage: { type: 'duration', seconds: 2 } });
       if (call.session.audio?.input?.turn_detection?.create_response) start({});
     };
     const start = (spec) => {

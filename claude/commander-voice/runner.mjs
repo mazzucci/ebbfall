@@ -16,11 +16,13 @@ import { opponentLine } from '../commander-lab/opponents.mjs';
 import { usageCost } from '../../src/client/commander/voice/server.js';
 import { createVoiceSession, createTrimmer, HeadlinePump, readVoiceCall, CommandGate,
   MockBrain, SpeechPolicy, warningOf } from '../../src/client/commander/voice/index.js';
-import { isEcho } from '../../src/client/commander/voice/policy.js';
-import { directLines } from '../../src/client/commander/voice/direct.js';
+import { isEcho, ackFor } from '../../src/client/commander/voice/policy.js';
+export { ackFor };
+import { directLines, DIRECT_MAX } from '../../src/client/commander/voice/direct.js';
 import { voiceConfig } from '../../src/client/commander/voice/voice-tools.js';
 import { heard as plain } from '../../src/client/commander/voice/mock.js';
 import { loadEngine } from '../bots/game.mjs';
+import { redact } from '../commander-lab/keys.mjs';
 
 export const TICK_MS = 1000 / 30;
 const WAKE_TICKS = 60 * 30;
@@ -79,16 +81,6 @@ function transcriptTiming(us) {
     completedBeforeTool: us.filter(u => u.trDoneAt !== null && u.toolAt !== null && u.trDoneAt < u.toolAt).length,
     withBoth: us.filter(u => u.trDoneAt !== null && u.toolAt !== null).length,
   };
-}
-
-/** The acknowledgment for an order handed to the brain, said at once so speech fills the brain's wait: "On it: Barracks
- *  by the east mine." (the order's words, its leading "build a" dropped, at most 8 words, no tiles or numbers read). */
-export function ackFor(order) {
-  const words = plain(String(order ?? '').replace(/\[?\b\d+\s*,\s*\d+\b\]?/g, ' ')).toLowerCase()
-    .replace(/^(please )?(build|make|construct|put up) (a |an |the )?/, '').split(' ').filter(Boolean);
-  if (!words.length) return 'On it.';
-  const gist = words.slice(0, 8).join(' ');
-  return `On it: ${gist.charAt(0).toUpperCase()}${gist.slice(1)}.`;
 }
 
 /** The four kinds the voice may do itself (stop, hold, train N <unit>, your turn), told by the player's words, so the
@@ -175,6 +167,8 @@ export class VoiceRun {
   now() { return performance.now() - this.t0; }
 
   log(type, e = {}) {
+    // (error text may carry what a provider echoed back: scrubbed of keys before it is kept anywhere)
+    if (type === 'error' && e.message !== undefined) e = { ...e, message: redact(e.message, ...(this.o.secrets ?? [])) };
     const ev = { t: Math.round(this.now() * 10) / 10, tick: this.lab?.tick ?? 0, type, ...e };
     this.events.push(ev);
     this.o.onLog?.(ev);
@@ -369,7 +363,9 @@ export class VoiceRun {
   /** A voice tool call: stop and cancel at once through the gate; an order to the brain. */
   voiceTool({ id, name, args }) {
     const u = this.answering();
-    const c = readVoiceCall({ name, args });
+    let c = readVoiceCall({ name, args });
+    // (a direct train of more than DIRECT_MAX goes to the brain, as the player's words)
+    if (c.kind === 'train' && c.n > DIRECT_MAX) c = { kind: 'dispatch', order: this.currentHeard() ?? `Train ${c.n} ${c.unit}`, urgency: 'normal' };
     // the commander's own words (or the announcer's) heard back through the speakers: not the player
     const heard = this.currentHeard();
     if (!c.error && (isEcho(heard, this.spokenLines, this.now()) || (c.kind === 'dispatch' && isEcho(c.order, this.spokenLines, this.now())))) {
@@ -428,7 +424,7 @@ export class VoiceRun {
     const tiles = this.unitTiles();
     const d = directLines(c, { header: this.lab.fresh(), unitTile: (uid) => tiles.get(uid) ?? null, nextId: () => ++this.directId });
     const r = d.error ? { status: 'error', results: [d.error], items: [] }
-      : this.gate.editQueue({ lines: d.lines, epoch: this.respondEpoch ?? this.gate.epoch, key: `v-${id}`, order: true, at: this.now() });
+      : this.gate.editQueue({ lines: d.lines, epoch: this.respondEpoch ?? this.gate.epoch, key: `v-${id}`, order: true, at: this.now(), what: c.kind });
     if (u && u.acceptedAt === null && r.results.some(x => / ok$/.test(x))) { u.acceptedAt = this.now(); u.items.push(...r.items); }
     if (u && u.linesAt === null) { u.brainAt = this.now(); u.linesAt = this.now(); }
     if (this.voiceTurn) (this.voiceTurn.direct ??= []).push(d.words);

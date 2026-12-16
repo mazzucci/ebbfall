@@ -100,3 +100,13 @@ export function warningOf(text) {
   if (!m || /\b(the enemy's|their)\b/.test(m[1])) return null;
   return { text, place: m[1].replace(/^~\d+ tiles \w+ of /, 'near ') };
 }
+
+/** The acknowledgment for an order handed to the brain, said at once so speech fills the brain's wait: "On it: Barracks
+ *  by the east mine." (the order's words, its leading "build a" dropped, at most 8 words, no tiles or numbers read). */
+export function ackFor(order) {
+  const ws = words(String(order ?? '').replace(/\[?\b\d+\s*,\s*\d+\b\]?/g, ' ')).toLowerCase()
+    .replace(/^(please )?(build|make|construct|put up) (a |an |the )?/, '').split(' ').filter(Boolean);
+  if (!ws.length) return 'On it.';
+  const gist = ws.slice(0, 8).join(' ');
+  return `On it: ${gist.charAt(0).toUpperCase()}${gist.slice(1)}.`;
+}

@@ -618,6 +618,8 @@ test('the account and commander terms: final, with the Worker\'s terms version a
   assert.ok(html.includes(`<a href="${PRIVACY_URL}">privacy notice</a>`), 'the terms link the privacy notice');
   assert.doesNotMatch(html, /Anthropic;|today Anthropic|\(today Anthropic\)/, 'OpenAI named as today\'s provider');
   assert.match(html, /Today that is OpenAI/);
+  assert.match(html, /While a game is running, it is linked to your account; the records we keep afterwards are not, so we can't find yours later to delete it\./, 'clause 6 as the PM wrote it');
+  assert.match(html, /a daily usage counter stays until the end of that day \(UTC\); it is keyed by a one-way code made from your Google account id, not your name or email\./, 'clause 9 as the PM wrote it');
   assert.doesNotMatch(html, /Claude/, 'neutral naming');
   assert.doesNotMatch(html, /\u2014/, 'no em dashes');
   assert.ok(!pages.some(p => p.path === TERMS_URL), 'not one of the listed pages');
@@ -633,7 +635,9 @@ test('About\'s privacy section: the approved notice (2026-12-16), OpenAI and Bra
   for (const phrase of ['No account needed to play, now or later', 'adults (18+) and needs a Google sign-in', 'One cookie keeps you signed in',
     'an AI provider (today OpenAI)', 'train game-playing AI', 'Turning off GAME COUNTS does not turn this off', '<b>Who and where:</b>',
     'our monitoring service (Braintrust)', '<b>How long:</b>', '<b>Your rights:</b>', 'complain to your data protection authority',
-    'Your game settings stay in your browser, on your device.', 'Cloudflare counts visits', 'feedback form']) assert.ok(privacy.includes(phrase), phrase);
+    'Your game settings stay in your browser, on your device.', 'Cloudflare counts visits', 'feedback form',
+    'A daily usage counter, keyed by a one-way code from your Google account id, stays until the end of that day (UTC) to keep the limits fair.',
+    'While a game is running it is linked to your account; commander game records kept afterwards are not, so they stay.']) assert.ok(privacy.includes(phrase), phrase);
   assert.doesNotMatch(privacy, /Anthropic|Claude/);
   const { PRIVACY_URL } = await import('../site/commander/terms.js');
   assert.equal(PRIVACY_URL, '/docs/about/#privacy', 'the client\'s link');

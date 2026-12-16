@@ -47,6 +47,8 @@ export function wakeLock(nav = globalThis.navigator, doc = globalThis.document) 
     set: (reason, on) => (on ? hold(reason) : release(reason)),
     /** Whether a lock is held now (the tests' read). */
     held: () => !!sentinel && !sentinel.released,
+    /** The reasons holding it, sorted (the tests' read). */
+    reasons: () => [...reasons].sort(),
   };
 }
 

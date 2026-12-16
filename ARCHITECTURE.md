@@ -312,6 +312,22 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   with the relay's own change; until then the client sends them and reads them when they come, and uses its defaults.) Turns stay within the relay's
   limits (400 lines, 1000 characters a line, 64 results with every refusal kept). The model may not turn the plan on
   or off, nor take control back (`drive {1}`) but in answer to a typed order ("your turn"): refused in its results.
+- Voice (mic.js, voice-run.js; the voice layer in commander/voice/, the relay's call in site/commander/voice.js):
+  a mic toggle beside the chip, offered only when the config says `voice: true` (and never in an in-app browser:
+  Instagram, Facebook, LinkedIn, TikTok and Android web views get "Voice needs your browser: open this page in Safari
+  or Chrome." instead). An open mic: tapped on and off, off at each game's start. Its first tap opens the game's audio
+  and primes the voice's <audio> inside the gesture (iOS), then loads voice-run.js (about 12 KB gzipped, its own
+  chunk). On: getUserMedia with echo cancellation, noise suppression and gain control; the WebRTC offer to `POST
+  /api/commander/voice/call` (the relay makes and meters the call); the announcer off and the page's audio session
+  play-and-record (iOS) meanwhile; the game's sound ducked while the voice speaks. As the prototype's runner: the
+  player's speech bumps the gate's epoch, its end asks the voice to answer; `stop`, `cancel_last` and the direct orders
+  (train, hold, your turn) go through the gate; `dispatch_order` is a typed turn with `spoken: true` on the game's
+  socket, whose answer lines go through the gate too (one batch per order, so "cancel that" takes them back); a call
+  the voice made without a word gets the app's acknowledgment (`ackFor`); the stream's headlines go to it as silent
+  news, our losses and attacks said as warnings; the echo guard drops calls made by the game's own words. Refusals
+  (409 busy, 429 a cap, 503 off, auth, not open) and the call's own end (a hang-up: the data channel closing; a lost
+  link: the connection failing) each get a line under the bar. The mic is let go (its tracks stopped, the call
+  closed) when tapped off, at the game's end, on sign-out or the commander turned off, and when the page is hidden.
 - Visible play (play.js): each `commander` event, while the commander drives: a drawn cursor (plain DOM over the
   canvas, never the real mouse; a caption on a desktop, "Train Guard") glides to the units, a selection box goes round
   them (and the renderer's own rings: `commanderSel`), the cursor glides to the spot and clicks as the action lands
@@ -1660,8 +1676,13 @@ src/client/           everything that touches the browser
                       api.js (the account calls, where the relay is, the sign-in's checks), net.js (the connection dot's
                       states and each refusal's words, pure), guard.js (a hidden tab's and an absent player's limits,
                       pure), account.js and signin.js
-                      (OPTIONS: the toggle, the account's rows, the sign-in sheet; the menu's graph), commander.css,
-                      account.css (test/commander-client.test.js, test/e2e/commander.e2e.mjs)
+                      (OPTIONS: the toggle, the account's rows, the sign-in sheet; the menu's graph), mic.js (the voice's
+                      toggle, in the main bundle: offered by the config's `voice`, the in-app browser notice, the tap's
+                      audio unlock; loads voice-run.js on the first tap), voice-run.js (the voice in a game, its own
+                      chunk: the WebRTC call through the relay, the gate, the tool calls, acknowledgments, news and
+                      warnings, the mic let go on every way out), commander.css, account.css
+                      (test/commander-client.test.js, test/commander-voice-client.test.js, test/e2e/commander.e2e.mjs,
+                      test/e2e/commander-voice.e2e.mjs)
   commander/voice/    the commander's voice (claude/commander-voice/README.md):
                       - session.js: the provider-neutral session.
                       - openai-realtime.js, gemini-live.js, mock.js: the providers.
@@ -1911,6 +1932,11 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       and delete my data; a typed order acknowledged, the plan changed and the units acting, the cursor
                       and box mid-action, a selected unit taking control and the chip handing back; "not available
                       yet"; screenshots in target/commander-shots),
+                      commander-voice.e2e.mjs (phone and desktop, the same server; the voice's call faked in the page:
+                      RTCPeerConnection and getUserMedia replaced, POST voice/call answered by the test, never OpenAI:
+                      the mic toggled on and off, its constraints, a spoken and a direct order, the app's
+                      acknowledgment, ducking and the announcer off; busy, a cap, a hang-up and a lost link; the mic
+                      let go when tapped off, the game left, on sign-out and the page hidden; the in-app notice),
                       hudsizes.e2e.mjs (the desktop HUD's size table at 1280x720, 1920x1080 and 2560x1440: --u never
                       over 1.1, no HUD text under 12 px and three sizes in all, the minimap, the portraits, the hint
                       over the minimap and the camera's room past the foot over a three-row card; a landscape phone's
@@ -2065,6 +2091,10 @@ test/commander-play.test.js the commander lab's model play without live calls: k
                       a short game against a fake model
 test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuilt game telling what the live one did
 test/commander-net.test.js the connection dot's states and each refusal's words; the guards' timing and config
+test/commander-voice-client.test.js the voice in the browser (voice-run.js, mic.js) over a fake session, mic and game:
+                      the mic's constraints, speech bumping the gate, each tool call carried out, the app's
+                      acknowledgment, the echo guard, the mic let go on every way out, refusals in the player's words,
+                      in-app browsers
 test/commander-client.test.js the commander's client: the turn loop (when turns go, typed at once, lines applied,
                       results after done, errors, reconnects), the transport's framing, the driver chip, the sign-in's
                       checks and the relay's address, the camera's ease and choices; the loop with the mock relay on

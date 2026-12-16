@@ -53,20 +53,22 @@ export function contextOf(vocab, header, plan) {
  * line, groups?}]`; wake: whether they held a `!!`; header and status: objects; edit: '' or why not). `connect()`: a new
  * transport. `hello`: the game's fields for the relay's hello (`build, people, level, map, size`). `id`: the game's
  * random id. Callbacks: `onSay(text)`, `onError(code, message)`, `onReady(frame)`, `onApplied(line, result)`,
- * `onStatus(state)` ('live', or 'reconnecting' with the orders queued: `{state, queued}`). `later(fn, ms)` returns a
+ * `onStream(lines)` (each drained batch of stream lines: the voice's news), `onStatus(state)` ('live', or 'reconnecting' with the orders queued: `{state, queued}`). `later(fn, ms)` returns a
  * cancel; `every(fn, ms)` returns a stop; `now()` in ms.
  *
  * Across a reconnect (the same game id: the relay resumes it, counting nothing), every plan edit lands exactly once: the
  * relay numbers its lines and dones (`s`) and sends again what came after the `seen` the hello carries, and this side
  * skips any number it had; turns the relay never took (its `ready.turn` says its last) go again, and a repeated turn
- * number is answered `done` there, never twice.
+ * number is answered `done` there, never twice. `edit(n, wire)`, if set, applies a relay line's edit for turn `n`
+ * instead of `game.edit` (the voice routes them through its gate: '' or why not).
  */
 export class TurnLoop {
   constructor({ game, connect, hello, id = gameId(), vocab, adapt = adaptLine,
     later = (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
     every = (fn, ms) => { const t = setInterval(fn, ms); return () => clearInterval(t); }, now = () => Date.now(),
-    pingMs = PING_MS, onSay = () => {}, onError = () => {}, onReady = () => {}, onApplied = () => {}, onStatus = () => {}, onGap = () => {} }) {
-    Object.assign(this, { game, connect, hello, id, vocab, adapt, later, every, now, pingMs, onSay, onError, onReady, onApplied, onStatus, onGap });
+    pingMs = PING_MS, onSay = () => {}, onError = () => {}, onReady = () => {}, onApplied = () => {}, onStatus = () => {}, onGap = () => {}, onStream = () => {} }) {
+    Object.assign(this, { game, connect, hello, id, vocab, adapt, later, every, now, pingMs, onSay, onError, onReady, onApplied, onStatus, onGap, onStream });
+    this.edit = null;
     this.parked = false;
     this.n = 0; this.ready = false; this.stopped = false; this.started = false;
     this.lines = []; this.woke = false; this.lastTurn = 0; this.lastWake = -Infinity;
@@ -127,21 +129,25 @@ export class TurnLoop {
     else if (this.game.tick() - this.lastTurn >= MINUTE) this.turn('minute');
   }
 
-  /** The player's typed order: true when sent at once, 'queued' while the link is being made or made again (it goes
-   *  once the relay is ready), false when it cannot go (stopped: refused, or the game over). */
-  typed(text) {
+  /** The player's typed order (`spoken`: said to the voice, its transcript): true when sent at once, 'queued' while
+   *  the link is being made or made again (it goes once the relay is ready), false when it cannot go (stopped:
+   *  refused, or the game over). */
+  typed(text, { spoken = false } = {}) {
     const t = String(text ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, MAX_TYPED);
     if (!t || this.stopped) return false;
     if (this.parked) this.unpark(); // (an order typed: the player is back)
     if (!this.ready) {
-      this.queued = [...this.queued, t].slice(-QUEUE_MAX);
+      this.queued = [...this.queued, { t, spoken }].slice(-QUEUE_MAX);
       this.onStatus({ state: this.started ? 'reconnecting' : 'connecting', queued: this.queued.length });
       return 'queued';
     }
     this.drain();
-    this.turn('typed', t);
+    this.turn('typed', t, spoken);
     return true;
   }
+
+  /** Whether the relay's turn `n` answers an order (typed or spoken) not yet done: it may carry several turns. */
+  answersOrder(n) { return [...this.typedOpen].some(k => k <= n); }
 
   /** Hand control back to the commander: the drive edit, then a turn ('' or why the sim refused). */
   handback() {
@@ -180,13 +186,14 @@ export class TurnLoop {
       if (this.lines.length > RELAY.lines) this.lines.splice(0, this.lines.length - RELAY.lines); // (the newest kept)
     }
     if (got.length && this.game.wake()) { this.woke = true; this.lastWake = this.game.tick(); }
+    if (got.length) this.onStream(got);
   }
 
-  turn(why, typed) {
+  turn(why, typed, spoken = false) {
     const n = ++this.n, header = this.game.header(), tick = this.game.tick();
     this.headers.set(n, header);
     for (const k of this.headers.keys()) if (k < n - 8) this.headers.delete(k);
-    const msg = { t: 'turn', n, at: clock(tick), lines: this.lines, header, why, ...(typed ? { typed } : {}) };
+    const msg = { t: 'turn', n, at: clock(tick), lines: this.lines, header, why, ...(typed ? { typed } : {}), ...(spoken ? { spoken: true } : {}) };
     this.lines = []; this.woke = false; this.lastTurn = tick;
     if (typed) this.typedOpen.add(n);
     this.unanswered.set(n, msg);
@@ -225,7 +232,7 @@ export class TurnLoop {
         } else this.turn('start');
         // (then the orders typed while the link was being made, in order, once each)
         const queued = this.queued; this.queued = [];
-        for (const t of queued) this.turn('typed', t);
+        for (const q of queued) this.turn('typed', q.t, q.spoken);
         this.started = true;
         this.heartbeat(true);
         this.onStatus({ state: 'live', queued: 0 });
@@ -287,7 +294,7 @@ export class TurnLoop {
     else if (r.error) result = { line, ok: false, reason: r.error };
     else if (why) result = { line, ok: false, reason: why };
     else {
-      const why = this.game.edit(r.wire);
+      const why = this.edit ? this.edit(n, r.wire) : this.game.edit(r.wire);
       result = why ? { line, ok: false, reason: why } : { line, ok: true };
     }
     if (!this.results.has(n)) this.results.set(n, []);

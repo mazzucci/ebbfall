@@ -13,12 +13,15 @@ import { input, drag } from '../input.js';
 import { marker } from '../fx.js';
 import { commanderOn } from '../options.js';
 import { accountLapsed, commanderNotOpen, commanderConfig } from './account.js';
+import { micToggle } from './mic.js';
+import { unlockAudio, duck, voiceAudio } from '../audio.js';
+import { wake } from '../wake-lock.js';
 import { Guard, guardConfig, GUARD } from './guard.js';
 import { paused, togglePause } from '../pause.js';
 import { vocabulary } from './adapter.js';
 import { relayBase, socketUrl, mockAsked, debugAsked } from './api.js';
 import { socketTransport, ERRORS } from './transport.js';
-import { TurnLoop, TICK_RATE, gameId } from './turns.js';
+import { TurnLoop, TICK_RATE, gameId, contextOf } from './turns.js';
 import { dotOf, refusal, lastConnected } from './net.js';
 import { chipState, selectionTakes, TAKE } from './driver.js';
 import { CameraDirector } from './camera.js';
@@ -31,6 +34,7 @@ const PEOPLE = { humans: 'kingdom', vael: 'expedition' };
 const URGENT_TICKS = 15 * TICK_RATE;
 const mockModule = mockAsked() ? import('./mock.js') : null;
 
+let mic = null, vocab = null;
 /** The link as the dot shows it: the loop's status, the last refusal (red), the last time it was up, orders waiting. */
 let net = { status: 'connecting', refused: null, lastLive: 0, queued: 0 };
 /** This tab's live game id, kept for a refresh: its hello says `prev`, so the relay counts it as the same play. */
@@ -51,7 +55,7 @@ const game = {
 
 /** What the commander shows now (the debug handle's read for the tests): whether it runs, who drives, the turns sent
  *  and whether the relay is ready, and what visible play draws. */
-export const commanderShown = () => ({ net: { ...dotOf(net), status: net.status, lastLive: net.lastLive, queued: net.queued }, active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
+export const commanderShown = () => ({ voice: mic?.shown() ?? null, awake: wake.reasons(), net: { ...dotOf(net), status: net.status, lastLive: net.lastLive, queued: net.queued }, active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
 
 /** Whether the commander runs in this game (main.js keeps the screen awake while it does and the game runs). */
 export const commanderActive = () => active;
@@ -96,6 +100,7 @@ function start() {
   const them = PEOPLE[G.factions[foes()[0]]];
   const hello = { build: typeof __SIM_BUILD__ === 'string' ? __SIM_BUILD__ : 'dev', people: PEOPLE[me] ?? me, ...(them ? { them } : {}), level, map, size: info.size ?? engine.MW,
     ...(prev && /^[0-9a-f]{16}$/.test(prev) ? { prev } : {}) };
+  vocab = vocabulary(data, me);
   net = { status: 'connecting', refused: null, lastLive: 0, queued: 0 };
   guard = new Guard(GUARD, Date.now());
   // (the relay's timings: the heartbeat, a hidden tab's and an absent player's limits)
@@ -104,15 +109,20 @@ function start() {
     const g = guardConfig(c);
     guard.cfg = g;
     if (loop) { loop.pingMs = g.pingS * 1000; if (loop.ready) loop.heartbeat(true); }
+    // (the mic: offered once the config says voice is on; never with the in-page mock)
+    if (active && !mockModule) mic.show(true, c?.voice === true);
   }, () => {});
   const make = (connect) => {
     if (token !== starts || !active) return;
     const l = loop = new TurnLoop({
-      game, connect, hello, id, vocab: vocabulary(data, me), pingMs: guard.cfg.pingS * 1000,
+      game, connect, hello, id, vocab, pingMs: guard.cfg.pingS * 1000,
       onSay: (text) => toast(String(text).slice(0, 220), false, true, 'claude', 4500),
       onStatus: ({ state, queued }) => {
         if (l !== loop) return;
         net.status = state; net.queued = queued;
+        // (the relay hangs up the voice with any socket it loses, and a link set aside runs nothing: the player taps it on)
+        if (state === 'reconnecting') mic.hangUp(VOICE_OFF.link);
+        else if (state === 'parked') mic.hangUp(VOICE_OFF.parked);
         if (state === 'live') { net.lastLive = Date.now(); net.refused = null; liveGame.set(id); }
         drawNet();
       },
@@ -131,6 +141,7 @@ function start() {
         if (code === 'limit' && started) code = 'gamelimit';
         // a refusal (or a start that never answered): the dot goes red with its own reason, never "not connected"
         net.refused = { code, message: code === 'closed' ? '' : message };
+        mic.hangUp(VOICE_OFF.stopped); // (the relay hangs it up with the game; said now, in its own words)
         toast(refusal(code, message).detail, true, true, '', 5000);
         drawNet();
         // (never heard back: nothing in the plan, so the player gets the seat back at once)
@@ -153,6 +164,8 @@ function start() {
   play ??= new VisiblePlay({ root: $('stage'), cam, view, mark: marker });
   director = new CameraDirector({ cam, view, clamp: clampCam, ping: (x, y) => ping(x, y, 'notice') });
   $('cmdBar').hidden = false; $('helpCommander').hidden = false; openBox(false);
+  // (the mic: off at each game's start, offered once the relay's config says voice is on)
+  mic.reset(); mic.show(false, false);
   for (const id of ['cmdChip', 'btnOrder']) $(id).hidden = false;
   drawNet();
   if (debugAsked()) debugPanel().hidden = false;
@@ -163,6 +176,7 @@ function start() {
  *  stays, with its reason and details). */
 function stopUi() {
   active = false; drives = null;
+  mic?.show(false, false); // (the voice off and the mic let go: the game's end, the commander off, a sign-out)
   const keep = !!net.refused;
   $('cmdBar').hidden = !keep; $('helpCommander').hidden = true; openBox(false);
   for (const id of ['cmdChip', 'btnOrder']) $(id).hidden = keep;
@@ -242,6 +256,7 @@ export function updateCommander() {
   if (st.drives !== drives) { if (st.drives === 'player') play.clear(); drives = st.drives; }
   if (debugEl && !debugEl.hidden) debugEl.textContent = debugText(status);
   if (!$('cmdNetInfo').hidden) fillNetInfo(); // (its "last connected" kept current)
+  if (mic.on() && paused()) mic.hangUp(VOICE_OFF.paused); // (nothing heard or said while the game waits)
   watchAbsence();
 }
 
@@ -319,8 +334,47 @@ function debugPanel() {
   return debugEl;
 }
 
+/** The game as the voice's gate and its own orders read it (voice-run.js): the header last sent to the relay (its
+ *  group labels), the plan now, edits, a unit's tile. */
+const voiceGame = {
+  header: () => loop?.headers.get(loop.n) ?? null,
+  fresh: () => engine.commanderHeader(), // (the game now, for questions)
+  status: () => engine.planStatus(),
+  ctx: () => contextOf(vocab, loop?.headers.get(loop.n) ?? null, engine.planStatus()),
+  apply: (wire) => engine.planEdit(wire) ?? '',
+  unitTile: (id) => { const u = G.units.find(x => x.id === id && x.team === G.me); return u ? [Math.floor(u.x / 32), Math.floor(u.y / 32)] : null; },
+};
+
+/** The voice hung up: why, and that a tap turns it on again. */
+const VOICE_OFF = {
+  paused: 'Voice off while paused: tap the mic to talk again.',
+  hidden: 'Voice off while the page was hidden: tap the mic to talk again.',
+  parked: 'Voice off while the commander waits: tap the mic to talk again.',
+  link: 'Voice off: the link to the commander dropped. Tap the mic once it is back.',
+  stopped: 'Voice off: the commander stopped in this game.',
+};
+
+/** Why a tap on the mic cannot start the voice now, or '': the game paused, or no link to the commander yet. */
+function voiceRefused() {
+  if (loop?.stopped) return VOICE_OFF.stopped;
+  if (paused()) return 'Resume the game to talk to the commander.';
+  if (!loop?.ready || loop.parked) return 'Voice waits for the commander to connect: try again in a moment.';
+  return '';
+}
+
 /** Wire the chip, the order box and the selection watch once. */
 export function initCommander() {
+  mic = micToggle({
+    button: $('btnMic'), line: $('cmdVoice'), unlock: unlockAudio, wake, refuse: voiceRefused,
+    load: () => import('./voice-run.js'),
+    runDeps: () => ({ callUrl: relayBase() + '/api/commander/voice/call', getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
+      supported: () => !!navigator.mediaDevices?.getUserMedia && typeof RTCPeerConnection === 'function',
+      game: voiceGame, loop, audio: { duck, voiceAudio },
+      present: () => guard?.input(Date.now()) }), // (the player talking: there, as a tap or a key says)
+  });
+  // (the page hidden or left: the mic let go, the call ended; the player taps it on again)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) mic.hangUp(VOICE_OFF.hidden); });
+  addEventListener('pagehide', () => mic.stop());
   $('cmdChip').addEventListener('click', takeOrGive);
   $('cmdNet').addEventListener('click', () => showNetInfo($('cmdNetInfo').hidden));
   $('cmdNetRetry').addEventListener('click', retryNet);

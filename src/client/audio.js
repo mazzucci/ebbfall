@@ -15,6 +15,11 @@ export const audio = {
   // 'device': the device's own voice (speech.js), each race's synth style A where the device has none; 'synth': each
   // race's synth style A (voice.js STYLES[race]); null: silent. voice-lab.html plays them all.
   announcer: null,
+  /** The commander's voice is on (commander/voice-run.js): the announcer stays silent (its lines would be heard back as
+   *  orders), the game's sound ducks while the voice speaks (`duck`). */
+  voiceOn: false,
+  /** The game's sound is ducked under the commander's voice now (tests read it). */
+  ducked: false,
   /** Set by main.js: the camera's view in world px ({ x, y, w, h }), for panning and distance. */
   view: () => null,
   /** The clock the repeat gaps are measured on (ms); tests step it instead of waiting. */
@@ -52,7 +57,7 @@ let grace = 0;
 const GRACE_MS = 300;
 
 function make() {
-  try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* not this browser */ }
+  try { if (navigator.audioSession) navigator.audioSession.type = audio.voiceOn ? 'play-and-record' : 'ambient'; } catch { /* not this browser */ }
   actx = new (window.AudioContext || window.webkitAudioContext)();
   const comp = actx.createDynamicsCompressor();
   comp.threshold.value = -18; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.15;
@@ -95,6 +100,27 @@ function live() {
   if (!actx && !held && !hidden && !audio.muted && globalThis.navigator?.userActivation?.hasBeenActive) wake();
   return !!actx && !held && !hidden && !audio.muted && (actx.state === 'running' || audio.now() < grace);
 }
+
+/** The game's music and effects dip under the commander's voice while it speaks (`on`), and come back after: the
+ *  master gain eased, never cut. */
+export function duck(on) {
+  audio.ducked = !!on;
+  if (!master || !actx) return;
+  try { master.gain.setTargetAtTime(on ? 0.3 : 0.9, actx.currentTime, 0.08); } catch { master.gain.value = on ? 0.3 : 0.9; }
+}
+
+/** The commander's voice turned on or off: the announcer off meanwhile, and (iOS) the page's audio session set to play
+ *  and record, so the game's sounds and the voice play together with the mic open; ambient again after. */
+export function voiceAudio(on) {
+  audio.voiceOn = !!on;
+  if (!on) duck(false);
+  if (on) stopSpeech();
+  try { if (navigator.audioSession) navigator.audioSession.type = on ? 'play-and-record' : 'ambient'; } catch { /* not this browser */ }
+}
+
+/** Open or resume the game's audio inside a gesture (the commander's mic toggle: iPhone and iPad start audio only from
+ *  a tap). */
+export function unlockAudio() { wake(); }
 
 /** The pause card up (`on`) or closed: the game's sound (effects, the wind, the voice) stops where it is and goes on
  *  after. The sound setting is not touched. Closed by a gesture (BACK TO GAME, P), the context resumes inside it. */
@@ -198,7 +224,7 @@ let voiceBus = null, busyUntil = 0;
  *  at a time: a new one while another plays is dropped. Not while the audio is suspended (an iOS interruption), or
  *  the phrases would all come at once later. */
 export function say(key, after = 0) {
-  if (!audio.announcer || audio.muted) return;
+  if (!audio.announcer || audio.muted || audio.voiceOn) return;
   const now = audio.now();
   if (said[key] !== undefined && now - said[key] < (SAY_GAP[key] ?? 3000)) return;
   if (!live()) return;

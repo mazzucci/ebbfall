@@ -223,7 +223,7 @@ test('turn loop: orders typed while the link is down wait, and go once, in order
   assert.deepEqual(statuses.at(-1), { state: 'reconnecting', queued: 2 });
   for (let i = 0; i < QUEUE_MAX + 3; i++) loop.typed(`order ${i}`);
   assert.equal(loop.queued.length, QUEUE_MAX, 'the oldest dropped past the cap');
-  loop.queued = ['train 5 archers', 'attack their natural'];
+  loop.queued = [{ t: 'train 5 archers' }, { t: 'attack their natural' }];
   later.at(-1)[0](); link.deliver({ t: 'open' }); link.deliver({ t: 'ready', turn: 1 });
   assert.deepEqual(link.turns().filter(t => t.typed).map(t => t.typed), ['train 5 archers', 'attack their natural']);
   assert.deepEqual(loop.queued, []);

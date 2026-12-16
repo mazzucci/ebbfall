@@ -272,8 +272,10 @@ test('the Node server: a fake sign-in, then the mock answering a game over the W
   };
   // no cookie: told and closed
   const anon = await open({ Origin: origin });
+  const anonClosed = new Promise(r => anon.ws.on('close', (code) => r(code)));
   await until(anon, g => g.length >= 1);
   assert.equal(anon.got[0].code, 'auth');
+  assert.equal(await anonClosed, 4001, 'closed with the refusal\'s own code, as the Worker does');
   const c = await open({ Origin: origin, Cookie: cookie });
   c.ws.send(JSON.stringify({ t: 'hello', proto: 1, build: 'test', game: GAME_ID, people: 'kingdom', level: 'easy', map: 8, size: 128 }));
   await until(c, g => g.some(m => m.t === 'ready'));

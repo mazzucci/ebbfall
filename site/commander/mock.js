@@ -74,6 +74,10 @@ export function mockTurn(view) {
   if (st.paused) return out; // the player said stop: wait for "your turn"
   // a look at their main and natural once, early (by default the fastest idle unit, else a worker)
   if (view.turn === 2) out.push(line({ id: id(), scout: { places: ['their natural', 'their main'] } }));
+  // a wave held by an old estimate ("scout first", only with `vs`): a fresh look at their main
+  if (open(st, it => it.kind === 'wave' && it.what.includes('scout first')) && !open(st, it => it.kind === 'scout')) {
+    out.push(line({ id: id(), scout: { places: ['their main'] } }));
+  }
   // workers up to the book's count (more once a second base stands)
   const bases = h.buildings.filter(b => b.name === book.hq).length;
   const want = book.workers + (bases > 1 ? 8 : 0);

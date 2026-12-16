@@ -18,10 +18,13 @@ const SUPPLY_LEAD: i32 = 10;
 const RALLY_THREAT: f64 = 8.0;
 /// Produce items' spending is weighed against their shares over this window (ticks, 2 min).
 const SHARE_WINDOW: u32 = 120 * crate::TICK_RATE;
-/// A produce item first to buy but short of gold holds the others while it could pay within this long at the seat's
-/// income (ticks, 10 s), and for this long at most; else they buy while it saves (it keeps first claim: it buys at its
-/// turn once it can pay).
+/// A produce item first to buy but short of gold (its wait timed from when it fell short) holds the others while it could
+/// pay within `TURN_HOLD` at the seat's income; else it yields, the others buying down to a floor that rises from nothing
+/// to its unit's price over `RECLAIM` after its first `TURN_HOLD`, so it pays in the end. With too little income to pay
+/// within `NEVER` from nothing, it yields with no floor: it never holds the others for gold that will not come.
 pub(super) const TURN_HOLD: u32 = 10 * crate::TICK_RATE;
+pub(super) const RECLAIM: u32 = 30 * crate::TICK_RATE;
+pub(super) const NEVER: u32 = 120 * crate::TICK_RATE;
 
 impl World {
     /// A produce item's turn; then whether it wanted to buy (a building free and a unit to queue), and since when it has
@@ -170,13 +173,13 @@ impl World {
         (queued, hungry)
     }
 
-    /// Item `i`'s turn among the produce items wanting to buy: Err(the id of the one that buys first). With shares (any
-    /// item has one; those without split what the shares leave, at least 1% each), the item furthest below its share of
-    /// the produce items' spending over `SHARE_WINDOW` first; without, taking turns a unit each: the one that bought
-    /// longest ago (or never) first. Ties: queue order. One first but short of gold holds the others only while it could
-    /// pay within `TURN_HOLD` at the seat's income, and for `TURN_HOLD` at most; then they buy while it saves, and it
-    /// takes its turn again once it can pay. No gold sits idle for a share: a share counts what the gold could buy now.
-    fn produce_order(&self, seat: u8, c: &Commander, items: &[Run], i: usize) -> Result<(), u16> {
+    /// Item `i`'s turn among the produce items wanting to buy: Err(the id of the one that buys first), else Ok(the gold
+    /// it must leave). With shares (any item has one; those without split what the shares leave, at least 1% each), the
+    /// item furthest below its share of the produce items' spending over `SHARE_WINDOW` first; without, taking turns a
+    /// unit each: the one that bought longest ago (or never) first. Ties: queue order. One first but short of gold holds
+    /// or yields by turns (`TURN_HOLD`); while it yields the others buy down to its floor. A share counts what the gold
+    /// could buy within those bounds: no item stalls the others for long, and none is starved for good.
+    fn produce_order(&self, seat: u8, c: &Commander, items: &[Run], i: usize) -> Result<i32, u16> {
         let share_of = |j: usize| match items[j].item.body {
             Body::Produce { share, .. } => share,
             _ => None,
@@ -188,18 +191,27 @@ impl World {
                     && !items[j].state.ended()
             })
             .collect();
-        // (one short of gold that could not pay within `TURN_HOLD` at the seat's income, or short that long already,
-        // holds nobody: the others buy while it saves)
+        // (one short of gold holds the others while it could pay within `TURN_HOLD` at the seat's income; else it
+        // yields: the others buy, leaving it a floor that rises from nothing to its unit over `RECLAIM` after its first
+        // `TURN_HOLD`, so it pays in the end; no floor while the income could not pay for it within `NEVER`)
         let tick = self.tick;
         let gold = self.res[seat as usize][0] as i64;
         let soon = c.income(TURN_HOLD);
         let yielded = |j: usize| {
             let need = items[j].want as i64 - gold;
-            need > 0
-                && items[j]
-                    .short
-                    .is_some_and(|t| tick >= t + TURN_HOLD || need > soon)
+            need > 0 && items[j].short.is_some() && need > soon
         };
+        let floor = produce
+            .iter()
+            .copied()
+            .filter(|&j| j != i && items[j].hungry && yielded(j))
+            .filter(|&j| c.income(NEVER) >= items[j].want as i64)
+            .map(|j| {
+                let waited = tick.saturating_sub(items[j].short.unwrap_or(tick) + TURN_HOLD);
+                items[j].want as i64 * waited.min(RECLAIM) as i64 / RECLAIM as i64
+            })
+            .max()
+            .unwrap_or(0) as i32;
         let rivals: Vec<usize> = produce
             .iter()
             .copied()
@@ -212,7 +224,7 @@ impl World {
                 .min_by_key(|&j| (items[j].bought.map_or(0, |t| t as i64 + 1), j));
             return match first {
                 Some(j) if j != i => Err(items[j].item.id),
-                _ => Ok(()),
+                _ => Ok(floor),
             };
         }
         let given: i64 = produce
@@ -239,7 +251,7 @@ impl World {
         if let Some(j) = first.filter(|&j| j != i) {
             return Err(items[j].item.id);
         }
-        Ok(())
+        Ok(floor)
     }
 
     /// Whether item `id` bid for an action this very turn.
@@ -393,10 +405,11 @@ impl World {
         // (wanting to buy: in turn with the other produce items wanting to)
         let cost = self.unit_cost(seat, kind);
         let want = Some(cost[0]);
-        if let Err(first) = self.produce_order(seat, c, items, i) {
-            return (State::Waiting(Why::Turn(first)), want);
-        }
-        if !self.can_afford(seat, cost) {
+        let floor = match self.produce_order(seat, c, items, i) {
+            Err(first) => return (State::Waiting(Why::Turn(first)), want),
+            Ok(floor) => floor,
+        };
+        if !self.can_afford(seat, [cost[0] + floor, cost[1]]) {
             return (State::Waiting(Why::Gold), want);
         }
         let queue = vec![Command::Queue { bldg: b, kind }];

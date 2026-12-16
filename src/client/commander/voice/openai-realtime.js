@@ -96,6 +96,7 @@ export class OpenAIRealtimeSession extends VoiceSession {
     this.config = config;
     this.sessionConfig = realtimeSession(config, this.o);
     const updated = new Promise((resolve, reject) => { this.onUpdated = resolve; this.onFail = reject; });
+    updated.catch(() => {}); // (a start failing before this is awaited: the failure is thrown below, never unhandled)
     if (this.o.transport === 'webrtc') await this.openWebRTC();
     else this.openWebSocket();
     await updated;
@@ -143,11 +144,14 @@ export class OpenAIRealtimeSession extends VoiceSession {
     const dc = pc.createDataChannel('oai-events');
     this.dc = dc;
     dc.onmessage = (ev) => { try { this.receive(JSON.parse(ev.data)); } catch { /* not JSON */ } };
-    dc.onclose = () => { this.ready = false; this.turnEnded(true); this.emit('close', { code: 1000, reason: 'data channel closed' }); };
+    // (a start that never comes: the channel closing, or the link failing, before the session is ready rejects it)
+    const failStart = (why) => { this.failOpen?.(Error(why)); this.failOpen = null; this.onFail?.(Error(why)); this.onFail = null; };
+    dc.onclose = () => { this.ready = false; this.turnEnded(true); failStart('data channel closed'); this.emit('close', { code: 1000, reason: 'data channel closed' }); };
+    pc.addEventListener?.('connectionstatechange', () => { if (!this.ready && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) failStart(`connection ${pc.connectionState}`); });
     this.sendNow = (m) => dc.send(m);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    const r = await fetch(this.o.callUrl, { method: 'POST', body: offer.sdp, headers: { 'Content-Type': 'application/sdp' } });
+    const r = await fetch(this.o.callUrl, { method: 'POST', body: offer.sdp, credentials: 'include', headers: { 'Content-Type': 'application/sdp' } });
     if (!r.ok) {
       // (the relay's refusal as it said it: its status, code and words, for the app to tell the player)
       let body = null;
@@ -156,8 +160,8 @@ export class OpenAIRealtimeSession extends VoiceSession {
     }
     this.callId = r.headers.get('Location')?.split('/').pop() ?? null;
     await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
-    // (the Worker created the call with this session config; sent again so the data channel's view matches)
-    await new Promise(res => { if (dc.readyState === 'open') res(); else dc.onopen = res; });
+    await new Promise((res, rej) => { if (dc.readyState === 'open') res(); else { dc.onopen = res; this.failOpen = rej; } });
+    this.failOpen = null;
   }
 
   raw(m) { this.sendNow(m); }
@@ -171,8 +175,13 @@ export class OpenAIRealtimeSession extends VoiceSession {
   /** One server event. */
   receive(m) {
     switch (m.type) {
-      case 'session.created': this.send({ type: 'session.update', session: this.sessionConfig }); break;
-      case 'session.updated': this.onUpdated?.(); this.onUpdated = null; break;
+      case 'session.created':
+        // WebRTC: the relay made the call with the voice's whole session (its model, tools and instructions, priced as
+        // made: a different one sent from here would be hung up), so it is ready as created; the WebSocket sets its own
+        if (this.o.transport === 'webrtc') { this.onUpdated?.(); this.onUpdated = null; this.onFail = null; }
+        else this.send({ type: 'session.update', session: this.sessionConfig });
+        break;
+      case 'session.updated': this.onUpdated?.(); this.onUpdated = null; this.onFail = null; break;
       case 'input_audio_buffer.speech_started': this.emit('speechStart', { at: m.audio_start_ms }); break;
       case 'input_audio_buffer.speech_stopped': this.emit('speechEnd', { at: m.audio_end_ms }); break;
       case 'conversation.item.input_audio_transcription.delta':
@@ -220,6 +229,8 @@ export class OpenAIRealtimeSession extends VoiceSession {
         this.pump();
         // (a cancel racing the server's own cut-off at a barge-in: nothing to cancel, nothing wrong)
         if (m.error?.code === 'response_cancel_not_active') break;
+        // (an error before the session is ready fails the start)
+        if (!this.ready && this.onFail) { this.onFail(Error(m.error?.message ?? 'error')); this.onFail = null; }
         this.emit('error', { message: m.error?.message ?? 'error', code: m.error?.code });
         break;
       default: break;

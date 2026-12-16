@@ -21,6 +21,8 @@ pub(super) const DEFEND_GATHER: f64 = 5.0;
 const DEFEND_MARGIN: f64 = 2.0;
 /// A defense's units never chase further than this many tiles past its area's radius: there they turn back.
 const DEFEND_LEASH: f64 = 6.0;
+/// An attack on an enemy chases it no further than this many tiles from where its order was given (its `r` if set).
+pub const ATTACK_LEASH: f64 = 12.0;
 /// A headquarters planned within this many tiles of a mine will show it (a gather there waits rather than scouting).
 const GATHER_BASE: f64 = 12.0;
 
@@ -71,6 +73,41 @@ impl World {
             self.tend_hold(c, id, &ours, &sent, (x, y, r));
             return State::Active;
         }
+        // (an attack on an enemy past its leash: its units attack-move back to where the order was given, and it fails
+        // once they are there)
+        if let Body::Attack {
+            target: Target::Unit(_),
+            r: leash,
+            ..
+        } = body
+            && let Some((fx, fy)) = run.from
+            && (run.leashed
+                || run.point.is_some_and(|(px, py)| {
+                    dist(px, py, fx, fy) > leash.unwrap_or(ATTACK_LEASH) * TILE
+                }))
+        {
+            run.leashed = true;
+            let back = |u: &Unit| dist(u.x, u.y, fx, fy) <= 3.0 * TILE;
+            if ours
+                .iter()
+                .all(|&id| back(self.u(id)) && self.u(id).task == Task::Idle)
+            {
+                return State::Failed(Why::Fled);
+            }
+            let heading = ours.iter().all(|&id| {
+                let u = self.u(id);
+                back(u) || matches!(u.task, Task::AMove { x, y, .. } if dist(x, y, fx, fy) <= TILE)
+            });
+            if !heading {
+                let go = vec![Command::GroupAttackMove {
+                    units: ours.clone(),
+                    x: fx,
+                    y: fy,
+                }];
+                self.announce(c, id, go, Outcome::None);
+            }
+            return State::Active;
+        }
         let fresh: Vec<Id> = ours
             .iter()
             .copied()
@@ -79,6 +116,13 @@ impl World {
         if !fresh.is_empty() {
             let orders = self.unit_orders(seat, &body, run.point, &fresh);
             let given = run.given.is_empty();
+            if given && run.from.is_none() {
+                let n = fresh.len() as f64;
+                let (sx, sy) = fresh.iter().fold((0.0, 0.0), |a, &id| {
+                    (a.0 + self.u(id).x, a.1 + self.u(id).y)
+                });
+                run.from = Some((sx / n, sy / n));
+            }
             if self.announce(c, id, orders, Outcome::Given(fresh)) || !given {
                 return State::Active;
             }
@@ -178,6 +222,13 @@ impl World {
                 continue;
             }
             let had = !other.members.is_empty();
+            // (a wave's units taken by a later item: pulled back from it)
+            if matches!(other.item.body, Body::Wave { .. }) {
+                for &m in members.iter().filter(|m| other.members.contains(m)) {
+                    c.pulled.retain(|p| p.0 != m);
+                    c.pulled.push((m, self.tick));
+                }
+            }
             other.members.retain(|m| !members.contains(m));
             other.given.retain(|m| !members.contains(m));
             if had && other.members.is_empty() {
@@ -454,6 +505,7 @@ impl World {
                     && !u.kind.def().worker
                     && u.kind.def().armed()
                     && !taken(items, u.id)
+                    && !c.reflex.iter().any(|r| r.0 == u.id)
                     && u.hp >= u.maxhp * low
                     && dist(u.x, u.y, x, y) <= near
                     && !matches!(u.task, Task::Attack { .. })

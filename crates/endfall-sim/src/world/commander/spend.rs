@@ -239,11 +239,8 @@ impl World {
         if let Some(req) = kind.def().req.filter(|&r| !self.has_bldg(seat, r)) {
             return State::Waiting(self.needs(seat, req));
         }
-        let started = if run.count > 0 {
-            State::Active
-        } else {
-            State::Waiting(Why::Busy)
-        };
+        // (its buildings full: busy, a batch under way keeping its wait for gold: runner.rs)
+        let started = State::Waiting(Why::Busy);
         let Some(&(_, b)) = producers.iter().filter(|p| p.0 < QUEUE_DEPTH).min() else {
             return started;
         };

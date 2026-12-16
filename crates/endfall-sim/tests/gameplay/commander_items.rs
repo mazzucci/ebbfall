@@ -233,6 +233,7 @@ fn an_attack_items_status_counts_its_living_units() {
         Body::Attack {
             group: Group::Units(units.clone()),
             target: Target::Area(far.0, far.1),
+            r: None,
         },
     );
     ticks(&mut w, ACT);
@@ -272,6 +273,7 @@ fn hurt_units_far_from_home_fall_back_behind_their_group_not_home() {
         Body::Attack {
             group: Group::Units(units.clone()),
             target: Target::Area(foe_at.0, foe_at.1),
+            r: None,
         },
     );
     ticks(&mut w, ACT);
@@ -554,6 +556,7 @@ fn raze_clears_a_small_base_nearest_first_and_is_done() {
             x: spot.0,
             y: spot.1,
             r: 12.0,
+            min: None,
         },
     );
     assert!(
@@ -637,6 +640,7 @@ fn bad_fields_of_the_new_items_are_refused_and_change_nothing() {
                 x: 500.0,
                 y: 500.0,
                 r: 1000.0,
+                min: None,
             },
             "Radius 0 to 128 tiles",
         ),
@@ -780,6 +784,7 @@ fn a_raze_gives_up_on_a_target_it_cannot_hurt_for_a_while_and_waits_cant_reach()
             x: spot.0,
             y: spot.1,
             r: 8.0,
+            min: None,
         },
     );
     assert!(
@@ -970,6 +975,7 @@ fn a_raze_with_no_units_waits_for_them_and_starts_when_some_come() {
             x: spot.0,
             y: spot.1,
             r: 8.0,
+            min: None,
         },
     );
     let lines = play(&mut w, &mut s, 30 * 10);
@@ -1024,6 +1030,7 @@ fn a_raze_never_takes_the_home_pool_a_repeating_wave_draws_on() {
             x: spot.0,
             y: spot.1,
             r: 8.0,
+            min: None,
         },
     );
     for round in 0..3 {
@@ -1060,6 +1067,7 @@ fn a_default_raze_never_sends_a_lone_unit_and_after_losing_its_group_waits_for_e
             x: spot.0,
             y: spot.1,
             r: 8.0,
+            min: None,
         },
     );
     run(&mut w, 3);

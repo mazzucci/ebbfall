@@ -17,10 +17,15 @@ export function enemyArmyLine(ea) {
   const parts = [];
   if (ea.seen === null || ea.seen === undefined) parts.push('none seen yet');
   else if (!ea.count) parts.push(`no army seen there (${ea.at}, ${ageOf(ea.age)})`);
-  else parts.push(`${ageOf(ea.age)}: ${ea.count} (${units(ea.units)}) at ${ea.at}, value ${ea.value}`);
+  else {
+    // ("seen now" only for an army in sight now (`now`); else how long ago the army shown was seen (`ago`))
+    const when = ea.now === undefined ? ageOf(ea.age) : ea.now ? 'seen now' : `seen ${clock((ea.ago ?? ea.age) * 30)} ago`;
+    parts.push(`${when}: ${ea.count} (${units(ea.units)}) at ${ea.at}, value ${ea.value}`);
+  }
   if (ea.peak && ea.peak.count) parts.push(`largest seen ~${ea.peak.value} (${ea.peak.count}) at ${ea.peak.seen}`);
   const prod = Object.entries(ea.production ?? {}).map(([k, n]) => `${n} ${k}`).join(', ');
   if (prod) parts.push(`their production: ${prod}`);
+  if (ea.partial) parts.push('partial view: none of their army buildings seen');
   return 'enemy army ' + parts.join(' | ');
 }
 

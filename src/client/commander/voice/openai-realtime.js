@@ -148,7 +148,12 @@ export class OpenAIRealtimeSession extends VoiceSession {
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     const r = await fetch(this.o.callUrl, { method: 'POST', body: offer.sdp, headers: { 'Content-Type': 'application/sdp' } });
-    if (!r.ok) throw Error(`openai-realtime: the call was refused (${r.status})`);
+    if (!r.ok) {
+      // (the relay's refusal as it said it: its status, code and words, for the app to tell the player)
+      let body = null;
+      try { body = await r.json(); } catch { /* not JSON */ }
+      throw Object.assign(Error(`openai-realtime: the call was refused (${r.status})`), { status: r.status, code: body?.error ?? null, relayMessage: typeof body?.message === 'string' ? body.message : null });
+    }
     this.callId = r.headers.get('Location')?.split('/').pop() ?? null;
     await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
     // (the Worker created the call with this session config; sent again so the data channel's view matches)

@@ -21,7 +21,7 @@ an order (their words, transcribed from speech: expect spoken numbers and small 
 game-seconds. Answer with "lines" (the JSON lines below, one object each; empty when nothing should change) and "say"
 (one short sentence the player hears only when you could not do what they asked or they asked a question; else "").
 Several orders arrive in order: a later one may correct an earlier one ("no, the other mine"). Use item ids from the
-"next id" up, never one in use. Place words from the news ("your expansion", "~20 tiles NE of your main base") are not
+"next id" up, never one in use; ids from 60000 up are the voice's own orders, never yours. Place words from the news ("your expansion", "~20 tiles NE of your main base") are not
 mine roles: a mine field takes "your main", "your natural", "their main", "their natural" or a mine id; a point takes a
 tile [tx, ty] or one of those roles.`;
 
@@ -83,7 +83,8 @@ export class OpenAIBrain {
   }
 
   async think(req, signal) {
-    const used = [...(req.status?.items ?? []).map(i => i.id), ...(req.status?.recent ?? []).map(i => i.id)];
+    // (ids from 60000 up are the voice's own orders: the brain counts below them)
+    const used = [...(req.status?.items ?? []).map(i => i.id), ...(req.status?.recent ?? []).map(i => i.id)].filter(i => i < 60000);
     this.nextId = Math.max(this.nextId, ...used.map(i => i + 1));
     const body = { model: this.model, instructions: this.instructions, input: brainInput(req, this.nextId), store: false,
       max_output_tokens: 4000, text: { format: { type: 'json_schema', name: 'plan_edits', strict: true, schema: SCHEMA } } };
@@ -101,7 +102,7 @@ export class OpenAIBrain {
     try { out = JSON.parse(outputText(j)); } catch { out = { lines: [], say: '' }; }
     const lines = Array.isArray(out.lines) ? out.lines.filter(l => typeof l === 'string') : [];
     // ids the model used are taken from here on, even if refused
-    for (const l of lines) { try { const id = JSON.parse(l).id; if (Number.isInteger(id)) this.nextId = Math.max(this.nextId, id + 1); } catch { /* not JSON */ } }
+    for (const l of lines) { try { const id = JSON.parse(l).id; if (Number.isInteger(id) && id < 60000) this.nextId = Math.max(this.nextId, id + 1); } catch { /* not JSON */ } }
     return { lines, says: out.say ? [out.say] : [], usage: j.usage ?? null, model: this.model,
       costUsd: j.usage ? textCost(this.model, j.usage) : estimateCost(this.model, body), estimated: !j.usage };
   }

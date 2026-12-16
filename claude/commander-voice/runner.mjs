@@ -258,7 +258,12 @@ export class VoiceRun {
         if (u && u.wordAt === null && ['utterance', 'policy'].includes(this.voiceTurn?.cause)) u.wordAt = this.now();
         if (this.voiceTurn) { this.voiceTurn.words = true; this.voiceTurn.text = e.full ?? (this.voiceTurn.text + e.text); }
         this.spokenLines.push({ text: this.voiceTurn?.text ?? e.text, at: this.now() });
-      } else this.lastHeard = e.text;
+      } else {
+        this.lastHeard = e.text;
+        this.lastHeardAt = this.now();
+        const u = this.answering();
+        if (u && u.heardText === undefined && this.lastHeardAt >= u.end - 500) u.heardText = e.text;
+      }
       this.log('transcript', e);
     });
     s.on('turnStart', () => {
@@ -320,6 +325,7 @@ export class VoiceRun {
     if (this.hearing) return;
     this.hearing = true;
     this.gate.bump('speech');
+    this.heardStartAt = this.now();
     this.policy.talking({ player: true });
     if (this.inFlight) { this.inFlight.ctrl.abort(); this.log('brainAbort', { key: this.inFlight.key, why: 'speech' }); this.inFlight = null; }
     this.log('heardStart', { epoch: this.gate.epoch });
@@ -354,7 +360,7 @@ export class VoiceRun {
     const u = this.answering();
     const c = readVoiceCall({ name, args });
     // the commander's own words (or the announcer's) heard back through the speakers: not the player
-    const heard = this.voiceTurn?.heard ?? this.lastHeard;
+    const heard = this.currentHeard();
     if (!c.error && (isEcho(heard, this.spokenLines, this.now()) || (c.kind === 'dispatch' && isEcho(c.order, this.spokenLines, this.now())))) {
       this.calls.echo = (this.calls.echo ?? 0) + 1;
       this.log('voiceTool', { id, name, args, echo: true, heard });
@@ -390,6 +396,11 @@ export class VoiceRun {
     this.session.sendToolResult(id, name, result);
   }
 
+  /** The transcript of the speech being answered, if it has come: never the one before. */
+  currentHeard() {
+    return (this.lastHeardAt ?? -1) >= (this.heardStartAt ?? 0) ? this.lastHeard : null;
+  }
+
   /** A tile [tx, ty] per own unit id, from the game now (for a hold where the army stands). */
   unitTiles() {
     const { schema } = loadEngine();
@@ -401,7 +412,7 @@ export class VoiceRun {
   /** The voice's own order (arm (b)): plan lines through the gate, logged with the words that led to it, shown to the
    *  brain on its next call. */
   direct(c, { id, name, args, u }) {
-    const heard = this.voiceTurn?.heard ?? this.lastHeard ?? null;
+    const heard = this.currentHeard();
     if (!this.o.direct) return { status: 'refused', why: 'not available: use dispatch_order' };
     const tiles = this.unitTiles();
     const d = directLines(c, { header: this.lab.fresh(), unitTile: (uid) => tiles.get(uid) ?? null, nextId: () => ++this.directId });
@@ -411,7 +422,7 @@ export class VoiceRun {
     if (u && u.linesAt === null) { u.brainAt = this.now(); u.linesAt = this.now(); }
     if (this.voiceTurn) (this.voiceTurn.direct ??= []).push(d.words);
     this.voiceOrders.push({ heard, lines: d.lines ?? [], results: r.results });
-    this.log('directOrder', { id, tool: name, args, heard, said: u?.text ?? null, lines: d.lines ?? [], status: r.status, results: r.results });
+    this.log('directOrder', { id, tool: name, args, heard, utterance: u?.id ?? null, said: u?.text ?? null, lines: d.lines ?? [], status: r.status, results: r.results });
     return { status: r.status, results: r.results };
   }
 
@@ -669,6 +680,9 @@ export class VoiceRun {
         toAccepted: accepted,
         toFirstAnnounced: stat(since('announcedAt')),
         stages: stagesOf(us),
+        directAudit: this.events.filter(e => e.type === 'directOrder').map(e => ({ at: clock(e.tick), tool: e.tool, args: e.args,
+          said: e.said, heard: (e.utterance && this.utterances.get(e.utterance)?.heardText) ?? e.heard ?? null, lines: e.lines,
+          status: e.status, results: e.results })),
         byKind: { four: kindStats(us.filter(u => fourKinds(u.text))), rest: kindStats(us.filter(u => !fourKinds(u.text))) },
         transcript: transcriptTiming(us),
         perUtterance: us.map(u => ({ id: u.id, text: u.text, at: clock(u.endTick), tool: u.firstTool,

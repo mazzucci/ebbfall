@@ -76,6 +76,9 @@ test('the OpenAI brain: one Responses request with strict output, the orders, he
   assert.match(call.body.instructions, /## How you are called/);
   assert.match(call.body.input, /orders \(oldest first\):\n {2}"Build a barracks by the east mine\."\n {2}"No, the other mine\."/);
   assert.match(call.body.input, /next id: 121/);
+  const b2 = new OpenAIBrain({ model: 'gpt-6-luna', apiKey: 'k', rules: '#', fetch, api: 'http://oa' });
+  await b2.think({ ...req, status: { ...STATUS, items: [...STATUS.items, { id: 60002, kind: 'train', what: 'x', state: 'active' }] } });
+  assert.match(fetch.calls[1].body.input, /next id: 121/, 'the voice\'s ids are not counted');
   assert.match(call.body.input, /Castle/);
   assert.deepEqual(res.lines, ['{"id":121,"build":"Barracks","at":[14,34]}']);
   assert.deepEqual(res.says, []);

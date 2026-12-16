@@ -91,7 +91,7 @@ function start() {
         // (signed out elsewhere, the sign-in lapsed or the terms changed: off, so turning it on in OPTIONS asks again)
         if (code === 'auth') accountLapsed(theirs ? message : undefined);
       },
-      onReady: () => { if (l === loop && !l.started) toast('Claude drives your side. Type an order, or select a unit to take over.', false, true, '', 4500); },
+      onReady: () => { if (l === loop && !l.started) toast('The commander plays your side. Type an order, or select a unit to take over.', false, true, '', 4500); },
     });
     loop.open();
   };
@@ -162,7 +162,7 @@ function send() {
   const text = $('cmdText').value;
   if (!text.trim()) { openBox(false); return; }
   if (loop?.typed(text)) { $('cmdText').value = ''; openBox(false); }
-  else toast('Claude is not connected yet. Try again in a moment.', true, true);
+  else toast('The commander is not connected yet. Try again in a moment.', true, true);
 }
 
 function takeOrGive() {

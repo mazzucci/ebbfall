@@ -7,10 +7,10 @@ import { DRIVE_OP } from './adapter.js';
 export function chipState(status) {
   if (!status?.on) return null;
   if (status.driver === 'player') {
-    return { text: 'You drive', drives: 'player', label: 'You drive. Tap to hand control back to Claude.', tap: Float64Array.from([DRIVE_OP, 1]) };
+    return { text: 'You drive', drives: 'player', label: 'You drive. Tap to hand control back to the commander.', tap: Float64Array.from([DRIVE_OP, 1]) };
   }
-  return { text: 'Claude drives', drives: 'commander', paused: !!status.paused,
-    label: status.paused ? 'Claude drives, holding: type "your turn" to carry on. Tap to take control.' : 'Claude drives. Select a unit, give an order, or tap here to take control.',
+  return { text: 'Commander drives', drives: 'commander', paused: !!status.paused,
+    label: status.paused ? 'The commander drives, holding: type "your turn" to carry on. Tap to take control.' : 'The commander drives. Select a unit, give an order, or tap here to take control.',
     tap: Float64Array.from([DRIVE_OP, 0]) };
 }
 

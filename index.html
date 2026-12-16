@@ -77,9 +77,9 @@
       <div id="groups"></div>
       <!-- The commander (experimental, OPTIONS; commander/commander.js): who drives, and the typed-order box. -->
       <div id="cmdBar" hidden>
-        <form id="cmdForm" hidden autocomplete="off"><input id="cmdText" type="text" maxlength="300" enterkeyhint="send" spellcheck="false" placeholder="Order for Claude" aria-label="Order for Claude"><button class="tb" type="submit">SEND</button></form>
-        <button class="tb" id="btnOrder" type="button" aria-controls="cmdForm" aria-expanded="false" aria-label="Give Claude an order" title="Give Claude an order (Enter)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/></svg><span>ORDER</span></button>
-        <button class="tb" id="cmdChip" type="button">Claude drives</button>
+        <form id="cmdForm" hidden autocomplete="off"><input id="cmdText" type="text" maxlength="300" enterkeyhint="send" spellcheck="false" placeholder="Order for the commander" aria-label="Order for the commander"><button class="tb" type="submit">SEND</button></form>
+        <button class="tb" id="btnOrder" type="button" aria-controls="cmdForm" aria-expanded="false" aria-label="Give the commander an order" title="Give the commander an order (Enter)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/></svg><span>ORDER</span></button>
+        <button class="tb" id="cmdChip" type="button">Commander drives</button>
       </div>
     </div>
     <div id="tut" hidden role="status" aria-live="polite"></div>
@@ -101,7 +101,7 @@
         <li>Drag with one finger to look around, pinch to zoom; hold a button to see what it does and costs.</li>
       </ul>
       <section id="helpLieutenant" hidden><h3>Lieutenant</h3><p>In solo play, Economy keeps workers mining and makes room for more. Production builds factories and trains your mix. Tap a duty above the map to change or pause it. <a href="./docs/lieutenant/" target="_blank" rel="noopener">Lieutenant guide</a></p></section>
-      <section id="helpCommander" hidden><h3>Commander</h3><p>Claude plays your side. ORDER (or Enter) to type an order, such as "train 5 archers" or "attack their natural"; "stop" holds, "your turn" carries on. Select one of your units or give an order to take over; tap "You drive" to hand back.</p></section>
+      <section id="helpCommander" hidden><h3>Commander</h3><p>The commander plays your side. ORDER (or Enter) to type an order, such as "train 5 archers" or "attack their natural"; "stop" holds, "your turn" carries on. Select one of your units or give an order to take over; tap "You drive" to hand back.</p></section>
       <details><summary>Health and repairs</summary><p>Living units slowly heal after a short break from attacking and taking damage. For a damaged machine, select a worker beside it and tap or right-click it. Keep the machine still. You can repair an ally’s machine too. A full repair costs a quarter of its price.</p></details>
       <details><summary>Maps</summary><p id="helpMaps"></p></details>
       <p class="goal" id="helpGoal">Mine gold, raise Cottages for population, and bring down the enemy's base before their waves bring down yours.</p>
@@ -280,12 +280,13 @@
       <section id="cmdSignin" hidden aria-labelledby="cmdSigninTitle">
         <h3 id="cmdSigninTitle">Commander: sign in</h3>
         <p class="line" id="cmdSigninText"></p>
-        <label class="cmd-check"><input type="checkbox" id="cmdAdult" required><span>I am 18 or older and accept the <a href="./docs/terms/commander/" target="_blank" rel="noopener">commander terms and privacy notice</a></span></label>
-        <label class="cmd-check" id="cmdUpdatesRow"><input type="checkbox" id="cmdUpdates"><span>Send me updates</span></label>
+        <label class="cmd-check"><input type="checkbox" id="cmdAdult" required><span>I'm 18 or older, I agree to the <a id="cmdTermsLink" href="./docs/terms/commander/" target="_blank" rel="noopener">Terms</a>, and I've read the <a id="cmdPrivacyLink" href="./docs/about/#privacy" target="_blank" rel="noopener">Privacy notice</a>.</span></label>
+        <label class="cmd-check" id="cmdUpdatesRow"><input type="checkbox" id="cmdUpdates"><span>Send me occasional updates about Ebbfall by email.</span></label>
         <div id="cmdGoogle" class="locked" aria-disabled="true"></div>
         <button class="ib" id="cmdAccept" hidden disabled>ACCEPT</button>
         <p id="cmdSigninError" role="alert" hidden></p>
-        <div class="row"><button class="ib back" id="cmdSigninCancel">CANCEL</button></div>
+        <p class="cmd-small">The commander is an AI. The game and what you type or say to it are sent to an AI provider (today OpenAI). We keep commander games without your name or email and may publish them or use them to train AI, so don't share personal details with it.</p>
+        <button class="ib cmd-cancel" id="cmdSigninCancel">CANCEL</button>
       </section>
       <div class="row"><button class="ib back" id="btnOptionsClose">BACK</button></div>
     </div>

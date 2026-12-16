@@ -91,7 +91,7 @@ function lineText() {
   if (account.note) return account.note;
   if (account.busy) return 'Checking…';
   const who = account.player ? ` Signed in as ${account.player.name || account.player.email || 'you'}.` : '';
-  if (on === 'on') return `On in solo games: Claude plays your side while you type orders; select a unit to take over.${who}`;
+  if (on === 'on') return `On in solo games: the commander plays your side while you type orders; select a unit to take over.${who}`;
   // (off: no line, as the Lieutenant's row; turning it on explains it in the sign-in sheet)
   return who.trim();
 }

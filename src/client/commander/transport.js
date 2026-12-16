@@ -11,7 +11,7 @@ export const ERRORS = {
   off: 'The commander is not available right now.',
   busy: 'The commander is busy just now: try again soon.',
   proto: 'A newer version of Ebbfall is out: reload the page to use the commander.',
-  model: 'Claude could not answer just now. Your plan carries on.',
+  model: 'The commander could not answer just now. Your plan carries on.',
   closed: 'The commander lost its connection. Your plan carries on.',
 };
 /** The codes after which this game's commander stops asking (reconnecting would get the same answer). Any refusal at

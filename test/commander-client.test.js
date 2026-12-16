@@ -290,7 +290,7 @@ test('transport: a socket sends JSON text, holds frames until open, parses what 
 test('driver chip: who drives, what a tap does; a selection of our own units takes control', () => {
   assert.equal(chipState({ on: false }), null); assert.equal(chipState(null), null);
   const claude = chipState({ on: true, driver: 'commander', paused: false });
-  assert.equal(claude.text, 'Claude drives'); assert.equal(claude.drives, 'commander'); assert.deepEqual(Array.from(claude.tap), [10, 0]);
+  assert.equal(claude.text, 'Commander drives'); assert.equal(claude.drives, 'commander'); assert.deepEqual(Array.from(claude.tap), [10, 0]);
   const you = chipState({ on: true, driver: 'player' });
   assert.equal(you.text, 'You drive'); assert.deepEqual(Array.from(you.tap), [10, 1]); assert.match(you.label, /hand control back/);
   assert.match(chipState({ on: true, driver: 'commander', paused: true }).label, /your turn/);

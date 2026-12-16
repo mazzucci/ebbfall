@@ -26,7 +26,7 @@ import { CommanderPlayer } from '../site/commander/players.js';
 import { CommanderBudget } from '../site/commander/budget.js';
 import { memoryStorage } from '../site/commander/rpc.js';
 import { sessionPorts } from '../site/commander/ports.js';
-import { Session, LIMITS, MESSAGES } from '../site/commander/session.js';
+import { Session, LIMITS, MESSAGES, CLOSE } from '../site/commander/session.js';
 import { googleVerifier } from '../site/commander/google.js';
 import { fakeVerify } from '../site/fake-signin.js';
 
@@ -114,7 +114,8 @@ export function startCommanderServer({ port = PORT, fakeGoogle = false, env: giv
     try { auth = await socketAuth(new Request(`http://${req.headers.host || 'localhost'}${req.url}`, { headers }), env, s(), deps); } catch { sock.destroy(); return; }
     wss.handleUpgrade(req, sock, head, (ws) => {
       ws.on('error', () => {});
-      if (auth.code) { ws.send(JSON.stringify({ t: 'error', code: auth.code, message: auth.message })); ws.close(4001, auth.code); return; }
+      // (each refusal its own close code, as the Worker's: auth 4001, notopen 4007, terms 4008...)
+      if (auth.code) { ws.send(JSON.stringify({ t: 'error', code: auth.code, message: auth.message })); ws.close(4000 + (CLOSE[auth.code] ?? CLOSE.auth), auth.code); return; }
       const g = gameOf(auth.key);
       if (g.ws && g.ws.readyState === 1) { g.ws.send(JSON.stringify({ t: 'error', code: 'busy', message: MESSAGES.busy })); g.ws.close(4005, 'busy'); }
       g.ws = ws;

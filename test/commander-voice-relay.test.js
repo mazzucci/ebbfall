@@ -475,6 +475,62 @@ test('the call names both sides: the player\'s people from the hello and the ene
   assert.ok(!sessionOf(y, 0).instructions.includes('Villager'), 'no Kingdom units in a mirror Expedition game');
 });
 
+test('the voice never outlives the game\'s socket: abandoned, out of time, or a socket closed (parked) each hang it up', { timeout: 60000 }, async t => {
+  for (const how of ['abandoned', 'maxtime', 'parked']) {
+    const x = await setup(t);
+    const res = await x.voice();
+    const callId = res.headers.get('Location').split('/').pop();
+    const g = x.make();
+    if (how === 'abandoned') { g.now = () => Date.now() + 61000; await x.storage.put('seenAt', Date.now() - 1000); await g.alarm(); }
+    if (how === 'maxtime') { g.now = () => Date.now() + 61 * 60000; await g.alarm(); }
+    if (how === 'parked') await g.webSocketClose(x.ws, 1000, 'parked');
+    await wait(() => x.fake.hangups.includes(callId)).catch(() => {});
+    assert.ok(x.fake.hangups.includes(callId), `${how}: hung up`);
+    await wait(async () => (await call(x.budget, 'status')).reserved === 0).catch(() => {});
+    assert.equal((await call(x.budget, 'status')).reserved, 0, `${how}: settled`);
+    if (how !== 'parked') assert.ok(x.sent.some(m => m.t === 'error' && m.code === how), `${how}: told`);
+  }
+});
+
+test('no voice for a game abandoned or left; an abandoned game\'s alarm hangs up a call that slipped in; an old socket\'s late close spares the new one\'s call', { timeout: 60000 }, async t => {
+  // abandoned, then a call asked for: refused
+  const x = await setup(t);
+  const g = x.make();
+  g.now = () => Date.now() + 61000;
+  await x.storage.put('seenAt', Date.now() - 1000);
+  await g.alarm();
+  assert.ok(x.sent.some(m => m.code === 'abandoned'));
+  const r = await x.voice(g);
+  assert.equal(r.status, 409);
+  assert.equal(x.fake.created.length, 0);
+  // a call that slipped in before the mark (its record there): the next alarm hangs it up
+  const y = await setup(t);
+  const res = await y.voice();
+  const callId = res.headers.get('Location').split('/').pop();
+  await y.storage.put('abandoned', Date.now());
+  await y.make().alarm();
+  await wait(() => y.fake.hangups.includes(callId)).catch(() => {});
+  assert.ok(y.fake.hangups.includes(callId), 'hung up');
+  // a page left: refused too
+  const z = await setup(t);
+  await z.game.fetch(new Request('https://do/bye', { method: 'POST', body: JSON.stringify({ game: GAME }) }));
+  assert.equal((await z.voice()).status, 409);
+  // socket A replaced by B (a network switch), A's close arriving late: B's call goes on; B's own close hangs it up
+  const w = await setup(t);
+  const rw = await w.voice();
+  const idw = rw.headers.get('Location').split('/').pop();
+  const a = { ...w.ws, readyState: 3 }, b = { ...w.ws, readyState: 1 };
+  w.state.getWebSockets = () => [b];
+  const gw = w.make();
+  await gw.webSocketClose(a, 1006, '');
+  await new Promise(r2 => setTimeout(r2, 100));
+  assert.ok(!w.fake.hangups.includes(idw), 'an old socket closing late: the call goes on');
+  w.state.getWebSockets = () => [];
+  await gw.webSocketClose(b, 1006, '');
+  await wait(() => w.fake.hangups.includes(idw)).catch(() => {});
+  assert.ok(w.fake.hangups.includes(idw), 'the game\'s last socket closed: hung up');
+});
+
 test('a voice model with no price is refused before anything is spent', { timeout: 60000 }, async t => {
   const x = await setup(t, { COMMANDER_VOICE_MODEL: 'gpt-realtime-9' });
   const res = await x.voice();

@@ -15,7 +15,8 @@ export function placeOf(h, near) {
   const s = String(near);
   const m = /^\s*(\d+)\s*,\s*(\d+)\s*$/.exec(s);
   if (m) return { tx: Number(m[1]), ty: Number(m[2]), name: `${m[1]},${m[2]}` };
-  const mine = h.mines.find(x => x.role && norm(x.role) === norm(s));
+  // ("their main base" is their main)
+  const mine = h.mines.find(x => x.role && (norm(x.role) === norm(s) || norm(x.role) === norm(s).replace(/base$/, '')));
   if (mine) return { tx: mine.tx, ty: mine.ty, name: mine.role };
   const mark = h.landmarks.find(l => norm(l.name) === norm(s) || norm(l.name).includes(norm(s)));
   if (mark) return { tx: mark.tx, ty: mark.ty, name: mark.name };
@@ -52,10 +53,16 @@ const answers = {
   enemy(h, _s, near) {
     const out = [];
     const a = h.enemy.army;
-    if (a) {
-      const kinds = Object.entries(a.units).map(([k, n]) => plural(n, k)).join(', ');
-      out.push(`Their largest army lately: ${a.count} (${kinds}) at ${a.at}, seen ${a.seen === h.at ? 'now' : 'at ' + a.seen}, worth ${a.value} gold.`);
-    } else out.push('No enemy army seen lately.');
+    // (the header's enemy army: count 0 with seen and age null until one is seen; `age` seconds since, `peak` the largest)
+    if (a && a.count > 0 && a.seen) {
+      const kinds = Object.entries(a.units ?? {}).map(([k, n]) => plural(n, k)).join(', ');
+      const when = a.seen === h.at || a.age === 0 ? 'now' : Number.isFinite(a.age) ? `${a.age} s ago` : 'at ' + a.seen;
+      out.push(`Their largest army lately: ${a.count} (${kinds}) at ${a.at}, seen ${when}, worth ${a.value} gold.`
+        + (a.peak && a.peak.count > a.count ? ` The largest seen: ${a.peak.count}.` : ''));
+    } else out.push('No enemy army seen yet.');
+    if (a?.production && Object.keys(a.production).length) {
+      out.push(`Their army buildings we know: ${Object.entries(a.production).map(([k, n]) => `${n} ${k}`).join(', ')}.`);
+    }
     const within = (x) => !near || d2(x, near) <= 20 * 20;
     const units = h.enemy.units.filter(within);
     out.push(units.length ? `In sight${near ? ' near ' + near.name : ''}: ${clusters(units).join('; ')}.` : `No enemy units in sight${near ? ' near ' + near.name : ''}.`);

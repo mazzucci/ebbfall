@@ -18,9 +18,11 @@ import { realtimeSession } from './openai-realtime.js';
 import { voiceConfig } from './voice-tools.js';
 
 /** The Realtime session config for a voice commander call: `direct` (default on) gives the voice its own four
- *  orders; the rest as realtimeSession takes them (vad, eagerness, noise, silenceMs; voice and model). */
-export function voiceSessionConfig({ direct = true, voice, model, ...opts } = {}) {
-  return realtimeSession({ ...voiceConfig({ direct }), voice, model }, opts);
+ *  orders, `answers` (default on) the details tool for questions, `sides` (sides.js `sidesFor(data, us, them)`) both
+ *  sides named in its instructions; the rest as realtimeSession takes them (vad, eagerness, noise, silenceMs; voice
+ *  and model). */
+export function voiceSessionConfig({ direct = true, answers = true, sides = null, voice, model, ...opts } = {}) {
+  return realtimeSession({ ...voiceConfig({ direct, answers, sides }), voice, model }, opts);
 }
 
 export const API = 'https://api.openai.com';

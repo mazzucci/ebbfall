@@ -17,6 +17,13 @@ like the lab (`npm run build:wasm`), against the computer, in real time (30 tick
   and resume) and go through the same gate: the epoch the answer was asked in, an idempotency key, an order batch
   "undo that" can take back. Each is logged with the words that led to it (`directOrder`) and shown to the brain on
   its next call, to correct. A compound order ("train five knights and attack") still goes to the brain.
+- **Sides and questions** (`sides.js`, `voice-tools.js`): the session's instructions name both sides ("You command the
+  Expedition; the enemy is the Kingdom") with both peoples' units, marked yours and theirs (`sidesFor(data, us, them)`,
+  passed to `voiceConfig` or `voiceSessionConfig` as `sides`). A unit our side lacks is refused with a short spoken line
+  ("Knights are theirs, not ours."), never guessed at. Questions ("how many Bots do we have?", "where's their army?",
+  "how much energy?") the voice answers itself from the `details` tool, on by default (`answers`), and never sends to
+  the brain: the app runs `details(args, header, status)`, returns it as the tool's result and asks the voice to say it
+  (`respond`). The scripts `orders/aware-*.json` add three questions and an enemy-unit order.
 - **Brain** (`brain.js`; `openai-brain.mjs`, `--brain openai:<model id>`): the text commander. A request carries the player's orders not yet carried out, in order, so a
   correction reads with what it corrects. It also carries the news since the last request and, once, the refusals to
   retry. The answer is the lab's JSON lines. `MockBrain` is the lab's phrase matcher and scripted play. `RelayBrain`

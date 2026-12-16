@@ -37,6 +37,9 @@ impl World {
                 self.note_known(seat, &mut c);
                 if tick.is_multiple_of(crate::TICK_RATE) {
                     self.note_army(seat, &mut c);
+                    let total = self.ledger.get(s).map_or(0, |l| l.mined[0] + l.mined[1]);
+                    c.mined.push((tick, total));
+                    c.mined.retain(|m| m.0 + 60 * crate::TICK_RATE >= tick);
                 }
                 let (gone, kept): (Vec<Run>, Vec<Run>) = std::mem::take(&mut c.items)
                     .into_iter()

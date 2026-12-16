@@ -929,8 +929,11 @@ fn losses_and_kills_are_told_by_place_and_kills_alone_do_not_wake() {
     w.damage(here, 1e9, None);
     w.damage(there, 1e9, None);
     let lines = play(&mut w, &mut s, 2);
+    // (two stragglers, no enemy seen: news, not a wake)
     assert!(
-        lines.contains("!! lost: 1 Guard at your main base, 1 Guard at ~"),
+        lines.contains(
+            "\"rank\":\"!\",\"line\":\"0:00 ! lost: 1 Guard at your main base, 1 Guard at ~"
+        ),
         "one clause a place: {lines}"
     );
     // Kills in sight with no losses: news, not a wake.

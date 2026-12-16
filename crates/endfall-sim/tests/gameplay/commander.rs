@@ -1845,14 +1845,16 @@ fn a_fights_first_loss_wakes_at_once_and_the_rest_is_gathered_every_20_s() {
     let at = ground(&w, BldgKind::Depot);
     let mut lines = String::new();
     let mut ticks_seen = Vec::new();
-    let mut doomed = None;
+    let mut doomed: Vec<Id> = Vec::new();
     for t in 0..30 * 45 {
-        // (a Guard a second, each falling the tick after it stands: a long fight)
-        if let Some(u) = doomed.take() {
+        // (three Guards a second, each falling the tick after it stands: a long fight, a wake's worth of losses)
+        for u in doomed.drain(..) {
             w.damage(u, 1e9, None);
         }
         if t % 30 == 0 && t < 30 * 40 {
-            doomed = Some(w.make_unit(UnitKind::Trooper, ME, at.0, at.1));
+            doomed = (0..3)
+                .map(|_| w.make_unit(UnitKind::Trooper, ME, at.0, at.1))
+                .collect();
         }
         w.step();
         s.observe(&w);

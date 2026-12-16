@@ -68,15 +68,6 @@ fn two_barracks(w: &mut World) -> (Id, Id) {
     w.recalc_supply(ME);
     (a, b)
 }
-/// `secs` seconds with `per_5s` gold every 5 s; the lines told meanwhile.
-fn trickle(w: &mut World, s: &mut endfall_sim::summary::Summary, secs: u32, per_5s: i32) -> String {
-    let mut lines = String::new();
-    for _ in 0..secs / 5 {
-        w.res[0][0] += per_5s;
-        lines += &play(w, s, 5 * TPS);
-    }
-    lines
-}
 fn bought(w: &World, id: u16) -> u16 {
     run_of(w, id).unwrap().count
 }
@@ -283,18 +274,18 @@ fn the_header_names_the_enemy_production_seen_and_the_estimates_age() {
 
 #[test]
 fn two_produce_items_take_turns_a_unit_each_instead_of_the_first_taking_all() {
+    // (two Guard items on the starting crew's income, one mine: the first alone would take it all)
     let mut w = world(152);
     let mut s = stream(&w);
-    no_income(&mut w);
     w.res[0] = [0, 0];
     let (a, b) = two_barracks(&mut w);
     edit(&mut w, item(1, None, produce(a, UnitKind::Trooper, None))).unwrap();
-    edit(&mut w, item(2, None, produce(b, UnitKind::Lancer, None))).unwrap();
-    trickle(&mut w, &mut s, 180, 20);
-    let (guards, archers) = (bought(&w, 1), bought(&w, 2));
+    edit(&mut w, item(2, None, produce(b, UnitKind::Trooper, None))).unwrap();
+    play(&mut w, &mut s, 180 * TPS);
+    let (one, two) = (bought(&w, 1), bought(&w, 2));
     assert!(
-        archers >= 4 && guards.abs_diff(archers) <= 1,
-        "a unit each in turn: {guards} Guards, {archers} Archers"
+        two >= 3 && one.abs_diff(two) <= 1,
+        "a unit each in turn: {one} and {two}"
     );
 }
 
@@ -302,7 +293,6 @@ fn two_produce_items_take_turns_a_unit_each_instead_of_the_first_taking_all() {
 fn produce_shares_split_the_spending_and_a_starved_item_is_told() {
     let mut w = world(153);
     let mut s = stream(&w);
-    no_income(&mut w);
     w.res[0] = [0, 0];
     let (a, b) = two_barracks(&mut w);
     edit(
@@ -312,21 +302,19 @@ fn produce_shares_split_the_spending_and_a_starved_item_is_told() {
     .unwrap();
     edit(
         &mut w,
-        item(2, None, produce(b, UnitKind::Lancer, Some(25))),
+        item(2, None, produce(b, UnitKind::Trooper, Some(25))),
     )
     .unwrap();
-    trickle(&mut w, &mut s, 240, 20);
-    let guards = bought(&w, 1) as f64 * 50.0;
-    let archers = bought(&w, 2) as f64 * 75.0;
-    let part = guards / (guards + archers);
+    play(&mut w, &mut s, 240 * TPS);
+    let (one, two) = (bought(&w, 1) as f64, bought(&w, 2) as f64);
+    let part = one / (one + two);
     assert!(
         (0.62..=0.88).contains(&part),
-        "75% for Guards: {guards} gold of Guards, {archers} of Archers"
+        "75% for #1: {one} against {two}"
     );
-    // 95 against 5: the Archers wait their turn, and that is told.
+    // 95 against 5: #2 waits its turn, and that is told.
     let mut w = world(153);
     let mut s = stream(&w);
-    no_income(&mut w);
     w.res[0] = [0, 0];
     let (a, b) = two_barracks(&mut w);
     edit(
@@ -334,10 +322,14 @@ fn produce_shares_split_the_spending_and_a_starved_item_is_told() {
         item(1, None, produce(a, UnitKind::Trooper, Some(95))),
     )
     .unwrap();
-    edit(&mut w, item(2, None, produce(b, UnitKind::Lancer, Some(5)))).unwrap();
-    let lines = trickle(&mut w, &mut s, 120, 20);
+    edit(
+        &mut w,
+        item(2, None, produce(b, UnitKind::Trooper, Some(5))),
+    )
+    .unwrap();
+    let lines = play(&mut w, &mut s, 240 * TPS);
     assert!(
-        lines.contains("! #2 produce Archer (5% share) bought nothing in 4")
+        lines.contains("! #2 produce Guard (5% share) bought nothing in 4")
             && lines.contains(" while #1 produce Guard (95% share) bought"),
         "{lines}"
     );

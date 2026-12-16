@@ -3,7 +3,9 @@
 // of its own) and, inside the tap, opens the game's audio and primes the <audio> the voice will play in (iPhone and iPad
 // play only what a tap started). In an in-app browser (Instagram, Facebook, LinkedIn, TikTok and the like: the mic or
 // WebRTC often fails there) the toggle gives way to a line to open the page in Safari or Chrome. The mic is let go on
-// every way out: tapped off, the game's end, sign-out (the commander turned off), the page hidden.
+// every way out: tapped off, the game's end, sign-out (the commander turned off), the page hidden or left, the game
+// paused, the link dropped or set aside; the player taps it on again. While it is starting or on, the screen is kept
+// awake (the wake lock's 'voice' reason), let go with the mic.
 
 /** An in-app browser (a social app's own web view), by its user agent: the voice is not offered there. */
 export function inAppBrowser(ua = '') {
@@ -25,7 +27,8 @@ function silentWav() {
 
 /**
  * The toggle. `deps`: `{button, line, unlock(), load() -> Promise<{VoiceRun}>, runDeps() -> deps for VoiceRun,
- * userAgent}`. Returns `{show(on), stop(why), shown()}`.
+ * refuse() -> why a tap cannot start it now (paused, no link) or '', wake: {set(reason, on)}, userAgent}`. Returns
+ * `{show(on, voice), stop(why), hangUp(why), reset(), on(), shown()}`.
  */
 export function micToggle(deps) {
   const { button, line } = deps;
@@ -34,6 +37,7 @@ export function micToggle(deps) {
   const say = (text) => { line.textContent = text; line.hidden = !text; };
   const draw = (s) => {
     state = s;
+    deps.wake?.set('voice', s !== 'off');
     button.classList.toggle('live', s === 'live');
     button.classList.toggle('starting', s === 'starting');
     button.setAttribute('aria-pressed', String(s !== 'off'));
@@ -46,6 +50,8 @@ export function micToggle(deps) {
   async function tap() {
     // (a tap while on or starting turns it off; while the voice code still loads, the start is dropped once it has)
     if (state !== 'off') { if (run) run.stop(); else draw('off'); return; }
+    const no = deps.refuse?.() ?? '';
+    if (no) { say(no); return; }
     // (inside the tap: the game's audio opened, the voice's <audio> unlocked)
     deps.unlock();
     if (!audioEl) {
@@ -84,6 +90,10 @@ export function micToggle(deps) {
       else { draw('off'); if (why) say(why); }
       if (!why && !inApp) say('');
     },
+    /** Hung up for `why` (the game paused, the link dropped or set aside), only if it was on: a line to tap it on again. */
+    hangUp(why) { if (state !== 'off') this.stop(why); },
+    /** Whether it is starting or on. */
+    on: () => state !== 'off',
     /** A new game: off, a fresh run (off by default each game). */
     reset() { run?.stop(); run = null; draw('off'); say(''); },
     shown: () => ({ offered, inApp, state, live: state === 'live', line: line.hidden ? '' : line.textContent }),

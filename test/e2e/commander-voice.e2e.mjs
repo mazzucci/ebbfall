@@ -6,7 +6,8 @@
 // config's `voice` flag is set on the server's own answer until the relay sends it. Checked: the toggle (off by
 // default, live and muted states, the voice code loaded only then), the mic's constraints, a spoken order and a direct
 // one, the app's acknowledgment, ducking and the announcer off; busy, a cap, a hang-up and a lost link each told; the
-// mic let go on every way out (tapped off, the game left, sign-out, the page hidden); the in-app browser's notice.
+// mic let go on every way out (tapped off, the game left, sign-out, the page hidden, the game paused, the link dropped),
+// the screen's wake lock held while it is on and let go with it; the in-app browser's notice.
 // Echo cancellation itself can't be proven headless (the PR's manual check).
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -61,6 +62,12 @@ function fakeMedia() {
   V.hangup = () => V.peer().dc.close();
   V.lose = () => { const p = V.peer(); p.connectionState = 'failed'; p.dispatchEvent(new Event('connectionstatechange')); };
   V.micReleased = () => V.tracks.length > 0 && V.tracks.every(t => t.readyState === 'ended');
+  // the screen's wake lock: a sentinel per request, `V.locked()` while one is held
+  V.locks = [];
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
+    const s = new EventTarget(); s.released = false; s.release = async () => { s.released = true; }; V.locks.push(s); return s;
+  } } });
+  V.locked = () => V.locks.some(s => !s.released);
 }
 
 /** The relay's config with voice offered (until the relay's own config says it), and the voice's call answered by
@@ -204,8 +211,9 @@ test('Commander voice: the mic let go when the game is left, on sign-out and whe
     await press(mic); await live(page);
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
     await off(page); await released(page);
+    await page.locator('#cmdVoice').getByText('Voice off while the page was hidden: tap the mic to talk again.').waitFor({ state: 'attached' });
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); });
-    // sign-out (OPTIONS): the commander off, the mic with it
+    // sign-out (OPTIONS, from the pause card, which hangs the voice up first): the commander off, the mic hidden
     await press(mic); await live(page);
     await press(page.locator('#btnPause')); await press(page.locator('#btnPauseOptions'));
     await press(page.locator('#btnCmdSignOut'));
@@ -214,7 +222,7 @@ test('Commander voice: the mic let go when the game is left, on sign-out and whe
     assert.equal(await mic.isVisible(), false);
     await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
   } finally { await d.close(); }
-  // the game left (the pause card's LEAVE GAME): the mic let go with it
+  // the game left (the pause card's LEAVE GAME, the pause hanging up first): the mic let go with it
   const g = await commanderGame(DESKTOP);
   try {
     await g.page.locator('#btnMic').waitFor();
@@ -222,6 +230,39 @@ test('Commander voice: the mic let go when the game is left, on sign-out and whe
     await g.press(g.page.locator('#btnPause')); await g.press(g.page.locator('#btnQuit')); await g.press(g.page.locator('#btnLeave'));
     await released(g.page);
   } finally { await g.d.close(); }
+});
+
+test("Commander voice: hung up when the game pauses and when the commander's link drops, the screen let sleep with it; the player turns it back on", async () => {
+  const { d, page, press } = await commanderGame(DESKTOP);
+  const awake = () => d.eval(() => endfall.commander().awake);
+  try {
+    const mic = page.locator('#btnMic'), line = page.locator('#cmdVoice');
+    await mic.waitFor();
+    await press(mic); await live(page);
+    await page.waitForFunction(() => endfall.commander().awake.includes('voice') && window.__voice.locked());
+    // the game paused: the call ended, the mic let go, the screen let sleep (paused, nothing holds it)
+    await press(page.locator('#btnPause'));
+    await off(page); await released(page);
+    await line.getByText('Voice off while paused: tap the mic to talk again.').waitFor({ state: 'attached' });
+    await page.waitForFunction(() => !window.__voice.locked());
+    assert.deepEqual(await awake(), []);
+    await press(page.locator('#btnResume'));
+    await page.waitForFunction(() => endfall.commander().awake.includes('commander'));
+    // on again; then the link dropped: the relay hangs up a voice with its socket, so the page does too
+    await press(mic); await live(page);
+    assert.deepEqual(await awake(), ['commander', 'voice']);
+    site.cutCommander();
+    await line.getByText('Voice off: the link to the commander dropped. Tap the mic once it is back.').waitFor();
+    await off(page); await released(page);
+    assert.deepEqual(await awake(), ['commander']);
+    // back: the player taps it on again
+    await page.waitForFunction(() => endfall.commander().net.status === 'live');
+    await press(mic); await live(page);
+    assert.deepEqual(await awake(), ['commander', 'voice']);
+    await press(mic); await off(page);
+    assert.deepEqual(await awake(), ['commander']);
+    assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
+  } finally { await d.close(); }
 });
 
 test('Commander voice: inside an in-app browser, a line to open the page in Safari or Chrome instead of the mic', async () => {

@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { VoiceRun, voiceTrouble, MIC, ENDED } from '../src/client/commander/voice-run.js';
-import { inAppBrowser } from '../src/client/commander/mic.js';
+import { inAppBrowser, micToggle } from '../src/client/commander/mic.js';
 import { VoiceSession } from '../src/client/commander/voice/session.js';
 import { ackFor } from '../src/client/commander/voice/policy.js';
 
@@ -227,4 +227,54 @@ test("voice: the game's sound ducks while the voice is heard (its playback), not
   assert.equal(audio.some(a => a[0] === 'duck'), false, 'a silent response: no duck');
   session.fire('playback', { playing: true }); assert.deepEqual(audio.at(-1), ['duck', true]);
   session.fire('playback', { playing: false }); assert.deepEqual(audio.at(-1), ['duck', false]);
+});
+
+/** The toggle over fake DOM: a button, a line, a wake lock recording its reasons, a run whose stop draws off. */
+function toggle({ refuse = () => '' } = {}) {
+  const classes = new Set(), attrs = {}, span = { textContent: '' };
+  let click = null;
+  const button = { hidden: true, title: '', classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) },
+    setAttribute: (k, v) => { attrs[k] = v; }, querySelector: () => span, addEventListener: (_, f) => { click = f; } };
+  const line = { textContent: '', hidden: true };
+  const held = [], stops = [];
+  const wake = { set: (reason, on) => held.push([reason, on]) };
+  globalThis.Audio ??= class { constructor() { this.autoplay = false; } setAttribute() {} play() { return Promise.resolve(); } pause() {} removeAttribute() {} load() {} };
+  let ui = null;
+  class VoiceRun {
+    constructor(d) { ui = d.ui; }
+    async start() { ui.state('starting'); ui.state('live'); }
+    stop(why = '') { stops.push(why); ui.state('off'); if (why) ui.line(why); }
+  }
+  const m = micToggle({ button, line, unlock: () => {}, load: async () => ({ VoiceRun }), runDeps: () => ({}), refuse, wake, userAgent: 'Mozilla/5.0 Chrome/130' });
+  return { m, tap: () => click(), held, stops, line, attrs, voiceHeld: () => { const l = held.filter(h => h[0] === 'voice').at(-1); return !!l?.[1]; } };
+}
+
+test("the mic toggle: the screen kept awake while it is on, let go on every way off; a hang-up only when on; a tap refused while it can't start", async () => {
+  const t = toggle();
+  t.m.show(true, true);
+  assert.equal(t.voiceHeld(), false, 'off: the screen may sleep');
+  await t.tap();
+  assert.equal(t.m.shown().state, 'live'); assert.equal(t.voiceHeld(), true, 'live: held');
+  await t.tap();
+  assert.equal(t.m.shown().state, 'off'); assert.equal(t.voiceHeld(), false, 'tapped off: let go');
+  // the hang-ups: each with its line, the lock let go; off already, nothing said
+  for (const [stop, line] of [[() => t.m.hangUp('Voice off while paused: tap the mic to talk again.'), /paused/], [() => t.m.stop(), null],
+    [() => t.m.show(false, false), null], [() => t.m.reset(), null]]) {
+    await t.tap(); assert.equal(t.voiceHeld(), true);
+    stop();
+    assert.equal(t.m.shown().state, 'off'); assert.equal(t.voiceHeld(), false);
+    if (line) assert.match(t.m.shown().line, line);
+    t.m.show(true, true);
+  }
+  const before = t.stops.length;
+  t.m.hangUp('Voice off: the link to the commander dropped. Tap the mic once it is back.');
+  assert.equal(t.stops.length, before, 'off: no hang-up'); assert.equal(t.m.shown().line, '', 'and no line');
+  // a tap while it cannot start: told why, nothing started, nothing held
+  let why = 'Resume the game to talk to the commander.';
+  const r = toggle({ refuse: () => why });
+  r.m.show(true, true);
+  await r.tap();
+  assert.equal(r.m.shown().state, 'off'); assert.equal(r.m.shown().line, why); assert.equal(r.voiceHeld(), false);
+  why = ''; await r.tap();
+  assert.equal(r.m.shown().state, 'live');
 });

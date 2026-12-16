@@ -15,6 +15,7 @@ import { commanderOn } from '../options.js';
 import { accountLapsed, commanderNotOpen, commanderConfig } from './account.js';
 import { micToggle } from './mic.js';
 import { unlockAudio, duck, voiceAudio } from '../audio.js';
+import { wake } from '../wake-lock.js';
 import { Guard, guardConfig, GUARD } from './guard.js';
 import { paused, togglePause } from '../pause.js';
 import { vocabulary } from './adapter.js';
@@ -54,7 +55,7 @@ const game = {
 
 /** What the commander shows now (the debug handle's read for the tests): whether it runs, who drives, the turns sent
  *  and whether the relay is ready, and what visible play draws. */
-export const commanderShown = () => ({ voice: mic?.shown() ?? null, net: { ...dotOf(net), status: net.status, lastLive: net.lastLive, queued: net.queued }, active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
+export const commanderShown = () => ({ voice: mic?.shown() ?? null, awake: wake.reasons(), net: { ...dotOf(net), status: net.status, lastLive: net.lastLive, queued: net.queued }, active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
 
 /** Whether the commander runs in this game (main.js keeps the screen awake while it does and the game runs). */
 export const commanderActive = () => active;
@@ -119,6 +120,9 @@ function start() {
       onStatus: ({ state, queued }) => {
         if (l !== loop) return;
         net.status = state; net.queued = queued;
+        // (the relay hangs up the voice with any socket it loses, and a link set aside runs nothing: the player taps it on)
+        if (state === 'reconnecting') mic.hangUp(VOICE_OFF.link);
+        else if (state === 'parked') mic.hangUp(VOICE_OFF.parked);
         if (state === 'live') { net.lastLive = Date.now(); net.refused = null; liveGame.set(id); }
         drawNet();
       },
@@ -251,6 +255,7 @@ export function updateCommander() {
   if (st.drives !== drives) { if (st.drives === 'player') play.clear(); drives = st.drives; }
   if (debugEl && !debugEl.hidden) debugEl.textContent = debugText(status);
   if (!$('cmdNetInfo').hidden) fillNetInfo(); // (its "last connected" kept current)
+  if (mic.on() && paused()) mic.hangUp(VOICE_OFF.paused); // (nothing heard or said while the game waits)
   watchAbsence();
 }
 
@@ -338,17 +343,32 @@ const voiceGame = {
   unitTile: (id) => { const u = G.units.find(x => x.id === id && x.team === G.me); return u ? [Math.floor(u.x / 32), Math.floor(u.y / 32)] : null; },
 };
 
+/** The voice hung up: why, and that a tap turns it on again. */
+const VOICE_OFF = {
+  paused: 'Voice off while paused: tap the mic to talk again.',
+  hidden: 'Voice off while the page was hidden: tap the mic to talk again.',
+  parked: 'Voice off while the commander waits: tap the mic to talk again.',
+  link: 'Voice off: the link to the commander dropped. Tap the mic once it is back.',
+};
+
+/** Why a tap on the mic cannot start the voice now, or '': the game paused, or no link to the commander yet. */
+function voiceRefused() {
+  if (paused()) return 'Resume the game to talk to the commander.';
+  if (!loop?.ready || loop.parked) return 'Voice waits for the commander to connect: try again in a moment.';
+  return '';
+}
+
 /** Wire the chip, the order box and the selection watch once. */
 export function initCommander() {
   mic = micToggle({
-    button: $('btnMic'), line: $('cmdVoice'), unlock: unlockAudio,
+    button: $('btnMic'), line: $('cmdVoice'), unlock: unlockAudio, wake, refuse: voiceRefused,
     load: () => import('./voice-run.js'),
     runDeps: () => ({ callUrl: relayBase() + '/api/commander/voice/call', getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
       supported: () => !!navigator.mediaDevices?.getUserMedia && typeof RTCPeerConnection === 'function',
       game: voiceGame, loop, audio: { duck, voiceAudio } }),
   });
   // (the page hidden or left: the mic let go, the call ended; the player taps it on again)
-  document.addEventListener('visibilitychange', () => { if (document.hidden) mic.stop(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) mic.hangUp(VOICE_OFF.hidden); });
   addEventListener('pagehide', () => mic.stop());
   $('cmdChip').addEventListener('click', takeOrGive);
   $('cmdNet').addEventListener('click', () => showNetInfo($('cmdNetInfo').hidden));

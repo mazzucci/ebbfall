@@ -18,6 +18,13 @@ const SUPPLY_LEAD: i32 = 10;
 const RALLY_THREAT: f64 = 8.0;
 /// Produce items' spending is weighed against their shares over this window (ticks, 2 min).
 const SHARE_WINDOW: u32 = 120 * crate::TICK_RATE;
+/// A produce item first to buy but short of gold (its wait timed from when it fell short) holds the others while it could
+/// pay within `TURN_HOLD` at the seat's income; else it yields, the others buying down to a floor that rises from nothing
+/// to its unit's price over `RECLAIM` after its first `TURN_HOLD`, so it pays in the end. With too little income to pay
+/// within `NEVER` from nothing, it yields with no floor: it never holds the others for gold that will not come.
+pub(super) const TURN_HOLD: u32 = 10 * crate::TICK_RATE;
+pub(super) const RECLAIM: u32 = 30 * crate::TICK_RATE;
+pub(super) const NEVER: u32 = 120 * crate::TICK_RATE;
 
 impl World {
     /// A produce item's turn; then whether it wanted to buy (a building free and a unit to queue), and since when it has
@@ -31,13 +38,21 @@ impl World {
     ) -> State {
         let tick = self.tick;
         items[i].spent.retain(|s| s.0 + SHARE_WINDOW > tick);
-        let (state, hungry) = self.produce_turn(seat, c, items, i);
+        let (state, want) = self.produce_turn(seat, c, items, i);
+        let hungry = want.is_some();
         let run = &mut items[i];
         run.hungry = hungry;
+        run.want = want.unwrap_or(0);
         if !hungry {
             run.starved = None;
         } else if matches!(state, State::Waiting(Why::Gold | Why::Turn(_))) {
             run.starved.get_or_insert(tick);
+        }
+        // (first to buy and short of gold: `TURN_HOLD` on, the others buy while it saves)
+        if hungry && state == State::Waiting(Why::Gold) {
+            run.short.get_or_insert(tick);
+        } else {
+            run.short = None;
         }
         state
     }
@@ -48,7 +63,7 @@ impl World {
         c: &mut Commander,
         items: &[Run],
         i: usize,
-    ) -> (State, bool) {
+    ) -> (State, Option<i32>) {
         let Body::Produce {
             ref at,
             ref mix,
@@ -58,7 +73,7 @@ impl World {
             ..
         } = items[i].item.body
         else {
-            return (State::Active, false);
+            return (State::Active, None);
         };
         let id = items[i].item.id;
         // (a spend item that has waited long enough comes first: for gold, until bought; for places, no new queue)
@@ -84,7 +99,7 @@ impl World {
             })
             .map(|r| (r.item.id, r.state == State::Waiting(Why::Places)));
         if let Some((g, false)) = saver {
-            return (State::Waiting(Why::Saving(g)), false);
+            return (State::Waiting(Why::Saving(g)), None);
         }
         let for_places = saver.map(|s| s.0);
         let wanted = |k: UnitKind| mix.iter().any(|m| m.0 == k && m.1 > 0);
@@ -114,15 +129,15 @@ impl World {
                 });
             return (
                 State::Waiting(maker.map_or(Why::Busy, |m| self.needs(seat, m))),
-                false,
+                None,
             );
         }
         let most = mix.iter().map(|m| self.takes(seat, m.0)).max().unwrap_or(1);
         if supply && let Some(state) = self.produce_supply(seat, c, id, most, producers.len()) {
-            return (state, false);
+            return (state, None);
         }
         let (queued, hungry) = match for_places {
-            Some(g) => (State::Waiting(Why::Saving(g)), false),
+            Some(g) => (State::Waiting(Why::Saving(g)), None),
             None => self.produce_queue(seat, c, (items, i), mix, cap, &producers),
         };
         // (the rally last, and only once it differs from what a rally there would leave: it never holds up the queue)
@@ -159,12 +174,12 @@ impl World {
     }
 
     /// Item `i`'s turn among the produce items wanting to buy: Err(the id of the one that buys first), else Ok(the gold
-    /// it leaves untouched). With shares (any item has one; those without split what the shares leave, at least 1%
-    /// each), the item furthest below its share of the produce items' spending over `SHARE_WINDOW` first, and an item
-    /// spends only the gold above the next unit of each item further below its share whose buildings are all busy now
-    /// (so a busy producer's share is kept for it). Without shares, taking turns a unit each: the one that bought longest
-    /// ago (or never) first. Ties: queue order.
-    fn produce_order(&self, seat: u8, items: &[Run], i: usize) -> Result<i32, u16> {
+    /// it must leave). With shares (any item has one; those without split what the shares leave, at least 1% each), the
+    /// item furthest below its share of the produce items' spending over `SHARE_WINDOW` first; without, taking turns a
+    /// unit each: the one that bought longest ago (or never) first. Ties: queue order. One first but short of gold holds
+    /// or yields by turns (`TURN_HOLD`); while it yields the others buy down to its floor. A share counts what the gold
+    /// could buy within those bounds: no item stalls the others for long, and none is starved for good.
+    fn produce_order(&self, seat: u8, c: &Commander, items: &[Run], i: usize) -> Result<i32, u16> {
         let share_of = |j: usize| match items[j].item.body {
             Body::Produce { share, .. } => share,
             _ => None,
@@ -176,10 +191,31 @@ impl World {
                     && !items[j].state.ended()
             })
             .collect();
+        // (one short of gold holds the others while it could pay within `TURN_HOLD` at the seat's income; else it
+        // yields: the others buy, leaving it a floor that rises from nothing to its unit over `RECLAIM` after its first
+        // `TURN_HOLD`, so it pays in the end; no floor while the income could not pay for it within `NEVER`)
+        let tick = self.tick;
+        let gold = self.res[seat as usize][0] as i64;
+        let soon = c.income(TURN_HOLD);
+        let yielded = |j: usize| {
+            let need = items[j].want as i64 - gold;
+            need > 0 && items[j].short.is_some() && need > soon
+        };
+        let floor = produce
+            .iter()
+            .copied()
+            .filter(|&j| j != i && items[j].hungry && yielded(j))
+            .filter(|&j| c.income(NEVER) >= items[j].want as i64)
+            .map(|j| {
+                let waited = tick.saturating_sub(items[j].short.unwrap_or(tick) + TURN_HOLD);
+                items[j].want as i64 * waited.min(RECLAIM) as i64 / RECLAIM as i64
+            })
+            .max()
+            .unwrap_or(0) as i32;
         let rivals: Vec<usize> = produce
             .iter()
             .copied()
-            .filter(|&j| j == i || items[j].hungry)
+            .filter(|&j| j == i || (items[j].hungry && !yielded(j)))
             .collect();
         if !produce.iter().any(|&j| share_of(j).is_some()) {
             let first = rivals
@@ -188,7 +224,7 @@ impl World {
                 .min_by_key(|&j| (items[j].bought.map_or(0, |t| t as i64 + 1), j));
             return match first {
                 Some(j) if j != i => Err(items[j].item.id),
-                _ => Ok(0),
+                _ => Ok(floor),
             };
         }
         let given: i64 = produce
@@ -215,26 +251,7 @@ impl World {
         if let Some(j) = first.filter(|&j| j != i) {
             return Err(items[j].item.id);
         }
-        // (kept for the items further below their share, busy now: their cheapest unit each)
-        let kept = produce
-            .iter()
-            .copied()
-            .filter(|&j| {
-                j != i
-                    && !items[j].hungry
-                    && items[j].state == State::Active
-                    && behind(j) > behind(i)
-            })
-            .filter_map(|j| match &items[j].item.body {
-                Body::Produce { mix, .. } => mix
-                    .iter()
-                    .filter(|m| m.1 > 0)
-                    .map(|m| self.unit_cost(seat, m.0)[0])
-                    .min(),
-                _ => None,
-            })
-            .sum();
-        Ok(kept)
+        Ok(floor)
     }
 
     /// Whether item `id` bid for an action this very turn.
@@ -332,7 +349,7 @@ impl World {
         mix: &[(UnitKind, u8)],
         cap: u16,
         producers: &[Id],
-    ) -> (State, bool) {
+    ) -> (State, Option<i32>) {
         let id = items[i].item.id;
         let army: i32 = self
             .units
@@ -347,7 +364,7 @@ impl World {
             }))
             .sum();
         if cap > 0 && army >= self.places(seat, cap as i32) {
-            return (State::Waiting(Why::Capped), false);
+            return (State::Waiting(Why::Capped), None);
         }
         let count = |k: UnitKind| {
             self.units
@@ -366,7 +383,7 @@ impl World {
             .copied()
             .find(|&b| self.bldg(b).is_some_and(|b| b.queue.is_empty()));
         let Some(b) = idle else {
-            return (State::Active, false); // (every building busy)
+            return (State::Active, None); // (every building busy)
         };
         let trains = self.bldg(b).unwrap().kind.def().trains;
         let kind = mix
@@ -380,19 +397,20 @@ impl World {
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|m| m.1);
         let Some(kind) = kind else {
-            return (State::Waiting(Why::Busy), false);
+            return (State::Waiting(Why::Busy), None);
         };
         if self.room(seat) < self.takes(seat, kind) {
-            return (State::Waiting(Why::Places), false);
+            return (State::Waiting(Why::Places), None);
         }
         // (wanting to buy: in turn with the other produce items wanting to)
-        let kept = match self.produce_order(seat, items, i) {
-            Err(first) => return (State::Waiting(Why::Turn(first)), true),
-            Ok(kept) => kept,
-        };
         let cost = self.unit_cost(seat, kind);
-        if !self.can_afford(seat, [cost[0] + kept, cost[1]]) {
-            return (State::Waiting(Why::Gold), true);
+        let want = Some(cost[0]);
+        let floor = match self.produce_order(seat, c, items, i) {
+            Err(first) => return (State::Waiting(Why::Turn(first)), want),
+            Ok(floor) => floor,
+        };
+        if !self.can_afford(seat, [cost[0] + floor, cost[1]]) {
+            return (State::Waiting(Why::Gold), want);
         }
         let queue = vec![Command::Queue { bldg: b, kind }];
         let state = if self.announce(c, id, queue, Outcome::Queued(b)) {
@@ -400,6 +418,6 @@ impl World {
         } else {
             State::Waiting(Why::Hands)
         };
-        (state, true)
+        (state, want)
     }
 }

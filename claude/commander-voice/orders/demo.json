@@ -1,0 +1,12 @@
+{
+  "about": "A short demo (about 100 s of game): an order, a quick follow-up that talks over the commander's reply (barge-in), a stop and a hand-back, an attack.",
+  "orders": [
+    { "at": "0:05", "text": "Build a barracks by the east mine." },
+    { "at": "0:20", "text": "Train 2 villagers." },
+    { "at": "0:23", "text": "Keep making guards." },
+    { "at": "0:45", "text": "Stop." },
+    { "at": "0:55", "text": "Your turn." },
+    { "at": "1:15", "text": "Attack their natural." },
+    { "at": "1:30", "text": "Burn their base." }
+  ]
+}

@@ -19,10 +19,11 @@ import { voiceConfig } from './voice-tools.js';
 
 /** The Realtime session config for a voice commander call: `direct` (default on) gives the voice its own four
  *  orders, `answers` (default on) the details tool for questions, `sides` (sides.js `sidesFor(data, us, them)`) both
- *  sides named in its instructions; the rest as realtimeSession takes them (vad, eagerness, noise, silenceMs; voice
- *  and model). */
-export function voiceSessionConfig({ direct = true, answers = true, sides = null, voice, model, ...opts } = {}) {
-  return realtimeSession({ ...voiceConfig({ direct, answers, sides }), voice, model }, opts);
+ *  sides named in its instructions; `eagerness` 'low' by default (semantic voice detection slow to end a turn: a
+ *  player over a battle's sound is let finish, and a burst of noise is less often taken for a turn of its own); the
+ *  rest as realtimeSession takes them (vad, noise, silenceMs; voice and model). */
+export function voiceSessionConfig({ direct = true, answers = true, sides = null, voice, model, eagerness = 'low', ...opts } = {}) {
+  return realtimeSession({ ...voiceConfig({ direct, answers, sides }), voice, model }, { eagerness, ...opts });
 }
 
 export const API = 'https://api.openai.com';

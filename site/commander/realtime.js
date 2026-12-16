@@ -12,7 +12,7 @@ export const WS_HOST = 'wss://api.openai.com';
 export const VOICE_MODEL = OPENAI_REALTIME.model;
 
 /** The voice session (the voice's own config: its tools, the four direct orders, their instructions, semantic voice
- *  detection at the default eagerness, noise reduction; answers from details on), for `model`, naming `sides` (sidesOf)
+ *  detection at low eagerness, noise reduction; answers from details on), for `model`, naming `sides` (sidesOf)
  *  when given. */
 export const voiceSession = (model = VOICE_MODEL, sides = null) => voiceSessionConfig({ model, sides });
 

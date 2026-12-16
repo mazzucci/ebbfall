@@ -199,7 +199,7 @@ export class VoiceRun {
     this.brain = o.brain ?? new MockBrain({ order: mockOrder, turn: mockTurn, people: this.file.settings.people,
       size: this.file.settings.size, latencyMs: o.brainMs });
     if (o.wrapBrain) this.brain = o.wrapBrain(this.brain, this);
-    this.policy = new SpeechPolicy({ duck: (on) => this.log('duck', { on }) });
+    this.policy = new SpeechPolicy();
     const names = new Set(Object.values(data.buildings).map(b => b.name));
     this.trim = createTrimmer({ buildingNames: names });
     // the voice hears only urgent news, and never over speech (a response under way can't take another)

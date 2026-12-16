@@ -6,8 +6,13 @@
 import { UNIT_VOICE } from './look.js';
 import { speak } from './voice.js';
 import { canSpeak, speakLine, stopSpeech, unlockSpeech } from './speech.js';
+import { store } from './store.js';
 
 let actx = null, master = null, noiseBuf = null, wind = null;
+/** The master level (levelNow): full, or the battle setting's share while the commander's mic is open (the voice
+ *  writes since Dec 16: nothing of its own to duck under). */
+const FULL = 0.9;
+export const BATTLE_DEFAULT = 15;
 export const audio = {
   muted: false,
   voice: 'humans', // the announcer's race: this side's faction key
@@ -16,10 +21,13 @@ export const audio = {
   // race's synth style A (voice.js STYLES[race]); null: silent. voice-lab.html plays them all.
   announcer: null,
   /** The commander's voice is on (commander/voice-run.js): the announcer stays silent (its lines would be heard back as
-   *  orders), the game's sound ducks while the voice speaks (`duck`). */
+   *  orders), the game's sound at the battle setting (`battle`). */
   voiceOn: false,
-  /** The game's sound is ducked under the commander's voice now (tests read it). */
-  ducked: false,
+  /** The game's sound while the commander's mic is open, 0..1 of its usual level (OPTIONS' "battle sound while
+   *  talking", remembered): low by default, so the voice does not take the battle for the player's words. */
+  battle: battleStored(),
+  /** The master level the game's sound is at, or heading to (tests read it). */
+  level: 0.9,
   /** Set by main.js: the camera's view in world px ({ x, y, w, h }), for panning and distance. */
   view: () => null,
   /** The clock the repeat gaps are measured on (ms); tests step it instead of waiting. */
@@ -56,12 +64,24 @@ let hidden = typeof document !== 'undefined' && document.visibilityState === 'hi
 let grace = 0;
 const GRACE_MS = 300;
 
+function battleStored() {
+  const v = Number(store.get('voiceBattle'));
+  return (store.get('voiceBattle') !== null && Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : BATTLE_DEFAULT) / 100;
+}
+const levelNow = () => FULL * (audio.voiceOn ? audio.battle : 1);
+/** The master gain eased to its level now (never cut: a step would click). */
+function applyLevel() {
+  audio.level = levelNow();
+  if (!master || !actx) return;
+  try { master.gain.setTargetAtTime(audio.level, actx.currentTime, 0.08); } catch { master.gain.value = audio.level; }
+}
+
 function make() {
   try { if (navigator.audioSession) navigator.audioSession.type = audio.voiceOn ? 'play-and-record' : 'ambient'; } catch { /* not this browser */ }
   actx = new (window.AudioContext || window.webkitAudioContext)();
   const comp = actx.createDynamicsCompressor();
   comp.threshold.value = -18; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.15;
-  master = actx.createGain(); master.gain.value = 0.9;
+  master = actx.createGain(); master.gain.value = audio.level = levelNow();
   master.connect(comp).connect(actx.destination);
   noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -101,19 +121,21 @@ function live() {
   return !!actx && !held && !hidden && !audio.muted && (actx.state === 'running' || audio.now() < grace);
 }
 
-/** The game's music and effects dip under the commander's voice while it speaks (`on`), and come back after: the
- *  master gain eased, never cut. */
-export function duck(on) {
-  audio.ducked = !!on;
-  if (!master || !actx) return;
-  try { master.gain.setTargetAtTime(on ? 0.3 : 0.9, actx.currentTime, 0.08); } catch { master.gain.value = on ? 0.3 : 0.9; }
+/** OPTIONS' "battle sound while talking", 0..100 (%): remembered, and applied at once if the mic is open. */
+export function setBattleSound(pct) {
+  const p = Math.min(100, Math.max(0, Math.round(Number(pct) || 0)));
+  audio.battle = p / 100;
+  store.set('voiceBattle', String(p));
+  applyLevel();
 }
 
-/** The commander's voice turned on or off: the announcer off meanwhile, and (iOS) the page's audio session set to play
- *  and record, so the game's sounds and the voice play together with the mic open; ambient again after. */
+/** The commander's mic opened or closed: while it is open, the game's sound at the battle setting (the browser's echo
+ *  cancellation can't be counted on for the game's own sound: the voice would take explosions for words), the announcer
+ *  off, and (iOS) the page's audio session set to play and record, so the game's sounds and the voice play together;
+ *  all back after. */
 export function voiceAudio(on) {
   audio.voiceOn = !!on;
-  if (!on) duck(false);
+  applyLevel();
   if (on) stopSpeech();
   try { if (navigator.audioSession) navigator.audioSession.type = on ? 'play-and-record' : 'ambient'; } catch { /* not this browser */ }
 }

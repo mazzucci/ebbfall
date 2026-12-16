@@ -14,7 +14,7 @@ import { marker } from '../fx.js';
 import { commanderOn } from '../options.js';
 import { accountLapsed, commanderNotOpen, commanderConfig } from './account.js';
 import { micToggle } from './mic.js';
-import { unlockAudio, duck, voiceAudio, sfx } from '../audio.js';
+import { unlockAudio, voiceAudio, sfx } from '../audio.js';
 import { alerts } from '../tools.js';
 import { Bubble } from './bubble.js';
 import { wake } from '../wake-lock.js';
@@ -384,7 +384,7 @@ export function initCommander() {
     load: () => import('./voice-run.js'),
     runDeps: () => ({ callUrl: relayBase() + '/api/commander/voice/call', getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
       supported: () => !!navigator.mediaDevices?.getUserMedia && typeof RTCPeerConnection === 'function',
-      game: voiceGame, loop, audio: { duck, voiceAudio }, show: showLine,
+      game: voiceGame, loop, audio: { voiceAudio }, show: showLine,
       // (the game's rules for the voice's answers: the page's own tables)
       tables: () => ({ units: engine.UNITS, buildings: engine.BUILDINGS, upgrades: engine.UPGRADES, factions: engine.FACTIONS }),
       present: () => guard?.input(Date.now()) }), // (the player talking: there, as a tap or a key says)

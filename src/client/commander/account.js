@@ -5,6 +5,7 @@
 import { $ } from '../ui.js';
 import { chipRow } from '../seats.js';
 import { store } from '../store.js';
+import { audio, setBattleSound } from '../audio.js';
 import { accountApi, available, mockAsked, ownerAsked, offered } from './api.js';
 import { openSignin, closeSignin, initSignin } from './signin.js';
 import './account.css';
@@ -144,8 +145,24 @@ function controls() {
     await api.signout();
     account.player = null; remember(false); account.note = 'Signed out.'; setOn('off'); redraw('commander');
   }), button('btnCmdDelete', 'DELETE MY DATA', () => { account.confirm = true; redraw(); }));
-  box.append(upd, row);
+  box.append(upd, ...(account.config?.voice === true ? [battleRow()] : []), row);
   return box;
+}
+
+/** The game's sound while the voice's mic is open (audio.js `battle`): low by default, so the voice does not take the
+ *  battle for the player's words. Moved by hand, applied at once (the card not drawn again: a drag goes on). */
+function battleRow() {
+  const row = document.createElement('div'); row.className = 'opt cmd-battle';
+  const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = 'BATTLE SOUND WHILE TALKING';
+  const range = document.createElement('input');
+  Object.assign(range, { type: 'range', id: 'cmdBattle', min: '0', max: '100', step: '5', value: String(Math.round(audio.battle * 100)) });
+  range.setAttribute('aria-label', 'Battle sound while talking'); // (its name: never the percentage beside it)
+  const out = document.createElement('output'); out.htmlFor = 'cmdBattle';
+  const show = () => { out.textContent = `${range.value}%`; range.setAttribute('aria-valuetext', `${range.value}% of the game's sound while the mic is on`); };
+  range.addEventListener('input', () => { setBattleSound(range.value); show(); });
+  show();
+  row.append(lbl, range, out);
+  return row;
 }
 
 /** The commander's OPTIONS setting (options.js draws it): `rerender(focus)` draws the card again, `onChange` tells the

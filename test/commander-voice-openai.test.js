@@ -295,6 +295,7 @@ test('the shared session config: the voice tools and instructions, its own four 
   assert.deepEqual(off.tools.map(t => t.name), ['stop', 'cancel_last', 'dispatch_order', 'details']);
   assert.match(on.instructions, /Orders you carry out yourself/);
   assert.equal(on.audio.input.turn_detection.type, 'semantic_vad');
-  assert.equal(on.audio.input.turn_detection.eagerness, 'auto');
+  assert.equal(on.audio.input.turn_detection.eagerness, 'low', "slow to end a turn: a battle's noise less often a turn of its own");
+  assert.equal(voiceSessionConfig({ eagerness: 'auto' }).audio.input.turn_detection.eagerness, 'auto', 'still chosen by a caller (the lab)');
   assert.equal(on.model, 'gpt-realtime-2.1-mini');
 });

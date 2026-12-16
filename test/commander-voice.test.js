@@ -284,8 +284,7 @@ test('logged errors are scrubbed of keys', { skip }, async () => {
 });
 
 test('the speech policy: one acknowledgment per batch, none for autonomous work, warnings once per place', () => {
-  const ducks = [];
-  const p = new SpeechPolicy({ cooldownMs: 30000, duck: (d) => ducks.push(d) });
+  const p = new SpeechPolicy({ cooldownMs: 30000 });
   assert.equal(p.afterBatch({ key: 'b1', fromOrder: false, status: 'ok', results: [], summary: 'Opening.' }, 0), null);
   p.ackedBy('b2');
   assert.equal(p.afterBatch({ key: 'b2', fromOrder: true, status: 'ok', results: [], summary: 'Training.' }, 0), null);
@@ -301,13 +300,6 @@ test('the speech policy: one acknowledgment per batch, none for autonomous work,
   assert.equal(w('Lost 1 Guard at the enemy\'s main base.'), null, 'our own attack is no warning');
   assert.equal(p.warn([w('Lost 1 Guard at ~115 tiles southeast of your main base.')], 12000).text, 'Under attack near your main base.');
   assert.equal(p.warn([w('Under attack at your main base by 1 Knight.')], 40000).text, 'Under attack at your main base.');
-  // (the voice writes: the game ducks while the player talks to it, never for the model's turns)
-  p.talking({ model: true });
-  assert.deepEqual(ducks, [], "the model's turn ducks nothing");
-  p.talking({ player: true });
-  p.talking({ model: false });
-  p.talking({ player: false });
-  assert.deepEqual(ducks, [true, false]);
   // warnings in the player's language (Romanian), the places too
   const ro = new SpeechPolicy({ cooldownMs: 30000 });
   assert.equal(ro.warn([w('Under attack at your main base by 6 Knights.')], 0, 'ro').text, 'Atac la baza noastră principală.');

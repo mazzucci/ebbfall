@@ -319,15 +319,18 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   and primes the voice's <audio> inside the gesture (iOS), then loads voice-run.js (about 12 KB gzipped, its own
   chunk). On: getUserMedia with echo cancellation, noise suppression and gain control; the WebRTC offer to `POST
   /api/commander/voice/call` (the relay makes and meters the call); the announcer off and the page's audio session
-  play-and-record (iOS) meanwhile; the game's sound ducked while the player talks to it. Speech in, text out (Stelian,
-  Dec 16): the session writes text, never audio (the relay hangs up a session or a response priced as audio), and
-  each reply is one line in a bubble beside a small placeholder portrait under the bar (bubble.js, bubble.css: it
-  fades after 5 s, a warning after 8 s; a tap on the portrait shows the last five lines). Terse, enforced
-  (voice/terse.js): an acknowledgment 2 to 5 words, an answer one short sentence, narration of checking taken out,
-  the model's text shown only for a turn the player started; a warning ("Under attack at your main base.") bold, with
-  a minimap ping at its place and a short synthesized cue (audio.js `cue`). In the language the player last spoke
-  (voice/lang.js: English or Romanian, the game's names in English), the app's own lines too. As the prototype's
-  runner: the player's speech bumps the gate's epoch, its end asks the voice to answer; `stop`, `cancel_last` and the direct orders
+  play-and-record (iOS) meanwhile; the game's sound at OPTIONS' "battle sound while talking" while the mic is open
+  (audio.js `battle`, 15% by default, remembered: echo cancellation leaves enough of a loud battle on laptop speakers
+  for the voice to take it for words), nothing lower (the voice writes), all back when it closes; the mic's applied
+  settings logged once (`micSettingsOf`, never the device). Speech in, text out (Stelian, Dec 16): the session writes
+  text, never audio (the relay hangs up a session or a response priced as audio), and each reply is one line in a
+  bubble beside a small placeholder portrait under the bar (bubble.js, bubble.css: it fades after 5 s, a warning after
+  8 s; a tap on the portrait shows the last five lines). Terse, enforced (voice/terse.js): an acknowledgment 2 to 5
+  words, an answer one short sentence, narration of checking taken out, the model's text shown only for a turn the
+  player started; a warning ("Under attack at your main base.") bold, with a minimap ping at its place and a short
+  synthesized cue (audio.js `cue`). In the language the player last spoke (voice/lang.js: English or Romanian, the
+  game's names in English), the app's own lines too. As the prototype's runner: the player's speech bumps the gate's
+  epoch, its end asks the voice to answer; `stop`, `cancel_last` and the direct orders
   (train, hold, your turn) go through the gate; `dispatch_order` is a typed turn with `spoken: true` on the game's
   socket, whose answer lines go through the gate too (one batch per order, so "cancel that" takes them back); a call
   the voice made without a word gets the app's acknowledgment (`ackFor`); the stream's headlines go to it as silent
@@ -767,7 +770,7 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   now." otherwise; config's `voice` says whether all are open), rate-limited with the
   sign-ins, and needing the player's live game on its game object (409 `nogame`). The session, the call's creation, its
   hang-up and the prices are the voice's shared server side (src/client/commander/voice/server.js: `voiceSessionConfig`,
-  `gpt-realtime-2.1-mini`, semantic voice detection at the default eagerness, far-field noise reduction, the tools stop,
+  `gpt-realtime-2.1-mini`, semantic voice detection at low eagerness, far-field noise reduction, the tools stop,
   cancel_last, dispatch_order and the direct orders train, hold, your_turn, and their instructions; `workerConnect`, the
   sideband's upgrade over fetch carrying the key; `usageCost` and `priceOf`, which refuse a model with no price). Its
   `Sideband` class is the local runner's: the game object's (voice.js) keeps its state in storage, to survive an

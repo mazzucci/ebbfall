@@ -6,19 +6,17 @@ import { linesFor } from './lang.js';
 // - One acknowledgment per order batch: the voice model's own quick words when it dispatched count; otherwise one line
 //   once the batch lands, or a short reason when it failed.
 // - Warnings (attacks, losses) spoken once per place, then quiet for `cooldownMs`; several at once are one line.
-// - Ducking: the game's sound dips a little while the player talks to the commander (`ducked` and the `duck`
-//   callback), so the mic hears them over it; the voice writes, so nothing of its own ducks it. The open mic relies on
-//   the browser's echo cancellation and the provider's noise reduction as well.
+// - The game's sound: at OPTIONS' battle setting while the mic is open (audio.js `voiceAudio`); the voice writes, so
+//   nothing ducks under it. The open mic relies on that, the browser's echo cancellation and the provider's noise
+//   reduction.
 
 export class SpeechPolicy {
-  constructor({ cooldownMs = 30000, duck = () => {} } = {}) {
+  constructor({ cooldownMs = 30000 } = {}) {
     this.cooldownMs = cooldownMs;
-    this.duck = duck;
     this.warned = new Map();
     this.acked = new Set();
     this.playerTalking = false;
     this.modelTalking = false;
-    this.ducked = false;
     this.spoken = [];
   }
 
@@ -70,13 +68,10 @@ export class SpeechPolicy {
     return s;
   }
 
-  /** Who is talking: the game's sound ducks while the player talks to the commander (the voice writes: its own
-   *  `model` turns never duck it). */
+  /** Who is talking now (the player, or a response running). */
   talking({ player = this.playerTalking, model = this.modelTalking }) {
     this.playerTalking = player;
     this.modelTalking = model;
-    const d = player;
-    if (d !== this.ducked) { this.ducked = d; this.duck(d); }
   }
 }
 

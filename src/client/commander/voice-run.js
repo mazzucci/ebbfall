@@ -45,6 +45,18 @@ export const ENDED = { hangup: 'The voice call ended (its time for this game may
 /** Item ids for the voice's own orders: a range of their own, apart from the relay's (turn x 100 + k, at most 120
  *  turns a game). */
 const DIRECT_FIRST = 60000;
+/** What the browser applied to the mic (its track's settings, and what echo cancellation it can do), never which
+ *  device it is: the echo canceller on or not, for the PR's checks and a player's report. */
+export function micSettingsOf(stream) {
+  try {
+    const t = stream?.getAudioTracks?.()[0];
+    if (!t) return null;
+    const s = t.getSettings?.() ?? {}, c = t.getCapabilities?.() ?? {};
+    const keys = ['echoCancellation', 'noiseSuppression', 'autoGainControl', 'voiceIsolation', 'sampleRate', 'channelCount', 'latency'];
+    return { ...Object.fromEntries(keys.filter(k => s[k] !== undefined).map(k => [k, s[k]])), ...(c.echoCancellation ? { canCancelEcho: c.echoCancellation } : {}) };
+  } catch { return null; }
+}
+
 /** A start that has not connected by then is given up (the mic let go, the player told). */
 export const START_MS = 15000;
 
@@ -54,7 +66,7 @@ export class VoiceRun {
    * - `callUrl`; `getUserMedia(constraints)`; `makeSession({callUrl, mic})` (an OpenAIRealtimeSession by default)
    * - `game`: `{header(), status(), apply(wire) -> '' | why, ctx(), unitTile(id) -> [tx, ty] | null}`
    * - `loop`: the TurnLoop (typed with `spoken`, `answersOrder`, `edit` and `onStream` set here)
-   * - `ui`: `{state(s), line(text)}` (s: 'starting', 'live', 'off'); `audio`: `{duck(on), voiceAudio(on)}`
+   * - `ui`: `{state(s), line(text)}` (s: 'starting', 'live', 'off'); `audio`: `{voiceAudio(on)}` (the battle setting)
    * - `audioEl`: the <audio> the call's stream goes to (primed inside the tap); `now()`; `every(fn, ms)` -> stop function
    * - `show(text, {warning, place})`: the voice's line in the bubble (bubble.js; a warning bold, with its ping and cue)
    * - `tables()`: the game's tables for the rules topic (rules.js)
@@ -74,7 +86,7 @@ export class VoiceRun {
     const d = this.d, token = this.token = {};
     this.state = 'starting'; d.ui.state('starting'); d.ui.line('');
     this.gate = new CommandGate({ ctx: () => d.game.ctx(), apply: (w) => d.game.apply(w) });
-    this.policy = new SpeechPolicy({ duck: (on) => d.audio.duck(on) });
+    this.policy = new SpeechPolicy();
     this.pump = new HeadlinePump({ send: (text) => this.session?.ready && this.session.sendContext(text), trim: createTrimmer() });
     this.spokenLines = []; this.hearing = false; this.turn = null; this.directId = DIRECT_FIRST; this.lastHeard = null;
     this.heardStartAt = 0; this.lastHeardAt = -1; this.lang = this.lang ?? 'en'; this.endAt = null; this.log = this.log ?? [];
@@ -85,6 +97,8 @@ export class VoiceRun {
       // (stopped meanwhile, or replaced by a newer start: this mic is let go here, never the newer one's)
       if (token !== this.token) { for (const t of mic.getTracks?.() ?? []) { try { t.stop(); } catch { /* stopped */ } } return; }
       this.mic = mic;
+      this.micSettings = micSettingsOf(mic);
+      console.info('commander voice: mic', JSON.stringify(this.micSettings)); // (what the browser applied: the echo question)
       const s = this.session = d.makeSession({ callUrl: d.callUrl, mic });
       this.wire(s);
       d.audio.voiceAudio(true);

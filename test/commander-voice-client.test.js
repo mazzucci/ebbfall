@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { VoiceRun, voiceTrouble, MIC, ENDED } from '../src/client/commander/voice-run.js';
+import { VoiceRun, voiceTrouble, MIC, ENDED, micSettingsOf } from '../src/client/commander/voice-run.js';
 import { inAppBrowser, micToggle } from '../src/client/commander/mic.js';
 import { VoiceSession } from '../src/client/commander/voice/session.js';
 import { ackFor } from '../src/client/commander/voice/policy.js';
@@ -320,12 +320,13 @@ test('voice: a mic that comes after its start was replaced is let go; a start th
   assert.match(h.lines.at(-1), /could not connect/); assert.ok(h.tracks.every(t => t.stopped)); assert.equal(h.v.state, 'off');
 });
 
-test("voice: the game's sound ducks while the player talks to the voice, never for its replies (it writes)", { skip }, async () => {
-  const { session, audio } = await run();
-  session.fire('turnStart'); session.fire('turnEnd', { interrupted: false });
-  assert.equal(audio.some(a => a[0] === 'duck'), false, 'a reply: no duck');
-  session.fire('speechStart'); assert.deepEqual(audio.at(-1), ['duck', true]);
-  session.fire('speechEnd'); assert.deepEqual(audio.at(-1), ['duck', false]);
+test("voice: the game's sound at the battle setting while the mic is open, nothing lower: the voice writes", { skip }, async () => {
+  const { v, session, audio } = await run();
+  assert.deepEqual(audio.filter(a => a[0] === 'voice'), [['voice', true]], 'the mic open: the battle setting (voiceAudio)');
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart'); session.fire('turnEnd', { interrupted: false });
+  assert.equal(audio.some(a => a[0] === 'duck'), false, 'neither the player talking nor a reply ducks it');
+  v.stop();
+  assert.deepEqual(audio.filter(a => a[0] === 'voice').at(-1), ['voice', false]);
 });
 
 /** The toggle over fake DOM: a button, a line, a wake lock recording its reasons, a run whose stop draws off. */
@@ -376,4 +377,14 @@ test("the mic toggle: the screen kept awake while it is on, let go on every way 
   assert.equal(r.m.shown().state, 'off'); assert.equal(r.m.shown().line, why); assert.equal(r.voiceHeld(), false);
   why = ''; await r.tap();
   assert.equal(r.m.shown().state, 'live');
+});
+
+test("the mic's applied settings: echo cancellation and the rest, what it can do, never which device", () => {
+  const track = { getSettings: () => ({ deviceId: 'abc', groupId: 'g', echoCancellation: true, noiseSuppression: true, autoGainControl: false, sampleRate: 48000, channelCount: 1 }),
+    getCapabilities: () => ({ deviceId: 'abc', echoCancellation: [true, false] }) };
+  assert.deepEqual(micSettingsOf({ getAudioTracks: () => [track] }),
+    { echoCancellation: true, noiseSuppression: true, autoGainControl: false, sampleRate: 48000, channelCount: 1, canCancelEcho: [true, false] });
+  assert.equal(micSettingsOf({ getAudioTracks: () => [] }), null);
+  assert.deepEqual(micSettingsOf({ getAudioTracks: () => [{}] }), {}, 'a browser that says nothing');
+  assert.equal(micSettingsOf({ getAudioTracks: () => { throw Error('x'); } }), null);
 });

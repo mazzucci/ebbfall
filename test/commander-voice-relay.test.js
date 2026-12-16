@@ -35,7 +35,7 @@ async function setup(t, envOver = {}, fakeOpts = {}) {
     await Promise.race([fake.close(), new Promise(r => setTimeout(r, 2000).unref())]);
   });
   const env = { COMMANDER_SECRET: 'secret', COMMANDER_ALLOW: 'all', COMMANDER_CALLS: 'on', COMMANDER_MONTHLY_USD: '5', OPENAI_API_KEY: 'sk-test',
-    COMMANDER_VOICE_GAME_USD: '0.5', COMMANDER_VOICE_DAY_USD: '2', COMMANDER_VOICE_MINUTES: '30', ...envOver };
+    COMMANDER_VOICE: 'on', COMMANDER_VOICE_GAME_USD: '0.5', COMMANDER_VOICE_DAY_USD: '2', COMMANDER_VOICE_MINUTES: '30', ...envOver };
   const players = new Map(), budget = new CommanderBudget({ storage: memoryStorage() }, env);
   const playerOf = (k) => { if (!players.has(k)) players.set(k, new CommanderPlayer({ storage: memoryStorage() })); return players.get(k); };
   const key = await playerKey('secret', 'sub-1');
@@ -294,14 +294,19 @@ test('the route: the socket\'s checks, then the call guards (calls off: refused 
   assert.equal((await post(x.env, { origin: 'https://evil.example.com' })).status, 401);
   assert.equal((await post(x.env, { type: 'application/json' })).status, 415);
   assert.equal((await post({ ...x.env, COMMANDER_ALLOW: 'owner', COMMANDER_OWNER: 'sub:someone-else' })).status, 403);
-  for (const over of [{ COMMANDER_CALLS: 'off' }, { COMMANDER_MONTHLY_USD: '0' }, { OPENAI_API_KEY: '' }]) {
+  // config's voice: whether the client offers its toggle (every guard open, on the Worker)
+  const config = async (env) => (await (await worker.fetch(new Request(`${ORIGIN}/api/commander/config`), env)).json()).voice;
+  assert.equal(await config(x.env), true);
+  for (const over of [{ COMMANDER_VOICE: 'off' }, { COMMANDER_VOICE: '' }, { COMMANDER_CALLS: 'off' }, { COMMANDER_MONTHLY_USD: '0' }, { OPENAI_API_KEY: '' }, { COMMANDER_OFF: '1' }]) {
+    assert.equal(await config({ ...x.env, ...over }), false, `config: ${JSON.stringify(over)}`);
     const r = await post({ ...x.env, ...over });
     assert.equal(r.status, 503, JSON.stringify(over));
-    assert.deepEqual(await r.json(), { error: 'off', message: "Voice needs the commander's model calls, which are switched off for now." });
+    if (!over.COMMANDER_OFF) assert.deepEqual(await r.json(), { error: 'off', message: 'Voice is switched off for now.' });
   }
-  // the live site's vars: calls off, so voice refused
+  // the live site's vars: the voice's own switch off, and calls off, so voice refused
   const { readFileSync } = await import('node:fs');
   const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
+  assert.match(toml, /^COMMANDER_VOICE = "off"$/m);
   assert.match(toml, /^COMMANDER_CALLS = "off"$/m);
 });
 

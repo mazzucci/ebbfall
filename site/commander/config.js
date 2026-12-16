@@ -42,10 +42,10 @@ export function settings(env = {}) {
     // the whole feature: off with the kill switch or with no secret (no sign-in, no game)
     enabled: !off && !!secret,
     mock: !calls,
-    // the voice (voice.js): always OpenAI Realtime, behind the same two guards as the text model's calls and the voice's
-    // own key; a call's and a player's day's spend capped
+    // the voice (voice.js): always OpenAI Realtime, behind its own switch (COMMANDER_VOICE, off unless "on"), the same
+    // two guards as the text model's calls and the voice's own key; a call's and a player's day's spend capped
     voice: {
-      allowed: on(env.COMMANDER_CALLS) && monthlyUsd > 0 && !!env.OPENAI_API_KEY,
+      allowed: on(env.COMMANDER_VOICE) && on(env.COMMANDER_CALLS) && monthlyUsd > 0 && !!env.OPENAI_API_KEY,
       key: env.OPENAI_API_KEY || '',
       model: env.COMMANDER_VOICE_MODEL || 'gpt-realtime-2.1-mini',
       gameUsd: number(env.COMMANDER_VOICE_GAME_USD, 0.5),

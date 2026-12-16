@@ -154,8 +154,9 @@ COMMANDER_EFFORT_BACKGROUND = "none"
 COMMANDER_CALLS = "off"
 COMMANDER_MONTHLY_USD = "0" # the month's model spend cap
 COMMANDER_TRACE = "off" # Braintrust tracing of commander turns (site/commander/trace.js)
-# The voice (site/commander/voice.js: OpenAI Realtime, behind the same guards as the model calls): a call's spend, a
-# player's day's, and a call's length
+# The voice (site/commander/voice.js: OpenAI Realtime): its own switch, on top of the model calls' two guards and
+# OPENAI_API_KEY; then a call's spend, a player's day's, and a call's length
+COMMANDER_VOICE = "off"
 COMMANDER_VOICE_GAME_USD = "0.5"
 COMMANDER_VOICE_DAY_USD = "2"
 COMMANDER_VOICE_MINUTES = "30"

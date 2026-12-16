@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { VoiceRun, voiceTrouble, MIC, ENDED } from '../src/client/commander/voice-run.js';
+import { VoiceRun, voiceTrouble, MIC, ENDED, micSettingsOf } from '../src/client/commander/voice-run.js';
 import { inAppBrowser, micToggle } from '../src/client/commander/mic.js';
 import { VoiceSession } from '../src/client/commander/voice/session.js';
 import { ackFor } from '../src/client/commander/voice/policy.js';
@@ -290,4 +290,14 @@ test("the mic toggle: the screen kept awake while it is on, let go on every way 
   assert.equal(r.m.shown().state, 'off'); assert.equal(r.m.shown().line, why); assert.equal(r.voiceHeld(), false);
   why = ''; await r.tap();
   assert.equal(r.m.shown().state, 'live');
+});
+
+test("the mic's applied settings: echo cancellation and the rest, what it can do, never which device", () => {
+  const track = { getSettings: () => ({ deviceId: 'abc', groupId: 'g', echoCancellation: true, noiseSuppression: true, autoGainControl: false, sampleRate: 48000, channelCount: 1 }),
+    getCapabilities: () => ({ deviceId: 'abc', echoCancellation: [true, false] }) };
+  assert.deepEqual(micSettingsOf({ getAudioTracks: () => [track] }),
+    { echoCancellation: true, noiseSuppression: true, autoGainControl: false, sampleRate: 48000, channelCount: 1, canCancelEcho: [true, false] });
+  assert.equal(micSettingsOf({ getAudioTracks: () => [] }), null);
+  assert.deepEqual(micSettingsOf({ getAudioTracks: () => [{}] }), {}, 'a browser that says nothing');
+  assert.equal(micSettingsOf({ getAudioTracks: () => { throw Error('x'); } }), null);
 });

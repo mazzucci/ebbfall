@@ -24,6 +24,12 @@
 #cmdFakeGoogle { min-height: 40px; padding: 0 18px; border: 1px solid #747775; border-radius: 20px; background: #fff; color: #1f1f1f; font: 600 14px var(--display); letter-spacing: .02em; }
 .cmd-account { margin-top: 6px; }
 .cmd-account .line { font: 11px var(--mono); color: var(--muted); margin: 4px 0; }
+/* The voice's battle sound: the label, then the slider taking the room left (under the label where the row is narrow)
+   and its percentage. */
+.setting .opt.cmd-battle { min-height: 44px; margin: 6px 0; flex-wrap: wrap; } /* (over the card's rows, which never wrap) */
+.setting .opt.cmd-battle .lbl { width: auto; min-width: 0; flex: none; }
+.cmd-battle input { flex: 1 1 140px; min-width: 0; max-width: 260px; height: 28px; margin: 0; accent-color: var(--ally); }
+.cmd-battle output { flex: none; width: 5ch; font: 12px var(--mono); color: var(--fg); text-align: right; }
 .cmd-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .cmd-buttons .ib { min-height: 40px; padding: 0 12px; }
 .cmd-buttons .ib.danger { border-color: var(--bad); color: #ffb3b3; }

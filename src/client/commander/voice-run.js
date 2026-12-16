@@ -41,6 +41,18 @@ export const ENDED = { hangup: 'The voice call ended (its time for this game may
 /** Item ids for the voice's own orders: a range of their own, apart from the relay's (turn x 100 + k, at most 120
  *  turns a game). */
 const DIRECT_FIRST = 60000;
+/** What the browser applied to the mic (its track's settings, and what echo cancellation it can do), never which
+ *  device it is: the echo canceller on or not, for the PR's checks and a player's report. */
+export function micSettingsOf(stream) {
+  try {
+    const t = stream?.getAudioTracks?.()[0];
+    if (!t) return null;
+    const s = t.getSettings?.() ?? {}, c = t.getCapabilities?.() ?? {};
+    const keys = ['echoCancellation', 'noiseSuppression', 'autoGainControl', 'voiceIsolation', 'sampleRate', 'channelCount', 'latency'];
+    return { ...Object.fromEntries(keys.filter(k => s[k] !== undefined).map(k => [k, s[k]])), ...(c.echoCancellation ? { canCancelEcho: c.echoCancellation } : {}) };
+  } catch { return null; }
+}
+
 /** A start that has not connected by then is given up (the mic let go, the player told). */
 export const START_MS = 15000;
 
@@ -79,6 +91,8 @@ export class VoiceRun {
       // (stopped meanwhile, or replaced by a newer start: this mic is let go here, never the newer one's)
       if (token !== this.token) { for (const t of mic.getTracks?.() ?? []) { try { t.stop(); } catch { /* stopped */ } } return; }
       this.mic = mic;
+      this.micSettings = micSettingsOf(mic);
+      console.info('commander voice: mic', JSON.stringify(this.micSettings)); // (what the browser applied: the echo question)
       const s = this.session = d.makeSession({ callUrl: d.callUrl, mic });
       this.wire(s);
       d.audio.voiceAudio(true);

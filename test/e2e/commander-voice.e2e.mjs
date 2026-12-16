@@ -7,6 +7,7 @@
 // default, live and muted states, the voice code loaded only then), the mic's constraints, a spoken order and a direct
 // one, the app's acknowledgment, ducking and the announcer off; busy, a cap, a hang-up and a lost link each told; the
 // mic let go on every way out (tapped off, the game left, sign-out, the page hidden, the game paused, the link dropped),
+// the game's sound at OPTIONS' "battle sound while talking" while the mic is open (15% by default, remembered),
 // the screen's wake lock held while it is on and let go with it; the in-app browser's notice.
 // Echo cancellation itself can't be proven headless (the PR's manual check).
 import { before, after } from 'node:test';
@@ -263,6 +264,64 @@ test("Commander voice: hung up when the game pauses and when the commander's lin
     assert.deepEqual(await awake(), ['commander']);
     assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
   } finally { await d.close(); }
+});
+
+test("Commander voice: the battle's sound low while the mic is open, at OPTIONS' setting, back after; the setting remembered", async () => {
+  const { d, page, press } = await commanderGame(DESKTOP);
+  const sound = () => d.eval(() => ({ level: endfall.sound.level, battle: endfall.sound.battle, voiceOn: endfall.sound.voiceOn }));
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  try {
+    const mic = page.locator('#btnMic');
+    await mic.waitFor();
+    assert.ok(near((await sound()).level, 0.9), 'full before the mic');
+    // the default: 15% while the mic is open
+    await press(mic); await live(page);
+    let s = await sound();
+    assert.ok(s.voiceOn && near(s.battle, 0.15) && near(s.level, 0.9 * 0.15), `the mic open, 15%: ${JSON.stringify(s)}`);
+    await press(mic); await off(page);
+    assert.ok(near((await sound()).level, 0.9), 'the mic closed: full again');
+    // OPTIONS: the slider, at 15%; moved to 40
+    await press(page.locator('#btnPause')); await press(page.locator('#btnPauseOptions'));
+    const range = page.locator('#cmdBattle');
+    await range.waitFor();
+    assert.equal(await range.inputValue(), '15');
+    assert.equal(await page.locator('.cmd-battle output').innerText(), '15%');
+    await range.fill('40');
+    assert.equal(await page.locator('.cmd-battle output').innerText(), '40%');
+    await mkdir(shots, { recursive: true });
+    await page.screenshot({ path: fileURLToPath(new URL('desktop-voice-battle.png', shots)) });
+    await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
+    assert.ok(near((await sound()).level, 0.9), 'the mic closed: the setting changes nothing now');
+    await press(mic); await live(page);
+    // the voice speaking: lower still, then back to the setting
+    await page.evaluate(() => window.__voice.server({ type: 'output_audio_buffer.started' }));
+    await page.waitForFunction(() => endfall.sound.ducked === true);
+    assert.ok(near((await sound()).level, 0.9 * 0.4 / 3), 'under the voice');
+    await page.evaluate(() => window.__voice.server({ type: 'output_audio_buffer.stopped' }));
+    await page.waitForFunction(() => endfall.sound.ducked === false);
+    assert.ok(near((await sound()).level, 0.9 * 0.4), 'the mic open at 40%');
+    await press(mic); await off(page);
+    assert.ok(near((await sound()).level, 0.9), 'back to full');
+    // remembered: a new page starts at 40%, and OPTIONS shows it
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
+    assert.ok(near((await sound()).battle, 0.4), 'read back at load');
+    await page.locator('#btnOptions').click();
+    await page.locator('#cmdBattle').waitFor();
+    assert.equal(await page.locator('#cmdBattle').inputValue(), '40');
+    assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
+  } finally { await d.close(); }
+  // on a phone: the slider wide enough to use, its label and percentage readable
+  const p = await commanderGame(PHONE);
+  try {
+    await p.press(p.page.locator('#btnPause')); await p.press(p.page.locator('#btnPauseOptions'));
+    // (OPTIONS draws again once it has asked who is signed in: measured in the page, on the slider there now)
+    await p.page.waitForFunction(() => document.getElementById('cmdBattle')?.getBoundingClientRect().width > 0);
+    await p.page.waitForTimeout(500);
+    const width = await p.page.evaluate(() => { const r = document.getElementById('cmdBattle'); r.scrollIntoView({ block: 'center' }); return r.getBoundingClientRect().width; });
+    assert.ok(width >= 120, `the slider ${width} px wide`);
+    await p.page.screenshot({ path: fileURLToPath(new URL('phone-voice-battle.png', shots)) });
+  } finally { await p.d.close(); }
 });
 
 test('Commander voice: inside an in-app browser, a line to open the page in Safari or Chrome instead of the mic', async () => {

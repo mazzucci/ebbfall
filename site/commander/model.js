@@ -132,7 +132,7 @@ export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (..
         }
         if (!res.ok || !res.body) throw new ModelError(`the model answered ${res.status}`);
         const blocks = [], split = lineSplitter();
-        let usage = usageOf(), served = model, stop = null, fellBack = false, said = false, finished = false;
+        let usage = usageOf(), served = model, stop = null, fellBack = false, said = false, finished = false, toldOutput = false;
         try {
           for await (const { event, data } of sse(res.body)) {
             if (event === 'error' || data.type === 'error') throw new ModelError(`the model failed: ${data.error?.type ?? 'error'}`);
@@ -152,6 +152,7 @@ export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (..
             } else if (data.type === 'message_stop') {
               finished = true;
             } else if (data.type === 'message_delta') {
+              if (Number.isFinite(data.usage?.output_tokens) || data.usage?.iterations) toldOutput = true;
               usage = deltaUsage(usage, data.usage ?? {});
               if ((data.usage?.iterations ?? []).some(i => i?.type === 'fallback_message')) fellBack = true;
               stop = data.delta?.stop_reason ?? stop;
@@ -172,6 +173,9 @@ export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (..
           err.served = fellBack ? null : served;
           throw err;
         }
+        // (no usage told at all, or no output count: the estimate's share, never nothing)
+        if (!said) usage = estimateUsage({ system, messages, streamed: blocks.map(b => (b?.text ?? '') + (b?.thinking ?? '')).join('') });
+        else if (!toldOutput) usage = { ...usage, output: Math.ceil(blocks.map(b => (b?.text ?? '') + (b?.thinking ?? '')).join('').length / 4) + REASONING_MARGIN };
         // (a fallback's tokens priced at the dearest known: which model served which part is not told here)
         if (fellBack) served = null;
         if (stop === 'refusal') throw new ModelError('the model declined this turn', { usage, served });

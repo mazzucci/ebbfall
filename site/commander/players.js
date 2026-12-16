@@ -62,25 +62,48 @@ export class CommanderPlayer {
   /** Delete the player: the row and every counter but today's games, kept to the end of the day (and the sign-in
    *  nonces already used, random ids kept until they expire, so a copied sign-in cannot make the account again). */
   async remove() {
-    const q = await this.quota(), nonces = await this.storage.get('nonces');
+    const q = await this.quota(), nonces = await this.nonces();
     await this.storage.deleteAll();
     if (q.games > 0) await this.storage.put('quota', q);
-    if (nonces) await this.storage.put('nonces', nonces);
-    if (q.games > 0 || nonces) await this.storage.setAlarm(nextDay());
+    if (Object.keys(nonces).length) await this.storage.put('nonces', nonces);
+    await this.schedule();
     return true;
   }
 
-  /** The end of a quota's day: a deleted player's last trace goes. */
-  async alarm() {
-    if (!(await this.row())) await this.storage.deleteAll();
+  /** The used nonces not yet expired: id -> expiry (s). */
+  async nonces() {
+    const now = Date.now() / 1000;
+    return Object.fromEntries(Object.entries((await this.storage.get('nonces')) ?? {}).filter(([, e]) => e > now));
   }
 
-  /** A sign-in's nonce (routes.js), consumed once: true the first time, false after. Kept until it expires. */
+  /** Each record goes at its own time: a deleted player's day count at the end of its UTC day, each used nonce at its
+   *  own expiry; one alarm, at the earliest. */
+  async schedule() {
+    const times = [];
+    if (!(await this.row()) && (await this.storage.get('quota'))) times.push(nextDay());
+    const exps = Object.values(await this.nonces());
+    if (exps.length) times.push(Math.min(...exps) * 1000 + 1000);
+    if (times.length) await this.storage.setAlarm(Math.min(...times));
+    else await this.storage.deleteAlarm?.();
+  }
+
+  async alarm() {
+    const q = await this.storage.get('quota');
+    if (q && !(await this.row()) && q.day !== day()) await this.storage.delete('quota');
+    const nonces = await this.nonces();
+    if (Object.keys(nonces).length) await this.storage.put('nonces', nonces);
+    else await this.storage.delete('nonces');
+    await this.schedule();
+  }
+
+  /** A sign-in's nonce (routes.js), consumed once: true the first time, false after. Kept until it expires, a deletion
+   *  or not. */
   async useNonce({ id, exp }) {
-    const now = Date.now() / 1000, used = Object.fromEntries(Object.entries((await this.storage.get('nonces')) ?? {}).filter(([, e]) => e > now));
+    const used = await this.nonces();
     if (used[id]) return false;
     used[id] = exp;
     await this.storage.put('nonces', used);
+    await this.schedule();
     return true;
   }
 

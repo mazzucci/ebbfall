@@ -25,9 +25,11 @@ export function brainFor(s, { fetch } = {}) {
 }
 
 /** What a call reserves before it goes out: its whole input (`chars` of history and turn, and the system prompt) as
- *  uncached and the longest reply it may write, at the model's prices: more than any call costs. */
+ *  uncached at 2.5 characters a token (denser than any text it sends), and the longest reply it may write, at the
+ *  model's prices: more than any one call can cost. */
+export const CHARS_PER_TOKEN = 2.5;
 export function reservation(s, chars) {
-  return costUsd(s.model, { input: Math.ceil((chars + SYSTEM.length) / 4), cacheRead: 0, cacheWrite: 0, output: MAX_OUTPUT });
+  return costUsd(s.model, { input: Math.ceil((chars + SYSTEM.length) / CHARS_PER_TOKEN), cacheRead: 0, cacheWrite: 0, output: MAX_OUTPUT });
 }
 
 /**
@@ -37,20 +39,24 @@ export function reservation(s, chars) {
  */
 export function sessionPorts({ s, player, budget, fetch, save, clear, trace = null, auth = null }) {
   const brain = brainFor(s, { fetch });
-  /** Whether the socket's sign-in still holds. */
-  const authorized = async () => {
+  /** Whether the player may go on: null, or why not: `auth` (the socket's sign-in no longer holds: signed out, deleted,
+   *  expired, new terms) or `notopen` (the owner-only stage and not the owner). Checked on every frame and every turn. */
+  const gate = async () => {
     const a = typeof auth === 'function' ? auth() : auth; // (a game object's: the socket of the moment's)
-    if (!a) return auth === null; // (a session made without a socket: the tests'; a socket's lost sign-in: refused)
+    if (!a && auth !== null) return 'auth'; // (a socket's lost sign-in; a session made without a socket: the tests')
     const row = await call(player, 'get');
-    return !!row && row.gen === a.g && a.e > Date.now() / 1000 && row.terms?.version === s.termsVersion;
+    if (a && !(row && row.gen === a.g && a.e > Date.now() / 1000 && row.terms?.version === s.termsVersion)) return 'auth';
+    if (s.allow !== 'all' && !(await isOwner(s.owner, row ?? {}))) return 'notopen';
+    return null;
   };
+  const authorized = async () => (await gate()) === null;
   return {
-    brain, save, clear, trace, model: s.model, efforts: s.efforts, authorized,
+    brain, save, clear, trace, model: s.model, efforts: s.efforts, authorized, gate,
     async hello({ resume }) {
       if (!s.enabled) return { ok: false, code: 'off' };
-      if (!(await authorized())) return { ok: false, code: 'auth' };
-      // the owner-only stage: no turn of any brain for anyone else (checked before the game counts)
-      if (s.allow !== 'all' && !(await isOwner(s.owner, (await call(player, 'get'))?.email))) return { ok: false, code: 'notopen' };
+      // the sign-in, and the owner-only stage: no turn of any brain for anyone else (checked before the game counts)
+      const why = await gate();
+      if (why) return { ok: false, code: why };
       if (!brain.mock) {
         const b = await call(budget, 'check');
         if (!b.ok) return b;

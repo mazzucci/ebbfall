@@ -18,6 +18,8 @@ export const WHY = ['start', 'wake', 'minute', 'typed', 'handback'];
 /** Turns that need an answer now (the game starting, the player speaking, something waking the commander, control
  *  coming back): the urgent effort, and they cut a background turn (a minute's) short. */
 export const URGENT = ['start', 'typed', 'wake', 'handback'];
+/** The computer's levels (0 easy to 3, the sim's) and the maps' ids: a hello's `level` and `map`, whole numbers. */
+export const LEVEL_MAX = 3, MAP_MAX = 63;
 const REQUEUED = Symbol('requeued');
 /** Limits on what a client sends, per message and per game. `turns`: brain calls a game (cut ones too); `waitingTurns`:
  *  turns merged into one while a call runs; `reported`: the turns whose results are kept per socket. */
@@ -80,7 +82,6 @@ export class Session {
     this.running = null; // the turn loop while it runs
     this.current = null; // the brain's call under way: {urgent, abort, ns, streaming}
     this.early = new Map(); // a turn's results the client sent before its trace row was made: n -> results
-    this.reported = new Set(); // the turns whose results came (one report each)
     this.waiting = null; // the turn that waits: {ns, lines, header, at, why, typed}
     this.chain = Promise.resolve();
     // the game's generation: an end, another game or a stop moves it on, and a turn still running then stores nothing
@@ -107,7 +108,21 @@ export class Session {
     else this.send({ t: 'error', code: 'model', message: 'The commander hit a snag.' });
   }
 
+  /** Why the player may not go on (`auth`, `notopen`), told and the socket closed; null to go on. */
+  async refused() {
+    let why;
+    try { why = this.ports.gate ? await this.ports.gate() : ((await (this.ports.authorized?.() ?? true)) ? null : 'auth'); }
+    catch { this.send({ t: 'error', code: 'busy', message: 'The commander is unavailable: try again soon.' }); return 'busy'; }
+    if (!why) return null;
+    this.send({ t: 'error', code: why, message: MESSAGES[why] });
+    this.close(4000 + CLOSE[why], why);
+    this.forget();
+    return why;
+  }
+
   async handle(msg) {
+    // every frame but a hello (whose own check is the ports'): the socket's sign-in and the owner-only stage still hold
+    if (msg.t !== 'hello' && this.meta && (await this.refused())) return;
     switch (msg.t) {
       case 'hello': return this.hello(msg);
       case 'turn': return this.turn(msg);
@@ -122,11 +137,10 @@ export class Session {
     if (!short(m.game, 16) || !/^[0-9a-f]{16}$/.test(m.game)) bad('game: 16 hex digits');
     const people = PEOPLE[m.people];
     if (!people) bad('people: kingdom or expedition');
-    // (the client's words for its build, level and map: plain words only, so nothing personal rides on them)
-    // (and nothing the scrubber would change: a phone number or an address is no label)
-    const word = (v, n) => short(v, n) && /^[\w .:+-]*$/.test(v) && scrub(v) === v;
-    const setup = { game: m.game, people, build: word(m.build, 64) && !/\s/.test(m.build) ? m.build : '', level: word(m.level, 32) || Number.isInteger(m.level) ? m.level : null,
-      map: word(m.map, 64) || Number.isInteger(m.map) ? m.map : null, size: Number.isInteger(m.size) && m.size > 0 && m.size <= 1024 ? m.size : null };
+    // (nothing of the client's own words: its build label is not kept, the level and map are the game's numbers, so
+    // nothing personal rides on them)
+    const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+    const setup = { game: m.game, people, level: int(m.level, 0, LEVEL_MAX), map: int(m.map, 0, MAP_MAX), size: int(m.size, 16, 1024) };
     // the same game, not ended, still held (a reconnect) carries on with its history and counts nothing; anything else
     // is a new game, counted (a game id used again after its end counts again)
     const resume = !!this.meta && this.meta.setup.game === setup.game && !this.meta.ended;
@@ -187,6 +201,8 @@ export class Session {
     if (w && w.typed.length + (m.typed?.trim?.() ? 1 : 0) > LIMITS.waitingTyped) bad(`at most ${LIMITS.waitingTyped} orders waiting at once`);
     // (the frame is valid: from here on it changes the session)
     this.meta.lastN = m.n;
+    // (a turn sent, its results awaited: one report each, bounded)
+    this.meta.open = [...(this.meta.open ?? []), m.n].slice(-LIMITS.reported);
     const typed = typeof m.typed === 'string' && m.typed.trim() ? [scrub(m.typed.trim())] : [];
     const urgent = URGENT.includes(m.why) || typed.length > 0;
     if (w) {
@@ -254,17 +270,9 @@ export class Session {
   /** The reply to turn `t`; its usage as the client is told it, or null. */
   async reply(t, epoch) {
     const n = t.ns.at(-1), brain = this.ports.brain;
-    // the socket's sign-in still holds (not signed out, deleted, expired, nor terms outdated) before any turn runs
-    let signedIn;
-    try { signedIn = await (this.ports.authorized?.() ?? true); } catch { signedIn = null; }
-    if (epoch !== this.epoch) return null;
-    if (signedIn === null) { this.send({ t: 'error', code: 'busy', message: 'The commander is unavailable: try again soon.' }); return null; }
-    if (!signedIn) {
-      this.send({ t: 'error', code: 'auth', message: MESSAGES.auth });
-      this.close(4000 + CLOSE.auth, 'auth');
-      this.forget();
-      return null;
-    }
+    // the socket's sign-in and the owner-only stage still hold before any turn runs (a mode changed mid-game too)
+    const why = await this.refused();
+    if (why || epoch !== this.epoch) return null;
     // every call counts, cut ones too
     if ((this.meta.calls ?? 0) >= LIMITS.turns) {
       this.send({ t: 'error', code: 'limit', message: 'This game has had all its commander turns.' });
@@ -397,10 +405,10 @@ export class Session {
     // the whole frame checked before anything changes
     if (!Number.isInteger(m.n) || !Array.isArray(m.results) || m.results.length > LIMITS.results) bad('results: n and at most 64 results');
     for (const r of m.results) if (!isObj(r) || typeof r.ok !== 'boolean' || (r.reason !== undefined && typeof r.reason !== 'string')) bad('results: {line, ok, reason?}');
-    // one report a turn, for a turn this game took (a repeat, or a turn never sent, changes nothing)
-    if (m.n > (this.meta.lastN ?? -1) || this.reported.has(m.n)) return;
-    this.reported.add(m.n);
-    if (this.reported.size > LIMITS.reported) this.reported.delete(this.reported.values().next().value);
+    // one report a turn, for a turn the client sent and has not reported yet (a repeat, or a number never sent, changes
+    // nothing)
+    if (!(this.meta.open ?? []).includes(m.n)) return;
+    this.meta.open = this.meta.open.filter(k => k !== m.n);
     const reasonOf = (r) => (r.reason ? scrub(r.reason.slice(0, 400)).slice(0, 200) : '');
     for (const r of m.results) {
       if (isObj(r.line) && 'say' in r.line) continue; // (said: the model knows what it said)

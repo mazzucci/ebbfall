@@ -13,10 +13,11 @@
 // work under the kill switch while the secret is set. No client id: sign-in answers 503. Nothing here logs.
 import { settings } from './config.js';
 import { call } from './rpc.js';
-import { playerKey, sign, verify, readCookie, setCookie, clearCookie, makeNonce, checkNonce, NONCE_S } from './token.js';
+import { playerKey, sign, verify, readCookie, setCookie, clearCookie, makeNonce, checkNonce, NONCE_S, NONCE_COOKIE, setNonceCookie, clearNonceCookie } from './token.js';
 import { TokenError, googleVerifier } from './google.js';
 import { playerView } from './players.js';
 import { MESSAGES } from './session.js';
+import { isOwner } from './owner.js';
 import { readCapped } from '../body.js';
 import { addressKey } from '../../relay/limits.js';
 
@@ -42,8 +43,8 @@ async function body(req) {
   try { const o = JSON.parse(raw); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch { return null; }
 }
 
-/** At most this many sign-ins a minute from one address (the binding, where there is one; sockets need a signed-in
- *  player already, and many players share an address behind a carrier's NAT). */
+/** At most this many sign-ins (and their nonces) a minute from one address (the binding, where there is one; sockets
+ *  need a signed-in player already, and many players share an address behind a carrier's NAT). */
 async function limited(req, env) {
   if (!env.COMMANDER_LIMIT) return false;
   const key = addressKey(req.headers.get('CF-Connecting-IP')) || 'unknown';
@@ -68,10 +69,13 @@ export async function commander(req, env, deps) {
       allow: s.allow, ...deps.extraConfig }); // (the mode only, never who the owner is)
   }
   if (path === 'ws') return socket(req, env, s, deps);
-  // a sign-in's nonce: for Google's sign-in (`nonce`), back in its ID token, good once and for ten minutes
+  // a sign-in's nonce: for Google's sign-in (`nonce`), back in its ID token, good once, for ten minutes, and only in
+  // this browser (its `ebn` cookie)
   if (path === 'nonce' && method === 'GET') {
     if (!s.secret || s.off) return off();
-    return json(200, { nonce: await makeNonce(s.secret), expiresIn: NONCE_S });
+    if (await limited(req, env)) return error(429, 'busy', 'Too many sign-ins: try again in a minute.');
+    const { nonce, binding } = await makeNonce(s.secret);
+    return json(200, { nonce, expiresIn: NONCE_S }, { 'Set-Cookie': setNonceCookie(binding) });
   }
   // (own entries only: a path naming an inherited property, "constructor", "__proto__", "toString", is not a route)
   const route = ROUTES.get(path);
@@ -82,7 +86,14 @@ export async function commander(req, env, deps) {
   return route(req, env, s, deps);
 }
 
+/** A sign-in's answer, whatever it is, clears the nonce's browser cookie (one sign-in per nonce). */
 async function signin(req, env, s, deps) {
+  const res = await signinAnswer(req, env, s, deps);
+  res.headers.append('Set-Cookie', clearNonceCookie());
+  return res;
+}
+
+async function signinAnswer(req, env, s, deps) {
   if (!s.clientId) return error(503, 'unconfigured', 'Sign-in is not set up yet (no Google client id).');
   if (await limited(req, env)) return error(429, 'busy', 'Too many sign-ins: try again in a minute.');
   const b = await body(req);
@@ -95,7 +106,7 @@ async function signin(req, env, s, deps) {
     throw e;
   }
   // the token must carry a nonce this server made, unexpired and never used: a copied credential signs in nobody again
-  const nonce = await checkNonce(s.secret, who.nonce);
+  const nonce = await checkNonce(s.secret, who.nonce, readCookie(req, NONCE_COOKIE));
   if (!nonce) return error(401, 'auth', 'Google sign-in did not check out: try again.');
   const key = await playerKey(s.secret, who.sub);
   if (!(await call(deps.players(key), 'useNonce', nonce))) return error(401, 'auth', 'That sign-in was used already: sign in again.');
@@ -154,6 +165,8 @@ export async function socketAuth(req, env, s = settings(env), deps) {
   const p = await signedIn(req, s, deps);
   if (!p) return { code: 'auth', message: MESSAGES.auth };
   if (p.row.terms.version !== s.termsVersion) return { code: 'auth', message: 'Accept the new commander terms first.' };
+  // the owner-only stage, at every attach (a reconnect to a live game included)
+  if (s.allow !== 'all' && !(await isOwner(s.owner, p.row))) return { code: 'notopen', message: MESSAGES.notopen };
   return { key: p.key, g: p.g, e: p.e };
 }
 

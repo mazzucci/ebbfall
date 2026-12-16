@@ -113,15 +113,22 @@ function environment(over = {}) {
   budget.env = env;
   return env;
 }
-const api = (env, path, { method = 'GET', body, cookie, origin = ORIGIN } = {}) => worker.fetch(new Request(`${ORIGIN}/api/commander/${path}`, {
-  method, headers: { ...(origin ? { Origin: origin } : {}), ...(cookie ? { Cookie: cookie } : {}), 'CF-Connecting-IP': '192.0.2.7' },
-  body: body === undefined ? undefined : JSON.stringify(body),
-}), env);
+// (a sign-in's credential from signinToken carries its browser's nonce cookie: sent along, as the browser would)
+const api = (env, path, { method = 'GET', body, cookie, origin = ORIGIN } = {}) => {
+  const cookies = [cookie, body?.credential?.binding ? `ebn=${body.credential.binding}` : null].filter(Boolean).join('; ');
+  return worker.fetch(new Request(`${ORIGIN}/api/commander/${path}`, {
+    method, headers: { ...(origin ? { Origin: origin } : {}), ...(cookies ? { Cookie: cookies } : {}), 'CF-Connecting-IP': '192.0.2.7' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }), env);
+};
 const cookieOf = (res) => /^ebc=([^;]*)/.exec(res.headers.get('Set-Cookie') ?? '')?.[1];
-/** An ID token for a sign-in: carrying a nonce the Worker made (GET nonce), as Google's sign-in does. */
+/** An ID token for a sign-in: carrying a nonce the Worker made (GET nonce), as Google's sign-in does, with the
+ *  browser's `ebn` cookie that GET set (as `.binding`: api() sends it). */
 async function signinToken(env, key, claims = {}) {
-  const { nonce } = await (await api(env, 'nonce')).json();
-  return idToken(key, { nonce, ...claims });
+  const res = await api(env, 'nonce');
+  const { nonce } = await res.json();
+  const binding = /^ebn=([^;]*)/.exec(res.headers.get('Set-Cookie') ?? '')?.[1];
+  return Object.assign(new String(await idToken(key, { nonce, ...claims })), { binding }); // (a string, with its cookie)
 }
 
 test('sign-in through the Worker: config, the cookie set and read, terms, updates, sign-out and delete', async t => {
@@ -135,6 +142,10 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   const credential = await signinToken(env, key);
   assert.equal((await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key), adult: true, terms: TERMS_VERSION } })).status, 401, 'no nonce: refused');
   assert.equal((await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key, { nonce: 'made.up.here' }), adult: true, terms: TERMS_VERSION } })).status, 401, 'a nonce not made here: refused');
+  const elsewhere = await signinToken(env, key);
+  assert.equal((await api(env, 'signin', { method: 'POST', body: { credential: String(elsewhere), adult: true, terms: TERMS_VERSION } })).status, 401, 'a real nonce, but not this browser\'s cookie: refused');
+  const nonceRes = await api(env, 'nonce');
+  assert.match(nonceRes.headers.get('Set-Cookie'), /^ebn=[\w-]{43}; Max-Age=600; Path=\/api\/commander; HttpOnly; Secure; SameSite=Strict$/);
   // the checkboxes and the terms version first
   assert.equal((await api(env, 'signin', { method: 'POST', body: { credential, terms: TERMS_VERSION, updates: false } })).status, 400);
   assert.equal((await api(env, 'signin', { method: 'POST', body: { credential, adult: true, terms: 'old', updates: false } })).status, 400);
@@ -142,8 +153,10 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   assert.equal((await api(env, 'signin', { method: 'POST', origin: 'https://evil.example.com', body: { credential, adult: true, terms: TERMS_VERSION } })).status, 403);
   const res = await api(env, 'signin', { method: 'POST', body: { credential, adult: true, terms: TERMS_VERSION, updates: true } });
   assert.equal(res.status, 200);
-  const set = res.headers.get('Set-Cookie');
+  const [set, nonceGone, more] = res.headers.getSetCookie();
   assert.match(set, /^ebc=[\w-]+\.[\w-]+; Max-Age=2592000; Path=\/api\/commander; HttpOnly; Secure; SameSite=Lax$/);
+  assert.equal(nonceGone, 'ebn=; Max-Age=0; Path=/api/commander; HttpOnly; Secure; SameSite=Strict', 'the nonce\'s cookie cleared');
+  assert.equal(more, undefined);
   assert.equal(res.headers.get('Cache-Control'), 'no-store');
   const player = { name: 'Ada', email: 'ada@example.com', updates: true, termsVersion: TERMS_VERSION, termsCurrent: true, today: { games: 0, limit: 5 } };
   assert.deepEqual(await res.json(), { player });
@@ -233,8 +246,10 @@ test('the Node server: a fake sign-in, then the mock answering a game over the W
   const base = `http://127.0.0.1:${port}/api/commander/`;
   assert.deepEqual(await (await fetch(base + 'config')).json(), { clientId: 'fake', termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all', fakeGoogle: true });
   const origin = `http://127.0.0.1:${port}`;
-  const signin = await fetch(base + 'signin', { method: 'POST', headers: { Origin: origin }, body: JSON.stringify({
-    credential: 'fake:' + JSON.stringify({ sub: 'e2e-1', email: 'tester@example.com', name: 'Tester', nonce: (await (await fetch(base + 'nonce')).json()).nonce }), adult: true, terms: TERMS_VERSION, updates: false }) });
+  const nonceGot = await fetch(base + 'nonce'), nonceRes = await nonceGot.json(), nonceCookie = nonceGot.headers.getSetCookie()[0].split(';')[0];
+  const signin = await fetch(base + 'signin', { method: 'POST', body: JSON.stringify({
+    credential: 'fake:' + JSON.stringify({ sub: 'e2e-1', email: 'tester@example.com', name: 'Tester', nonce: nonceRes.nonce }), adult: true, terms: TERMS_VERSION, updates: false }),
+    headers: { Origin: origin, Cookie: nonceCookie } });
   assert.equal(signin.status, 200);
   const cookie = 'ebc=' + cookieOf(signin);
   assert.equal((await fetch(base + 'signin', { method: 'POST', headers: { Origin: origin }, body: JSON.stringify({ credential: 'not fake', adult: true, terms: TERMS_VERSION }) })).status, 401);
@@ -290,8 +305,11 @@ test('fact (d): the commander logs nothing, so its requests leave no IP beyond C
   for (const m of ['log', 'info', 'warn', 'error', 'debug', 'trace']) t.mock.method(console, m, (...a) => logged.push([m, ...a]));
   const IP = '203.0.113.77';
   const env = environment();
-  const call = (path, o = {}) => worker.fetch(new Request(`${ORIGIN}/api/commander/${path}`, { method: o.method ?? 'GET',
-    headers: { Origin: ORIGIN, 'CF-Connecting-IP': IP, ...(o.cookie ? { Cookie: o.cookie } : {}) }, body: o.body && JSON.stringify(o.body) }), env);
+  const call = (path, o = {}) => {
+    const cookies = [o.cookie, o.body?.credential?.binding ? `ebn=${o.body.credential.binding}` : null].filter(Boolean).join('; ');
+    return worker.fetch(new Request(`${ORIGIN}/api/commander/${path}`, { method: o.method ?? 'GET',
+      headers: { Origin: ORIGIN, 'CF-Connecting-IP': IP, ...(cookies ? { Cookie: cookies } : {}) }, body: o.body && JSON.stringify(o.body) }), env);
+  };
   const res = await call('signin', { method: 'POST', body: { credential: await signinToken(env, key), adult: true, terms: TERMS_VERSION } });
   const cookie = 'ebc=' + cookieOf(res);
   await call('config'); await call('me', { cookie });
@@ -343,15 +361,17 @@ test('review 1 and 12: only the routes route (no inherited names, no cookie echo
   assert.equal(res.status, 403, 'http:// is not this site');
 });
 
-test('review 7: nonces are made here, expire, and are good once', async () => {
+test('review 7: nonces are made here, bound to the browser that asked, expire, and are good once', async () => {
   const { makeNonce, checkNonce } = await import('../site/commander/token.js');
-  const n = await makeNonce('s');
-  assert.ok(await checkNonce('s', n));
-  assert.equal(await checkNonce('other', n), null);
-  assert.equal(await checkNonce('s', n, Date.now() + 601 * 1000), null, 'expired after ten minutes');
-  assert.equal(await checkNonce('s', n.replace(/^./, c => (c === 'A' ? 'B' : 'A'))), null);
+  const { nonce: n, binding } = await makeNonce('s');
+  assert.ok(await checkNonce('s', n, binding));
+  assert.equal(await checkNonce('s', n, (await makeNonce('s')).binding), null, 'another browser\'s cookie');
+  assert.equal(await checkNonce('s', n, undefined), null, 'no cookie');
+  assert.equal(await checkNonce('other', n, binding), null);
+  assert.equal(await checkNonce('s', n, binding, Date.now() + 601 * 1000), null, 'expired after ten minutes');
+  assert.equal(await checkNonce('s', n.replace(/^./, c => (c === 'A' ? 'B' : 'A')), binding), null);
   const p = new CommanderPlayer({ storage: memoryStorage() });
-  const { id, exp } = await checkNonce('s', n);
+  const { id, exp } = await checkNonce('s', n, binding);
   assert.equal(await p.useNonce({ id, exp }), true);
   assert.equal(await p.useNonce({ id, exp }), false);
 });
@@ -373,4 +393,22 @@ test('review 13: Google\'s keys: one fetch for concurrent misses, a back-off aft
   assert.equal(count, 2, 'backed off: no fetch within 30 s of a failure');
   now += 25 * 3600 * 1000;
   await assert.rejects(v(await idToken(key, { iat: Math.floor(now / 1000) - 5, exp: Math.floor(now / 1000) + 600 })), /no Google keys|down/, 'keys a day old never serve (Google down: refused)');
+});
+
+test('recheck 1 and 5: a non-owner\'s socket is refused at attach under owner-only; GET nonce is rate-limited', async t => {
+  const key = await workerKey, realFetch = globalThis.fetch;
+  globalThis.fetch = jwks([key]);
+  t.after(() => { globalThis.fetch = realFetch; });
+  const { socketAuth } = await import('../site/commander/routes.js');
+  const { settings } = await import('../site/commander/config.js');
+  const env = environment({ COMMANDER_ALLOW: 'owner', COMMANDER_OWNER: 'sub:not-this-one' });
+  const res = await api(env, 'signin', { method: 'POST', body: { credential: await signinToken(env, key), adult: true, terms: TERMS_VERSION } });
+  const cookie = 'ebc=' + cookieOf(res);
+  const deps = { players: (k) => env.COMMANDER_PLAYER.get(k) };
+  const req = new Request(`${ORIGIN}/api/commander/ws`, { headers: { Upgrade: 'websocket', Origin: ORIGIN, Cookie: cookie } });
+  assert.equal((await socketAuth(req, env, settings(env), deps)).code, 'notopen');
+  env.COMMANDER_ALLOW = 'all';
+  assert.ok((await socketAuth(req, env, settings(env), deps)).key, 'under all: attached');
+  env.COMMANDER_LIMIT = { limit: async () => ({ success: false }) };
+  assert.equal((await api(env, 'nonce')).status, 429);
 });

@@ -120,15 +120,13 @@ impl World {
         if ready.len() < n as usize {
             return State::Active;
         }
-        // (the strength check: the pool's value against the enemy army last seen; none seen yet: it passes)
-        if vs > 0
-            && let Some(peak) = c.army.peak()
-        {
+        // (the strength check: the pool's value against the enemy estimate, recent and not stale: army.rs)
+        if vs > 0 {
             let mine: i64 = ready
                 .iter()
                 .map(|&id| self.u(id).kind.def().cost[0] as i64)
                 .sum();
-            if mine * 100 < vs as i64 * peak.value as i64 {
+            if self.strength_check(c, mine, vs).is_err() {
                 return State::Active;
             }
         }

@@ -1,16 +1,50 @@
 //! The enemy army a commander seat has seen (sight only): each second with some in sight, its count, value, kinds and
-//! middle, kept over the last `ARMY_WINDOW`, and the last such sample however old. A wave's strength check reads it, and
-//! the header shows it (`enemy.army`). Plan state: hashed while on, taken in every second whoever drives.
+//! middle, kept over the last `ARMY_WINDOW`, the last such sample however old, and the largest ever (by value). A wave's
+//! strength check reads it, and the header shows it (`enemy.army`). Plan state: hashed while on, taken in every second
+//! whoever drives.
 
 use super::*;
 
+/// The estimate is too old for a strength check once the enemy army was last seen this long ago (ticks, 60 s).
+pub const ESTIMATE_STALE: u32 = 60 * crate::TICK_RATE;
+/// The largest army ever seen counts this much (percent) toward the estimate: a floor, as an army seen does not vanish.
+pub const PEAK_FLOOR: i64 = 70;
+
+/// What a wave's strength check compares against: the enemy army's value and count, and the ticks since it was last
+/// seen at all.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Estimate {
+    pub value: i64,
+    pub count: u16,
+    pub age: u32,
+}
+
 impl ArmySeen {
     /// The largest army seen at once over the last `ARMY_WINDOW` (ties: the later), else the last seen however old.
-    pub fn peak(&self) -> Option<&ArmyAt> {
+    pub fn recent(&self) -> Option<&ArmyAt> {
         self.samples
             .iter()
             .max_by(|a, b| a.count.cmp(&b.count).then(a.tick.cmp(&b.tick)))
             .or(self.last.as_ref())
+    }
+
+    /// The estimate at `tick`: the recent army or `PEAK_FLOOR`% of the largest ever, whichever is more. None: none seen.
+    pub fn estimate(&self, tick: u32) -> Option<Estimate> {
+        let recent = self.recent()?;
+        let last = self.last.as_ref().map_or(recent.tick, |l| l.tick);
+        let (mut value, mut count) = (recent.value as i64, recent.count);
+        if let Some(top) = &self.top {
+            let floor = top.value as i64 * PEAK_FLOOR / 100;
+            if floor > value {
+                value = floor;
+                count = (top.count as i64 * PEAK_FLOOR / 100).max(1) as u16;
+            }
+        }
+        Some(Estimate {
+            value,
+            count,
+            age: tick.saturating_sub(last),
+        })
     }
 }
 
@@ -47,6 +81,30 @@ impl World {
             y: seen.iter().map(|u| u.y).sum::<f64>() / n,
         };
         c.army.samples.push(at.clone());
+        if c.army.top.as_ref().is_none_or(|t| at.value >= t.value) {
+            c.army.top = Some(at.clone());
+        }
         c.army.last = Some(at);
+    }
+
+    /// A wave's strength check: Ok when `mine` (the pool's value, gold) is at least `vs`% of the enemy estimate; else
+    /// why not, in words ("estimate 1:40 old, scout first"; "no estimate yet, scout first"; "600 vs their ~2000 (14
+    /// units)"). An estimate older than `ESTIMATE_STALE` is not trusted.
+    pub(super) fn strength_check(&self, c: &Commander, mine: i64, vs: u16) -> Result<(), String> {
+        let Some(e) = c.army.estimate(self.tick) else {
+            return Err("no estimate yet, scout first".into());
+        };
+        if e.age > ESTIMATE_STALE {
+            let s = e.age / crate::TICK_RATE;
+            return Err(format!(
+                "estimate {}:{:02} old, scout first",
+                s / 60,
+                s % 60
+            ));
+        }
+        if mine.saturating_mul(100) < vs as i64 * e.value {
+            return Err(format!("{mine} vs their ~{} ({} units)", e.value, e.count));
+        }
+        Ok(())
     }
 }

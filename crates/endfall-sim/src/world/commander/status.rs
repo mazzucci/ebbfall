@@ -54,13 +54,14 @@ impl Item {
             Body::Defend { x, y, .. } => format!("defend {}", point(*x, *y)),
             Body::Rules { .. } => "rules".into(),
             Body::BuildAt { kind, mine, .. } => format!("build {} by mine {mine}", kind.def().name),
-            Body::Produce { mix, .. } => {
+            Body::Produce { mix, share, .. } => {
                 let kinds: Vec<&str> = mix
                     .iter()
                     .filter(|m| m.1 > 0)
                     .map(|m| m.0.def().name)
                     .collect();
-                format!("produce {}", kinds.join(", "))
+                let share = share.map_or(String::new(), |s| format!(" ({s}% share)"));
+                format!("produce {}{share}", kinds.join(", "))
             }
             Body::Wave {
                 n, target, repeat, ..
@@ -115,24 +116,22 @@ impl World {
                 if pool.is_none() {
                     w += &format!(", {} at home", self.home_army(seat).len());
                 }
-                // (the strength check: the pool against the enemy army last seen)
+                // (the strength check, while it holds the wave: the home pool's value against the estimate; army.rs)
                 if let Some((vs, _)) = extra
                     && *vs > 0
                     && let Some(c) = self.commander_of(seat)
-                    && let Some(peak) = c.army.peak()
                 {
-                    let ago = (self.tick - peak.tick) / crate::TICK_RATE;
-                    let pool = if pool.is_none() {
-                        self.home_army(seat).len()
-                    } else {
-                        0
+                    let mine: i64 = match pool {
+                        None => self
+                            .home_army(seat)
+                            .iter()
+                            .map(|&id| self.u(id).kind.def().cost[0] as i64)
+                            .sum(),
+                        Some(_) => i64::MAX, // (a selector's pool: only a missing or stale estimate told)
                     };
-                    w += &format!(
-                        ", waiting: {pool} vs their ~{} last seen {}:{:02} ago",
-                        peak.count,
-                        ago / 60,
-                        ago % 60
-                    );
+                    if let Err(why) = self.strength_check(c, mine, *vs) {
+                        w += &format!(", waiting: {why}");
+                    }
                 }
                 w
             }

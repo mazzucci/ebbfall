@@ -104,19 +104,20 @@ const STATUS = { on: true, driver: 'commander', paused: false, actions: { minute
 
 test('details answers each topic briefly from the header alone', () => {
   const a = (args) => details(args, HEADER, STATUS);
-  assert.equal(a({ topic: 'workers' }).answer, '16 workers. Mining: 13 at mine 1 (your main). 3 building, walking or idle.');
+  // (places in words, never ids, tiles or group labels: places.js)
+  assert.equal(a({ topic: 'workers' }).answer, '16 workers. Mining: 13 at your main mine. 3 building, walking or idle.');
   assert.equal(a({ topic: 'army' }).answer,
-    'Army 21. Groups: home: 1 Guard at your main base, idle; g1: 2 Guards at ~15 tiles NE of your main base, busy.');
-  assert.match(a({ topic: 'enemy' }).answer, /largest army lately: 6 \(6 Sellswords\).*In sight: 2 Sellswords near 50,60 \(ids 301, 302\).*Data center 198 at 115,84 seen 2:08/);
+    'Army 21. In groups: 1 Guard at your main base, idle; 2 Guards at ~15 tiles NE of your main base, busy.');
+  assert.match(a({ topic: 'enemy' }).answer, /largest army lately: 6 \(6 Sellswords\).*In sight: 2 Sellswords southeast of your main base\..*Data center near their main mine seen 2:08/);
   assert.match(a({ topic: 'enemy', near: 'their main' }).answer, /No enemy units in sight near their main\./);
   assert.equal(a({ topic: 'sites', kind: 'barracks', near: '0,40' }).answer,
-    'Barracks sites nearest 0,40: 2,38 (your main base); 14,34 (your main base).');
-  assert.equal(a({ topic: 'sites' }).answer, 'Free sites, one per kind, nearest your main base: Barracks 14,34; Castle 39,37.');
+    'Barracks sites nearest west of your main base: your main base; your main base.');
+  assert.equal(a({ topic: 'sites' }).answer, 'Free sites, one per kind, nearest your main base: Barracks your main base; Castle ~30 tiles E of your main base.');
   assert.equal(a({ topic: 'buildings' }).answer,
-    'Our buildings: Castle 193 at 9,40; Barracks 216 at 10,36, 1 queued; Barracks 218 at 14,44, building 50%.');
+    'Our buildings: Castle near your main base; Barracks near your main base, 1 queued; Barracks near your main mine, building 50%.');
   assert.equal(a({ topic: 'income' }).answer, '55 gold, 448 mined in the last minute. Places 39/48. 16 workers, army 21.');
-  assert.equal(a({ topic: 'plan' }).answer, 'You drive. 1 items: 104 produce Guard, Archer: waiting, needs gold. Hands 9 of 150 this minute.');
-  assert.match(a({ topic: 'mines' }).answer, /^Mines: 1 \(your main\) at 8,48, your main base, walk 5, 137431 gold, 13 workers; 8 at 48,8.*not seen yet/);
+  assert.equal(a({ topic: 'plan' }).answer, 'You drive. 1 items: produce Guard, Archer: waiting, needs gold. Hands 9 of 150 this minute.');
+  assert.match(a({ topic: 'mines' }).answer, /^Mines: your main mine \(your main base\), walk 5, 137431 gold, 13 workers; the northeast mine \(~50 tiles NE of your main base\), walk 48, not seen yet/);
   assert.match(a({ topic: 'nope' }).error, /topic: one of/);
   assert.match(a({ topic: 'enemy', near: 'the moon' }).error, /not a place I know/);
   assert.deepEqual(placeOf(HEADER, 'their main'), { tx: 118, ty: 78, name: 'their main' });

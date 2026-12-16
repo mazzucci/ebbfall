@@ -11,6 +11,7 @@ export { sideCheck, sidesFor, sidesText } from './sides.js';
 export { rulesBook, rulesAnswer } from './rules.js';
 export { terse, replyOf, narrates, ACK_MAX, REPLY_MAX } from './terse.js';
 export { detectLang, linesFor, gameName, placeRo, langNote, LANG_NAMES, TRANSCRIBE_PROMPT } from './lang.js';
+export { scrubIds, placesOf, minePhrase, tilePhrase } from './places.js';
 export { DIRECT_TOOLS, DIRECT_MAX, directLines, readDirect } from './direct.js';
 export { SpeechPolicy, warningOf, isEcho, spoken, ackFor } from './policy.js';
 export { createTrimmer, HeadlinePump, formatBatch, pulseLine } from './headlines.js';

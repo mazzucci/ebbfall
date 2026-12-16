@@ -438,3 +438,19 @@ test("voice: its own orders (stop, cancel, train, hold, your turn) show the app'
   // a dispatched order keeps the voice's own words (trimmed): only its own orders are the app's
   assert.equal(turn('Build a barracks by the east mine.', 'dispatch_order', { order: 'build a barracks by the east mine' }, 'Barracks going up.'), 'Barracks going up.');
 });
+
+test('voice: a reply never shows ids, tiles or JSON: places in words from the game now, or the sentence dropped', { skip }, async () => {
+  const { session, shown } = await run();
+  const answer = (said) => {
+    session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+    session.fire('transcript', { role: 'player', text: 'Where are our workers?' });
+    session.fire('transcript', { role: 'model', text: said, full: said });
+    session.fire('turnEnd', { interrupted: false });
+    return shown.at(-1)?.[0] ?? null;
+  };
+  assert.equal(answer('Six at mine 43 (your main).'), 'Six at your main mine.');
+  assert.equal(answer('Your army is at 6,5.'), 'Your army is near your main base.');
+  const before = shown.length;
+  answer('{"group":"g1","at":[5,5]}');
+  assert.equal(shown.length, before, 'JSON: nothing shown');
+});

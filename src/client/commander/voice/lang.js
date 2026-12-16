@@ -101,6 +101,11 @@ export function placeRo(p) {
   let s = String(p ?? '');
   const near = /^near /.test(s);
   s = s.replace(/^near /, '').replace(/^~?(\d+) tiles (\w+) of /, (_, n, d) => `${n} pătrățele ${COMPASS_RO[d] ? 'la ' + COMPASS_RO[d] : d} de `);
+  // (a direction from a place: "east of your main base")
+  s = s.replace(/^(north|south|east|west|northeast|northwest|southeast|southwest) of /, (_, d) => `la ${COMPASS_RO[d]} de `);
+  // (a mine by its role: "your natural mine")
+  s = s.replace(/\byour main mine\b/, 'mina bazei noastre principale').replace(/\byour natural mine\b/, 'mina expansiunii noastre')
+    .replace(/\btheir main mine\b/, 'mina bazei lor principale').replace(/\btheir natural mine\b/, 'mina expansiunii lor');
   s = s.replace(/\byour main base\b/, 'baza noastră principală').replace(/\byour natural\b/, 'expansiunea noastră')
     .replace(/\btheir main base\b/, 'baza lor principală').replace(/\btheir natural\b/, 'expansiunea lor')
     .replace(/\bthe (\w+) mine\b/, (m, d) => COMPASS_RO[d] ? `mina de ${COMPASS_RO[d]}` : m);

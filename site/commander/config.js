@@ -2,11 +2,14 @@
 // same object): read once per request, never logged (the secrets above all).
 import { TERMS_VERSION, TERMS_URL, PRIVACY_URL } from './terms.js';
 
-/** The model while COMMANDER_MODEL is unset, per provider: OpenAI's cheap one until a bake-off picks the default. */
-export const DEFAULT_MODELS = { openai: 'gpt-6-luna', anthropic: 'claude-sonnet-5-5' };
+/** The model while COMMANDER_MODEL is unset, per provider (OpenAI's: the lab's bake-off pick, Dec 16); the reasoning
+ *  efforts each takes, and the defaults by urgency: an urgent turn (typed, wake, handback) at the least, a background
+ *  one (start, minute) at `low` (COMMANDER_EFFORT_URGENT, COMMANDER_EFFORT_BACKGROUND). */
+export const DEFAULT_MODELS = { openai: 'gpt-6.1-terra', anthropic: 'claude-sonnet-5-5' };
+const DEFAULT_EFFORTS = { openai: { urgent: 'none', background: 'low' }, anthropic: { urgent: 'low', background: 'low' } };
+const PROVIDER_EFFORTS = { openai: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], anthropic: ['low', 'medium', 'high', 'xhigh', 'max'] };
 const PROVIDERS = Object.keys(DEFAULT_MODELS);
 const KEYS = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY' };
-const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 const on = (v) => v !== undefined && v !== null && !['', '0', 'false', 'no', 'off'].includes(String(v).trim().toLowerCase());
 const number = (v, dflt) => { const n = Number(v); return v === undefined || v === '' || !Number.isFinite(n) || n < 0 ? dflt : n; };
@@ -28,7 +31,10 @@ export function settings(env = {}) {
     off,
     provider, apiKey,
     model: env.COMMANDER_MODEL || DEFAULT_MODELS[provider],
-    effort: EFFORTS.includes(env.COMMANDER_EFFORT) ? env.COMMANDER_EFFORT : 'low',
+    efforts: {
+      urgent: PROVIDER_EFFORTS[provider].includes(env.COMMANDER_EFFORT_URGENT) ? env.COMMANDER_EFFORT_URGENT : DEFAULT_EFFORTS[provider].urgent,
+      background: PROVIDER_EFFORTS[provider].includes(env.COMMANDER_EFFORT_BACKGROUND) ? env.COMMANDER_EFFORT_BACKGROUND : DEFAULT_EFFORTS[provider].background,
+    },
     // the whole feature: off with the kill switch or with no secret (no sign-in, no game)
     enabled: !off && !!secret,
     mock: !calls,

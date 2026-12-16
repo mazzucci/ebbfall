@@ -22,6 +22,17 @@ export const LONG_ABOVE = 272000;
 /** The dearest listed, for a model not listed (dearest on output, which weighs most in a reply's cost, and on input). */
 export const DEAREST = PRICES['claude-opus-5-5'];
 
+/**
+ * The usage of a call cancelled before the provider said (an urgent turn cut a background one short): about four
+ * characters a token, the history so far as read from the cache, the new turn as written to it, what streamed back as
+ * output plus a margin for its reasoning. An estimate on the dear side, never nothing.
+ */
+export function estimateUsage({ system = '', messages = [], streamed = '' }) {
+  const chars = (m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')).length;
+  const before = system.length + messages.slice(0, -1).reduce((n, m) => n + chars(m), 0), last = messages.length ? chars(messages.at(-1)) : 0;
+  return { input: 0, cacheRead: Math.ceil(before / 4), cacheWrite: Math.ceil(last / 4), output: Math.ceil(streamed.length / 4) + 500 };
+}
+
 /** A reply's usage (`{input, cacheRead, cacheWrite, output}` tokens) in USD at `model`'s prices. */
 export function costUsd(model, u) {
   let p = PRICES[model] ?? DEAREST;

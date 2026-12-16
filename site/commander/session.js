@@ -15,6 +15,10 @@ import { scrub } from './scrub.js';
 
 export const PROTO = 1;
 export const WHY = ['start', 'wake', 'minute', 'typed', 'handback'];
+/** Turns that need an answer now (the player spoke, something woke the commander, control came back): the urgent
+ *  effort, and they cut a background turn (start, minute) short. */
+export const URGENT = ['typed', 'wake', 'handback'];
+const REQUEUED = Symbol('requeued');
 /** Limits on what a client sends, per message and per game. */
 export const LIMITS = { lines: 400, lineChars: 1000, typed: 500, header: 64 * 1024, results: 64, turns: 120, message: 128 * 1024,
   waitingTyped: 20, turnText: 16 * 1024 };
@@ -71,6 +75,7 @@ export class Session {
     this.meta = state?.meta ?? null; // {setup, turns, results, carry, ended, trace?: {root, last: {ns, span}}}
     this.history = state?.history ?? [];
     this.running = null; // the turn loop while it runs
+    this.current = null; // the brain's call under way: {urgent, abort}
     this.waiting = null; // the turn that waits: {ns, lines, header, at, why, typed}
     this.chain = Promise.resolve();
     // the game's generation: an end, another game or a stop moves it on, and a turn still running then stores nothing
@@ -167,6 +172,7 @@ export class Session {
     if (m.header !== undefined && m.header !== null && (!isObj(m.header) || JSON.stringify(m.header).length > LIMITS.header)) bad('header: the commander header');
     if (m.typed !== undefined && m.typed !== null && (typeof m.typed !== 'string' || m.typed.length > LIMITS.typed)) bad(`typed: at most ${LIMITS.typed} characters`);
     const typed = typeof m.typed === 'string' && m.typed.trim() ? [scrub(m.typed.trim())] : [];
+    const urgent = URGENT.includes(m.why) || typed.length > 0;
     const w = this.waiting;
     if (w) {
       // waiting already: one turn, everything in order, the latest header
@@ -177,9 +183,12 @@ export class Session {
       w.at = m.at;
       w.typed.push(...typed);
       w.why = w.typed.length ? 'typed' : m.why;
+      w.urgent ||= urgent;
     } else {
-      this.waiting = { ns: [m.n], lines: m.lines, header: m.header ?? null, at: m.at, why: m.why, typed };
+      this.waiting = { ns: [m.n], lines: m.lines, header: m.header ?? null, at: m.at, why: m.why, typed, urgent };
     }
+    // a background turn never delays an urgent one: its call is cut short, and it goes with the urgent turn
+    if (urgent && this.current && !this.current.urgent) this.current.abort.abort();
     if (!this.running) this.running = this.run(); // (not awaited: the next message is read while a turn runs)
   }
 
@@ -193,6 +202,15 @@ export class Session {
     } finally {
       this.running = null;
     }
+  }
+
+  /** Turn `t`, cut short, back in line ahead of what waits (its lines first, its orders first; urgent now). */
+  requeue(t) {
+    const w = this.waiting;
+    this.waiting = !w ? { ...t, urgent: true } : {
+      ns: [...t.ns, ...w.ns], lines: [...t.lines, ...w.lines].slice(-LIMITS.lines * 2), header: w.header ?? t.header, at: w.at,
+      why: w.why, typed: [...t.typed, ...w.typed].slice(-LIMITS.waitingTyped), urgent: true,
+    };
   }
 
   /** Until the messages read so far are handled and every turn is answered. */
@@ -210,7 +228,8 @@ export class Session {
     } catch (e) {
       if (epoch === this.epoch) this.fail(e);
     } finally {
-      if (epoch === this.epoch) {
+      // (cut short: its turns go with the urgent one, whose answer covers them)
+      if (epoch === this.epoch && usage !== REQUEUED) {
         t.ns.forEach((k, i) => this.send(i === t.ns.length - 1 && usage ? { t: 'done', n: k, usage } : { t: 'done', n: k }));
       }
     }
@@ -237,7 +256,8 @@ export class Session {
     const typed = [...(this.meta.carry ?? []), ...t.typed], told = this.meta.results;
     this.meta.carry = [];
     this.meta.results = [];
-    const user = { role: 'user', content: scrub(this.text(t, told, typed)) };
+    const effort = t.urgent ? this.ports.efforts?.urgent : this.ports.efforts?.background;
+    const user = { role: 'user', content: scrub(this.text(t, told, typed)), ...(effort ? { effort } : {}) };
     const view = { turn: this.meta.turns, tick: t.header?.tick ?? ticksOf(t.at), header: t.header, status: t.header?.plan,
       people: this.meta.setup.people, size: t.header?.map?.w ?? this.meta.setup.size };
     const bad = [], lines = [], start = Date.now();
@@ -248,17 +268,30 @@ export class Session {
         typed, lines, bad, start, end: Date.now(), model: brain.mock ? 'mock' : (result?.model ?? this.ports.model ?? ''), ...extra });
       this.meta.trace.last = { ns: t.ns, span };
     };
+    const abort = new AbortController();
+    this.current = { urgent: !!t.urgent, abort };
     try {
-      for await (const out of brain.turn({ messages: [...this.history, user], view, typed })) {
+      for await (const out of brain.turn({ messages: [...this.history, user], view, typed, effort, signal: abort.signal })) {
         if (epoch !== this.epoch) continue; // (dropped: read to the end for its usage, tell nothing)
         if (out.line) { this.send({ t: 'line', n, line: out.line }); lines.push(out.line); }
         else if (out.bad !== undefined) bad.push(out.bad);
         else if (out.done) result = out.done;
       }
     } catch (e) {
-      // what the failed call used is spent all the same; its orders and reports go with the next turn
+      this.current = null;
+      // what the failed call used is spent all the same (cut short: an estimate when the provider never said)
       if (e.usage) await this.spend(e.usage, costUsd(e.served, e.usage));
       if (epoch !== this.epoch) return null;
+      if (abort.signal.aborted) {
+        // cut short by an urgent turn: nothing of it enters the history; its turn, orders and reports go with the
+        // urgent one, at once
+        trace({ error: 'cut short by an urgent turn', usage: e.usage ?? null, usd: e.usage ? costUsd(e.served, e.usage) : 0 });
+        this.meta.turns--;
+        this.meta.results = [...told, ...this.meta.results];
+        this.requeue({ ...t, typed });
+        await this.save([]);
+        return REQUEUED;
+      }
       trace({ error: e instanceof ModelError ? e.message : 'no answer', usage: e.usage ?? null, usd: e.usage ? costUsd(e.served, e.usage) : 0 });
       this.send({ t: 'error', code: 'model', message: e instanceof ModelError ? capital(e.message) + '.' : 'The commander did not answer.' });
       this.meta.carry = [...typed, ...this.meta.carry].slice(-LIMITS.waitingTyped);
@@ -266,6 +299,7 @@ export class Session {
       await this.save([]);
       return null;
     }
+    this.current = null;
     if (result?.usage) await this.spend(result.usage, result.usd);
     if (epoch !== this.epoch) return null;
     // the model's lines that were not JSON: told back to it next turn, before the client's results

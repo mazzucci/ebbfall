@@ -140,8 +140,11 @@ COMMANDER_CLIENT_ID = "1066214711566-3jqkv4ho9m0k3le2ibgk5pmh3cf5vbvf.apps.googl
 COMMANDER_TERMS_VERSION = "2026-12-16" # (site/commander/terms.js TERMS_VERSION: a test keeps them equal; a new one asks every player again)
 COMMANDER_DAILY_GAMES = "5" # commander games per player a UTC day
 COMMANDER_PROVIDER = "openai" # openai or anthropic
-COMMANDER_MODEL = "gpt-6-luna" # the cheaper candidate, until the bake-off picks the default
-COMMANDER_EFFORT = "low"
+COMMANDER_MODEL = "gpt-6.1-terra" # the bake-off's pick (Dec 16)
+# Reasoning effort by urgency (none to max; Anthropic's provider takes low to max): a typed order, a wake or a hand-back
+# at the urgent one, and it cuts a background turn short; the game's start and each minute at the background one.
+COMMANDER_EFFORT_URGENT = "none"
+COMMANDER_EFFORT_BACKGROUND = "low" # (to be set from the lab's results)
 # Model calls go out only with both guards open: COMMANDER_CALLS on and a monthly cap above 0. Until then the mock
 # answers, whatever keys are set.
 COMMANDER_CALLS = "off"

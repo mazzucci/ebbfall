@@ -8,18 +8,25 @@ import { anthropicBrain } from './model.js';
 import { openaiBrain } from './openai.js';
 import SYSTEM from './prompt.js';
 
-/** The brain settings `s` call for: the mock unless model calls are on (config.js `mock`), then the provider's. */
+/**
+ * The brain settings `s` call for: the mock unless model calls are on (config.js `mock`), then the provider's. Every
+ * brain has one interface, whatever the provider (openai.js, model.js; a new one plugs in here):
+ *   turn({messages, view, typed, effort, signal}) yields {line} and {bad} as the reply streams, then {done: {content,
+ *   usage, usd, model}}; throws a ModelError (with `usage`, estimated when the provider never said, and `cancelled`
+ *   when `signal` aborted it). `messages` is the provider-neutral history: {role: 'user', content: text, effort} and
+ *   {role: 'assistant', content}; each brain turns it into its own request, append-only.
+ */
 export function brainFor(s, { fetch } = {}) {
   if (s.mock) return mockBrain;
   const make = s.provider === 'anthropic' ? anthropicBrain : openaiBrain;
-  return make({ apiKey: s.apiKey, model: s.model, effort: s.effort, system: SYSTEM, fetch });
+  return make({ apiKey: s.apiKey, model: s.model, effort: s.efforts.background, system: SYSTEM, fetch });
 }
 
 /** `s`: settings(env); `player`, `budget`: the objects' stubs; `fetch`: for the model (tests). */
 export function sessionPorts({ s, player, budget, fetch, save, clear, trace = null }) {
   const brain = brainFor(s, { fetch });
   return {
-    brain, save, clear, trace, model: s.model,
+    brain, save, clear, trace, model: s.model, efforts: s.efforts,
     async hello({ resume }) {
       if (!s.enabled) return { ok: false, code: 'off' };
       if (!brain.mock) {

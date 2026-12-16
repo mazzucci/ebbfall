@@ -154,7 +154,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (o.daily !== undefined) env.COMMANDER_DAILY_GAMES = o.daily;
   if (o['monthly-usd'] !== undefined) env.COMMANDER_MONTHLY_USD = o['monthly-usd'];
   if (o.off) env.COMMANDER_OFF = '1';
-  for (const k of ['COMMANDER_PROVIDER', 'COMMANDER_MODEL', 'COMMANDER_EFFORT']) if (process.env[k]) env[k] = process.env[k];
+  for (const k of ['COMMANDER_PROVIDER', 'COMMANDER_MODEL', 'COMMANDER_EFFORT_URGENT', 'COMMANDER_EFFORT_BACKGROUND']) if (process.env[k]) env[k] = process.env[k];
   if (o['real-model']) {
     env.COMMANDER_CALLS = 'on';
     for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY']) if (process.env[k]) env[k] = process.env[k];

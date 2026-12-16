@@ -988,7 +988,7 @@ test('review 9 and 11: the scrubber stays cheap on long words; phones side by si
   assert.equal(scrub('id 1234567890123456789'), 'id [phone]');
   const brain = heldBrain(), { s } = session(brain);
   await s.receive(hello({ build: 'Ada Lovelace +1 617 555 0142', level: '+1 617 555 0142', map: 6175550142 }));
-  assert.deepEqual(s.meta.setup, { game: GAME, people: 'kingdom', level: null, map: null, size: 128 }, 'no client label kept; the level and map only as the game\'s numbers');
+  assert.deepEqual(s.meta.setup, { game: GAME, people: 'kingdom', them: null, level: null, map: null, size: 128 }, 'no client label kept; the level and map only as the game\'s numbers');
   await s.receive(turn(1));
   await tick(); brain.release(); await s.idle();
   await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { op: 'ada@example.com', id: 2 }, ok: false, reason: 'r' }] }));

@@ -344,7 +344,7 @@ test('wrangler.toml: dist/ as the assets, the pages at their canonical addresses
   assert.doesNotMatch(toml, /custom_domain/, 'routes over the proxied records: a custom domain needs the records gone first');
   assert.doesNotMatch(toml, /relay\.ebbfall\.com/, "the relay's domain is the relay Worker's");
   assert.match(toml, /^workers_dev = false/m);
-  assert.match(toml, /\[limits\]\ncpu_ms = 50/);
+  assert.match(toml, /^cpu_ms = 5000$/m, 'a commander turn runs in one invocation of its game object: 50 ms reset it and dropped its socket');
   assert.match(toml, /name = "FEEDBACK_WIDE_LIMIT"\nnamespace_id = "1102"\nsimple = \{ limit = 8, period = 60 \}/);
   // The feedback form's bindings: the email to one address only, ours; a minute's limit per address, its namespace not
   // the relay's; the budget object, its class exported by worker.js.

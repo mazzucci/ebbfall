@@ -101,9 +101,12 @@ test('the CSP: no violation in a single-player game of a few minutes, the help s
 // script, which puts its button in a frame from /gsi/, loads a stylesheet from /gsi/ and calls /gsi/, as Google's does.
 const FAKE_GIS = `window.google = { accounts: { id: {
   initialize(o) { this.o = o; },
-  renderButton(el) {
+  renderButton(el, opts) {
+    window.gisButton = opts; // (what the sheet asked Google's button to be)
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://accounts.google.com/gsi/style'; document.head.appendChild(css);
-    const f = document.createElement('iframe'); f.src = 'https://accounts.google.com/gsi/button?theme=outline'; f.title = 'Sign in with Google'; el.appendChild(f);
+    // (Google draws its button in a frame of the width asked, 40 px high: here half of it, beside a clickable stand-in)
+    const f = document.createElement('iframe'); f.src = 'https://accounts.google.com/gsi/button?theme=' + opts.theme; f.title = 'Sign in with Google';
+    f.style.width = Math.round(opts.width / 2) + 'px'; f.style.height = '40px'; f.style.border = '0'; el.appendChild(f);
     fetch('https://accounts.google.com/gsi/status?client_id=x', { credentials: 'include' }).then(r => r.text()).then(() => { window.gisCalled = true; });
     const b = document.createElement('button'); b.type = 'button'; b.id = 'fakeGoogle'; b.textContent = 'Sign in with Google';
     b.addEventListener('click', () => this.o.callback({ credential: 'fake' })); el.appendChild(b);
@@ -115,7 +118,7 @@ test("the CSP: no violation in the commander's sign-in, Google's script, frame, 
     const path = new URL(r.request().url()).pathname;
     if (path === '/gsi/client') return r.fulfill({ contentType: 'text/javascript', body: FAKE_GIS });
     if (path === '/gsi/style') return r.fulfill({ contentType: 'text/css', body: '.g{color:#000}' });
-    if (path === '/gsi/button') return r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>button</title><p>Sign in</p>' });
+    if (path === '/gsi/button') return new Promise(ok => setTimeout(ok, 800)).then(() => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>button</title><p>Sign in</p>' }));
     return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': new URL(baseUrl()).origin, 'access-control-allow-credentials': 'true' }, body: '{}' });
   });
   await ctx.route(/\/api\/commander\/(config|me|signin|nonce)$/, (r) => {
@@ -132,6 +135,17 @@ test("the CSP: no violation in the commander's sign-in, Google's script, frame, 
   await p.locator('#btnOptions').click();
   await p.locator('[data-k="commander:on"]').click();
   await p.locator('#cmdGoogle iframe').waitFor({ state: 'attached' });
+  // Google's button stays hidden in a slot of its final size until its frame has loaded, then shows: nothing moves
+  const slot = () => p.$eval('#cmdGoogle', (e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, x: r.x, y: r.y, pending: e.classList.contains('pending'), shown: getComputedStyle(e.querySelector('iframe')).visibility }; });
+  const before = await slot();
+  assert.deepEqual([before.pending, before.shown], [true, 'hidden'], 'hidden while its frame loads');
+  await p.waitForFunction(() => !document.getElementById('cmdGoogle').classList.contains('pending'));
+  const after = await slot();
+  assert.equal(after.shown, 'visible');
+  assert.deepEqual([after.w, after.h, after.x, after.y], [before.w, before.h, before.x, before.y], 'the slot keeps its size and place on reveal');
+  const asked = await p.evaluate(() => window.gisButton);
+  assert.deepEqual({ ...asked, width: undefined }, { type: 'standard', theme: 'filled_black', size: 'large', text: 'signin_with', shape: 'pill', logo_alignment: 'left', width: undefined });
+  assert.equal(asked.width, Math.max(200, Math.min(400, Math.floor(before.w))), 'as wide as its slot');
   await p.waitForFunction(() => window.gisCalled === true);
   await p.locator('#cmdAdult').check();
   await p.locator('#fakeGoogle').click();

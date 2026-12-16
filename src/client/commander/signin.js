@@ -40,6 +40,26 @@ const SIGNIN_ERRORS = {
   401: 'Google could not confirm your sign-in. Try again.',
 };
 
+/** Google's button: dark, large, a pill (our buttons' shape), at the slot's width (GIS takes 200 to 400 px). */
+export const GIS_BUTTON = { type: 'standard', theme: 'filled_black', size: 'large', text: 'signin_with', shape: 'pill', logo_alignment: 'left' };
+/** How long the slot waits for Google's frame to load before showing whatever is there. */
+export const REVEAL_MS = 1500;
+
+/** Show the slot's button once it is drawn: Google's renders in a frame that first comes up larger and colored, so the
+ *  slot keeps its size, hidden (`visibility`), until a frame inside it has loaded, or REVEAL_MS at most. */
+function reveal(slot) {
+  slot.classList.add('pending');
+  let done = false, mo = null, t = 0;
+  const show = () => { if (done) return; done = true; mo?.disconnect(); clearTimeout(t); slot.classList.remove('pending'); };
+  const watch = (f) => { if (f.dataset.cmdWatched) return; f.dataset.cmdWatched = '1'; f.addEventListener('load', show, { once: true }); };
+  const frame = slot.querySelector('iframe');
+  if (frame) watch(frame);
+  else if (slot.querySelector('button')) { show(); return; } // (the local server's own button: nothing to wait for)
+  mo = new MutationObserver(() => { const f = slot.querySelector('iframe'); if (f) watch(f); });
+  mo.observe(slot, { childList: true, subtree: true });
+  t = setTimeout(show, REVEAL_MS);
+}
+
 let session = null; // the sheet open now: { mode, done(player|null), timer }
 /** A sign-in nonce is good for 10 minutes (the relay's `expiresIn`): a fresh one a minute before. */
 const NONCE_EARLY_S = 60;
@@ -120,9 +140,13 @@ export function openSignin(mode, config, api) {
           arm(); // (its nonce spent or refused: a fresh one for the next try)
         },
       });
-      // (the sheet's primary action: Google's filled button, wide)
-      $('cmdGoogle').replaceChildren();
-      id.renderButton($('cmdGoogle'), { type: 'standard', theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', logo_alignment: 'left', width: 280 });
+      // (the sheet's primary action: Google's button, as wide as its slot, shown once drawn)
+      const slot = $('cmdGoogle');
+      slot.replaceChildren();
+      slot.classList.add('pending');
+      const width = Math.max(200, Math.min(400, Math.floor(slot.clientWidth) || 280));
+      id.renderButton(slot, { ...GIS_BUTTON, width });
+      reveal(slot);
       const life = Number.isFinite(n.data.expiresIn) ? n.data.expiresIn : 600;
       s.timer = setTimeout(arm, Math.max(30, life - NONCE_EARLY_S) * 1000);
     };

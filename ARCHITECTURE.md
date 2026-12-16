@@ -611,6 +611,29 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   nonces used (random ids), each kept to its own expiry, a deletion or not: one alarm at the earliest (a new sign-up the
   same day carries on the count, as the terms say). `COMMANDER_DAILY_GAMES` games a UTC day (5); a game counts at its first hello (a reconnect to
   a game its game object still holds counts nothing; the game id never reaches the player's object).
+- **registry.js**: the account registry, the owner's one place to read the accounts: a D1 table `accounts` (binding
+  `COMMANDER_ACCOUNTS`, database `commander-accounts`), one row per account (key, name, email, first sign-up, last
+  sign-in, updates, terms version and time), a mirror of the player's object the Worker only writes and never reads.
+  Three more columns are reserved for a future access-by-request flow (a waitlist once the commander is listed):
+  `status` ('approved' for now; 'pending' and 'denied' later), `requested_at`, `approved_at`, set at the row's first
+  insert (approved, both at the first sign-up) and never changed by an upsert; nothing reads or enforces them yet.
+  The plan they serve: only new sign-ups will wait (a first sign-in makes a 'pending' row: that player signs in, sees
+  that it waits for approval, may sign out or delete the data, and starts no game until approved); an approved player
+  signs in as ever and is never asked again; rows from before the waitlist stay approved. Sign-in never reads the
+  status: it gates games, never a sign-in, a sign-out or a deletion.
+  Written at sign-in and at a terms acceptance best effort (D1 down never refuses a sign-in or locks anyone out after
+  new terms; a sign-in turning updates off after a yes whose write missed fails, so no opt-out is lost), at a change of
+  the updates choice or the request fails, and on `/me` once an isolate (an upsert: a missing or stale row put right,
+  but never its updates choice, which only those three write). Deleted by
+  DELETE MY DATA in the same request (a cookie that no longer signs in: 401, nothing deleted), before the player's
+  object and again after it (a /me or sign-in elsewhere in between cannot bring it back): the first failing fails the
+  request; the last failing three times hands the key (nothing else) to the budget object (one storage entry a key,
+  `retry:<key>`, at most 10,000: beyond, refused and logged), whose alarm deletes the row once D1 takes it (doubling
+  back-off from 30 s, at most an hour; one log line a failure, the key's first 8 hex digits). The table makes itself
+  on the first write. To read it: the D1 console in the Cloudflare dashboard (Storage & Databases, D1,
+  `commander-accounts`), or `npx wrangler d1 execute commander-accounts --remote --command "SELECT name, email,
+  first_signup, last_signin, updates FROM accounts ORDER BY first_signup"` from `site/`. Personal data: never copy it
+  into the repo, logs, Notion or a chat.
 - **budget.js** `CommanderBudget`: one global object, this UTC month's spend against `COMMANDER_MONTHLY_USD` (0: every
   model call refused, the mock still answers) and the kill switch `COMMANDER_OFF`. Every model call reserves a
   conservative amount first, atomically (its whole input uncached at 2.5 characters a token and the longest reply it
@@ -725,7 +748,7 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
 - Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`, `OPENAI_API_KEY`,
   `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`, `COMMANDER_OWNER`. No var may share their names (it would shadow the secret): a test fails
   if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
-  id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16`, which the terms page
+  id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16-2`, which the terms page
   /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the commander goes public; a
   new version asks every player to accept again; the privacy notice is About's privacy section, `/docs/about/#privacy`,
   terms.js PRIVACY_URL; test/docs.test.js checks every anchor link in the docs lands on an id), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
@@ -2010,6 +2033,9 @@ test/site-commander.test.js the commander's endpoints through the Worker: Google
                       JWKS: signature, aud, iss, exp, iat, the key cache), the cookie set, read and cleared, sign-out
                       outdoing old cookies, delete removing the row, off and unconfigured; the scrubber; the Node server
                       with a fake sign-in and the mock over a real WebSocket
+test/commander-registry.test.js the account registry (site/commander/registry.js) on node:sqlite as D1: the row at
+                      sign-in, the last sign-in moved, updates and terms written, deleted with the data; a failed write
+                      fails the request; /me makes a missing row once; no route reads the binding
 test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (teams as they
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a
                       fuzz too), a won game's setup (a RANDOM race as drawn), the card's and SHARE's words, plain text;

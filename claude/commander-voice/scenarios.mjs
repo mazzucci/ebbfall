@@ -104,7 +104,7 @@ export const SCENARIOS = {
    *  there is no browser echo cancellation: live, this is the worst case. */
   speakerEcho: {
     orders: [{ at: '0:12', text: 'Train 2 villagers.' }, { at: '0:26', text: 'Keep making guards.' }], brainMs: 300, minutes: 0.9,
-    background: [{ at: '0:04', wav: 'target/voice/sfx/battle.wav', gain: 0.6 }], echo: 0.35,
+    background: [{ at: '0:04', wav: 'target/voice/sfx/battle.wav', gain: 0.6 }], echo: 0.35,  // (--battle-wav: another track)
     check(run) {
       const us = [...run.utterances.values()];
       const near = (t) => us.some(u => t >= u.end - u.ms - 600 && t <= u.end + 1500);
@@ -149,7 +149,8 @@ export async function runScenarios(o) {
     if (sc.providers && !sc.providers.includes(provider)) { rows.push({ name, skipped: `needs ${sc.providers.join(' or ')}` }); continue; }
     let row;
     await runGame({ ...o, provider, out: join(out, name), seed: 1, vs: 'easy', people: 'kingdom', minutes: sc.minutes,
-      orderList: sc.orders, 'brain-ms': sc.brainMs, hooks: sc.hooks, background: sc.background, echo: sc.echo, wrapBrain: sc.wrapBrain, 'run-cap': 0.3,
+      orderList: sc.orders, 'brain-ms': sc.brainMs, hooks: sc.hooks, echo: sc.echo,
+      background: o['battle-wav'] && sc.background ? sc.background.map(b => b.wav ? { ...b, wav: o['battle-wav'] } : b) : sc.background, wrapBrain: sc.wrapBrain, 'run-cap': 0.3,
       'silence-ms': o['silence-ms'] ?? 350,
       inspect: (run) => { row = { name, ...sc.check(run) }; } });
     rows.push(row);

@@ -2,7 +2,7 @@
 // A battle's sound for the speaker-echo test: the game's own effects (src/client/audio.js `renderSfx`, the trailer's
 // offline path) and its announcer's spoken lines (voice.js `speak`: "Base under attack", "Not enough gold"), rendered
 // in headless Chromium from a local Vite server into an OfflineAudioContext, written as a mono WAV under target/.
-//   sfx.mjs [--seconds 40] [--out target/voice/sfx/battle.wav]
+//   sfx.mjs [--seconds 40] [--out target/voice/sfx/battle.wav] [--no-speech]  (--no-speech: the effects without the announcer)
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -30,7 +30,7 @@ export function battle(seconds, seed = 7) {
   return { events, said };
 }
 
-export async function renderBattle({ seconds = 40, out = join(ROOT, 'target/voice/sfx/battle.wav') } = {}) {
+export async function renderBattle({ seconds = 40, out = join(ROOT, 'target/voice/sfx/battle.wav'), speech = true } = {}) {
   const vite = spawn(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'],
     { cwd: ROOT, stdio: 'ignore' });
   let browser;
@@ -42,7 +42,8 @@ export async function renderBattle({ seconds = 40, out = join(ROOT, 'target/voic
     browser = await chromium.launch();
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${PORT}/src/client/voice.js`);
-    const { events, said } = battle(seconds);
+    const { events, said: lines } = battle(seconds);
+    const said = speech ? lines : [];
     const b64 = await page.evaluate(async ({ events, said, seconds, rate }) => {
       const audio = await import('/src/client/audio.js');
       const voice = await import('/src/client/voice.js');
@@ -70,6 +71,6 @@ export async function renderBattle({ seconds = 40, out = join(ROOT, 'target/voic
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const a = process.argv.slice(2), opt = (k) => { const i = a.indexOf('--' + k); return i < 0 ? undefined : a[i + 1]; };
-  renderBattle({ seconds: Number(opt('seconds') ?? 40), out: opt('out') }).then(r => { console.log(JSON.stringify(r)); process.exit(0); })
+  renderBattle({ seconds: Number(opt('seconds') ?? 40), out: opt('out'), speech: !a.includes('--no-speech') }).then(r => { console.log(JSON.stringify(r)); process.exit(0); })
     .catch(e => { console.error('sfx: ' + e.message); process.exit(1); });
 }

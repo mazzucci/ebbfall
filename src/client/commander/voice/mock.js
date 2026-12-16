@@ -23,7 +23,11 @@ export function route(text, { direct = false, wide = false } = {}) {
     const one = heard(String(text).split(/[.!?]/)[0]);
     let m;
     if ((m = /^(?:build|put up|construct) (?:an? |the )?([a-z ]+?) (?:by|near|at) (.+)$/i.exec(one))) return [{ name: 'build', args: { kind: m[1], near: m[2] } }, 'Going up.'];
-    if ((m = /^keep (?:making|training) ([a-z ]+)$/i.exec(one))) return [{ name: 'produce', args: { unit: m[1] } }, 'Coming.'];
+    if ((m = /^(?:keep (?:making|training)|(?:build|make|train) more) ([a-z ]+)$/i.exec(one))) return [{ name: 'produce', args: { unit: m[1] } }, 'Coming.'];
+    if (/^how (many|much)|^where/i.test(one)) {
+      const topic = /energy|gold/i.test(one) ? 'income' : /their|enemy/i.test(one) ? 'enemy' : /villager|bot|worker/i.test(one) ? 'workers' : 'army';
+      return [{ name: 'details', args: { topic } }, null];
+    }
     if ((m = /^attack (.+)$/i.exec(one))) return [{ name: 'attack', args: { group: 'army', place: m[1] } }, 'Attacking.'];
     if ((m = /^(?:burn|raze) (.+)$/i.exec(one))) return [{ name: 'raze', args: { place: m[1] } }, 'Burning it.'];
     if ((m = /^defend (.+)$/i.exec(one))) return [{ name: 'defend', args: { place: m[1] } }, 'Defending.'];

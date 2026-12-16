@@ -5,6 +5,9 @@
 // say) anything it can't resolve, rather than guess. The lines go through the same gate as every edit (epoch,
 // idempotency, undo), and the brain reviews them on its next turn. Pure.
 import { DIRECT_TOOLS, DIRECT_MAX } from './direct.js';
+import { sideCheck } from './sides.js';
+
+export { sideCheck };
 
 const placeArg = { type: 'string', description: 'A named place as said: "their natural", "their main", "our base", "our natural", "the east mine", a landmark' };
 const groupArg = { type: 'string', description: 'Who: "army" (everyone), "home", a unit kind ("knights"), or a group label' };
@@ -108,6 +111,13 @@ export function readWide(name, args) {
 
 const plural = (n, w) => n > 1 && !/s$/i.test(w) ? w + 's' : w;
 
+/** The side lines for the voice's instructions. */
+export function sidesText(sides) {
+  return `\n\n## Sides\n\nYou command the ${sides.me}; the enemy is the ${sides.them}. Your units (yours): ${sides.mine.join(', ')}.`
+    + ` Their units (theirs): ${sides.theirs.join(', ')}. Only ever order yours; a unit of theirs you recognize, never train.`
+    + ' "Build more drones" or "more archers" is produce, a single-step order.';
+}
+
 /**
  * The plan lines for a widened order. `ctx`: {header, nextId()}. Returns {lines, words, target} (target: the tile the
  * cursor and camera go to) or {error, say}.
@@ -130,14 +140,19 @@ export function wideLines(order, ctx) {
       const site = [...h.sites[key]].sort((a, b) => d(a) - d(b))[0];
       return { lines: [JSON.stringify({ id: id(), build: key, at: [site.tx, site.ty] })], words: `${key} going up.`, target: [site.tx, site.ty] };
     }
-    case 'produce':
+    case 'produce': {
       if (!order.unit) return { error: 'produce: which unit?', say: 'Which units?' };
-      return { lines: [JSON.stringify({ id: id(), produce: { mix: { [order.unit]: 1 } } })], words: `Keeping ${plural(2, order.unit)} coming.`, target: null };
+      const bad = sideCheck(order.unit, ctx.sides);
+      if (bad) return bad;
+      return { lines: [JSON.stringify({ id: id(), produce: { mix: { [order.unit.replace(/^(more|some) /i, '')]: 1 } } })], words: `Keeping ${plural(2, order.unit.replace(/^(more|some) /i, ''))} coming.`, target: null };
+    }
     case 'attack': case 'move': {
       const place = placeOf(h, order.place);
       if (place.error) return place;
       const g = groupOf(h, order.group);
       if (g.error) return g;
+      const kinds = g.group?.select?.kinds ?? [];
+      for (const k of kinds) { const bad = sideCheck(k, ctx.sides); if (bad) return bad; }
       return { lines: [JSON.stringify({ id: id(), [order.kind]: g.group, to: place.point })],
         words: order.kind === 'attack' ? 'Attacking.' : 'Moving.', target: place.tile };
     }

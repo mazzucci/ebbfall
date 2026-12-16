@@ -392,7 +392,8 @@ test('the browser entry imports none of the server side, Gemini, the mock or the
     const src = readFileSync(new URL(f, dir), 'utf8');
     for (const m of src.matchAll(/from '\.\/([\w-]+\.js)'/g)) todo.push(m[1]);
   }
-  for (const bad of ['server.js', 'gemini-live.js', 'mock.js', 'tools.js', 'details.js', 'brain.js', 'index.js']) assert.ok(!seen.has(bad), bad);
+  // (details.js is in: the voice answers questions from it)
+  for (const bad of ['server.js', 'gemini-live.js', 'mock.js', 'tools.js', 'brain.js', 'index.js']) assert.ok(!seen.has(bad), bad);
   assert.ok(seen.has('openai-realtime.js') && seen.has('gate.js') && seen.has('policy.js'));
 });
 
@@ -425,4 +426,50 @@ test('widened orders: named places and groups resolve from the header, each orde
   assert.equal(route('Take their natural and hold it.', { wide: true })[0].name, 'dispatch_order', 'more than one step: the brain');
   assert.deepEqual(['Build a barracks by the east mine.', 'Keep making archers.', 'Stop.', 'Hold.', 'Your turn.', 'Train 5 knights.', 'Burn their base.', 'Attack their main.']
     .map(orderType), ['build', 'produce', 'stop', 'hold', 'your_turn', 'train', 'raze', 'attack']);
+});
+
+test('side awareness: both sides named, our units only; an enemy unit refused by name, not guessed', { skip }, async () => {
+  const { sideCheck } = await import('../src/client/commander/voice/sides.js');
+  const { voiceConfig } = await import('../src/client/commander/voice/voice-tools.js');
+  const { wideLines, readWide } = await import('../src/client/commander/voice/wide.js');
+  const { sidesOf } = await import('../claude/commander-voice/runner.mjs');
+  const sides = sidesOf('Expedition', 'Kingdom');
+  assert.equal(sideCheck('drones', sides), null);
+  assert.equal(sideCheck('more drones', sides), null);
+  assert.equal(sideCheck('Knights', sides).say, 'Knights are theirs, not ours.');
+  assert.equal(sideCheck('dragons', sides).say, 'We have no dragons.');
+  const cfg = voiceConfig({ wide: true, answers: true, sides });
+  assert.match(cfg.instructions, /You command the Expedition; the enemy is the Kingdom\. Your units \(yours\): Bot, Sellsword/);
+  assert.match(cfg.instructions, /Their units \(theirs\): Villager, Guard/);
+  assert.ok(cfg.tools.some(t => t.name === 'details'));
+  assert.ok(!voiceConfig({ wide: true }).tools.some(t => t.name === 'details'), 'answers are opt-in');
+  let id = 0;
+  const ctx = { header: HEADER, nextId: () => ++id, sides };
+  assert.deepEqual(wideLines(readWide('produce', { unit: 'more drones' }), ctx).lines, ['{"id":1,"produce":{"mix":{"drones":1}}}']);
+  assert.equal(wideLines(readWide('produce', { unit: 'knights' }), ctx).say, 'Knights are theirs, not ours.');
+  assert.equal(wideLines(readWide('attack', { group: 'the archers', place: 'their main' }), ctx).say, 'Archers are theirs, not ours.');
+});
+
+test('aware runs: a question is answered from details (logged with the state), an enemy unit refused', { skip }, async () => {
+  const { VoiceRun } = await import('../claude/commander-voice/runner.mjs');
+  const run = new VoiceRun({ seed: 11, vs: 'easy', people: 'expedition', provider: 'mock', speed: 0, wide: true, aware: true, brainMs: 5000 });
+  await run.start();
+  run.stepTicks(30 * 20);
+  const speak = async (id, text) => {
+    run.session.sendAudio(new Int16Array(320), { utteranceStart: true });
+    run.markSpeechStart({ id, text });
+    run.session.sendAudio(new Int16Array(320), { utteranceEnd: true, transcript: text });
+    run.markSpeechEnd({ id, text, ms: 900 });
+    await run.settle(60);
+  };
+  await speak('u1', 'How many bots do we have?');
+  const a = run.events.find(e => e.type === 'answer');
+  assert.deepEqual([a.topic, a.snapshot.workers > 0], ['workers', true]);
+  assert.match(a.answer, /workers/);
+  assert.equal(run.events.filter(e => e.type === 'brainRequest' && e.why === 'order').length, 0, 'never the brain');
+  await speak('u2', 'Train 3 knights.');
+  const d = run.events.find(e => e.type === 'directOrder' && e.said === 'Train 3 knights.');
+  assert.equal(d.status, 'error');
+  assert.match(d.refused, /Knight is the enemy's/);
+  run.close();
 });

@@ -58,8 +58,12 @@ export function readDirect(name, args) {
  * The plan lines for a direct order. `ctx`: {header (commanderHeader), unitTile(id) -> [tx, ty] | null, nextId()}.
  * Returns {lines, words} (words: what the voice says if it said nothing), or {error}.
  */
+import { sideCheck } from './sides.js';
+
 export function directLines(order, ctx) {
   if (order.kind === 'train') {
+    const bad = sideCheck(order.unit, ctx.sides);
+    if (bad) return bad;
     // (appended last, like any other order: a direct train jumps no queue)
     if (order.n > DIRECT_MAX) return { error: `train: more than ${DIRECT_MAX} goes to the commander`, toBrain: true };
     return { lines: [JSON.stringify({ id: ctx.nextId(), train: order.unit, n: order.n })],

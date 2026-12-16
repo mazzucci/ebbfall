@@ -45,12 +45,41 @@ to you while they play. You do not plan: a separate commander does. Your job:
 - If the player talks over you, stop.`;
 
 import { DIRECT_INSTRUCTIONS, DIRECT_TOOLS, readDirect } from './direct.js';
-import { WIDE_INSTRUCTIONS, WIDE_TOOLS, readWide } from './wide.js';
+import { WIDE_INSTRUCTIONS, WIDE_TOOLS, readWide, sidesText } from './wide.js';
+import { TOPICS } from './details.js';
+
+/** The details tool, for questions answered by the voice (the same schema as the one-model tools.js has). */
+export const DETAILS_TOOL = {
+  name: 'details',
+  description: 'Look something up to answer the player: workers, army (your groups), enemy (their army last seen, units in '
+    + 'sight, buildings known), income (gold or energy, mining rate, places), buildings, mines, plan. Sight only.',
+  parameters: {
+    type: 'object',
+    properties: {
+      topic: { type: 'string', enum: TOPICS },
+      near: { type: 'string', description: 'A place: a mine role ("their natural"), "your main base", or "tx,ty"' },
+      kind: { type: 'string', description: 'For sites: the building kind' },
+    },
+    required: ['topic'],
+  },
+};
+
+/** Questions answered by the voice itself, from the details tool (never the brain). */
+export const ANSWER_INSTRUCTIONS = `
+
+## Questions
+
+A question about the game ("how many Bots do we have?", "where's their army?", "how much energy?") you answer
+yourself: call details with the topic (workers, army, enemy, income, buildings, mines, plan), then answer in one short
+sentence with the number or the place. Never dispatch a question (this overrides the rule above for questions).`;
 
 /** The voice's instructions and tools: with `direct` (the default), its own four orders too; with `wide`, every
  *  single-step order (wide.js). */
-export function voiceConfig({ direct = true, wide = false } = {}) {
-  if (wide) return { instructions: VOICE_INSTRUCTIONS + WIDE_INSTRUCTIONS, tools: [...VOICE_TOOLS, ...WIDE_TOOLS.filter(t => t.name !== 'stop')] };
+export function voiceConfig({ direct = true, wide = false, answers = false, sides = null } = {}) {
+  if (wide) {
+    return { instructions: VOICE_INSTRUCTIONS + WIDE_INSTRUCTIONS + (answers ? ANSWER_INSTRUCTIONS : '') + (sides ? sidesText(sides) : ''),
+      tools: [...VOICE_TOOLS, ...WIDE_TOOLS.filter(t => t.name !== 'stop'), ...(answers ? [DETAILS_TOOL] : [])] };
+  }
   return { instructions: VOICE_INSTRUCTIONS + (direct ? DIRECT_INSTRUCTIONS : ''), tools: direct ? [...VOICE_TOOLS, ...DIRECT_TOOLS] : VOICE_TOOLS };
 }
 

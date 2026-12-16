@@ -539,6 +539,28 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   (refusals included) merged in later (`_is_merge`). Input and output scrubbed; no name, email, Google id or player key
   in any row. Fire and forget: a 2-second timeout each, failures dropped; the object waits for them only after the
   client has its answer. The Node server does not trace.
+- **The voice** (voice.js, realtime.js; `POST /api/commander/voice/call`): a live game's voice call, OpenAI Realtime over
+  WebRTC between the browser and OpenAI, made here with the server key (`OPENAI_API_KEY`) and watched here over a
+  sideband socket on the call. The browser's SDP offer (`application/sdp`) in, OpenAI's answer SDP and `Location:
+  /api/commander/voice/call/<call id>` out. Checked as the game socket is (on, this origin, signed in, the terms, the
+  owner-only stage), then the call guards (`COMMANDER_CALLS` on, `COMMANDER_MONTHLY_USD` above 0, OpenAI's key: 503
+  `off` "Voice needs the commander's model calls, which are switched off for now." otherwise), rate-limited with the
+  sign-ins, and needing the player's live game on its game object (409 `nogame`). The session is the voice's own
+  (src/client/commander/voice/: `realtimeSession` with `gpt-realtime-2.1-mini`, semantic voice detection at the default
+  eagerness, far-field noise reduction, the tools stop, cancel_last, dispatch_order and the direct orders train, hold,
+  your_turn, and their instructions). The browser handles the tool calls (its gate): a dispatched order goes to the
+  game socket as a turn's `typed` text with `spoken: true` (the model reads `player (spoken): "..."`), a direct order
+  becomes plan lines there. The game object reserves the call's allowance (`COMMANDER_VOICE_GAME_USD`, 0.5, or what is
+  left of the player's day under `COMMANDER_VOICE_DAY_USD`, 2) in the month's budget before OpenAI is asked; the
+  sideband meters each `response.done` and each transcription's usage at the Realtime prices into the call's record
+  (in storage) and hangs up (`POST /v1/realtime/calls/{id}/hangup`) at the allowance, at the game's end or a new game,
+  at sign-out or delete, on the kill switch, when the owner-only stage refuses the player, when the browser asks for
+  another model, and at the call's deadline (`COMMANDER_VOICE_MINUTES`, 30: OpenAI documents no session-length
+  setting at creation, so the deadline is ours, kept by the alarm); the reservation is then settled at the spend and
+  the player's day grows by it (kept, as the day's games, to the end of the day). The record survives an eviction: the
+  alarm comes every 30 s while a call lives and joins the sideband again (three failures: hung up); a call whose game
+  socket is gone is hung up. With tracing on, a `voice call` span under the game's, and its `voice heard` and `voice
+  reply` transcripts (scrubbed, never audio) with each response's cost.
 - **mock.js**: the scripted mock, shared with the lab (claude/commander-lab/mock.mjs looks typed buildings up in the
   data tables; the relay by the header's names). **scrub.js**: email addresses and phone numbers out of text, and a
   game record's shape, built field by field (text only: speech as its transcript, never audio; no name, email, Google
@@ -556,7 +578,8 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the commander goes public; a
   new version asks every player to accept again; the privacy notice is About's privacy section, `/docs/about/#privacy`,
   terms.js PRIVACY_URL; test/docs.test.js checks every anchor link in the docs lands on an id), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
-  `COMMANDER_EFFORT_URGENT`, `COMMANDER_EFFORT_BACKGROUND`, `COMMANDER_ALLOW`, `COMMANDER_CALLS`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,
+  `COMMANDER_EFFORT_URGENT`, `COMMANDER_EFFORT_BACKGROUND`, `COMMANDER_ALLOW`, `COMMANDER_CALLS`, `COMMANDER_VOICE_GAME_USD`,
+  `COMMANDER_VOICE_DAY_USD`, `COMMANDER_VOICE_MINUTES`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,
   `BRAINTRUST_PROJECT`,
   `COMMANDER_OFF`. Nothing logs personal data, a key or a Google id.
 
@@ -1712,6 +1735,11 @@ test/commander-relay.test.js the commander's relay (site/commander/): one turn i
                       games, the cap and the kill switch, the model's call on a fake API (streamed lines, the request's
                       cache and effort, the history append-only, thinking blocks kept, the cost), the game object waking
                       from storage, prompt.js and the terms version in step
+test/commander-voice-relay.test.js the voice commander's server side against the voice prototype's fake OpenAI
+                      Realtime (no network): the call made with the server key and the voice's session, its replies
+                      and transcriptions metered, hang-ups at the cap, the game's end, sign-out, the kill switch, the
+                      owner-only stage, the deadline and another model, the call joined again after an eviction, the
+                      route's guards, spoken orders, the transcripts traced scrubbed
 test/site-commander.test.js the commander's endpoints through the Worker: Google ID tokens (a key made in the test as the
                       JWKS: signature, aud, iss, exp, iat, the key cache), the cookie set, read and cleared, sign-out
                       outdoing old cookies, delete removing the row, off and unconfigured; the scrubber; the Node server

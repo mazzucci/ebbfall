@@ -85,22 +85,36 @@ test('a failed call says why without the key', async () => {
   assert.doesNotMatch(down.error, new RegExp(KEY));
 });
 
-test('the spend ledger counts the voice agent\'s ledger too and stops at the limit', async () => {
-  const { Ledger } = await import('../claude/commander-lab/spend.mjs');
+test('one shared append-only spend ledger: summed on read, never $0 when unreadable, migrated once', async () => {
+  const { Ledger, ledgerTotal, migrate } = await import('../claude/commander-lab/spend.mjs');
   const dir = tmp('ledger');
   try {
-    const voice = join(dir, 'voice.json');
-    writeFileSync(voice, JSON.stringify({ total: 40, runs: [] }));
-    const l = new Ledger({ path: join(dir, 'spend.json'), others: [voice], limit: 45 });
-    assert.ok(l.allows(4.9));
-    l.add('g1', 3);
-    l.add('g1', 1.5);
-    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'spend.json'), 'utf8')).runs.map(r => [r.label, r.usd, r.responses]), [['g1', 4.5, 2]]);
-    assert.equal(l.total(), 44.5);
-    assert.ok(l.allows(0.5) && !l.allows(0.6));
-    writeFileSync(voice, '{not json');
-    assert.ok(!l.allows(0), 'an unreadable ledger stops play');
+    const path = join(dir, 'commander-spend.jsonl');
+    const l = new Ledger({ path, limit: 45 });
+    assert.match(l.check(0).why, /cannot be read .*never|cannot be read/, 'a missing ledger stops play');
+    migrate([{ who: 'voice', run: 'pre-migration', usd: 0.034111, model: 'mixed' }], path);
+    assert.throws(() => migrate([{ who: 'voice', run: 'pre-migration', usd: 1 }], path), /EEXIST/, 'migrated once only');
+    l.add('g1', 3, 'gpt-6-luna');
+    new Ledger({ path, who: 'voice' }).add('v1', 1.5, 'gpt-realtime');
+    const lines = readFileSync(path, 'utf8').trim().split('\n').map(x => JSON.parse(x));
+    assert.deepEqual(lines.map(x => [x.who, x.run, x.usd, x.model]),
+      [['voice', 'pre-migration', 0.034111, 'mixed'], ['lab', 'g1', 3, 'gpt-6-luna'], ['voice', 'v1', 1.5, 'gpt-realtime']]);
+    assert.ok(lines.every(x => typeof x.at === 'string'));
+    assert.equal(Math.round(ledgerTotal(path) * 1e6), 4534111);
+    assert.ok(l.check(40.4).ok && !l.check(40.5).ok);
+    assert.match(l.check(40.5).why, /spend guard/);
+    writeFileSync(path, readFileSync(path, 'utf8') + '{"usd": "lots"}\n');
+    assert.match(l.check(0).why, /line 4 is malformed/, 'a malformed line stops play');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the pre-call estimate: the request at the input price plus the most output at the output price', async () => {
+  const { estimateOf, MAX_OUTPUT } = await import('../claude/commander-lab/openai.mjs');
+  const input = [{ role: 'user', content: 'x'.repeat(7000) }];
+  const chars = 'rules'.length + JSON.stringify(input).length;
+  const want = (Math.ceil(chars / 3.5) * 1.00 + MAX_OUTPUT * 5.00) / 1e6;
+  assert.equal(estimateOf('gpt-6.1-terra', { instructions: 'rules', input }), want);
+  assert.ok(estimateOf('gpt-6-luna', { instructions: 'rules', input }) < want / 9);
 });
 
 test('tracing sends a game span and call spans, and its failures never throw', async () => {
@@ -160,7 +174,9 @@ test('play: a short game against a fake model, its calls, spend and trace, and t
     return { ok: true, status: 200, body: sse(replies[Math.min(n++, replies.length - 1)] || '\n', USAGE) };
   };
   try {
-    const ledger = new Ledger({ path: join(ledgerDir, 'spend.json'), others: [join(ledgerDir, 'voice.json')], limit: 45 });
+    const ledgerPath = join(ledgerDir, 'spend.jsonl');
+    writeFileSync(ledgerPath, '');
+    const ledger = new Ledger({ path: ledgerPath, limit: 45 });
     const r = await play(dir, { model: 'openai:gpt-6-luna', effort: 'low', fetchImpl, keys: { openai: KEY, braintrust: BT },
       ledger, turns: 3, seed: 11, people: 'kingdom', vs: 'easy', size: 128, log: () => {} });
     assert.equal(r.calls, 3);
@@ -182,9 +198,10 @@ test('play: a short game against a fake model, its calls, spend and trace, and t
     assert.equal(turns[1].patches.find(p => /"Bot"/.test(p.line)).error.includes('not one of the Kingdom'), true);
     assert.ok(turns[2].patches.some(p => p.error?.startsWith('not JSON')), 'prose in a reply is an adapter error');
     assert.ok(turns[2].patches.some(p => p.refused === 'No item #9'));
-    const spent = JSON.parse(readFileSync(join(ledgerDir, 'spend.json'), 'utf8'));
-    assert.equal(spent.runs[0].responses, 3);
-    assert.ok(Math.abs(spent.total - calls.reduce((a, c) => a + c.cost, 0)) < 1e-6);
+    const charges = readFileSync(ledgerPath, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.equal(charges.length, 3);
+    assert.ok(charges.every(c => c.who === 'lab' && c.model === 'gpt-6-luna'));
+    assert.ok(Math.abs(charges.reduce((a, c) => a + c.usd, 0) - calls.reduce((a, c) => a + c.cost, 0)) < 1e-5);
     // the trace: a game span, a call span a turn with its results
     const events = traces.filter(t => t.events).flatMap(t => t.events);
     assert.equal(events.filter(e => e.span_attributes?.type === 'llm').length, 3);
@@ -193,13 +210,13 @@ test('play: a short game against a fake model, its calls, spend and trace, and t
     const m = summarize(dir).model;
     assert.deepEqual([m.name, m.calls, m.tokens.reasoning], ['gpt-6-luna', 3, 1500]);
     // no key anywhere in the game's files or the ledger
-    for (const f of [...readdirSync(dir).map(f => join(dir, f)), join(ledgerDir, 'spend.json')]) {
+    for (const f of [...readdirSync(dir).map(f => join(dir, f)), ledgerPath]) {
       const text = readFileSync(f, 'utf8');
       assert.ok(!text.includes(KEY) && !text.includes(BT), f);
     }
     // resumed, it goes on from where it stopped; at the limit it stops before calling
     const r2 = await play(dir, { model: 'openai:gpt-6-luna', effort: 'low', fetchImpl, keys: { openai: KEY, braintrust: null },
-      ledger: new Ledger({ path: join(ledgerDir, 'spend.json'), others: [], limit: 0.0001 }), log: () => {} });
+      ledger: new Ledger({ path: ledgerPath, limit: 0.0001 }), log: () => {} });
     assert.match(r2.stopped, /spend guard/);
     assert.equal(r2.calls, 0);
   } finally {
@@ -216,14 +233,42 @@ test('play stops on a quota error, keeps the game resumable and logs nothing sec
   try {
     const out = [];
     const r = await play(dir, { model: 'openai:gpt-6.1-terra', keys: { openai: KEY, braintrust: null }, trace: false,
-      ledger: new Ledger({ path: join(ledgerDir, 'spend.json'), others: [] }), seed: 11, log: (s) => out.push(s),
+      ledger: new Ledger({ path: join(ledgerDir, 'spend.jsonl') }), seed: 11, log: (s) => out.push(s),
       fetchImpl: async () => ({ ok: false, status: 429, text: async () => JSON.stringify({ error: { code: 'insufficient_quota', message: `no credit (${KEY})` } }) }) });
-    assert.match(r.stopped, /insufficient_quota/);
-    assert.equal(r.calls, 1);
+    assert.match(r.stopped, /cannot be read/, 'no ledger: no call');
+    writeFileSync(join(ledgerDir, 'spend.jsonl'), '');
+    const r1 = await play(dir, { model: 'openai:gpt-6.1-terra', keys: { openai: KEY, braintrust: null }, trace: false,
+      ledger: new Ledger({ path: join(ledgerDir, 'spend.jsonl') }), log: (s) => out.push(s),
+      fetchImpl: async () => ({ ok: false, status: 429, text: async () => JSON.stringify({ error: { code: 'insufficient_quota', message: `no credit (${KEY})` } }) }) });
+    assert.match(r1.stopped, /insufficient_quota/);
+    assert.equal(readFileSync(join(ledgerDir, 'spend.jsonl'), 'utf8'), '', 'a refused request costs nothing');
+    assert.equal(r1.calls, 1);
     assert.ok(!existsSync(join(dir, 'calls.jsonl')) && existsSync(join(dir, 'calls.failed.jsonl')));
+    // a stream that breaks with no usage is charged the estimate, and so is a timeout
+    const broken = await play(dir, { model: 'openai:gpt-6.1-terra', keys: { openai: KEY, braintrust: null }, trace: false,
+      ledger: new Ledger({ path: join(ledgerDir, 'spend.jsonl') }), log: () => {}, turns: 2, fetchImpl: async () => ({ ok: true,
+        status: 200, body: (async function* () { yield enc.encode('data: {"type":"response.output_text.delta","delta":"{"}\n'); throw Error('reset'); })() }) });
+    const failed = readFileSync(join(dir, 'calls.failed.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.ok(failed.slice(1).every(c => c.estimated && c.cost > 0.05), 'terra at 16000 output tokens: over $0.08 each');
+    const charges = readFileSync(join(ledgerDir, 'spend.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.equal(charges.length, 2);
+    assert.ok(broken.calls === 2);
     for (const text of [...out, readFileSync(join(dir, 'calls.failed.jsonl'), 'utf8')]) assert.ok(!text.includes(KEY));
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(ledgerDir, { recursive: true, force: true });
   }
+});
+
+test('nits: echoed bad values are cut to 80 characters, a long say is cut to 300, the tracer hides its key', { skip }, async () => {
+  const A = await import('../src/client/commander/adapter.js');
+  const { Tracer } = await import('../claude/commander-lab/trace.mjs');
+  assert.equal(A.show('x'.repeat(500)).length, 80);
+  assert.equal(A.show({ a: 1 }), '{"a":1}');
+  assert.equal(A.adapt(JSON.stringify({ say: 'y'.repeat(1000) }), {}).say.length, 300);
+  assert.equal(A.adapt('{"say":"short"}', {}).say, 'short');
+  const vocab = A.vocabulary((await import('../src/engine/pkg/data.js')).default, 'kingdom');
+  assert.ok(A.adapt(JSON.stringify({ id: 3, train: 'z'.repeat(5000) }), { vocab }).error.length < 300);
+  const t = new Tracer({ key: BT, fetchImpl: async () => ({ ok: true, json: async () => ({}) }) });
+  assert.ok(!Object.keys(t).includes('key') && !JSON.stringify(t).includes(BT) && !(await import('node:util')).inspect(t).includes(BT));
 });

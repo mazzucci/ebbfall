@@ -217,6 +217,7 @@ export function initCommander() {
     button: $('btnMic'), line: $('cmdVoice'), unlock: unlockAudio,
     load: () => import('./voice-run.js'),
     runDeps: () => ({ callUrl: relayBase() + '/api/commander/voice/call', getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
+      supported: () => !!navigator.mediaDevices?.getUserMedia && typeof RTCPeerConnection === 'function',
       game: voiceGame, loop, audio: { duck, voiceAudio } }),
   });
   // (the page hidden or left: the mic let go, the call ended; the player taps it on again)

@@ -117,7 +117,9 @@ for (const [size, device, unit] of [['phone', PHONE, 'sellswords'], ['desktop', 
       assert.deepEqual(await page.evaluate(() => [window.__voice.pcs.length, window.__voice.constraints.length]), [0, 0], 'off by default: no call, no mic');
       assert.equal(await mic.getAttribute('aria-pressed'), 'false');
       assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => /voice-run/.test(r.name))), false, 'the voice code not loaded before the first tap');
+      const chunk = page.waitForRequest(/voice-run-[\w-]+\.js$/);
       await press(mic);
+      await chunk; // (loaded by the tap)
       await live(page);
       assert.equal(await mic.getAttribute('aria-pressed'), 'true'); assert.match(await mic.innerText(), /LIVE/);
       assert.deepEqual(await page.evaluate(() => window.__voice.constraints[0]), { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -125,7 +127,6 @@ for (const [size, device, unit] of [['phone', PHONE, 'sellswords'], ['desktop', 
       assert.equal(await d.eval(() => endfall.sound.voiceOn), true, 'the announcer off while the voice is on');
       await capture(page, 'mic-live');
       // a spoken order: the player speaks, the app asks the voice to answer, the voice routes it to the commander
-      const sent = () => page.evaluate(() => window.__voice.peer().dc.sent.map(e => e.type));
       await page.evaluate(() => { const V = window.__voice; V.server({ type: 'input_audio_buffer.speech_started' }); V.server({ type: 'input_audio_buffer.speech_stopped' }); });
       await page.waitForFunction(() => window.__voice.peer().dc.sent.some(e => e.type === 'response.create'));
       await page.evaluate((u) => {
@@ -148,7 +149,9 @@ for (const [size, device, unit] of [['phone', PHONE, 'sellswords'], ['desktop', 
         V.server({ type: 'response.done', response: { id: 'r2', status: 'completed' } });
       });
       await page.waitForFunction(() => window.__voice.peer().dc.sent.some(e => e.type === 'conversation.item.create' && e.item?.type === 'function_call_output' && e.item.call_id === 'c2'));
-      assert.ok((await sent()).includes('conversation.item.create'));
+      const direct = await page.evaluate(() => JSON.parse(window.__voice.peer().dc.sent.find(e => e.item?.call_id === 'c2').item.output));
+      assert.equal(direct.status, 'ok', `the voice's own order through the gate: ${JSON.stringify(direct)}`);
+      assert.equal(await d.eval(() => endfall.engine.planStatus().driver), 'commander');
       // the game's sound ducks while the voice speaks
       await page.evaluate(() => window.__voice.server({ type: 'output_audio_buffer.started' }));
       await page.waitForFunction(() => endfall.sound.ducked === true);

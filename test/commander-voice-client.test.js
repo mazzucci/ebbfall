@@ -33,7 +33,7 @@ class FakeSession extends VoiceSession {
 }
 const track = () => ({ stopped: false, stop() { this.stopped = true; } });
 
-async function run({ fail = null, mic = null } = {}) {
+async function run({ fail = null, mic = null, gum = null, later = null, hang = false } = {}) {
   const { vocabulary } = await import('../src/client/commander/adapter.js');
   const data = (await import(new URL('data.js', pkg))).default;
   const vocab = vocabulary(data, 'kingdom');
@@ -45,15 +45,16 @@ async function run({ fail = null, mic = null } = {}) {
   const loop = { edit: null, onStream: () => {}, typed: (t, o) => { typed.push([t, o]); return true; }, answersOrder: (n) => n >= 2 };
   const v = new VoiceRun({
     callUrl: '/api/commander/voice/call',
-    getUserMedia: async (c) => { audio.push(['gum', c]); if (mic) throw mic; return { getTracks: () => tracks }; },
-    makeSession: ({ callUrl, mic: m }) => { session.callUrl = callUrl; session.mic = m; if (fail) session.connect = async () => { throw fail; }; return session; },
+    getUserMedia: gum ?? (async (c) => { audio.push(['gum', c]); if (mic) throw mic; return { getTracks: () => tracks }; }),
+    makeSession: ({ callUrl, mic: m }) => { session.callUrl = callUrl; session.mic = m; if (fail) session.connect = async () => { throw fail; }; if (hang) session.connect = () => new Promise(() => {}); return session; },
+    ...(later ? { later } : {}),
     game: { header: () => header, status: () => plan, ctx: () => ({ vocab, plan, groups: { g1: [7, 8] }, mines: [], buildings: [] }),
       apply: (w) => { applied.push(Array.from(w)); return ''; }, unitTile: (id) => (id === 7 ? [10, 10] : id === 8 ? [12, 10] : null) },
     loop, ui: { state: (s) => states.push(s), line: (t) => lines.push(t) }, audio: { duck: (on) => audio.push(['duck', on]), voiceAudio: (on) => audio.push(['voice', on]) },
     audioEl: { srcObject: null, pause() {}, play() { return Promise.resolve(); } },
-    now: () => 1000, every: () => () => {},
+    now: (() => { let t = 1000; return () => t++; })(), every: () => () => {}, // (a clock that moves: each event a ms on)
   });
-  await v.start();
+  if (!gum && !hang) await v.start();
   return { v, session, tracks, applied, typed, lines, states, audio, loop };
 }
 
@@ -136,7 +137,7 @@ test('voice: a refused call (busy, a cap, off) and a blocked mic are told, and t
 
 test("voice: the player's words for each trouble, never a model's name", () => {
   const cases = [
-    [{ status: 409, code: 'busy' }, /already starting/], [{ status: 409, code: 'nogame' }, /commander game first/],
+    [{ status: 409, code: 'busy' }, /already starting/], [{ status: 409, code: 'nogame' }, /still connecting/], [{ name: 'TimeoutError' }, /could not connect/], [{ name: 'NotSupportedError' }, /isn't supported/],
     [{ status: 429, code: 'limit' }, /used up/], [{ status: 429, code: 'busy', relayMessage: 'Too many calls: try again in a minute.' }, /Too many calls/],
     [{ status: 401 }, /Sign in again/], [{ status: 403 }, /isn't open yet/], [{ status: 503 }, /isn't available/],
     [{ status: 500 }, /could not start/], [new TypeError('fetch failed'), /connection/],
@@ -160,4 +161,57 @@ test('in-app browsers: Instagram, Facebook, LinkedIn, TikTok and Android web vie
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
     'Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0',
   ]) assert.equal(inAppBrowser(ua), false, ua);
+});
+
+test("voice: the words checked against echo are this utterance's, never the last one's", { skip }, async () => {
+  const { v, session } = await run();
+  // "stop" heard, the app said "Stopping."; then "cancel that" whose transcript has not come when the call does
+  session.fire('speechStart'); session.fire('transcript', { role: 'player', text: 'stop' }); session.fire('speechEnd');
+  v.say('Stopping.');
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('toolCall', { id: 'x', name: 'cancel_last', args: {} });
+  assert.notEqual(session.asked.at(-1)[2]?.status, 'ignored', 'not taken for the game speaking');
+});
+
+test("voice: the app's lines wait while the player talks or a response runs, then go", { skip }, async () => {
+  const { v, session } = await run();
+  session.fire('speechStart');
+  v.say('Under attack at your main base.');
+  assert.equal(session.asked.filter(a => a[0] === 'speak').length, 0, 'held while the player talks');
+  session.fire('speechEnd'); session.fire('turnStart');
+  assert.equal(session.asked.filter(a => a[0] === 'speak').length, 0, 'held while the answer runs');
+  session.fire('turnEnd', { interrupted: false });
+  assert.deepEqual(session.asked.filter(a => a[0] === 'speak').at(-1), ['speak', 'Under attack at your main base.']);
+});
+
+test('voice: a mic that comes after its start was replaced is let go; a start that never connects gives up', { skip }, async () => {
+  const slow = track(), fast = track();
+  let first;
+  const gum = () => new Promise(res => { if (!first) first = res; else res({ getTracks: () => [fast] }); });
+  const r = await run({ gum });
+  const a = r.v.start();
+  r.v.stop(); // (tapped off while the first asks for the mic)
+  const b = r.v.start();
+  await b;
+  first({ getTracks: () => [slow] });
+  await a;
+  assert.equal(slow.stopped, true, "the replaced start's mic let go");
+  assert.equal(fast.stopped, false, "the newer start's mic kept");
+  assert.equal(r.v.state, 'live');
+  // never connecting: the timeout ends it
+  let fire;
+  const h = await run({ hang: true, later: (fn) => { fire = fn; return () => {}; } });
+  const started = h.v.start();
+  await new Promise(res => setTimeout(res, 0));
+  fire();
+  await started;
+  assert.match(h.lines.at(-1), /could not connect/); assert.ok(h.tracks.every(t => t.stopped)); assert.equal(h.v.state, 'off');
+});
+
+test("voice: the game's sound ducks while the voice is heard (its playback), not for the response's length", { skip }, async () => {
+  const { session, audio } = await run();
+  session.fire('turnStart'); session.fire('turnEnd', { interrupted: false });
+  assert.equal(audio.some(a => a[0] === 'duck'), false, 'a silent response: no duck');
+  session.fire('playback', { playing: true }); assert.deepEqual(audio.at(-1), ['duck', true]);
+  session.fire('playback', { playing: false }); assert.deepEqual(audio.at(-1), ['duck', false]);
 });

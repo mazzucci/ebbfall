@@ -44,7 +44,8 @@ export function micToggle(deps) {
   const ui = { state: draw, line: say };
 
   async function tap() {
-    if (state !== 'off') { run?.stop(); return; }
+    // (a tap while on or starting turns it off; while the voice code still loads, the start is dropped once it has)
+    if (state !== 'off') { if (run) run.stop(); else draw('off'); return; }
     // (inside the tap: the game's audio opened, the voice's <audio> unlocked)
     deps.unlock();
     if (!audioEl) {

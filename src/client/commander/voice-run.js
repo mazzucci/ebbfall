@@ -20,8 +20,10 @@ export function voiceTrouble(e) {
   if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') return 'The microphone is blocked: allow it for this site in your browser.';
   if (e?.name === 'NotFoundError' || e?.name === 'OverconstrainedError') return 'No microphone found.';
   if (e?.name === 'NotReadableError') return 'The microphone is in use by another app.';
+  if (e?.name === 'NotSupportedError') return "Voice isn't supported in this browser.";
+  if (e?.name === 'TimeoutError') return 'Voice could not connect. Try again (another network may help).';
   switch (e?.status) {
-    case 409: return e.code === 'nogame' ? 'Start a commander game first.' : 'Voice is already starting: try again in a moment.';
+    case 409: return e.code === 'nogame' ? 'The commander is still connecting: try again in a moment.' : 'Voice is already starting: try again in a moment.';
     case 429: return relay ?? (e.code === 'limit' ? "Today's voice time is used up. More tomorrow." : 'Too many tries: wait a minute.');
     case 401: return 'Sign in again to use voice: OPTIONS, Commander.';
     case 403: return "The commander isn't open yet.";
@@ -36,8 +38,11 @@ export function voiceTrouble(e) {
  *  there) or the connection was lost. */
 export const ENDED = { hangup: 'The voice call ended (its time for this game may be used up).', lost: 'Voice lost its connection. Tap the mic to try again.' };
 
-/** Item ids for the voice's own orders: a range of their own, apart from the relay's (turn x 100 + k). */
+/** Item ids for the voice's own orders: a range of their own, apart from the relay's (turn x 100 + k, at most 120
+ *  turns a game). */
 const DIRECT_FIRST = 60000;
+/** A start that has not connected by then is given up (the mic let go, the player told). */
+export const START_MS = 15000;
 
 export class VoiceRun {
   /**
@@ -50,7 +55,8 @@ export class VoiceRun {
    */
   constructor(deps) {
     this.d = { now: () => performance.now(), every: (fn, ms) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
-      makeSession: ({ callUrl, mic }) => new OpenAIRealtimeSession({ transport: 'webrtc', callUrl, mic }), ...deps };
+      makeSession: ({ callUrl, mic }) => new OpenAIRealtimeSession({ transport: 'webrtc', callUrl, mic }),
+      supported: () => true, later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); }, ...deps };
     this.state = 'off';
     this.mic = null;
     this.session = null;
@@ -65,13 +71,21 @@ export class VoiceRun {
     this.policy = new SpeechPolicy({ duck: (on) => d.audio.duck(on) });
     this.pump = new HeadlinePump({ send: (text) => this.session?.ready && this.session.sendContext(text), trim: createTrimmer() });
     this.spokenLines = []; this.hearing = false; this.turn = null; this.directId = DIRECT_FIRST; this.lastHeard = null;
+    this.heardStartAt = 0; this.lastHeardAt = -1; this.sayQueue = [];
+    let cancelTimer = () => {};
     try {
-      this.mic = await d.getUserMedia({ audio: MIC });
-      if (token !== this.token) { this.release(); return; } // (stopped meanwhile)
-      const s = this.session = d.makeSession({ callUrl: d.callUrl, mic: this.mic });
+      if (!d.supported()) throw Object.assign(Error('no WebRTC or mic here'), { name: 'NotSupportedError' });
+      const mic = await d.getUserMedia({ audio: MIC });
+      // (stopped meanwhile, or replaced by a newer start: this mic is let go here, never the newer one's)
+      if (token !== this.token) { for (const t of mic.getTracks?.() ?? []) { try { t.stop(); } catch { /* stopped */ } } return; }
+      this.mic = mic;
+      const s = this.session = d.makeSession({ callUrl: d.callUrl, mic });
       this.wire(s);
       d.audio.voiceAudio(true);
-      await s.connect(voiceConfig({ direct: true }));
+      // (a start that never connects, ICE blocked: given up, never left recording)
+      const timedOut = new Promise((_, rej) => { cancelTimer = d.later(() => rej(Object.assign(Error('timed out'), { name: 'TimeoutError' })), START_MS); });
+      await Promise.race([s.connect(voiceConfig({ direct: true })), timedOut]);
+      cancelTimer();
       if (token !== this.token) return;
       this.watchConnection(s);
       d.loop.edit = (n, wire) => this.relayEdit(n, wire);
@@ -79,6 +93,7 @@ export class VoiceRun {
       this.stopTicks = d.every(() => this.tick(), 1000);
       this.state = 'live'; d.ui.state('live');
     } catch (e) {
+      cancelTimer();
       if (token !== this.token) return;
       this.stop(voiceTrouble(e));
     }
@@ -126,7 +141,7 @@ export class VoiceRun {
   wire(s) {
     const d = this.d;
     s.on('remoteStream', ({ stream }) => { if (d.audioEl) { d.audioEl.srcObject = stream; d.audioEl.play?.()?.catch?.(() => {}); } });
-    s.on('speechStart', () => { if (this.hearing) return; this.hearing = true; this.gate.bump('speech'); this.policy.talking({ player: true }); });
+    s.on('speechStart', () => { if (this.hearing) return; this.hearing = true; this.heardStartAt = d.now(); this.gate.bump('speech'); this.policy.talking({ player: true }); });
     s.on('speechEnd', () => {
       if (!this.hearing) return;
       this.hearing = false;
@@ -143,11 +158,10 @@ export class VoiceRun {
         this.spokenLines.push({ text: e.full ?? e.text, at: d.now() });
       } else { this.lastHeard = e.text; this.lastHeardAt = d.now(); }
     });
-    s.on('turnStart', () => { this.turn = { cause: this.cause ?? 'none', tools: [], words: false, text: '' }; this.cause = null; this.policy.talking({ model: true }); });
+    s.on('turnStart', () => { this.turn = { cause: this.cause ?? 'none', tools: [], words: false, text: '' }; this.cause = null; });
     s.on('turnEnd', (e) => {
       const t = this.turn;
       this.turn = null;
-      this.policy.talking({ model: false });
       // the voice routed without a word (it mostly does): the app says the acknowledgment, one per order
       if (t && !t.words && t.cause === 'utterance' && !e.interrupted && t.tools.length) {
         const first = t.tools.find(x => !x.error);
@@ -155,20 +169,32 @@ export class VoiceRun {
           : first.name === 'dispatch_order' ? ackFor(first.order) : first.words ?? null;
         if (words) this.say(words);
       }
+      this.drainSay();
     });
+    // (the game's sound ducks while the voice is heard: its playback, which outlasts the response that made it)
     s.on('playback', (e) => this.policy.talking({ model: !!e.playing }));
     s.on('toolCall', (e) => this.tool(e));
     s.on('close', () => { if (this.session === s && this.state === 'live') this.stop(s.pc && s.pc.connectionState !== 'connected' ? ENDED.lost : ENDED.hangup); });
   }
 
-  /** A line the app has the voice say (an acknowledgment, a warning), remembered for the echo guard. */
+  /** A line the app has the voice say (an acknowledgment, a warning), remembered for the echo guard; held while the
+   *  player talks or a response runs (a request now would take the place of the player's own answer). */
   say(text) {
-    this.spokenLines.push({ text, at: this.d.now() });
-    this.session?.speak(text);
+    this.sayQueue.push(text);
+    this.drainSay();
   }
 
-  /** The words being answered, if they came: never the ones before. */
-  heard() { return this.lastHeardAt !== undefined && this.lastHeard ? this.lastHeard : null; }
+  drainSay() {
+    const s = this.session;
+    if (!s?.ready || !this.sayQueue.length || this.hearing || s.busy || s.responding) return;
+    const text = this.sayQueue.shift();
+    this.spokenLines.push({ text, at: this.d.now() });
+    this.cause = 'policy';
+    s.speak(text);
+  }
+
+  /** The words being answered, if they came after the player began: never the ones before. */
+  heard() { return this.lastHeard && this.lastHeardAt >= this.heardStartAt ? this.lastHeard : null; }
 
   /** A voice tool call: carried out here, answered with its result. */
   tool({ id, name, args }) {
@@ -228,6 +254,7 @@ export class VoiceRun {
   tick() {
     const s = this.session;
     if (!s?.ready) return;
+    this.drainSay();
     this.pump.tick(this.d.now(), { busy: s.busy || s.responding, speaking: this.hearing });
   }
 }

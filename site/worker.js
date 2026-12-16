@@ -83,9 +83,9 @@ async function cspReport(req) {
 }
 
 /** The commander's answer; an object out of reach (a deploy, an outage) is a 503 the client can say. */
-async function commanderAnswer(req, env) {
+async function commanderAnswer(req, env, depsFor) {
   try {
-    const res = await commander(req, env, workerDeps(env));
+    const res = await commander(req, env, depsFor(env));
     if (!(res instanceof Response)) throw new TypeError('not a response'); // (a handler answers a Response, nothing else)
     return res;
   } catch {
@@ -102,14 +102,16 @@ function secure(res) {
 }
 
 export default {
-  async fetch(req, env) {
-    const res = await answer(req, env || {});
+  // (`depsFor`: the commander's objects and sign-in for a request's env, workerDeps here; the runtime passes three
+  // arguments, so only the staging Worker, site/staging.js, gives its own, with its fake sign-in: never this module)
+  async fetch(req, env, ctx, depsFor = workerDeps) {
+    const res = await answer(req, env || {}, depsFor);
     return res.status === 101 ? res : secure(res); // (a WebSocket's upgrade goes as it is: its socket rides on it)
   },
 };
 
 /** The response for `req` (never a file but a video: Cloudflare served the others), before the SECURITY headers. */
-async function answer(req, env) {
+async function answer(req, env, depsFor) {
   const url = new URL(req.url);
   if (url.pathname === '/m') return metrics(req, env);
   if (url.hostname === 'www.' + CANONICAL || (url.hostname === CANONICAL && url.protocol === 'http:')) {
@@ -119,7 +121,7 @@ async function answer(req, env) {
   if (url.pathname === CSP_REPORT) return cspReport(req);
   if (url.pathname === '/api/training/enroll' || url.pathname === '/api/training/games') return training(req, env, url.pathname);
   if (url.pathname === FEEDBACK_PATH) return feedback(req, env, url);
-  if (url.pathname.startsWith(COMMANDER_PATH)) return commanderAnswer(req, env);
+  if (url.pathname.startsWith(COMMANDER_PATH)) return commanderAnswer(req, env, depsFor);
   if (url.pathname.startsWith(ROOM_PATH)) return room(req, url);
   if (url.pathname.startsWith(VS_PATH)) return vs(req, url);
   return notFound(req, url);

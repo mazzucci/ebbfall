@@ -233,3 +233,41 @@ test('spoken orders enter the turn as typed text marked spoken; the call\'s tran
   assert.ok(rows.some(r => r.span_attributes?.name === 'voice reply' && r.metrics.estimated_cost > 0));
   assert.doesNotMatch(JSON.stringify(rows), /audio\/pcm|UklGR|"delta"/, 'no audio in any row');
 });
+
+test('a sideband lost while the object lives is joined again at once (no gap), else the call hung up; a failed hang-up is tried again', async t => {
+  const x = await setup(t);
+  const res = await x.voice();
+  const callId = res.headers.get('Location').split('/').pop();
+  x.fake.drop(); // (the sideband's socket closed under it)
+  await wait(() => x.game.voiceCalls.ws !== null, 3000);
+  const b = await x.browser(callId);
+  t.after(() => b.close());
+  b.send(JSON.stringify({ type: 'response.create', response: {} }));
+  await wait(async () => (await x.storage.get('voice')).spent > 0);
+  assert.equal(x.fake.hangups.length, 0, 'joined again, not hung up');
+  // a sideband that cannot come back: hung up at once
+  x.game.voiceCalls.connect = async () => { throw new Error('gone'); };
+  x.fake.drop();
+  await wait(() => x.fake.hangups.includes(callId), 5000);
+  await wait(async () => (await x.storage.get('voice')) === undefined);
+  // a hang-up OpenAI does not take: tried with a back-off, then by the alarm, until it takes
+  const y = await setup(t);
+  const r2 = await y.voice();
+  const id2 = r2.headers.get('Location').split('/').pop();
+  let refuse = 5;
+  y.game.voiceDeps.fetch = y.game.voiceCalls.fetch = async (url, init) => (url.endsWith('/hangup') && refuse-- > 0 ? new Response(null, { status: 503 }) : fetch(url, init));
+  await y.game.fetch(new Request('https://do/close', { method: 'POST' }));
+  assert.ok((await y.storage.get('hangup'))?.callId === id2, 'kept for the alarm, though everything else went');
+  assert.ok(!y.fake.hangups.includes(id2));
+  await y.game.alarm();
+  assert.ok(y.fake.hangups.includes(id2), 'taken on the alarm\'s try');
+  assert.equal(await y.storage.get('hangup'), undefined);
+});
+
+test('a voice model with no price is refused before anything is spent', async t => {
+  const x = await setup(t, { COMMANDER_VOICE_MODEL: 'gpt-realtime-9' });
+  const res = await x.voice();
+  assert.equal(res.status, 503);
+  assert.equal(x.fake.created.length, 0);
+  assert.equal((await call(x.budget, 'status')).reserved, 0);
+});

@@ -73,7 +73,7 @@ export class CommanderGame {
         await this.schedule();
       },
       // (a game's end, a new game, a sign-out: the voice call hung up, everything the object stored gone)
-      clear: async () => { await this.voice()?.hangup('end'); await storage.deleteAll(); await storage.deleteAlarm?.(); },
+      clear: async () => { await this.voice()?.hangup('end'); await this.wipe(); },
     });
     this.ports = { key, ports };
     return ports;
@@ -116,8 +116,7 @@ export class CommanderGame {
     if (await this.state.storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('signout');
     await this.session?.stop();
     this.session = null;
-    await this.state.storage.deleteAll();
-    await this.state.storage.deleteAlarm?.();
+    await this.wipe();
     return Response.json(true);
   }
 
@@ -158,8 +157,9 @@ export class CommanderGame {
 
   /** One alarm for both: the conversation's forgetting (two hours after its last change) and a voice call's check. */
   async schedule(next = null) {
-    const storage = this.state.storage, forgetAt = await storage.get('forgetAt'), voice = await storage.get('voice');
-    const times = [forgetAt, next ?? (voice ? Date.now() + 30000 : null)].filter(t => Number.isFinite(t));
+    const storage = this.state.storage, forgetAt = await storage.get('forgetAt');
+    const live = (await storage.get('voice')) || (await storage.get('hangup'));
+    const times = [forgetAt, next ?? (live ? Date.now() + 30000 : null)].filter(t => Number.isFinite(t));
     if (times.length) await storage.setAlarm(Math.min(...times));
   }
 
@@ -169,17 +169,26 @@ export class CommanderGame {
     // eviction); a call whose game socket is gone (the player left) ends
     let next = null;
     if (await storage.get('voice')) next = this.attachment() ? await this.voice().tick() : await this.orphan().hangup('gone').then(() => null);
+    else if (await storage.get('hangup')) next = await (this.voice() ?? this.orphan()).tick(); // (a hang-up not yet taken)
     const forgetAt = await storage.get('forgetAt');
     if (forgetAt && Date.now() >= forgetAt) {
       if (this.session?.running) await storage.put('forgetAt', Date.now() + FORGET_MS);
       else {
         if (await storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('gone');
         this.session = null;
-        await storage.deleteAll();
+        await this.wipe();
         return;
       }
     }
     await this.schedule(next);
+  }
+
+  /** Everything stored deleted, but a hang-up OpenAI has not taken yet (a call id alone, tried again by the alarm). */
+  async wipe() {
+    const storage = this.state.storage, pending = await storage.get('hangup');
+    await storage.deleteAll();
+    if (pending) { await storage.put('hangup', pending); await this.schedule(); }
+    else await storage.deleteAlarm?.();
   }
 
   /** A voice call's ending with no player on the object (its socket gone): OpenAI told, the budget settled. */

@@ -19,11 +19,12 @@
 //   is hung up. Spend metered before an eviction is in the record; a reservation never settled is charged in full
 //   (budget.js), never lost.
 import { call } from './rpc.js';
-import { API, WS_HOST, createCall, hangup, usageCost, voiceSession, workerConnect } from './realtime.js';
+import { API, WS_HOST, PRICES, createCall, hangup, usageCost, voiceSession, workerConnect } from './realtime.js';
 import { scrub } from './scrub.js';
 
 export const TICK_MS = 30000;
 const REJOIN_TRIES = 3;
+const HANGUP_BACKOFF = [0, 500, 1500]; // (a hang-up that fails is tried again; then the alarm keeps trying)
 const MAX_SDP = 32 * 1024;
 
 const answer = (status, body, headers = {}) => ({ status, body: typeof body === 'string' ? body : JSON.stringify(body),
@@ -53,6 +54,8 @@ export class VoiceCalls {
   async start({ sdp, game, root = null }) {
     const v = this.s.voice;
     if (typeof sdp !== 'string' || !sdp.startsWith('v=') || sdp.length > MAX_SDP) return answer(400, { error: 'bad-request', message: 'An SDP offer.' });
+    // (a model with no price cannot be capped: refused before anything is spent)
+    if (!PRICES[v.model]) return answer(503, { error: 'off', message: 'The voice is not set up (no price for its model).' });
     if (await this.record()) await this.hangup('replaced');
     const today = (await call(this.player, 'voice', {}))?.usd ?? 0;
     const allowance = Math.min(v.gameUsd, v.dayUsd - today);
@@ -88,8 +91,22 @@ export class VoiceCalls {
       try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)); } catch { return; }
       this.chain = this.chain.then(() => this.event(m)).catch(() => {});
     });
-    ws.addEventListener('close', () => { if (this.ws === ws) this.ws = null; });
+    // an unexpected close or error while this object lives: joined again at once, else the call hung up (a gap would
+    // let replies go unmetered); an eviction runs no handler: the alarm joins again
+    const lost = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      this.chain = this.chain.then(() => this.lost()).catch(() => {});
+    };
+    ws.addEventListener('close', lost);
+    ws.addEventListener('error', lost);
     return ws;
+  }
+
+  async lost() {
+    const rec = await this.record();
+    if (!rec || this.ws) return;
+    try { await this.join(rec); } catch { await this.hangup('closed'); }
   }
 
   /** One event of the call. */
@@ -126,20 +143,34 @@ export class VoiceCalls {
     const rec = await this.record();
     if (!rec) return null;
     await this.storage.delete('voice'); // (first: a second hang-up finds nothing)
-    try { await hangup({ callId: rec.callId, apiKey: this.s.voice.key, api: this.api, fetch: this.fetch }); } catch { /* ended already */ }
-    try { this.ws?.close(1000, why); } catch { /* closed */ }
-    this.ws = null;
+    const ws = this.ws;
+    this.ws = null; // (closing it ourselves: not a lost sideband)
+    if (!(await this.tellOpenAI(rec.callId))) await this.storage.put('hangup', { callId: rec.callId, until: rec.deadline + 3600000 });
+    try { ws?.close(1000, why); } catch { /* closed */ }
     try { await call(this.budget, 'settle', { id: rec.id, usd: rec.spent }); } catch { /* the reservation stands, charged later */ }
     try { await call(this.player, 'voice', { add: rec.spent }); } catch { /* best effort */ }
     if (this.trace && rec.root && rec.span) this.trace.voiceEnd(rec.root, rec.span, { why, usd: rec.spent, end: this.now() });
     return why;
   }
 
+  /** OpenAI told the call is over, tried again with a back-off: whether it took. */
+  async tellOpenAI(callId) {
+    for (const ms of HANGUP_BACKOFF) {
+      if (ms) await new Promise(r => setTimeout(r, ms));
+      try { if (await hangup({ callId, apiKey: this.s.voice.key, api: this.api, fetch: this.fetch })) return true; } catch { /* again */ }
+    }
+    return false;
+  }
+
   /** The alarm's check while a call is live: its deadline, the kill switch, the player's gate, the sideband (joined
-   *  again after an eviction). The next check's time, or null with no call. */
+   *  again after an eviction); and a hang-up OpenAI has not taken yet, tried again. The next check's time, or null. */
   async tick() {
+    const pending = await this.storage.get('hangup');
+    if (pending) {
+      if ((await this.tellOpenAI(pending.callId)) || this.now() > pending.until) await this.storage.delete('hangup');
+    }
     const rec = await this.record();
-    if (!rec) return null;
+    if (!rec) return (await this.storage.get('hangup')) ? this.now() + TICK_MS : null;
     if (this.now() >= rec.deadline) { await this.hangup('deadline'); return null; }
     if (this.s.off || !this.s.voice.allowed) { await this.hangup('off'); return null; }
     const why = await this.gate().catch(() => null);

@@ -44,12 +44,15 @@ export function contextOf(vocab, header, plan) {
  * `game`: `{tick(), stream(), wake(), header(), status(), edit(Float64Array)}` (stream: the new lines, `[{tick, rank,
  * line, groups?}]`; wake: whether they held a `!!`; header and status: objects; edit: '' or why not). `connect()`: a new
  * transport. `hello`: the game's fields for the relay's hello (`build, people, level, map, size`). `id`: the game's
- * random id. Callbacks: `onSay(text)`, `onError(code, message)`, `onReady(frame)`, `onApplied(line, result)`.
+ * random id. Callbacks: `onSay(text)`, `onError(code, message)`, `onReady(frame)`, `onApplied(line, result)`,
+ * `onStream(lines)` (each drained batch of stream lines: the voice's news). `edit(n, wire)`, if set, applies a relay
+ * line's edit for turn `n` instead of `game.edit` (the voice routes them through its gate: '' or why not).
  */
 export class TurnLoop {
   constructor({ game, connect, hello, id = gameId(), vocab, adapt = adaptLine, later = (fn, ms) => setTimeout(fn, ms),
-    onSay = () => {}, onError = () => {}, onReady = () => {}, onApplied = () => {} }) {
-    Object.assign(this, { game, connect, hello, id, vocab, adapt, later, onSay, onError, onReady, onApplied });
+    onSay = () => {}, onError = () => {}, onReady = () => {}, onApplied = () => {}, onStream = () => {} }) {
+    Object.assign(this, { game, connect, hello, id, vocab, adapt, later, onSay, onError, onReady, onApplied, onStream });
+    this.edit = null;
     this.n = 0; this.ready = false; this.stopped = false; this.started = false;
     this.lines = []; this.woke = false; this.lastTurn = 0; this.lastWake = -Infinity;
     this.headers = new Map(); this.results = new Map(); this.reconnects = 0; this.transport = null;
@@ -73,14 +76,18 @@ export class TurnLoop {
     else if (this.game.tick() - this.lastTurn >= MINUTE) this.turn('minute');
   }
 
-  /** The player's typed order, at once. False when it cannot go (no relay yet, or stopped). */
-  typed(text) {
+  /** The player's typed order, at once (`spoken`: said to the voice, its transcript). False when it cannot go (no
+   *  relay yet, or stopped). */
+  typed(text, { spoken = false } = {}) {
     const t = String(text ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, MAX_TYPED);
     if (!t || !this.ready || this.stopped) return false;
     this.drain();
-    this.turn('typed', t);
+    this.turn('typed', t, spoken);
     return true;
   }
+
+  /** Whether the relay's turn `n` answers an order (typed or spoken) not yet done: it may carry several turns. */
+  answersOrder(n) { return [...this.typedOpen].some(k => k <= n); }
 
   /** Hand control back to the commander: the drive edit, then a turn ('' or why the sim refused). */
   handback() {
@@ -106,13 +113,14 @@ export class TurnLoop {
       if (this.lines.length > RELAY.lines) this.lines.splice(0, this.lines.length - RELAY.lines); // (the newest kept)
     }
     if (got.length && this.game.wake()) { this.woke = true; this.lastWake = this.game.tick(); }
+    if (got.length) this.onStream(got);
   }
 
-  turn(why, typed) {
+  turn(why, typed, spoken = false) {
     const n = ++this.n, header = this.game.header(), tick = this.game.tick();
     this.headers.set(n, header);
     for (const k of this.headers.keys()) if (k < n - 8) this.headers.delete(k);
-    const msg = { t: 'turn', n, at: clock(tick), lines: this.lines, header, why, ...(typed ? { typed } : {}) };
+    const msg = { t: 'turn', n, at: clock(tick), lines: this.lines, header, why, ...(typed ? { typed } : {}), ...(spoken ? { spoken: true } : {}) };
     this.lines = []; this.woke = false; this.lastTurn = tick;
     if (typed) this.typedOpen.add(n);
     this.transport.send(msg);
@@ -170,7 +178,7 @@ export class TurnLoop {
     else if (r.error) result = { line, ok: false, reason: r.error };
     else if (why) result = { line, ok: false, reason: why };
     else {
-      const why = this.game.edit(r.wire);
+      const why = this.edit ? this.edit(n, r.wire) : this.game.edit(r.wire);
       result = why ? { line, ok: false, reason: why } : { line, ok: true };
     }
     if (!this.results.has(n)) this.results.set(n, []);

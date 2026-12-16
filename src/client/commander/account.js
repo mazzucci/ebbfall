@@ -28,6 +28,8 @@ function setOn(value) { if (on === value) return; on = value; store.set('command
 /** The config, once a page when read (a failed read is asked again next time; calls at once share the one in flight).
  *  It says whether the commander can be offered at all. */
 let asking = null;
+/** The relay's config, read once a page (shared): the game asks it too, whether voice is offered. */
+export const commanderConfig = () => config();
 function config() {
   if (account.config) return Promise.resolve(account.config);
   return asking ??= api.config().then((r) => {

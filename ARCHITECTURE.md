@@ -15,7 +15,8 @@ npm run build:wasm # compile crates/endfall-sim to WASM + JS bindings in src/eng
 npm run dev        # Vite dev server with hot reload, http://localhost:5173 (also on the LAN for phone testing)
 npm run build      # production build into dist/ (static files, deploy anywhere)
 npm run preview    # serve dist/ on http://localhost:4173
-npm test           # headless sim tests (node --test), no browser needed
+npm test           # headless sim tests (node --test), no browser needed; each test times out at 2 min and the run
+                   # exits once they are done, whatever they leave open (a hang fails, never stalls CI)
 npm run sim        # scripted 10-minute game per difficulty on the Rust sim, prints economy/army snapshots
 npm run lab -- report   # the balance lab (crates/endfall-lab/README.md): a fixed batch of AI-vs-AI games natively,
                         # win rates with 95% intervals, target checks (PASS/WARN), key figures; JSON in target/lab/

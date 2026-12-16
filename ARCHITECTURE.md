@@ -621,12 +621,13 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   at sign-out or delete, on the kill switch, when the owner-only stage refuses the player, when the browser asks for
   another model, and at the call's deadline (`COMMANDER_VOICE_MINUTES`, 30: OpenAI documents no session-length
   setting at creation, so the deadline is ours, kept by the alarm); the reservation is then settled at the spend and
-  the player's day grows by it (kept, as the day's games, to the end of the day). A sideband lost while the object lives
-  (a close or an error) is joined again at once, else the call is hung up, so no reply goes unmetered. The record
-  survives an eviction: the alarm comes every 30 s while a call lives and joins the sideband again (three failures:
-  hung up); a call whose game socket is gone is hung up. A hang-up OpenAI does not take is tried again with a back-off,
-  then by the alarm (its call id kept through a sign-out's wipe) until it takes. A voice model with no price is refused
-  before anything is spent. With tracing on, a `voice call` span under the game's, and its `voice heard` and `voice
+  the player's day grows by it (kept, as the day's games, to the end of the day). The sideband is the voice's own
+  (server.js `Sideband`, `connect: workerConnect()`): it meters, reconnects once when its socket closes or fails and
+  then hangs up (no reply goes unmetered), and retries a hang-up with a back-off; voice.js's `GameSideband` adds the
+  stored spend, the traces, the model guard and the switch and gate checks. The record survives an eviction: the alarm
+  comes every 30 s while a call lives and opens a sideband again with what is left of the allowance (one that will not
+  open: hung up); a call whose game socket is gone is hung up. A hang-up OpenAI never takes is kept (its call id, through
+  a sign-out's wipe) and tried again by the alarm. A voice model with no price is refused before anything is spent. With tracing on, a `voice call` span under the game's, and its `voice heard` and `voice
   reply` transcripts (scrubbed, never audio) with each response's cost.
 - **mock.js**: the scripted mock, shared with the lab (claude/commander-lab/mock.mjs looks typed buildings up in the
   data tables; the relay by the header's names). **scrub.js**: email addresses and phone numbers out of text, and a

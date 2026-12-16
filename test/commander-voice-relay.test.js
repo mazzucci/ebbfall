@@ -230,32 +230,35 @@ test('spoken orders enter the turn as typed text marked spoken; the call\'s tran
   assert.doesNotMatch(JSON.stringify(rows), /audio\/pcm|UklGR|"delta"/, 'no audio in any row');
 });
 
-test('a sideband lost while the object lives is joined again at once (no gap), else the call hung up; a failed hang-up is tried again', async t => {
+test('a sideband lost while the object lives reconnects once, then hangs up; a hang-up OpenAI refuses is tried again, then by the alarm', async t => {
   const x = await setup(t);
   const res = await x.voice();
   const callId = res.headers.get('Location').split('/').pop();
-  x.fake.drop(); // (the sideband's socket closed under it)
-  await wait(() => x.game.voiceCalls.ws !== null, 3000);
+  const first = x.game.voiceCalls.sideband.ws;
+  x.fake.drop(); // (the sideband's socket closed under it: the voice's Sideband reconnects once)
+  await wait(() => x.game.voiceCalls.sideband?.ws && x.game.voiceCalls.sideband.ws !== first, 3000);
   const b = await x.browser(callId);
   t.after(() => b.close());
   b.send(JSON.stringify({ type: 'response.create', response: {} }));
-  await wait(async () => (await x.storage.get('voice')).spent > 0);
-  assert.equal(x.fake.hangups.length, 0, 'joined again, not hung up');
-  // a sideband that cannot come back: hung up at once
-  x.game.voiceCalls.connect = async () => { throw new Error('gone'); };
-  x.fake.drop();
+  await wait(async () => (await x.storage.get('voice'))?.spent > 0);
+  assert.equal(x.fake.hangups.length, 0, 'reconnected, not hung up');
+  x.fake.drop(); // (lost again: no more reconnects, hung up)
   await wait(() => x.fake.hangups.includes(callId), 5000);
   await wait(async () => (await x.storage.get('voice')) === undefined);
-  // a hang-up OpenAI does not take: tried with a back-off, then by the alarm, until it takes
+  await wait(async () => (await call(x.budget, 'status')).reserved === 0);
+  // a hang-up OpenAI does not take: the Sideband's back-off, then kept for the alarm (through a sign-out's wipe)
   const y = await setup(t);
-  const r2 = await y.voice();
+  let refuse = 4;
+  y.deps.fetch = async (url, init) => (url.endsWith('/hangup') && refuse-- > 0 ? new Response(null, { status: 503 }) : fetch(url, init));
+  y.deps.backoffMs = 10;
+  const g = y.make();
+  const r2 = await y.voice(g);
   const id2 = r2.headers.get('Location').split('/').pop();
-  let refuse = 5;
-  y.game.voiceDeps.fetch = y.game.voiceCalls.fetch = async (url, init) => (url.endsWith('/hangup') && refuse-- > 0 ? new Response(null, { status: 503 }) : fetch(url, init));
-  await y.game.fetch(new Request('https://do/close', { method: 'POST' }));
-  assert.ok((await y.storage.get('hangup'))?.callId === id2, 'kept for the alarm, though everything else went');
+  await g.fetch(new Request('https://do/close', { method: 'POST' }));
+  assert.equal((await y.storage.get('hangup'))?.callId, id2, 'kept for the alarm, though everything else went');
   assert.ok(!y.fake.hangups.includes(id2));
-  await y.game.alarm();
+  assert.equal((await call(y.budget, 'status')).reserved, 0, 'settled all the same');
+  await g.alarm();
   assert.ok(y.fake.hangups.includes(id2), 'taken on the alarm\'s try');
   assert.equal(await y.storage.get('hangup'), undefined);
 });

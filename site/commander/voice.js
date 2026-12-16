@@ -6,25 +6,29 @@
 // - Start: a live game on this object; the player's voice spend today under COMMANDER_VOICE_DAY_USD; the call's
 //   allowance (COMMANDER_VOICE_GAME_USD, or what is left of the day) reserved in the month's budget before OpenAI is
 //   asked (budget.js: so the month's cap holds whatever happens to this object); the call made with the voice's own
-//   session config (realtime.js); its record stored (call id, reservation, allowance, spend so far, deadline).
-// - Sideband: each response.done and each transcription's usage metered at the Realtime prices into the record; the
-//   call hung up once its spend reaches its allowance. A session.updated naming another model (the browser can send
-//   one) hangs up too: the call is priced and capped as the model it was made with.
-// - Hang-up (POST /v1/realtime/calls/{id}/hangup): at the cap, the game's end, a new game or call, sign-out or delete,
-//   the kill switch, the owner-only stage refusing the player, its deadline (COMMANDER_VOICE_MINUTES from the start:
-//   OpenAI documents no session-length setting at creation, so the deadline is ours, set then and kept by the alarm).
-//   The reservation is then settled at what was metered, and the player's day spend grows by it.
-// - Eviction: the record is in storage, the alarm comes every TICK_MS while a call is live, and a tick finds no socket
-//   (a new instance after an eviction) and joins the sideband again; a call that will not take a sideband three times
-//   is hung up. Spend metered before an eviction is in the record; a reservation never settled is charged in full
+//   session (server.js voiceSessionConfig); its record stored (call id, reservation, allowance, spend, deadline).
+// - Sideband: the voice's own (server.js Sideband, connect: workerConnect): it meters each response.done and each
+//   transcription at the Realtime prices, hangs up at the cap, reconnects once on an unexpected close and then hangs
+//   up, retries a hang-up with a back-off. GameSideband adds what the game object needs: each reconnect's socket also
+//   traced (transcripts only, never audio) and watched for a session.updated naming another model (the browser can
+//   send one: the call is priced and capped as the model it was made with, so it is hung up). Each metered amount goes
+//   into the stored record at once, and the switches and the player's gate are checked then.
+// - Hang-up: at the cap, the game's end, a new game or call, sign-out or delete, the kill switch, the owner-only stage
+//   refusing the player, another model, a lost sideband, and the call's deadline (COMMANDER_VOICE_MINUTES from the
+//   start: OpenAI documents no session-length setting at creation, so the deadline is ours, kept by the alarm). The
+//   reservation is then settled at the spend, and the player's day grows by it. A hang-up OpenAI never took is kept
+//   (its call id alone) and tried again by the alarm.
+// - Eviction: the record is in storage and the alarm comes every TICK_MS while a call is live; a tick finds no
+//   sideband (a new instance) and opens one again with what is left of the allowance (one that will not open: the call
+//   hung up). Spend metered before the eviction is in the record; a reservation never settled is charged in full
 //   (budget.js), never lost.
 import { call } from './rpc.js';
-import { API, WS_HOST, PRICES, createCall, hangup, usageCost, voiceSession, workerConnect } from './realtime.js';
+import { API, WS_HOST, priceOf, createCall, hangup, usageCost, voiceSession, workerConnect } from './realtime.js';
+import { Sideband } from '../../src/client/commander/voice/server.js';
 import { scrub } from './scrub.js';
 
 export const TICK_MS = 30000;
-const REJOIN_TRIES = 3;
-const HANGUP_BACKOFF = [0, 500, 1500]; // (a hang-up that fails is tried again; then the alarm keeps trying)
+const HANGUP_BACKOFF = [0, 500, 1500]; // (a hang-up told directly, tried again; then the alarm keeps trying)
 const MAX_SDP = 32 * 1024;
 
 const answer = (status, body, headers = {}) => ({ status, body: typeof body === 'string' ? body : JSON.stringify(body),
@@ -43,7 +47,8 @@ export class VoiceCalls {
     this.host = deps.host ?? WS_HOST;
     this.connect = deps.connect ?? workerConnect();
     this.now = deps.now ?? (() => Date.now());
-    this.ws = null;
+    this.backoffMs = deps.backoffMs ?? 500;
+    this.sideband = null;
     this.chain = Promise.resolve();
   }
 
@@ -55,7 +60,7 @@ export class VoiceCalls {
     const v = this.s.voice;
     if (typeof sdp !== 'string' || !sdp.startsWith('v=') || sdp.length > MAX_SDP) return answer(400, { error: 'bad-request', message: 'An SDP offer.' });
     // (a model with no price cannot be capped: refused before anything is spent)
-    if (!PRICES[v.model]) return answer(503, { error: 'off', message: 'The voice is not set up (no price for its model).' });
+    if (!(() => { try { return priceOf(v.model); } catch { return null; } })()) return answer(503, { error: 'off', message: 'The voice is not set up (no price for its model).' });
     if (await this.record()) await this.hangup('replaced');
     const today = (await call(this.player, 'voice', {}))?.usd ?? 0;
     const allowance = Math.min(v.gameUsd, v.dayUsd - today);
@@ -78,78 +83,93 @@ export class VoiceCalls {
     const rec = { callId: made.callId, id, allowance, spent: 0, started: now, deadline: now + v.minutes * 60000, model: v.model, game, root,
       span: this.trace && root ? this.trace.voiceCall(root, { game, model: v.model }) : null };
     await this.storage.put('voice', rec);
-    await this.join(rec).catch(() => {}); // (a sideband that will not open now: the next tick tries again)
+    // (a sideband that will not open has hung the call up: no call nobody meters)
+    await this.join(rec);
+    if (!(await this.record())) return answer(502, { error: 'model', message: 'The voice could not start: try again.' });
     return answer(201, made.answer, { Location: `/api/commander/voice/call/${made.callId}` });
   }
 
-  /** The sideband on the record's call. */
+  /** The sideband on the record's call, with what is left of its allowance; resolves once open (a sideband that will
+   *  not open has hung the call up, and finished it here). */
   async join(rec) {
-    const ws = await this.connect(`${this.host}/v1/realtime?call_id=${encodeURIComponent(rec.callId)}`, { Authorization: `Bearer ${this.s.voice.key}` });
-    this.ws = ws;
-    ws.addEventListener('message', (ev) => {
-      let m;
-      try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)); } catch { return; }
-      this.chain = this.chain.then(() => this.event(m)).catch(() => {});
+    const base = rec.spent;
+    const sb = new GameSideband({
+      callId: rec.callId, apiKey: this.s.voice.key, capUsd: Math.max(0, rec.allowance - base), model: rec.model,
+      api: this.api, host: this.host, connect: this.connect, fetch: this.fetch, hangupTries: 3, backoffMs: this.backoffMs,
+      onUsage: ({ spent }) => { this.chain = this.chain.then(() => this.metered(sb, base + spent)).catch(() => {}); },
+      onEnd: ({ why }) => { this.chain = this.chain.then(() => this.finish(sb, why)).catch(() => {}); },
     });
-    // an unexpected close or error while this object lives: joined again at once, else the call hung up (a gap would
-    // let replies go unmetered); an eviction runs no handler: the alarm joins again
-    const lost = () => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      this.chain = this.chain.then(() => this.lost()).catch(() => {});
-    };
-    ws.addEventListener('close', lost);
-    ws.addEventListener('error', lost);
-    return ws;
+    sb.hook = (m) => { this.chain = this.chain.then(() => this.event(sb, m)).catch(() => {}); };
+    this.sideband = sb;
+    await sb.opened.catch(() => {});
+    await this.chain;
+    return sb;
   }
 
-  async lost() {
-    const rec = await this.record();
-    if (!rec || this.ws) return;
-    try { await this.join(rec); } catch { await this.hangup('closed'); }
-  }
-
-  /** One event of the call. */
-  async event(m) {
+  /** What the call heard or said, traced (scrubbed, never audio); another model asked for: hung up. */
+  async event(sb, m) {
     const rec = await this.record();
     if (!rec) return;
     if (m.type === 'response.done' && m.response?.usage) {
       const said = (m.response.output ?? []).flatMap(o => o.content ?? []).map(c => c.transcript ?? c.text ?? '').filter(Boolean).join(' ');
-      await this.meter(rec, usageCost(m.response.usage, rec.model), { kind: 'reply', text: said, usage: m.response.usage });
+      this.traced(rec, 'reply', said, usageCost(m.response.usage, rec.model), m.response.usage);
     } else if (m.type === 'conversation.item.input_audio_transcription.completed') {
-      const cost = m.usage ? usageCost({ transcription: m.usage }) : 0;
-      await this.meter(rec, cost, { kind: 'heard', text: m.transcript ?? '' });
+      this.traced(rec, 'heard', m.transcript ?? '', m.usage ? usageCost({ transcription: m.usage }) : 0, null);
     } else if (m.type === 'session.updated' && m.session?.model && m.session.model !== rec.model) {
-      await this.hangup('model');
+      await sb.hangupCall('model');
     }
   }
 
-  /** Spend metered, kept, traced; the call hung up at its allowance, or when the player may no longer go on. */
-  async meter(rec, cost, { kind, text, usage }) {
-    rec.spent += cost;
-    await this.storage.put('voice', rec);
+  traced(rec, kind, text, usd, usage) {
     if (this.trace && rec.root && rec.span) {
-      // (transcripts only, never audio; scrubbed by the tracer)
-      this.trace.voiceEvent(rec.root, rec.span, { game: rec.game, kind, text: scrub(String(text).slice(0, 2000)), usd: cost, usage, at: this.now() });
+      this.trace.voiceEvent(rec.root, rec.span, { game: rec.game, kind, text: scrub(String(text).slice(0, 2000)), usd, usage, at: this.now() });
     }
-    if (rec.spent >= rec.allowance) return this.hangup('cap');
-    const why = await this.gate().catch(() => null);
-    if (why) return this.hangup(why);
-    if (this.s.off) return this.hangup('off');
   }
 
-  /** End the call, if any: OpenAI told, the sideband closed, the reservation settled at the spend, the day's grown. */
-  async hangup(why) {
+  /** The call's spend so far, kept at once; the switches and the player's gate checked. */
+  async metered(sb, spent) {
     const rec = await this.record();
-    if (!rec) return null;
-    await this.storage.delete('voice'); // (first: a second hang-up finds nothing)
-    const ws = this.ws;
-    this.ws = null; // (closing it ourselves: not a lost sideband)
-    if (!(await this.tellOpenAI(rec.callId))) await this.storage.put('hangup', { callId: rec.callId, until: rec.deadline + 3600000 });
-    try { ws?.close(1000, why); } catch { /* closed */ }
+    if (!rec || rec.callId !== sb.callId) return;
+    rec.spent = spent;
+    await this.storage.put('voice', rec);
+    if (sb.ended) return;
+    if (this.s.off) return sb.hangupCall('off');
+    const why = await this.gate().catch(() => null);
+    if (why) return sb.hangupCall(why);
+  }
+
+  /** The call over (the sideband's end, whatever the reason): its record gone, the reservation settled at the spend,
+   *  the player's day grown by it, the trace closed; a hang-up OpenAI never took kept for the alarm. */
+  async finish(sb, why) {
+    const rec = await this.record();
+    if (this.sideband === sb) this.sideband = null;
+    if (!rec || rec.callId !== sb.callId) return;
+    await this.storage.delete('voice');
+    if (why === 'hangup failed') await this.storage.put('hangup', { callId: rec.callId, until: rec.deadline + 3600000 });
+    await this.settle(rec, why);
+  }
+
+  async settle(rec, why) {
     try { await call(this.budget, 'settle', { id: rec.id, usd: rec.spent }); } catch { /* the reservation stands, charged later */ }
     try { await call(this.player, 'voice', { add: rec.spent }); } catch { /* best effort */ }
     if (this.trace && rec.root && rec.span) this.trace.voiceEnd(rec.root, rec.span, { why, usd: rec.spent, end: this.now() });
+  }
+
+  /** End the call, if any, for `why` (the game's end, sign-out, the switches, the deadline...): through its sideband when
+   *  one is open here, else (after an eviction, or a socket gone) told to OpenAI directly. */
+  async hangup(why) {
+    await this.chain;
+    const rec = await this.record();
+    if (!rec) return null;
+    const sb = this.sideband;
+    if (sb && sb.callId === rec.callId && !sb.ended) {
+      await sb.hangupCall(why);
+      await this.chain;
+      return why;
+    }
+    await this.storage.delete('voice');
+    if (!(await this.tellOpenAI(rec.callId))) await this.storage.put('hangup', { callId: rec.callId, until: rec.deadline + 3600000 });
+    await this.settle(rec, why);
     return why;
   }
 
@@ -175,19 +195,24 @@ export class VoiceCalls {
     if (this.s.off || !this.s.voice.allowed) { await this.hangup('off'); return null; }
     const why = await this.gate().catch(() => null);
     if (why) { await this.hangup(why); return null; }
-    if (!this.ws) {
-      // (failures counted in the record: an eviction between tries forgets nothing)
-      try {
-        await this.join(rec);
-        if (rec.rejoins) { rec.rejoins = 0; await this.storage.put('voice', rec); }
-      } catch {
-        rec.rejoins = (rec.rejoins ?? 0) + 1;
-        if (rec.rejoins >= REJOIN_TRIES) { await this.hangup('gone'); return null; }
-        await this.storage.put('voice', rec);
-      }
-    }
+    // (no sideband here: a new instance after an eviction, joined again; one that will not open hangs the call up)
+    if (!this.sideband) await this.join(rec);
+    if (!(await this.record())) return (await this.storage.get('hangup')) ? this.now() + TICK_MS : null;
     return Math.min(this.now() + TICK_MS, rec.deadline);
   }
 }
 
 export { answer as voiceAnswer };
+
+/** The voice's Sideband, each socket it opens (the first and a reconnect's) also handed to `hook`. */
+class GameSideband extends Sideband {
+  async open() {
+    const ws = await super.open();
+    ws.addEventListener('message', (ev) => {
+      let m;
+      try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : new TextDecoder().decode(ev.data)); } catch { return; }
+      this.hook?.(m);
+    });
+    return ws;
+  }
+}

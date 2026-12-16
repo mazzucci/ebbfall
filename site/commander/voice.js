@@ -187,8 +187,12 @@ export class VoiceCalls {
   /** End the call, if any, for `why` (the game's end, sign-out, the switches, the deadline...): through its sideband when
    *  one is open here, else (after an eviction, or a socket gone) told to OpenAI directly. */
   async hangup(why) {
-    await this.starting; // (a call being made is ended once made: never left running with no record)
-    return this.end(why);
+    // (under the lock in memory, after a start or a rejoin: a call being made is ended once made, and a rejoin never
+    // writes back a record this deleted; never refused, a dead start's marker or not)
+    while (this.starting) await this.starting;
+    let release;
+    this.starting = new Promise(r => { release = r; });
+    try { return await this.end(why); } finally { this.starting = null; release(); }
   }
   async end(why) {
     await this.chain;

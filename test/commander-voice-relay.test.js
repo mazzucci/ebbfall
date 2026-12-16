@@ -172,6 +172,21 @@ test('the call outlives an eviction: the new instance joins the sideband at once
   await wait(async () => (await call(y.player, 'voice', {})).usd > 0);
   assert.equal((await call(y.player, 'voice', {})).usd, 0.5, 'the whole allowance');
   assert.equal((await call(y.budget, 'status')).reserved, 0);
+  // a sign-out on a new instance racing its rejoin: hung up and settled once, no record written back
+  const z = await setup(t);
+  const r3 = await z.voice();
+  const id3 = r3.headers.get('Location').split('/').pop();
+  z.game.voiceCalls.sideband.closing = true;
+  z.fake.drop();
+  await z.storage.put('voice', { ...(await z.storage.get('voice')), alive: Date.now() - 5000 });
+  const vz = z.make().voice();
+  await Promise.all([vz.hangup('signout'), vz.resume()]); // (the hang-up asked first, the rejoin right behind it)
+  await wait(() => z.fake.hangups.includes(id3));
+  await new Promise(r => setTimeout(r, 200));
+  assert.equal(await z.storage.get('voice'), undefined, 'no record written back');
+  assert.equal((await call(z.budget, 'status')).reserved, 0);
+  const dayZ = (await call(z.player, 'voice', {})).usd;
+  assert.ok(dayZ < 8 * gapRate('gpt-realtime-2.1-mini'), `the day grew once (${dayZ})`);
 });
 
 test('two starts at once on one game: one call, the other refused while it starts; a dead start\'s marker; a sign-out mid-start', { timeout: 60000 }, async t => {

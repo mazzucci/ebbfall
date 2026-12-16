@@ -272,3 +272,49 @@ test('nits: echoed bad values are cut to 80 characters, a long say is cut to 300
   const t = new Tracer({ key: BT, fetchImpl: async () => ({ ok: true, json: async () => ({}) }) });
   assert.ok(!Object.keys(t).includes('key') && !JSON.stringify(t).includes(BT) && !(await import('node:util')).inspect(t).includes(BT));
 });
+
+test('the brain is provider-neutral, and a turn is urgent on a !! line', async () => {
+  const { makeBrain, parseModel, urgencyOf } = await import('../claude/commander-lab/brain.mjs');
+  assert.deepEqual(parseModel('openai:gpt-6.1-terra'), { provider: 'openai', model: 'gpt-6.1-terra' });
+  assert.throws(() => parseModel('anthropic:claude'), /No brain for provider anthropic/);
+  assert.throws(() => parseModel('openai:gpt-unknown'), /No price/);
+  const b = makeBrain('openai:gpt-6-luna', { keys: { openai: KEY }, fetchImpl: async () => ({ ok: true, status: 200, body: sse('{"op":"pause"}\n', USAGE) }) });
+  assert.equal(b.name, 'openai:gpt-6-luna');
+  assert.ok(b.estimate({ instructions: 'x', input: [] }) > 0);
+  const r = await b.reply({ instructions: 'x', input: [], effort: 'none' });
+  assert.deepEqual([r.text, r.status, r.tokens.input, r.estimated, r.refused], ['{"op":"pause"}\n', 'completed', 5000, false, false]);
+  assert.ok(r.cost > 0 && r.latency.total >= 0);
+  assert.equal(urgencyOf('stream:\n  1:00 ! idle: home 3 Guards at your main base\nyou: ...'), 'background');
+  assert.equal(urgencyOf('stream:\n  7:22 !! attacked: your main base by 2 Guards\nyou: ...'), 'urgent');
+  assert.equal(urgencyOf('you: ...', { order: true }), 'urgent');
+});
+
+test('play with an urgent and a background effort records why and sends each turn its effort', { skip }, async () => {
+  const { play } = await import('../claude/commander-lab/play.mjs');
+  const { Ledger } = await import('../claude/commander-lab/spend.mjs');
+  const { urgencyOf } = await import('../claude/commander-lab/brain.mjs');
+  const dir = `${root}test-${process.pid}-split`, ledgerDir = tmp('split-ledger');
+  rmSync(dir, { recursive: true, force: true });
+  const sent = [];
+  try {
+    const ledgerPath = join(ledgerDir, 'spend.jsonl');
+    writeFileSync(ledgerPath, '');
+    // a failing item at once makes the next turn urgent: build on an unexplored tile
+    const replies = ['{"id":1,"build":"Cottage","at":[1,1]}\n', '{"op":"pause"}\n', '{"op":"resume"}\n'];
+    await play(dir, { model: 'openai:gpt-6.1-terra', effortUrgent: 'none', effortBackground: 'low', trace: false,
+      keys: { openai: KEY, braintrust: null }, ledger: new Ledger({ path: ledgerPath }), turns: 3, seed: 11, log: () => {},
+      fetchImpl: async (url, init) => { const b = JSON.parse(init.body); sent.push(b); return { ok: true, status: 200, body: sse(replies[sent.length - 1], USAGE) }; } });
+    const calls = readFileSync(join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    const turns = readFileSync(join(dir, 'turns.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    for (const [i, c] of calls.entries()) {
+      assert.equal(c.why, urgencyOf(turns[i].output), `turn ${i + 1}`);
+      assert.equal(c.effort, c.why === 'urgent' ? 'none' : 'low');
+      assert.deepEqual(sent[i].reasoning, { effort: c.effort });
+    }
+    assert.equal(calls[0].why, 'background', 'the first turn has no !! line');
+    assert.equal(calls[1].why, 'urgent', 'the failed build wakes it');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(ledgerDir, { recursive: true, force: true });
+  }
+});

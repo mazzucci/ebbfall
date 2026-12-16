@@ -1,13 +1,15 @@
 // A whole game with a model as the commander (lab.mjs play): the system prompt is PROMPT.md, each turn's text the next
 // user message, the conversation append-only (so the provider's prompt cache holds), the reply's JSON lines applied
-// through `step`. Per call it records latency, tokens, cost and the reply in calls.jsonl, counts the cost in the spend
-// ledger, stops before the shared limit, and traces to Braintrust unless told not to.
+// through `step`. The model is a brain (brain.mjs: provider-neutral); a turn is urgent (a `!!` line) or background (the
+// heartbeat, `!` news), each with its own reasoning effort. Per call it records why, effort, latency, tokens, cost and
+// the reply in calls.jsonl, counts the cost in the spend ledger, stops before the shared limit, and traces to
+// Braintrust unless told not to.
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { create, step } from './lab.mjs';
 import { LabGame, readFile } from './game.mjs';
 import { loadKey } from './keys.mjs';
-import { costOf, estimateOf, MAX_OUTPUT, PRICES, respond, tokensOf } from './openai.mjs';
+import { makeBrain, parseModel, urgencyOf } from './brain.mjs';
 import { Ledger } from './spend.mjs';
 import { Tracer } from './trace.mjs';
 
@@ -15,13 +17,10 @@ export const PROMPT = new URL('./PROMPT.md', import.meta.url);
 /** Consecutive failed calls before play stops (the game stays resumable). */
 const FAILS_MAX = 3;
 
-/** "openai:gpt-6-luna" as {provider, model}. */
-export function modelOf(spec) {
-  const m = /^(openai):(.+)$/.exec(spec ?? '');
-  if (!m) throw Error('--model openai:<id> (only OpenAI models play for now)');
-  if (!PRICES[m[2]]) throw Error(`No price for ${m[2]}: known ${Object.keys(PRICES).join(', ')}`);
-  return { provider: m[1], model: m[2] };
-}
+/** The efforts a game plays with: `effort` sets both; `effortUrgent`/`effortBackground` set one each (unset: the
+ *  model's default, nothing sent). */
+export const effortsOf = (opts) => ({ urgent: opts.effortUrgent ?? opts.effort, background: opts.effortBackground ?? opts.effort });
+const effortName = (e) => e ?? 'default';
 
 /** A turn's text as the user message: the lab's CLI pointers left out (the model has the rules as its system prompt and
  *  answers in the reply itself). */
@@ -41,17 +40,19 @@ function history(dir) {
   return { input, last: null, turn: turns.length + 1 };
 }
 
-/** Play `dir` to its end with the model. Options: model ("openai:<id>"), effort, trace (default true), the new game's
- *  settings when `dir` is new, and for tests: fetchImpl, keys {openai, braintrust}, ledger, turns (a cap), log. */
+/** Play `dir` to its end with the model. Options: model ("openai:<id>"), effort or effortUrgent and effortBackground,
+ *  trace (default true), the new game's settings when `dir` is new, and for tests: fetchImpl, keys {openai, braintrust},
+ *  ledger, turns (a cap), log. */
 export async function play(dir, opts = {}) {
-  const { model } = modelOf(opts.model);
+  const { model } = parseModel(opts.model);
+  const efforts = effortsOf(opts);
   const log = opts.log ?? ((s) => process.stdout.write(s));
   const key = opts.keys ? opts.keys.openai : loadKey('OPENAI_API_KEY');
   if (!key) throw Error('No OPENAI_API_KEY in ~/.config/ebbfall/openai.env');
   const traceKey = opts.trace === false ? null : (opts.keys ? opts.keys.braintrust : loadKey('BRAINTRUST_API_KEY'));
   const tracer = new Tracer({ key: traceKey, enabled: opts.trace !== false, fetchImpl: opts.traceFetch ?? opts.fetchImpl ?? fetch });
   const ledger = opts.ledger ?? new Ledger();
-  const fetchImpl = opts.fetchImpl ?? fetch;
+  const brain = makeBrain(opts.model, { keys: { openai: key }, fetchImpl: opts.fetchImpl ?? fetch });
   const instructions = readFileSync(PROMPT, 'utf8');
 
   let live = null;
@@ -62,9 +63,11 @@ export async function play(dir, opts = {}) {
   }
   const file = readFile(join(dir, 'game.json'));
   live ??= LabGame.rebuild(file);
-  const label = `${dir} ${model} ${opts.effort ?? 'default'}`;
+  const effortLabel = efforts.urgent === efforts.background ? effortName(efforts.urgent)
+    : `urgent ${effortName(efforts.urgent)}, background ${effortName(efforts.background)}`;
+  const label = `${dir} ${model} ${effortLabel}`;
   const settings = file.settings;
-  tracer.startGame({ label, model, effort: opts.effort ?? 'default', ...settings });
+  tracer.startGame({ label, model, effort: effortLabel, ...settings });
   let { input, last, turn } = history(dir);
   if (last === null) throw Error(`${dir}: every turn has its reply already (the game is over or was played another way)`);
 
@@ -73,30 +76,26 @@ export async function play(dir, opts = {}) {
   while (calls < maxTurns) {
     if (existsSync(join(dir, 'result.json'))) break;
     const user = { role: 'user', content: userText(last) };
+    // urgent (a `!!` line) or background: the effort follows
+    const why = urgencyOf(last);
+    const effort = efforts[why];
     // the guard: this call's upper bound, from the whole conversation it sends
-    const estimate = estimateOf(model, { instructions, input: [...input, user] }, MAX_OUTPUT);
-    const guard = ledger.check(estimate);
+    const guard = ledger.check(brain.estimate({ instructions, input: [...input, user] }));
     if (!guard.ok) { stopped = guard.why; break; }
     const start = Date.now() / 1000;
-    const r = await respond({ key, model, effort: opts.effort, instructions, input: [...input, user], fetchImpl,
-      cacheKey: `ebbfall-lab-${tracer.gameId ?? 'game'}` });
+    const r = await brain.reply({ instructions, input: [...input, user], effort, cacheKey: `ebbfall-lab-${tracer.gameId ?? 'game'}` });
     const end = Date.now() / 1000;
-    const tokens = tokensOf(r.usage ?? {});
-    // no usage reported though the request went out (a timeout, a broken stream, a failed response): charge the
-    // estimate; an HTTP error response is refused before any generation and costs nothing
-    const estimated = !r.usage && !r.refused;
-    const cost = r.usage ? costOf(model, tokens) : estimated ? estimate : 0;
+    const { tokens, cost, estimated, latency } = r;
     if (cost) ledger.add(label, cost, model);
     spent += cost;
     calls++;
-    const latency = { first: round(r.firstLineMs), last: round(r.lastLineMs), total: round(r.totalMs) };
-    const row = { turn, model, effort: opts.effort ?? 'default', status: r.status, latency, tokens,
-      cost: Math.round(cost * 1e6) / 1e6, ...(estimated ? { estimated: true } : {}), reply: r.text ?? '',
+    const row = { turn, model, why, effort: effortName(effort), status: r.status, latency, tokens,
+      cost: Math.round(cost * 1e6) / 1e6, ...(estimated ? { estimated: true } : {}), reply: r.text,
       ...(r.error ? { error: r.error } : {}) };
     if (r.error || r.status !== 'completed') {
       fails++;
       appendFileSync(join(dir, 'calls.failed.jsonl'), JSON.stringify(row) + '\n');
-      tracer.call({ turn, model, effort: opts.effort, input: user.content, reply: r.text ?? '', results: [], latency, tokens,
+      tracer.call({ turn, model, effort, why, input: user.content, reply: r.text, results: [], latency, tokens,
         cost, error: r.error ?? r.status, start, end });
       if (r.code === 'insufficient_quota' || fails >= FAILS_MAX) { stopped = `model calls failing: ${r.error ?? r.status}`; break; }
       continue;
@@ -107,7 +106,7 @@ export async function play(dir, opts = {}) {
     live = s.live ?? live;
     const results = (s.patches ?? []).map(p => ({ line: p.line, ...(p.say !== undefined ? { said: true } : p.error ? { error: p.error }
       : p.refused ? { refused: p.refused } : { ok: true }) }));
-    tracer.call({ turn, model, effort: opts.effort, input: user.content, reply: r.text, results, latency, tokens, cost, start, end });
+    tracer.call({ turn, model, effort, why, input: user.content, reply: r.text, results, latency, tokens, cost, start, end });
     log(s.output);
     input.push(user, { role: 'assistant', content: r.text });
     last = s.output;
@@ -125,4 +124,3 @@ export async function play(dir, opts = {}) {
   return { result, stopped, calls, spent };
 }
 
-const round = (x) => x === null || x === undefined ? null : Math.round(x);

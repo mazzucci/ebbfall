@@ -45,15 +45,18 @@ to you while they play. You do not plan: a separate commander does. Your job:
 - If the player talks over you, stop.`;
 
 import { DIRECT_INSTRUCTIONS, DIRECT_TOOLS, readDirect } from './direct.js';
+import { WIDE_INSTRUCTIONS, WIDE_TOOLS, readWide } from './wide.js';
 
-/** The voice's instructions and tools: with `direct` (the default), its own four orders too. */
-export function voiceConfig({ direct = true } = {}) {
+/** The voice's instructions and tools: with `direct` (the default), its own four orders too; with `wide`, every
+ *  single-step order (wide.js). */
+export function voiceConfig({ direct = true, wide = false } = {}) {
+  if (wide) return { instructions: VOICE_INSTRUCTIONS + WIDE_INSTRUCTIONS, tools: [...VOICE_TOOLS, ...WIDE_TOOLS.filter(t => t.name !== 'stop')] };
   return { instructions: VOICE_INSTRUCTIONS + (direct ? DIRECT_INSTRUCTIONS : ''), tools: direct ? [...VOICE_TOOLS, ...DIRECT_TOOLS] : VOICE_TOOLS };
 }
 
 /** A voice tool call as the app reads it, or {error}. */
 export function readVoiceCall({ name, args }) {
-  const d = readDirect(name, args);
+  const d = readDirect(name, args) ?? readWide(name, args);
   if (d) return d;
   if (name === 'stop' || name === 'cancel_last') return { kind: name };
   if (name === 'dispatch_order') {
@@ -63,5 +66,5 @@ export function readVoiceCall({ name, args }) {
     if (!order) return { error: 'dispatch_order: needs "order", the player\'s words' };
     return { kind: 'dispatch', order, urgency: args?.urgency === 'now' ? 'now' : 'normal', salvaged: !!cut && !args?.order };
   }
-  return { error: `no tool "${name}" (stop, cancel_last, dispatch_order, and with direct orders train, hold, your_turn)` };
+  return { error: `no tool "${name}" (stop, cancel_last, dispatch_order, and with direct orders train, hold, your_turn; widened: build, produce, attack, move, defend, raze, scout)` };
 }

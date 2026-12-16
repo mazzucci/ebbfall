@@ -170,6 +170,7 @@ fn produce_yields_only_while_the_saver_waits_for_gold_and_its_clock_starts_again
             supply: false,
             cap: 0,
             rally: None,
+            share: None,
         },
     );
     run(&mut w, 22);
@@ -245,6 +246,7 @@ fn produce_yields_to_a_background_item_waiting_over_90_s() {
                 supply: false,
                 cap: 0,
                 rally: None,
+                share: None,
             },
             false,
         ),
@@ -340,6 +342,7 @@ fn a_new_order_goes_out_within_one_runner_turn_while_standing_items_keep_busy() 
             supply: true,
             cap: 0,
             rally: Some(out),
+            share: None,
         },
     );
     let far = inward(&w, at, 26.0 * 32.0, 0.0);

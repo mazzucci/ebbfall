@@ -19,6 +19,10 @@ const DEFEND_BACK: f64 = 8.0;
 pub(super) const DEFEND_GATHER: f64 = 5.0;
 /// Enemies this far (tiles) past a defended area's edge are already in it.
 const DEFEND_MARGIN: f64 = 2.0;
+/// A defense's units never chase further than this many tiles past its area's radius: there they turn back.
+const DEFEND_LEASH: f64 = 6.0;
+/// A headquarters planned within this many tiles of a mine will show it (a gather there waits rather than scouting).
+const GATHER_BASE: f64 = 12.0;
 
 impl World {
     pub(super) fn run_units(
@@ -32,6 +36,12 @@ impl World {
         let Some(group) = body.group() else {
             return State::Active;
         };
+        if let Body::Gather { mine, .. } = body
+            && !items[i].resolved
+            && let Some(why) = self.gather_unseen(seat, c, items, i, mine)
+        {
+            return State::Waiting(why);
+        }
         if !items[i].resolved {
             let members = self.resolve(seat, group, &body, items, i);
             if members.is_empty() {
@@ -320,6 +330,46 @@ impl World {
         self.announce(c, item, hold, Outcome::Given(idle));
     }
 
+    /// A gather at a mine the seat has not seen yet waits for it to be seen: by the base planned by it (a headquarters
+    /// by that mine, or built within `GATHER_BASE` tiles of it), else by a scout sent to look, as for a headquarters by a
+    /// mine (scout.rs). Once it is seen the scout leaves the item, and the item's group is taken.
+    fn gather_unseen(
+        &mut self,
+        seat: u8,
+        c: &mut Commander,
+        items: &mut [Run],
+        i: usize,
+        mine: Id,
+    ) -> Option<Why> {
+        let n = self.map.node(mine)?.clone();
+        if self.mine_in(seat, &n, &self.explored) {
+            items[i].members.clear(); // (its scout, if any: free again)
+            return None;
+        }
+        let (mx, my) = (n.x, n.y);
+        let planned = items.iter().enumerate().any(|(j, r)| {
+            j != i
+                && !r.state.ended()
+                && match r.item.body {
+                    Body::BuildAt { mine: m, .. } => m == mine,
+                    Body::Build { kind, tx, ty, .. } => {
+                        let d = kind.def();
+                        let (bx, by) = (
+                            (tx as f64 + d.w as f64 / 2.0) * TILE,
+                            (ty as f64 + d.h as f64 / 2.0) * TILE,
+                        );
+                        d.hq && dist(bx, by, mx, my) <= GATHER_BASE * TILE
+                    }
+                    _ => false,
+                }
+        });
+        if !planned {
+            self.scout_toward(seat, c, items, i, (mx, my));
+            items[i].resolved = false; // (its scout is not its group: that is taken once the mine is seen)
+        }
+        Some(Why::Unseen(mine))
+    }
+
     /// A defense: an armed enemy seen in the area draws the seat's free army near it (in no other item, not fighting,
     /// not hurt below the rules' retreat) together, never one at a time: the free units gather at the area's edge on their
     /// own side (toward the nearest base), and those gathered go in with an attack-move at the nearest such enemy once
@@ -328,11 +378,54 @@ impl World {
         &mut self,
         seat: u8,
         c: &mut Commander,
-        items: &[Run],
+        items: &mut [Run],
         i: usize,
         (x, y, r): (f64, f64, f64),
         min: u16,
     ) -> State {
+        let taken = |items: &[Run], id: Id| {
+            items
+                .iter()
+                .enumerate()
+                .any(|(j, o)| j != i && !o.state.ended() && o.members.contains(&id))
+        };
+        // (the leash: its units gone in (and not idle since) chasing further than `DEFEND_LEASH` tiles past the area,
+        // attacking there or a target there, or attack-moving to beyond it, walk back to its gathering point)
+        items[i].given.retain(|&id| {
+            self.unit(id)
+                .is_some_and(|u| u.team == seat && !matches!(u.task, Task::Idle | Task::Hold))
+        });
+        let leash = (r + DEFEND_LEASH) * TILE;
+        let far: Vec<Id> = items[i]
+            .given
+            .iter()
+            .copied()
+            .filter(|&id| {
+                let u = self.u(id);
+                let beyond = |px: f64, py: f64| dist(px, py, x, y) > leash;
+                let far_off = match u.task {
+                    // (past it, or going for a target past it)
+                    Task::Attack { target, .. } => {
+                        beyond(u.x, u.y) || self.unit(target).is_some_and(|t| beyond(t.x, t.y))
+                    }
+                    Task::AMove { x: ax, y: ay, .. } => beyond(u.x, u.y) && beyond(ax, ay),
+                    _ => false,
+                };
+                far_off && !taken(items, id)
+            })
+            .collect();
+        let id = items[i].item.id;
+        if !far.is_empty() {
+            // (to its gathering point: never past enemies still in the area)
+            let (gx, gy) = self.defend_gather(seat, (x, y, r));
+            let back = vec![Command::Formation {
+                units: far,
+                x: gx,
+                y: gy,
+            }];
+            self.announce(c, id, back, Outcome::None);
+            return State::Active;
+        }
         let edge = (r + DEFEND_MARGIN) * TILE;
         let foes: Vec<(f64, Id, f64, f64)> = self
             .units
@@ -351,12 +444,6 @@ impl World {
         else {
             return State::Active;
         };
-        let taken = |id: Id| {
-            items
-                .iter()
-                .enumerate()
-                .any(|(j, o)| j != i && !o.state.ended() && o.members.contains(&id))
-        };
         let low = c.rules.retreat_below as f64 / 100.0;
         let near = DEFEND_REACH * TILE;
         let free: Vec<Id> = self
@@ -366,7 +453,7 @@ impl World {
                 u.team == seat
                     && !u.kind.def().worker
                     && u.kind.def().armed()
-                    && !taken(u.id)
+                    && !taken(items, u.id)
                     && u.hp >= u.maxhp * low
                     && dist(u.x, u.y, x, y) <= near
                     && !matches!(u.task, Task::Attack { .. })
@@ -383,7 +470,6 @@ impl World {
             .copied()
             .filter(|&id| dist(self.u(id).x, self.u(id).y, gx, gy) <= DEFEND_GATHER * TILE)
             .collect();
-        let id = items[i].item.id;
         if !gathered.is_empty() && (gathered.len() >= min as usize || foes.len() <= gathered.len())
         {
             let go = vec![Command::GroupAttackMove {

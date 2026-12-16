@@ -105,13 +105,15 @@ pub enum Body {
     },
     /// Keep buildings busy with a unit mix, standing: one unit queued at a time a building, the kind furthest below its
     /// weight first; `supply`: raise supply buildings ahead of need; `cap`: stop above this many army places (0: none);
-    /// `rally`: the buildings' gather point. Outside the spend order; it yields to a spend item saving gold for 20 s.
+    /// `rally`: the buildings' gather point; `share`: its part of the produce items' spending (percent, 1..=100).
+    /// Outside the spend order; it yields to a spend item saving gold for 20 s.
     Produce {
         at: Producers,
         mix: Vec<(UnitKind, u8)>,
         supply: bool,
         cap: u16,
         rally: Option<(f64, f64)>,
+        share: Option<u8>,
     },
     /// Whenever `n` idle army units are in the pool (`None`: the home pool, idle army by the main base; or a
     /// selector), group attack-move them at `target`; again for the next `n` if `repeat`, else done after one.
@@ -293,6 +295,10 @@ pub enum Why {
     Saving(u16),
     /// Every target left is one it could not get at lately.
     Unreachable,
+    /// Its mine (this id) has not been seen yet.
+    Unseen(Id),
+    /// A produce item: produce item `id` buys first (taking turns, or by shares).
+    Turn(u16),
 }
 
 impl Why {
@@ -328,6 +334,8 @@ impl Why {
             Why::Capped => 26,
             Why::Saving(id) => 27 + 64 * id as i32,
             Why::Unreachable => 28,
+            Why::Unseen(mine) => 29 + 64 * mine as i32,
+            Why::Turn(id) => 30 + 64 * id as i32,
         }
     }
 
@@ -365,6 +373,8 @@ impl Why {
             Why::Capped => "army cap reached".into(),
             Why::Saving(id) => format!("saving for #{id}"),
             Why::Unreachable => "can't reach".into(),
+            Why::Unseen(mine) => format!("mine #{mine} not seen yet"),
+            Why::Turn(id) => format!("#{id}'s turn"),
         }
     }
 }
@@ -437,6 +447,12 @@ pub struct Run {
     /// one-off item's first action goes before any other (pending.rs `settle_bids`).
     pub seq: u32,
     pub acted: bool,
+    /// A produce item: what it spent over the last `SHARE_WINDOW` (tick, gold), when it last bought, whether it wanted
+    /// to buy at its last turn (a building free, a unit to queue), and since when it has wanted to and not bought.
+    pub spent: Vec<(u32, i32)>,
+    pub bought: Option<u32>,
+    pub hungry: bool,
+    pub starved: Option<u32>,
 }
 
 /// An action an item bids for on the runner's turn (pending.rs `settle_bids`: the best is announced).
@@ -469,6 +485,10 @@ impl Run {
             calm: None,
             seq: 0,
             acted: false,
+            spent: Vec::new(),
+            bought: None,
+            hungry: false,
+            starved: None,
         }
     }
 }

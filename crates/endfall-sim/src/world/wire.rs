@@ -528,6 +528,7 @@ mod tests {
                 supply: true,
                 cap: 0,
                 rally: None,
+                share: None,
             },
             Body::Produce {
                 at: Producers::Kind(BLDG_KINDS[3]),
@@ -535,6 +536,7 @@ mod tests {
                 supply: false,
                 cap: 60,
                 rally: Some((10.5, 20.25)),
+                share: None,
             },
             Body::Produce {
                 at: Producers::Ids(vec![7, 8]),
@@ -542,6 +544,7 @@ mod tests {
                 supply: false,
                 cap: 0,
                 rally: None,
+                share: Some(40),
             },
             Body::Wave {
                 pool: None,

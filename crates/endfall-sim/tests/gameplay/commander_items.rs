@@ -343,6 +343,7 @@ fn produce_keeps_two_barracks_busy_rallies_them_and_raises_supply() {
             supply: true,
             cap: 0,
             rally: Some(rally),
+            share: None,
         },
     );
     let mut busy = [0u32; 2];
@@ -401,6 +402,7 @@ fn produce_yields_to_a_blacksmith_saving_for_20_s_and_resumes_once_it_is_bought(
             supply: false,
             cap: 0,
             rally: None,
+            share: None,
         },
     );
     play(&mut w, &mut s, 30 * 5);
@@ -578,6 +580,7 @@ fn bad_fields_of_the_new_items_are_refused_and_change_nothing() {
         supply: false,
         cap,
         rally: None,
+        share: None,
     };
     let bad: Vec<(Body, &str)> = vec![
         (
@@ -695,6 +698,7 @@ fn a_rally_on_its_own_building_counts_as_set_and_never_holds_up_production() {
             supply: false,
             cap: 0,
             rally: Some((bx, by)), // (on the Barracks itself: `set_rally` leaves none)
+            share: None,
         },
     );
     let before = count(&w, ME, UnitKind::Trooper);
@@ -890,6 +894,7 @@ fn produce_yields_to_a_train_item_waiting_on_places_but_still_raises_supply() {
             supply: true,
             cap: 0,
             rally: None,
+            share: None,
         },
     );
     assert!(

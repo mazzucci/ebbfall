@@ -19,6 +19,8 @@ JSON lines.
   waits for gold) and "scouting with a Villager".
 
 Tiles are `[tx, ty]`, x east, y south; radii in tiles. Wherever a point or a mine goes, a mine's role works too.
+The stream's place words ("your expansion", "~20 tiles NE of your main base") are not mine roles: a mine field takes one
+of the four roles or a mine id; a point takes a tile or a role.
 
 ## What you write
 

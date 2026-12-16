@@ -58,7 +58,7 @@ export function readDirect(name, args) {
 export function directLines(order, ctx) {
   if (order.kind === 'train') {
     return { lines: [JSON.stringify({ id: ctx.nextId(), train: order.unit, n: order.n, pos: 0 })],
-      words: `Training ${order.n} ${order.unit}.` };
+      words: `Training ${order.n} ${order.n > 1 && !/s$/i.test(order.unit) ? order.unit + 's' : order.unit}.` };
   }
   if (order.kind === 'your_turn') {
     return { lines: [JSON.stringify({ op: 'drive', commander: 1 }), JSON.stringify({ op: 'resume' })], words: 'Carrying on.' };

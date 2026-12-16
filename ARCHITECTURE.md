@@ -397,12 +397,13 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   from the home pool while a wave draws on it and never a lone unit (but explicit ids); done when none is known there;
   with too few units it waits "no units": at the start fewer than 2, after its group fell fewer than 6 or half the group
   it last started with, whichever is more (a selector's count caps that), then goes again as one group; explicit units
-  that all fell fail it; with enemy defenses known within r + 2 tiles of its area it never sends fewer than `min`
-  (default 6), whatever its group: "needs 6 units, defenses there"). Points are world pixels, radii tiles, building
-  spots tiles. A group is explicit ids (the seat's own; dead members dropped; unknown or foreign ids refuse the edit) or
-  a selector `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector never takes a unit another item
-  under way holds. The newest word wins: units an item takes leave earlier items for good, and an item left with none
-  fails "units taken by #n".
+  that all fell fail it; a group of 16 or more spreads, once all are idle, over the nearest targets in squads of at
+  least 8, so a beaten enemy's last buildings fall at once; with enemy defenses known within r + 2 tiles of its area it
+  never sends fewer than `min` (default 6), whatever its group: "needs 6 units, defenses there"). Points are world
+  pixels, radii tiles, building spots tiles. A group is explicit ids (the seat's own; dead members dropped; unknown or
+  foreign ids refuse the edit) or a selector `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector
+  never takes a unit another item under way holds. The newest word wins: units an item takes leave earlier items for
+  good, and an item left with none fails "units taken by #n".
 - `when` (optional): gold ≥ n, n of a unit kind, a building kind finished, item n done (its failing fails this one), the
   game at tick n. Items start in queue order once their condition holds; a waiting item never blocks the others, except
   that once a spend item (build, train, research) waits for gold no later spend item spends ("after #n"). There is no
@@ -442,30 +443,33 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
 - The stream (summary/stream.rs, on the Game with the summary, started by turning the commander on): one line per
   update, "3:42 !! lost: 3 Guards at your main base; attacked: ~25 tiles SE of your main base by 6 Knights", in the
   seat's own coarse place words, its player-facing names and its sight, ranked `!!` (what needs the model: a fight with
-  a building lost, 3 units lost over its 20 s window (told or not, to attackers seen or not) or an enemy side seen at
-  once worth 150 or more, an item failed for any reason but its units lost, a large enemy group near one of ours,
-  production stalled, control handed back; a `!!` within 10 s of the last wake is held and told, as `!!`, when that
-  window ends or with the next wake: never dropped, and a fight's never held behind a wake that was not a fight's; the
-  hand-back and the end always wake), `!` (buildings and research done, an item done, idle army with a group label, the
-  player taking control, an item failed "control taken" or its units lost (lost, taken, its builder or target lost), a
-  smaller fight (a poke, stragglers picked off), production idle while a spend item saves: "Barracks idle: saving for #3
-  build Blacksmith ..."), `.` (a state line every 30 s), and a last `!!` when the game ends ("game over: you won (the
-  enemy: every building razed)", lost, conceded, nothing left to fight with). A fight's first attack or loss is told at
-  once, and again at once when it grows to a wake (none told in 20 s); after that its news (its losses and "killed: ..."
-  what of the enemy fell in its sight, each by place, one clause a place; attacks) is gathered into one line at most
-  every 20 s (`FIGHT_GAP`), its attackers' ids in the line's `enemies`: ranked as above, `!` for kills alone; an attack
-  counts every attacker seen near its place over the window, each once. A `!` "spending held 40 s by #27 research
-  Weapons II (needs 150, have 60)" once a foreground spend item waiting for gold has held a later one 20 s, and again
-  each minute it lasts. A `!` "#5 produce Knight bought nothing in 45 s (needs gold) while #3 produce Guard bought 6"
-  once a produce item has wanted to buy for 45 s while another bought. A `!!` "production stalled: 260 gold banked,
-  nothing bought for 20 s (#1 needs places, #2 #1's turn)" once produce items have waited 20 s (for gold, places, their
-  turn or a hand) with gold banked for one of their units and none bought. A `!` "their largest army seen, ~2400 (18
-  units) at 4:10, is out of sight: the last 2 min show at most 600" once the 2 minutes' largest falls under half the
-  largest ever (once each largest). A `!!` "18 enemy units (2580) near g11 at the enemy's natural" when enemies seen
-  within 12 tiles of a group out (not the home pool) are worth at least 80% of it, once a group a minute. Idle army: the
-  home pool (idle army within 16 tiles of any finished headquarters, `World::home_army`) under its standing label
-  `home`, the rest by cluster (units within 8 tiles, groups.rs: a unit joining a group folds into its label); each group
-  told at most every 20 s, one line a place, each line's `groups` naming its groups' ids.
+  a building lost, 3 units lost (workers too) over its 20 s window since its last wake (told or not, to attackers seen
+  or not), an enemy side seen at once worth 150 or more away from its buildings or 300 or more by them (enemies told in
+  the last 20 s, in a fight's line or a group's alarm, weigh nothing new), or one of its buildings attacked below half
+  its health, an item failed for any reason but its units lost, a large enemy group near one of ours, production
+  stalled, control handed back; a `!!` within 10 s of the last wake is held and told, as `!!`, when that window ends or
+  with the next wake: never dropped, and a fight's never held behind a wake that was not a fight's; the hand-back and
+  the end always wake), `!` (buildings and research done, an item done, idle army with a group label, the player taking
+  control, an item failed "control taken" or its units lost (lost, taken, its builder or target lost), a smaller fight
+  (a poke, stragglers picked off), production idle while a spend item saves: "Barracks idle: saving for #3 build
+  Blacksmith ..."), `.` (a state line every 30 s), and a last `!!` when the game ends ("game over: you won (the enemy:
+  every building razed)", lost, conceded, nothing left to fight with). A fight's first attack or loss is told at once,
+  and again at once when it grows to a wake (none told in 20 s); after that its news (its losses and "killed: ..." what
+  of the enemy fell in its sight, each by place, one clause a place; attacks) is gathered into one line at most every 20
+  s (`FIGHT_GAP`), its attackers' ids in the line's `enemies`: ranked as above, `!` for kills alone; an attack counts
+  every attacker seen near its place over the window, each once. A `!` "spending held 40 s by #27 research Weapons II
+  (needs 150, have 60)" once a foreground spend item waiting for gold has held a later one 20 s, and again each minute
+  it lasts. A `!` "#5 produce Knight bought nothing in 45 s (needs gold) while #3 produce Guard bought 6" once a produce
+  item has wanted to buy for 45 s while another bought. A `!!` "production stalled: 260 gold banked, nothing bought for
+  20 s (#1 needs places, #2 #1's turn)" once produce items have waited 20 s (for gold, places, their turn or a hand)
+  with gold banked for one of their units and none bought. A `!` "their largest army seen, ~2400 (18 units) at 4:10, is
+  out of sight: the last 2 min show at most 600" once the 2 minutes' largest falls under half the largest ever (once
+  each largest). A `!!` "18 enemy units (2580) near g11 at the enemy's natural" when enemies seen within 12 tiles of a
+  group out (away from every headquarters' home radius, not the home pool) are worth at least 150 and at least 80% of
+  it, and are not already in a fight told or under way, once a group a minute. Idle army: the home pool (idle army
+  within 16 tiles of any finished headquarters, `World::home_army`) under its standing label `home`, the rest by cluster
+  (units within 8 tiles, groups.rs: a unit joining a group folds into its label); each group told at most every 20 s,
+  one line a place, each line's `groups` naming its groups' ids.
 - The header (summary/stream_header.rs), for the model's start and wakes: `{seat, at, tick, people, money, gold, places,
   income, workers, army, research: [level names], map: {w, h}, starts: [{seat, who: you|ally|enemy, people, tx, ty}],
   landmarks: [{name, tx, ty}], mines: [{id, role?, at, tx, ty, walk, gold, workers?}], buildings: [{id, name, tx, ty,
@@ -999,7 +1003,8 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       a wake held within the merge window told when it ends, losses counted over the fight's window
   tests/gameplay/commander_batch5b.rs the estimate's labels (seen now, a partial view), an attack's leash, a raze's
                       minimum into defenses, a wave's cooldown for units pulled back, the idle-home reflex, a train
-                      batch beside produce
+                      batch beside produce, a raid at home waking at most once, a group out meeting an equal
+                      force waking, a big raze spreading
   tests/gameplay/commander_review3.rs a defense's gathering never walked home, its gathering point on open ground, the
                       saving clock only while saving, the background floor, taking control forgetting units sent, a new
                       order's first action ahead of the standing items' upkeep

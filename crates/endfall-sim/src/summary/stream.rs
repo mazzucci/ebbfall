@@ -407,6 +407,7 @@ impl Stream {
         self.last_wake_fight = fight;
         if fight {
             self.fight_woke = Some(tick);
+            self.lost_at.clear(); // (losses count again from this wake)
         }
         for l in std::mem::take(&mut self.held) {
             self.add(l);
@@ -486,13 +487,16 @@ impl Stream {
                 .iter()
                 .any(|b| b.team == me && attacks::near(b, d.x, d.y));
             let mut about = 0;
+            let fresh = |id: Id| !self.told_foes.iter().any(|t| t.0 == id);
             for u in w.units.iter().filter(|u| {
                 w.enemies(me, u.team)
                     && u.kind.def().threat()
                     && w.sees_unit(me, u)
                     && ((u.x - d.x).powi(2) + (u.y - d.y).powi(2)).sqrt() <= LOSS_SEEN * 32.0
             }) {
-                about += u.kind.def().cost[0] as i64;
+                if fresh(u.id) {
+                    about += u.kind.def().cost[0] as i64;
+                }
                 if !self.fight.foes.contains(&u.id) {
                     self.fight.foes.push(u.id);
                 }
@@ -790,6 +794,7 @@ impl Stream {
                 vec![(label.clone(), ids.clone())],
             ));
             self.near_told.push((label, tick));
+            self.told_foes.extend(near.iter().map(|e| (e.id, tick)));
         }
         lines
     }
@@ -973,7 +978,12 @@ impl Stream {
                     .any(|b| b.team == me && attacks::near(b, u.x, u.y))
             })
             .collect();
-        let now: i64 = by.iter().map(|u| u.kind.def().cost[0] as i64).sum();
+        // (enemies told lately, in a fight's line or a group's alarm, weigh nothing new)
+        let now: i64 = by
+            .iter()
+            .filter(|u| !self.told_foes.iter().any(|t| t.0 == u.id))
+            .map(|u| u.kind.def().cost[0] as i64)
+            .sum();
         self.fight.base_worth = self.fight.base_worth.max(now);
         if w.bldgs.iter().any(|b| {
             b.team == me && b.hp < b.maxhp * 0.5 && by.iter().any(|u| attacks::near(b, u.x, u.y))

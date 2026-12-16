@@ -1472,6 +1472,8 @@ src/client/           everything that touches the browser
                       - voice-tools.js: the voice layer's tools and instructions.
                       - brain.js: the text brain's interface and the mock brain.
                       - direct.js: the four orders the voice may carry out itself (the speed test).
+                      - sides.js: both sides and their units for the voice's instructions, and the check that
+                        refuses a unit our side lacks.
                       - server.js: the Realtime call's server side, shared with the relay (site/commander/): the
                         session config (`voiceSessionConfig`), `createCall`, the `Sideband` and its cap, prices.
                       - client.js: the browser's only entry (the WebRTC session, gate, tools, policy, headlines,

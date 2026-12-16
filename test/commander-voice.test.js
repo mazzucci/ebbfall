@@ -10,6 +10,7 @@ import { details, placeOf } from '../src/client/commander/voice/details.js';
 import { base64ToPcm, frames, pcmToBase64, resample } from '../src/client/commander/voice/pcm.js';
 import { voicePrompt } from '../src/client/commander/voice/prompt.js';
 import { TOOLS } from '../src/client/commander/voice/tools.js';
+import { joinSpeech, VoiceSession } from '../src/client/commander/voice/session.js';
 import { CommandGate } from '../src/client/commander/voice/gate.js';
 import { SpeechPolicy, warningOf, isEcho } from '../src/client/commander/voice/policy.js';
 import { vocabulary } from '../src/client/commander/adapter.js';
@@ -114,6 +115,22 @@ test('details answers each topic briefly from the header alone', () => {
   assert.match(a({ topic: 'nope' }).error, /topic: one of/);
   assert.match(a({ topic: 'enemy', near: 'the moon' }).error, /not a place I know/);
   assert.deepEqual(placeOf(HEADER, 'their main'), { tx: 118, ty: 78, name: 'their main' });
+});
+
+test('the model\'s words join cleanly: streamed pieces as they come, whole lines with a space, none before punctuation', () => {
+  const join = (pieces, streamed = true) => pieces.reduce((a, p) => joinSpeech(a, p, streamed), '');
+  assert.equal(join(['Car', 'rying', ' on', '.']), 'Carrying on.');
+  assert.equal(join(['On it', ' .']), 'On it.');
+  assert.equal(join([' Knights', ' coming', '!']), 'Knights coming!');
+  assert.equal(join(['On it.', 'Knights coming.'], false), 'On it. Knights coming.');
+  assert.equal(join(['On it', '.', 'Stopping', '.'], false), 'On it. Stopping.');
+  assert.equal(join(['Under  attack', ' at', '  your main base', ' .']), 'Under attack at your main base.');
+  // a session emits each piece with the turn's clean text so far, fresh each turn
+  const s = new VoiceSession({ provider: 't', inputRate: 1, outputRate: 1 }), got = [];
+  s.on('transcript', e => got.push(e.full));
+  s.modelOutput(); s.modelSaid('On'); s.modelSaid(' it'); s.modelSaid(' .'); s.turnEnded();
+  s.modelOutput(); s.modelSaid('Stopping.');
+  assert.deepEqual(got, ['On', 'On it', 'On it.', 'Stopping.']);
 });
 
 test('pcm helpers round-trip and resample', () => {

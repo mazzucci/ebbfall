@@ -29,6 +29,7 @@ export class MockVoiceSession extends VoiceSession {
   constructor({ speak = null, outputRate = 24000, thinkMs = 0 } = {}) {
     super({ provider: 'mock', inputRate: 16000, outputRate });
     Object.assign(this, { voice: speak, thinkMs });
+    this.streamsPieces = false; // (whole lines)
     this.calls = 0;
     this.generation = 0;
     this.chain = Promise.resolve();
@@ -100,7 +101,7 @@ export class MockVoiceSession extends VoiceSession {
     this.modelOutput();
     if (call) this.emit('toolCall', { id: `mock-${++this.calls}`, ...call });
     if (words) {
-      this.emit('transcript', { role: 'model', text: words });
+      this.modelSaid(words);
       const pcm = this.voice ? await this.voice(words) : null;
       if (gen !== this.generation) return;
       if (pcm) for (const f of frames(pcm, this.outputRate, 40)) this.emit('audio', { pcm: f, rate: this.outputRate });

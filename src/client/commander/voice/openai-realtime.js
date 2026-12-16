@@ -192,7 +192,7 @@ export class OpenAIRealtimeSession extends VoiceSession {
         this.emit('audio', { pcm: base64ToPcm(m.delta), rate: this.outputRate });
         break;
       case 'response.output_audio_transcript.delta': case 'response.output_text.delta':
-        this.emit('transcript', { role: 'model', text: m.delta });
+        this.modelSaid(m.delta);
         break;
       case 'response.function_call_arguments.done': {
         let args = {};

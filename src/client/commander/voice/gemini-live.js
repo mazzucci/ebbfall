@@ -180,7 +180,7 @@ export class GeminiLiveSession extends VoiceSession {
       }
       if (sc.outputTranscription?.text) {
         this.modelOutput();
-        this.emit('transcript', { role: 'model', text: sc.outputTranscription.text });
+        this.modelSaid(sc.outputTranscription.text);
       }
       if (sc.interrupted) this.turnEnded(true);
       if (sc.turnComplete) this.turnEnded(false);

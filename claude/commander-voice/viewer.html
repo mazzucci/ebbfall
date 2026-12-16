@@ -114,10 +114,11 @@ function draw() {
 }
 requestAnimationFrame(draw);
 
-function say(who, text, append) {
+function say(who, text, replace) {
   const talk = $('talk');
   const last = talk.lastElementChild;
-  if (append && last?.classList.contains(who)) { last.querySelector('span').textContent += text; return; }
+  // (the voice layer sends the turn's whole text so far: the bubble shows it as is)
+  if (replace && last?.classList.contains(who)) { last.querySelector('span').textContent = text; return; }
   const d = document.createElement('div');
   d.className = 'say ' + who;
   d.innerHTML = `<b>${who === 'player' ? 'Player' : 'Commander'}</b><span></span>`;
@@ -155,7 +156,7 @@ function connect() {
       $('clock').textContent = m.clock;
       $('hud').textContent = `${m.people} vs ${m.vs} · ${m.money} ${m.gold} (+${m.income}/min) · workers ${m.workers} · army ${m.army} · places ${m.places}`;
     }
-    else if (m.t === 'say') say(m.who, m.text, m.append);
+    else if (m.t === 'say') say(m.who, m.text, m.replace);
     else if (m.t === 'mic') $('mic').classList.toggle('on', m.on);
     else if (m.t === 'news') {
       const d = document.createElement('div'); d.textContent = m.text;

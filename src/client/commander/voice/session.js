@@ -22,7 +22,8 @@
 // Events (`on(type, fn)`):
 //   open {}                        ready for input
 //   audio {pcm, rate}              the model's speech, PCM16 mono at `rate` (`outputRate`)
-//   transcript {role, text}        what the player said ('player') or the model says ('model'), as it comes
+//   transcript {role, text, full?} what the player said ('player') or the model says ('model'), as it comes; a model
+//                                  piece carries `full`, the turn's words so far, cleanly joined (joinSpeech)
 //   speechStart {} / speechEnd {transcript?}  the provider's voice detection: the player began or stopped talking
 //   inputTranscript {stage, text}  the provider's transcript of the player as it comes ('delta', then 'completed')
 //   toolCall {id, name, args}      a tool call to run (tools.js `runTool`), answered with sendToolResult
@@ -33,6 +34,17 @@
 //   error {message}                a protocol or transport problem (the session may still be open)
 //   close {code, reason}
 
+/**
+ * The words of a turn so far plus a new piece. Streamed pieces (a provider's transcript deltas, which carry their own
+ * spaces) join as they are: "Car" + "rying" is "Carrying". Whole lines join with one space. Never a space before
+ * punctuation ("On it ." is "On it."), never two spaces.
+ */
+export function joinSpeech(acc, piece, streamed = true) {
+  const a = acc ?? '', p = piece ?? '';
+  const glue = !a || streamed || /^\s|^[.,!?;:'’)]/.test(p) || /\s$/.test(a) ? '' : ' ';
+  return (a + glue + p).replace(/\s+([.,!?;:])/g, '$1').replace(/\s{2,}/g, ' ').replace(/^\s+/, '');
+}
+
 export class VoiceSession {
   /** @param {{provider: string, inputRate: number, outputRate: number}} o */
   constructor({ provider, inputRate, outputRate }) {
@@ -42,6 +54,9 @@ export class VoiceSession {
     this.handlers = new Map();
     /** The model is responding (between turnStart and turnEnd). */
     this.busy = false;
+    /** Whether the model's transcript comes as streamed pieces (else whole lines). */
+    this.streamsPieces = true;
+    this.modelText = '';
   }
 
   on(type, fn) {
@@ -64,7 +79,14 @@ export class VoiceSession {
   modelOutput() {
     if (this.busy) return;
     this.busy = true;
+    this.modelText = '';
     this.emit('turnStart', {});
+  }
+
+  /** A provider calls this with each piece of the model's own words: emitted with the turn's clean text so far. */
+  modelSaid(piece) {
+    this.modelText = joinSpeech(this.modelText, piece, this.streamsPieces);
+    this.emit('transcript', { role: 'model', text: piece, full: this.modelText });
   }
 
   /** A provider calls this when a response ends (or is cut off). */

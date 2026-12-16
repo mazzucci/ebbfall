@@ -235,7 +235,7 @@ export class VoiceRun {
       if (e.role === 'model') {
         const u = this.answering();
         if (u && u.wordAt === null && ['utterance', 'policy'].includes(this.voiceTurn?.cause)) u.wordAt = this.now();
-        if (this.voiceTurn) { this.voiceTurn.words = true; this.voiceTurn.text += e.text; }
+        if (this.voiceTurn) { this.voiceTurn.words = true; this.voiceTurn.text = e.full ?? (this.voiceTurn.text + e.text); }
         this.spokenLines.push({ text: this.voiceTurn?.text ?? e.text, at: this.now() });
       } else this.lastHeard = e.text;
       this.log('transcript', e);

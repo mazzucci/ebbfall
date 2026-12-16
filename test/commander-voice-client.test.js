@@ -1,0 +1,163 @@
+// The commander's voice in the browser (src/client/commander/voice-run.js, mic.js): the run over a fake session, mic and
+// game: the mic opened with echo cancellation, noise suppression and gain control; the player's speech bumping the
+// gate and asking the voice to answer; each tool call carried out (dispatch_order as a spoken typed turn, the direct
+// orders and stop through the gate, cancel_last taking back the relay's lines for the last order); the app's
+// acknowledgment when the voice routed silently; the echo guard; the mic let go on every way out; the relay's
+// refusals and the browser's errors in the player's words; in-app browsers. The data tables need the WASM build
+// (skipped without it, as the adapter's tests are; CI sets ENDFALL_REQUIRE_WASM=1).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { VoiceRun, voiceTrouble, MIC, ENDED } from '../src/client/commander/voice-run.js';
+import { inAppBrowser } from '../src/client/commander/mic.js';
+import { VoiceSession } from '../src/client/commander/voice/session.js';
+import { ackFor } from '../src/client/commander/voice/policy.js';
+
+const pkg = new URL('../src/engine/pkg/', import.meta.url);
+const built = existsSync(new URL('data.js', pkg));
+if (!built && process.env.ENDFALL_REQUIRE_WASM) throw new Error('src/engine/pkg/ is missing: run npm run build:wasm');
+const skip = !built && 'WASM not built';
+
+/** A fake voice session: what the run asked of it, and `fire` to play the provider's events. */
+class FakeSession extends VoiceSession {
+  constructor() { super({ provider: 'fake', inputRate: 24000, outputRate: 24000 }); this.asked = []; this.ready = false; this.pc = { connectionState: 'connected', listeners: [], addEventListener(t, f) { this.listeners.push(f); } }; }
+  async connect(config) { this.config = config; this.ready = true; this.asked.push(['connect']); }
+  respond(o) { this.asked.push(['respond', o]); }
+  speak(text) { this.asked.push(['speak', text]); }
+  sendToolResult(id, name, result) { this.asked.push(['result', name, result]); }
+  sendContext(text) { this.asked.push(['context', text]); }
+  interrupt() { this.asked.push(['interrupt']); }
+  close() { this.closed = true; this.ready = false; }
+  get responding() { return false; }
+  fire(type, e = {}) { this.emit(type, e); }
+}
+const track = () => ({ stopped: false, stop() { this.stopped = true; } });
+
+async function run({ fail = null, mic = null } = {}) {
+  const { vocabulary } = await import('../src/client/commander/adapter.js');
+  const data = (await import(new URL('data.js', pkg))).default;
+  const vocab = vocabulary(data, 'kingdom');
+  const tracks = [track()];
+  const applied = [], typed = [], lines = [], states = [], audio = [];
+  const session = new FakeSession();
+  const header = { groups: { g1: { units: [7, 8] } }, mines: [], buildings: [], starts: [{ who: 'you', tx: 5, ty: 5 }] };
+  const plan = { on: true, driver: 'commander', items: [] };
+  const loop = { edit: null, onStream: () => {}, typed: (t, o) => { typed.push([t, o]); return true; }, answersOrder: (n) => n >= 2 };
+  const v = new VoiceRun({
+    callUrl: '/api/commander/voice/call',
+    getUserMedia: async (c) => { audio.push(['gum', c]); if (mic) throw mic; return { getTracks: () => tracks }; },
+    makeSession: ({ callUrl, mic: m }) => { session.callUrl = callUrl; session.mic = m; if (fail) session.connect = async () => { throw fail; }; return session; },
+    game: { header: () => header, status: () => plan, ctx: () => ({ vocab, plan, groups: { g1: [7, 8] }, mines: [], buildings: [] }),
+      apply: (w) => { applied.push(Array.from(w)); return ''; }, unitTile: (id) => (id === 7 ? [10, 10] : id === 8 ? [12, 10] : null) },
+    loop, ui: { state: (s) => states.push(s), line: (t) => lines.push(t) }, audio: { duck: (on) => audio.push(['duck', on]), voiceAudio: (on) => audio.push(['voice', on]) },
+    audioEl: { srcObject: null, pause() {}, play() { return Promise.resolve(); } },
+    now: () => 1000, every: () => () => {},
+  });
+  await v.start();
+  return { v, session, tracks, applied, typed, lines, states, audio, loop };
+}
+
+test('voice: the mic opened with echo cancellation, noise suppression and gain control; the call on the relay', { skip }, async () => {
+  const { v, session, audio, states, loop } = await run();
+  assert.deepEqual(audio[0], ['gum', { audio: MIC }]);
+  assert.deepEqual(MIC, { echoCancellation: true, noiseSuppression: true, autoGainControl: true });
+  assert.equal(session.callUrl, '/api/commander/voice/call');
+  assert.deepEqual(session.config.tools.map(t => t.name).sort(), ['cancel_last', 'dispatch_order', 'hold', 'stop', 'train', 'your_turn']);
+  assert.deepEqual(states, ['starting', 'live']); assert.equal(v.state, 'live');
+  assert.ok(audio.some(a => a[0] === 'voice' && a[1] === true), 'the announcer off while the voice is on');
+  assert.equal(typeof loop.edit, 'function', "the relay's lines through the gate while it is on");
+});
+
+test('voice: speech bumps the gate; its end asks the voice to answer; a dispatched order is a spoken typed turn, acknowledged by the app', { skip }, async () => {
+  const { v, session, typed } = await run();
+  session.fire('speechStart'); assert.equal(v.gate.epoch, 1);
+  session.fire('speechEnd');
+  assert.deepEqual(session.asked.at(-1), ['respond', { audio: true }]);
+  session.fire('turnStart');
+  session.fire('toolCall', { id: 'c1', name: 'dispatch_order', args: { order: 'build a barracks by the east mine' } });
+  assert.deepEqual(typed, [['build a barracks by the east mine', { spoken: true }]]);
+  assert.deepEqual(session.asked.at(-1), ['result', 'dispatch_order', { status: 'dispatched' }]);
+  session.fire('turnEnd', { interrupted: false });
+  assert.deepEqual(session.asked.at(-1), ['speak', ackFor('build a barracks by the east mine')], 'routed without a word: the app says it');
+  // spoken by the voice itself: no second acknowledgment
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('transcript', { role: 'model', text: 'On it.', full: 'On it.' });
+  session.fire('toolCall', { id: 'c2', name: 'dispatch_order', args: { order: 'attack their natural' } });
+  const before = session.asked.length;
+  session.fire('turnEnd', { interrupted: false });
+  assert.equal(session.asked.length, before);
+});
+
+test("voice: its own orders and stop through the gate; cancel that takes back the relay's lines for the last order", { skip }, async () => {
+  const { session, applied, loop } = await run();
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('toolCall', { id: 't1', name: 'train', args: { unit: 'Guard', n: 2 } });
+  assert.equal(applied[0][0], 2, 'an insert'); assert.equal(session.asked.at(-1)[2].status, 'ok');
+  session.fire('toolCall', { id: 't2', name: 'stop', args: {} });
+  assert.deepEqual(applied.at(-1), [7], 'paused');
+  // the relay's answer to a spoken order (turn 2), then "cancel that"
+  assert.equal(loop.edit(2, Float64Array.from([2, 255, 301, 0, 1, 3, 2, 0])), '');
+  session.fire('toolCall', { id: 't3', name: 'cancel_last', args: {} });
+  assert.deepEqual(applied.at(-1), [4, 301], "the relay's insert cancelled");
+});
+
+test("voice: the commander's own words heard back are never an order (the echo guard)", { skip }, async () => {
+  const { v, session, typed } = await run();
+  v.say('Under attack at your main base.');
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('toolCall', { id: 'e1', name: 'dispatch_order', args: { order: 'under attack at your main base' } });
+  assert.deepEqual(typed, []);
+  assert.equal(session.asked.at(-1)[2].status, 'ignored');
+});
+
+test('voice: every way out lets the mic go and closes the call; a hang-up and a lost link each say so', { skip }, async () => {
+  let r = await run();
+  r.v.stop();
+  assert.ok(r.tracks.every(t => t.stopped) && r.session.closed);
+  assert.ok(r.audio.some(a => a[0] === 'voice' && a[1] === false));
+  assert.equal(r.loop.edit, null); assert.equal(r.states.at(-1), 'off');
+  r = await run();
+  r.session.fire('close', { code: 1000 });
+  assert.equal(r.lines.at(-1), ENDED.hangup); assert.ok(r.tracks.every(t => t.stopped));
+  r = await run();
+  r.session.pc.connectionState = 'failed'; r.session.pc.listeners.forEach(f => f());
+  assert.equal(r.lines.at(-1), ENDED.lost); assert.ok(r.tracks.every(t => t.stopped));
+});
+
+test('voice: a refused call (busy, a cap, off) and a blocked mic are told, and the mic let go', { skip }, async () => {
+  const busy = Object.assign(Error('refused'), { status: 409, code: 'busy' });
+  let r = await run({ fail: busy });
+  assert.match(r.lines.at(-1), /already starting/); assert.ok(r.tracks.every(t => t.stopped)); assert.equal(r.v.state, 'off');
+  r = await run({ fail: Object.assign(Error('x'), { status: 429, code: 'limit', relayMessage: "Today's voice time is used up. More tomorrow." }) });
+  assert.equal(r.lines.at(-1), "Today's voice time is used up. More tomorrow.");
+  r = await run({ mic: Object.assign(Error('no'), { name: 'NotAllowedError' }) });
+  assert.match(r.lines.at(-1), /microphone is blocked/);
+});
+
+test("voice: the player's words for each trouble, never a model's name", () => {
+  const cases = [
+    [{ status: 409, code: 'busy' }, /already starting/], [{ status: 409, code: 'nogame' }, /commander game first/],
+    [{ status: 429, code: 'limit' }, /used up/], [{ status: 429, code: 'busy', relayMessage: 'Too many calls: try again in a minute.' }, /Too many calls/],
+    [{ status: 401 }, /Sign in again/], [{ status: 403 }, /isn't open yet/], [{ status: 503 }, /isn't available/],
+    [{ status: 500 }, /could not start/], [new TypeError('fetch failed'), /connection/],
+    [{ name: 'NotAllowedError' }, /blocked/], [{ name: 'NotFoundError' }, /No microphone/],
+  ];
+  for (const [e, re] of cases) { const t = voiceTrouble(e); assert.match(t, re, JSON.stringify(e)); assert.doesNotMatch(t, /Claude|OpenAI|GPT/i); }
+  for (const t of Object.values(ENDED)) assert.doesNotMatch(t, /Claude|OpenAI/i);
+});
+
+test('in-app browsers: Instagram, Facebook, LinkedIn, TikTok and Android web views; never Safari, Chrome or Firefox', () => {
+  for (const ua of [
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 300.0.0.0',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/440.0]',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 LinkedInApp',
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36 musical_ly_2023',
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36',
+  ]) assert.equal(inAppBrowser(ua), true, ua);
+  for (const ua of [
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+    'Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0',
+  ]) assert.equal(inAppBrowser(ua), false, ua);
+});

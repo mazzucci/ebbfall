@@ -56,3 +56,14 @@
 @media (pointer: coarse) { #cmdDebug { top: 64px; max-height: 120px; font-size: 9px; padding: 3px 5px; } }
 #helpCommander h3 { margin: 8px 0 2px; font-size: 14px; color: var(--fg); }
 #helpCommander p { margin: 0; }
+
+/* The mic (mic.js): an open-mic toggle beside the chip; off: plain, live: lit red with a steady dot, starting: dimmed;
+   its line (what stopped it, or the in-app browser notice) under the bar, small, never over the middle of the map. */
+#btnMic[hidden], #cmdVoice[hidden] { display: none; }
+#btnMic .ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+#btnMic.live { border-color: var(--bad); color: #ffd0d0; background: rgba(120, 20, 28, .55); }
+#btnMic.live span::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: var(--bad); vertical-align: 1px; }
+#btnMic.starting { opacity: .7; }
+#cmdVoice { flex: 1 0 100%; order: 9; margin: 2px 0 0; text-align: right; font-size: 12px; line-height: 1.35; color: var(--ally2); text-shadow: 0 1px 2px #000, 0 0 6px #000; }
+@media (prefers-reduced-motion: no-preference) { #btnMic.live span::before { animation: micPulse 1.6s ease-in-out infinite; } }
+@keyframes micPulse { 50% { opacity: .35; } }

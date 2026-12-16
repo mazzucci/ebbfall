@@ -12,11 +12,13 @@ import { $, ui, toast, selectWatch } from '../ui.js';
 import { input, drag } from '../input.js';
 import { marker } from '../fx.js';
 import { commanderOn } from '../options.js';
-import { accountLapsed, commanderNotOpen } from './account.js';
+import { accountLapsed, commanderNotOpen, commanderConfig } from './account.js';
+import { micToggle } from './mic.js';
+import { unlockAudio, duck, voiceAudio } from '../audio.js';
 import { vocabulary } from './adapter.js';
 import { relayBase, socketUrl, mockAsked, debugAsked } from './api.js';
 import { socketTransport, ERRORS } from './transport.js';
-import { TurnLoop, TICK_RATE } from './turns.js';
+import { TurnLoop, TICK_RATE, contextOf } from './turns.js';
 import { chipState, selectionTakes, TAKE } from './driver.js';
 import { CameraDirector } from './camera.js';
 import { VisiblePlay } from './play.js';
@@ -28,6 +30,7 @@ const PEOPLE = { humans: 'kingdom', vael: 'expedition' };
 const URGENT_TICKS = 15 * TICK_RATE;
 const mockModule = mockAsked() ? import('./mock.js') : null;
 
+let mic = null, vocab = null;
 let eligible = false, info = {}, active = false, loop = null, play = null, director = null, drives = null, starts = 0, debugEl = null, lastFrame = 0;
 
 const game = {
@@ -41,7 +44,7 @@ const game = {
 
 /** What the commander shows now (the debug handle's read for the tests): whether it runs, who drives, the turns sent
  *  and whether the relay is ready, and what visible play draws. */
-export const commanderShown = () => ({ active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
+export const commanderShown = () => ({ voice: mic?.shown() ?? null, active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
 
 /** A new game (or none: `ok` false): solo, not the guided game, not a watched or planned one (main.js decides).
  *  `about`: `{map, size}` for the relay's hello. */
@@ -75,10 +78,11 @@ function start() {
   const level = Math.min(3, Math.max(0, ...levels.filter(Number.isInteger)));
   const map = Number.isInteger(info.map) && info.map >= 0 && info.map <= 63 ? info.map : null;
   const hello = { build: typeof __SIM_BUILD__ === 'string' ? __SIM_BUILD__ : 'dev', people: PEOPLE[me] ?? me, level, map, size: info.size ?? engine.MW };
+  vocab = vocabulary(data, me);
   const make = (connect) => {
     if (token !== starts || !active) return;
     const l = loop = new TurnLoop({
-      game, connect, hello, vocab: vocabulary(data, me),
+      game, connect, hello, vocab,
       onSay: (text) => toast(String(text).slice(0, 220), false, true, 'claude', 4500),
       onError: (code, message, started) => {
         if (l !== loop) return; // (an earlier game's)
@@ -107,12 +111,16 @@ function start() {
   play ??= new VisiblePlay({ root: $('stage'), cam, view, mark: marker });
   director = new CameraDirector({ cam, view, clamp: clampCam, ping: (x, y) => ping(x, y, 'notice') });
   $('cmdBar').hidden = false; $('helpCommander').hidden = false; openBox(false);
+  // (the mic: off at each game's start, offered once the relay's config says voice is; never with the in-page mock)
+  mic.reset(); mic.show(false, false);
+  if (!mockModule) commanderConfig().then((c) => { if (token === starts && active) mic.show(true, c?.voice === true); }, () => {});
   if (debugAsked()) debugPanel().hidden = false;
   updateCommander();
 }
 
 function stopUi() {
   active = false; drives = null;
+  mic?.show(false, false); // (the voice off and the mic let go: the game's end, the commander off, a sign-out)
   $('cmdBar').hidden = true; $('helpCommander').hidden = true; openBox(false);
   play?.clear(); director = null;
   if (debugEl) debugEl.hidden = true;
@@ -193,8 +201,27 @@ function debugPanel() {
   return debugEl;
 }
 
+/** The game as the voice's gate and its own orders read it (voice-run.js): the header last sent to the relay (its
+ *  group labels), the plan now, edits, a unit's tile. */
+const voiceGame = {
+  header: () => loop?.headers.get(loop.n) ?? null,
+  status: () => engine.planStatus(),
+  ctx: () => contextOf(vocab, loop?.headers.get(loop.n) ?? null, engine.planStatus()),
+  apply: (wire) => engine.planEdit(wire) ?? '',
+  unitTile: (id) => { const u = G.units.find(x => x.id === id && x.team === G.me); return u ? [Math.floor(u.x / 32), Math.floor(u.y / 32)] : null; },
+};
+
 /** Wire the chip, the order box and the selection watch once. */
 export function initCommander() {
+  mic = micToggle({
+    button: $('btnMic'), line: $('cmdVoice'), unlock: unlockAudio,
+    load: () => import('./voice-run.js'),
+    runDeps: () => ({ callUrl: relayBase() + '/api/commander/voice/call', getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
+      game: voiceGame, loop, audio: { duck, voiceAudio } }),
+  });
+  // (the page hidden or left: the mic let go, the call ended; the player taps it on again)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) mic.stop(); });
+  addEventListener('pagehide', () => mic.stop());
   $('cmdChip').addEventListener('click', takeOrGive);
   $('btnOrder').addEventListener('click', () => openBox($('cmdForm').hidden));
   $('cmdForm').addEventListener('submit', (e) => { e.preventDefault(); send(); });

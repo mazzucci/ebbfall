@@ -79,7 +79,9 @@
       <div id="cmdBar" hidden>
         <form id="cmdForm" hidden autocomplete="off"><input id="cmdText" type="text" maxlength="300" enterkeyhint="send" spellcheck="false" placeholder="Order for the commander" aria-label="Order for the commander"><button class="tb" type="submit">SEND</button></form>
         <button class="tb" id="btnOrder" type="button" aria-controls="cmdForm" aria-expanded="false" aria-label="Give the commander an order" title="Give the commander an order (Enter)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/></svg><span>ORDER</span></button>
+        <button class="tb" id="btnMic" type="button" hidden aria-pressed="false" aria-label="Mic off. Tap to talk to the commander."><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M8 21h8"/></svg><span>MIC</span></button>
         <button class="tb" id="cmdChip" type="button">Commander drives</button>
+        <p id="cmdVoice" role="status" aria-live="polite" hidden></p>
       </div>
     </div>
     <div id="tut" hidden role="status" aria-live="polite"></div>

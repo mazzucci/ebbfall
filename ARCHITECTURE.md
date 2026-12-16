@@ -563,7 +563,12 @@ game's start ends the commander's driving (`maxtime`, the same stops; a resume r
 socket closed "leaving") stops the calls and the voice at once and keeps the game `COMMANDER_BYE_GRACE_S` (30) for a
 hello to resume it uncounted, then ends it. A hello with `prev`, the game this tab had live (a reload), still held and
 not over, starts a new conversation without counting a game, and keeps the old game's start for its time. The voice
-never outlives the game's socket: any close hangs it up. `COMMANDER_HIDDEN_S`, `COMMANDER_IDLE_S` and
+never outlives the game's socket: the close of its last socket hangs it up (an old one replaced by a newer, closing
+late, does not), and no call starts for a game abandoned, left or out of time. A stop never loses an order: the turn
+under way and those waiting are taken back (`ready`'s `turn` falls back to the last one answered, so the client
+sends them again with their own orders at its resume) and what the halted call had carried from an earlier turn goes
+back to be carried again; each order lands once. A resume past what the outbox keeps (its last 64 numbered frames)
+is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDEN_S`, `COMMANDER_IDLE_S` and
 `COMMANDER_IDLE_GRACE_S` are the client's (a hidden tab or an idle player parked, the socket closed "parked").
 
 - **session.js** (pure; the Durable Object's and the Node server's): the protocol, the queue, the limits on what a

@@ -180,7 +180,13 @@ export class Session {
     this.send({ t: 'ready', mock: !!this.ports.brain.mock, today: r.today, turn: this.meta.lastN ?? 0 });
     // a resumed client says the last numbered frame it had (`seen`): what it missed meanwhile goes again, in order, so
     // every line reaches it, and only once (it skips any number it had)
-    if (resume && Number.isInteger(m.seen) && m.seen >= 0) for (const f of this.meta.outbox ?? []) if (f.s > m.seen) this.send(f);
+    if (resume && Number.isInteger(m.seen) && m.seen >= 0) {
+      const missed = (this.meta.outbox ?? []).filter(f => f.s > m.seen), last = this.meta.seq ?? 0;
+      // (more went than the outbox keeps: the client told which numbers it will never have)
+      const first = missed[0]?.s ?? last + 1;
+      if (m.seen < last && first > m.seen + 1) this.send({ t: 'gap', from: m.seen + 1, to: first - 1 });
+      for (const f of missed) this.send(f);
+    }
   }
 
   /** A line or a done, numbered (`s`) and kept a while (`outbox`, saved with the game) for a client that resumes. */
@@ -201,16 +207,30 @@ export class Session {
 
   /** No more model calls for now (the page left, the game abandoned or out of time): the call under way stopped (what
    *  it used is still counted), what waits dropped; the game itself kept, for a resume. */
-  halt() {
+  async halt() {
+    const meta = this.meta, cur = this.current, t = this.inflight, w = this.waiting;
     this.current?.abort.abort();
     this.epoch++;
     this.waiting = null;
+    if (!meta) return;
+    // nothing lost: what the halted call had taken from earlier turns (orders a failed turn carried, reports) goes back,
+    // and its turns and those waiting are taken back (`lastN`: the client sends again every turn above it, with its own
+    // orders, at its resume), so every order lands once
+    if (cur?.carried?.length) meta.carry = [...cur.carried, ...(meta.carry ?? [])].slice(-LIMITS.waitingTyped);
+    if (cur?.told?.length) meta.results = [...cur.told, ...(meta.results ?? [])];
+    const ns = [...(t?.ns ?? []), ...(w?.ns ?? [])];
+    if (ns.length) {
+      const first = Math.min(...ns);
+      meta.lastN = first - 1;
+      meta.open = (meta.open ?? []).filter(k => k < first);
+    }
+    await this.save([]);
   }
 
   /** The commander's time for this game is up: told, no more calls, and the game marked so (a resume is refused). */
   async maxtime() {
     if (!this.meta || this.meta.ended) return;
-    this.halt();
+    await this.halt();
     this.meta.maxed = true;
     await this.save([]);
     this.refuse('maxtime');
@@ -312,12 +332,14 @@ export class Session {
   async answer(t) {
     const epoch = this.epoch;
     let usage = null;
+    this.inflight = t; // (the turn being answered, from its start: a halt takes it back)
     try {
       usage = await this.reply(t, epoch);
     } catch (e) {
       if (epoch === this.epoch) this.fail(e);
     } finally {
       this.current = null;
+      if (this.inflight === t) this.inflight = null;
       // (cut short: its turns go with the urgent one, whose answer covers them)
       if (epoch === this.epoch && usage !== REQUEUED) {
         t.ns.forEach((k, i) => this.sendNumbered(i === t.ns.length - 1 && usage ? { t: 'done', n: k, usage } : { t: 'done', n: k }));
@@ -359,10 +381,14 @@ export class Session {
     this.meta.calls = (this.meta.calls ?? 0) + 1;
     this.meta.turns++;
     // orders a failed turn left, then this turn's; the patch reports so far (those arriving while it runs: the next's)
-    const typed = [...(this.meta.carry ?? []), ...t.typed].map(o => (typeof o === 'string' ? { text: o, spoken: false } : o)), told = this.meta.results;
+    const carried = this.meta.carry ?? [];
+    const typed = [...carried, ...t.typed].map(o => (typeof o === 'string' ? { text: o, spoken: false } : o)), told = this.meta.results;
     const words = typed.map(o => o.text), heard = typed.map(o => (o.spoken ? '(spoken) ' : '') + o.text);
     this.meta.carry = [];
     this.meta.results = [];
+    // (what this call took from earlier turns, for a halt to give back)
+    this.current.carried = carried;
+    this.current.told = told;
     const effort = t.urgent ? this.ports.efforts?.urgent : this.ports.efforts?.background;
     // (cut near size, scrubbed, then cut to size: a cut never leaves half an address the scrubber misses, and the
     // scrubber never reads more than a turn holds)
@@ -402,7 +428,10 @@ export class Session {
         trace({ error: 'cut short by an urgent turn', usage: e.usage ?? null, usd: e.usage ? costUsd(e.served, e.usage) : 0 });
         this.meta.turns--;
         this.meta.results = [...told, ...this.meta.results];
-        this.requeue({ ...t, typed });
+        // (orders carried from earlier turns back where they were, ahead; the turn's own go with it: what waits holds
+        // only the client's orders)
+        this.meta.carry = [...carried, ...this.meta.carry].slice(-LIMITS.waitingTyped);
+        this.requeue({ ...t });
         await this.save([]);
         return REQUEUED;
       }

@@ -30,6 +30,7 @@ test('terse: acknowledgments cut to 2-5 words in either language, never ending o
 test('terse: narration of checking or thinking taken out, in English and Romanian; nothing left, nothing shown', () => {
   for (const s of ['Let me check.', 'One moment.', 'Let me check the rules for that.', "Okay, let's look at what you need for a Portal.",
     "I'll check the rules.", 'Hold on a second.', 'Alright.', 'Hmm.', 'Checking.', 'Give me a sec.',
+    'Calling up the rules for that unit.', 'Pulling that up.', 'Checking the rules.',
     'Stai să verific.', 'Un moment.', 'O clipă.', 'Verific acum.', 'Să vedem.', 'Mă uit acum.', 'Stai puțin.', 'Bine.'])
     assert.ok(narrates(s), s);
   for (const s of ['Five per finished Data center.', 'We have six Bots.', 'Poți construi cinci turbine.', 'Their Knights cost 325 gold.'])

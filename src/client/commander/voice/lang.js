@@ -77,6 +77,19 @@ const LINES = {
   },
 };
 
+/** The note the model gets when the player's language changes (a system item: the session's instructions say "the
+ *  language the player last spoke", and the app knows it from what was heard). */
+export const langNote = (lang) => lang === 'ro'
+  ? 'Reply in Romanian from now on: the player speaks Romanian. Keep the game\'s unit and building names in English.'
+  : 'Reply in English from now on: the player speaks English.';
+
+/** The language's name, for a tool result's `reply_in` (the item nearest the answer). */
+export const LANG_NAMES = { en: 'English', ro: 'Romanian' };
+
+/** The transcription's hint (no fixed language: either is heard): what the player speaks, and the game's words. */
+export const TRANSCRIBE_PROMPT = 'A player giving orders and asking questions in a real-time strategy game, in English or Romanian. '
+  + 'Game words: Villagers, Guards, Archers, Knights, Barracks, Castle, Bots, Sellswords, Data center, Wind turbine.';
+
 /** The app's lines in `lang` (English for any other). */
 export const linesFor = (lang) => LINES[lang] ?? LINES.en;
 

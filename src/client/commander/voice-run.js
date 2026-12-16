@@ -7,10 +7,13 @@
 // spoken as warnings. Loaded on the mic's first tap (commander/mic.js), never before. The mic is always let go when it
 // stops, whatever stopped it.
 import { OpenAIRealtimeSession, CommandGate, voiceConfig, readVoiceCall, details, DIRECT_MAX, directLines,
-  SpeechPolicy, isEcho, ackFor, warningOf, createTrimmer, HeadlinePump, rulesBook, replyOf, detectLang, linesFor, placeOf, gameName } from './voice/client.js';
+  SpeechPolicy, isEcho, ackFor, warningOf, createTrimmer, HeadlinePump, rulesBook, replyOf, detectLang, linesFor, placeOf, gameName, langNote, LANG_NAMES } from './voice/client.js';
 
 /** How long an acknowledgment waits for the transcript of the words it answers (their language), at most (ms). */
 export const ACK_WAIT_MS = 1500;
+/** The voice's own orders: their acknowledgment is always the app's, in the player's language, never the model's
+ *  words ("Okay, back to you." for "your turn" said the reverse of what happens). */
+export const OWN_ORDERS = new Set(['stop', 'cancel_last', 'train', 'hold', 'your_turn']);
 
 
 /** getUserMedia's audio: the browser's echo cancellation, noise suppression and gain control, all on (an open mic over
@@ -89,7 +92,7 @@ export class VoiceRun {
     this.policy = new SpeechPolicy();
     this.pump = new HeadlinePump({ send: (text) => this.session?.ready && this.session.sendContext(text), trim: createTrimmer() });
     this.spokenLines = []; this.hearing = false; this.turn = null; this.directId = DIRECT_FIRST; this.lastHeard = null;
-    this.heardStartAt = 0; this.lastHeardAt = -1; this.lang = this.lang ?? 'en'; this.endAt = null; this.log = this.log ?? [];
+    this.heardStartAt = 0; this.lastHeardAt = -1; this.lang = this.lang ?? 'en'; this.toldLang = 'en'; this.endAt = null; this.log = this.log ?? [];
     let cancelTimer = () => {};
     try {
       if (!d.supported()) throw Object.assign(Error('no WebRTC or mic here'), { name: 'NotSupportedError' });
@@ -171,6 +174,7 @@ export class VoiceRun {
       if (s.busy || s.responding) s.interrupt();
       this.respondEpoch = this.gate.epoch;
       this.cause = 'utterance';
+      this.tellLang();
       s.respond({ audio: false });
     });
     s.on('transcript', (e) => {
@@ -182,6 +186,7 @@ export class VoiceRun {
         const lang = detectLang(e.text);
         this.heardLang = !!lang;
         if (lang) this.lang = lang;
+        this.tellLang();
         this.flushAck();
       }
     });
@@ -190,9 +195,11 @@ export class VoiceRun {
       const t = this.turn;
       this.turn = null;
       if (!t || e.interrupted) return;
-      const routed = t.tools.find(x => !x.error && x.name !== 'details'); // (a question answers itself)
-      // the model's words, trimmed to the rules (terse.js); unprompted ones dropped
-      let line = t.text ? replyOf({ text: t.text, cause: t.cause, routed: !!routed }) : null;
+      // (the voice's own order first: its acknowledgment is the app's; a question answers itself)
+      const own = t.tools.find(x => !x.error && OWN_ORDERS.has(x.name));
+      const routed = own ?? t.tools.find(x => !x.error && x.name !== 'details');
+      // the model's words, trimmed to the rules (terse.js); unprompted ones dropped; none for its own orders
+      let line = t.text && !own ? replyOf({ text: t.text, cause: t.cause, routed: !!routed }) : null;
       if (t.text && !line) this.logReply({ t, text: t.text, shown: null });
       // (the voice's own language when what was heard did not tell)
       if (line && !this.heardLang) { const l = detectLang(line); if (l) this.lang = l; }
@@ -207,6 +214,15 @@ export class VoiceRun {
     });
     s.on('toolCall', (e) => this.tool(e));
     s.on('close', () => { if (this.session === s && this.state === 'live') this.stop(s.pc && s.pc.connectionState !== 'connected' ? ENDED.lost : ENDED.hangup); });
+  }
+
+  /** The model told when the player's language changed (a system note), so its own replies follow it: the session's
+   *  instructions start in English. */
+  tellLang() {
+    const s = this.session;
+    if (!s?.ready || this.lang === (this.toldLang ?? 'en')) return;
+    this.toldLang = this.lang;
+    (s.sendNote ?? s.sendContext).call(s, langNote(this.lang));
   }
 
   /** The waiting acknowledgment shown, in the player's language as now known. */
@@ -255,8 +271,12 @@ export class VoiceRun {
       let r;
       // (the game now, not the header last sent: a turn goes out on a wake or once a minute)
       try { r = details(args ?? {}, (d.game.fresh ?? d.game.header)(), d.game.status(), this.rules()); } catch { r = { error: 'not known right now' }; }
+      // (the language to answer in, in the item nearest the answer: the session's note alone was not enough live)
+      if (this.lang !== 'en') r = { ...r, reply_in: LANG_NAMES[this.lang] };
       s.sendToolResult(id, name, r);
-      // (the session never answers a tool result by itself: asked to, with the answer it now has)
+      // (the session never answers a tool result by itself: asked to, with the answer it now has, in the player's
+      // language: their words' transcript has mostly come by now)
+      this.tellLang();
       this.cause = 'answer'; s.respond({ audio: false });
       return;
     }

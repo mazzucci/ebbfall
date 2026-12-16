@@ -16,6 +16,7 @@ const NARRATION = [
   /\b(just|give me) a (moment|sec|second|minute)\b/i, /\bhold on\b/i, /\bbear with me\b/i,
   /\bi('ll| will| am going to|'m going to) (check|look|see|find|think|figure)\b/i,
   /\bi('m| am) (checking|looking|thinking|figuring|pulling)\b/i,
+  /\b(calling|pulling|looking|bringing) (up|that up|it up)\b/i, /^\s*checking (the|on|that|it|for)\b/i,
   /^\s*(checking|thinking|looking (it|that) up|one moment|hmm+|okay|ok|alright|all right)[.!,…\s]*$/i,
 ];
 

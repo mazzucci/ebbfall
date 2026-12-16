@@ -329,7 +329,10 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   words, an answer one short sentence, narration of checking taken out, the model's text shown only for a turn the
   player started; a warning ("Under attack at your main base.") bold, with a minimap ping at its place and a short
   synthesized cue (audio.js `cue`). In the language the player last spoke (voice/lang.js: English or Romanian, the
-  game's names in English), the app's own lines too. As the prototype's runner: the player's speech bumps the gate's
+  game's names in English), the app's own lines too: the model is told when it changes (a system note, `langNote`,
+  and `reply_in` in a details result: the session's instructions alone were not enough live), the transcription
+  hinted with both languages and the game's words (never a fixed language); the voice's own orders (stop, cancel,
+  train, hold, your turn) always show the app's acknowledgment, never the model's words. As the prototype's runner: the player's speech bumps the gate's
   epoch, its end asks the voice to answer; `stop`, `cancel_last` and the direct orders
   (train, hold, your turn) go through the gate; `dispatch_order` is a typed turn with `spoken: true` on the game's
   socket, whose answer lines go through the gate too (one batch per order, so "cancel that" takes them back); a call

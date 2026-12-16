@@ -532,7 +532,8 @@ still work under the kill switch. A Durable Object out of reach answers 503 `bus
 
 The game's WebSocket, `GET /api/commander/ws` (the cookie, this origin, terms current; refused: the socket opens, says
 `{t: "error", code}` and closes). One socket per game. Client to relay: `{t: "hello", proto: 1, build, game: <16 hex,
-random>, people, level, map, size}` (answered `ready` or `error`); `{t: "turn", n, at: "m:ss", lines, header, typed?,
+random>, people, them?, level, map, size}` (answered `ready` or `error`; `them`: the enemy's people, for the voice's
+sides, else the other people); `{t: "turn", n, at: "m:ss", lines, header, typed?,
 why: start|wake|minute|typed|handback}` (lines as `commanderStream()` gives them, or their text); `{t: "results", n,
 results: [{line, ok, reason?}]}` (told to the model with its next turn: "#3 ok", "cancel #2 refused: ..."); `{t: "end",
 result: won|lost|left, at}`. Relay to client: `{t: "ready", mock, today}`; `{t: "line", n, line}` (one JSON object as
@@ -680,6 +681,9 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   again with what is left of the allowance (one that will not open, or a gap that spends it: hung up); a call whose game socket is gone is hung up. A hang-up OpenAI never takes is kept (its call id, through
   a sign-out's wipe) and tried again by the alarm. A voice model with no price is refused before anything is spent. With tracing on, a `voice call` span under the game's, and its `voice heard` and `voice
   reply` transcripts (scrubbed, never audio) with each response's cost.
+- **peoples.js**: both peoples' names, trained units and worker, for the voice's sides (realtime.js `sidesOf`, the
+  call's instructions naming both): generated from the data tables by `node site/commander/peoples-build.mjs` and kept
+  in the repo, since the Worker's deploy has no data tables; a test fails when it falls out of step.
 - **mock.js**: the scripted mock, shared with the lab (claude/commander-lab/mock.mjs looks typed buildings up in the
   data tables; the relay by the header's names). **scrub.js**: email addresses and phone numbers out of text, and a
   game record's shape, built field by field (text only: speech as its transcript, never audio; no name, email, Google

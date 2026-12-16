@@ -140,7 +140,8 @@ export class Session {
     // (nothing of the client's own words: its build label is not kept, the level and map are the game's numbers, so
     // nothing personal rides on them)
     const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
-    const setup = { game: m.game, people, level: int(m.level, 0, LEVEL_MAX), map: int(m.map, 0, MAP_MAX), size: int(m.size, 16, 1024) };
+    // (`them`: the enemy's people when the client says, for the voice's sides; else the other people)
+    const setup = { game: m.game, people, them: PEOPLE[m.them] ?? null, level: int(m.level, 0, LEVEL_MAX), map: int(m.map, 0, MAP_MAX), size: int(m.size, 16, 1024) };
     // the same game, not ended, still held (a reconnect) carries on with its history and counts nothing; anything else
     // is a new game, counted (a game id used again after its end counts again)
     const resume = !!this.meta && this.meta.setup.game === setup.game && !this.meta.ended;

@@ -13,7 +13,7 @@ import { CommanderPlayer } from '../site/commander/players.js';
 import { CommanderBudget } from '../site/commander/budget.js';
 import { memoryStorage, call } from '../site/commander/rpc.js';
 import { sign, playerKey } from '../site/commander/token.js';
-import { voiceSession, usageCost } from '../site/commander/realtime.js';
+import { voiceSession, usageCost, sidesOf } from '../site/commander/realtime.js';
 import { TERMS_VERSION } from '../site/commander/terms.js';
 import { HEADER } from './fixtures/commander-header.js';
 
@@ -74,11 +74,11 @@ test('a voice call: made with the server key and the voice\'s session, answered 
   assert.equal(made.auth, 'Bearer sk-test', 'the server key, never the browser\'s');
   assert.match(made.contentType, /^multipart\/form-data/);
   const session = JSON.parse(/name="session"\r\n\r\n([^\r]*)\r\n/.exec(made.body)[1]);
-  assert.deepEqual(session, voiceSession(), 'the voice\'s own session config');
+  assert.deepEqual(session, voiceSession(undefined, sidesOf('kingdom')), 'the voice\'s own session config, naming both sides');
   assert.equal(session.model, 'gpt-realtime-2.1-mini');
   assert.deepEqual(session.audio.input.turn_detection, { type: 'semantic_vad', eagerness: 'auto', create_response: false, interrupt_response: true });
   assert.deepEqual(session.audio.input.noise_reduction, { type: 'far_field' });
-  assert.deepEqual(session.tools.map(tl => tl.name), ['stop', 'cancel_last', 'dispatch_order', 'train', 'hold', 'your_turn']);
+  assert.deepEqual(session.tools.map(tl => tl.name), ['stop', 'cancel_last', 'dispatch_order', 'train', 'hold', 'your_turn', 'details']);
   const rec = await x.storage.get('voice');
   assert.equal(rec.callId, callId);
   assert.equal(rec.allowance, 0.5);
@@ -445,6 +445,32 @@ test('the paid switches: COMMANDER_CALLS and COMMANDER_VOICE on for exactly "on"
     assert.equal(settings({ ...base, COMMANDER_CALLS: 'on', COMMANDER_VOICE: v }).voice.allowed, false, `voice ${v}`);
     assert.equal(settings({ ...base, COMMANDER_CALLS: v, COMMANDER_VOICE: 'on' }).voice.allowed, false, `voice with calls ${v}`);
   }
+});
+
+test('the call names both sides: the player\'s people from the hello and the enemy\'s (said, or the other); the table in step with the data', { timeout: 60000 }, async t => {
+  const { peoplesTable, peoplesModule } = await import('../site/commander/peoples-build.mjs');
+  const { readFileSync } = await import('node:fs');
+  assert.equal(readFileSync(new URL('../site/commander/peoples.js', import.meta.url), 'utf8'), peoplesModule(await peoplesTable()),
+    'site/commander/peoples.js is out of step with the data tables: run node site/commander/peoples-build.mjs');
+  const { sidesFor } = await import('../src/client/commander/voice/sides.js');
+  const data = (await import('../src/engine/pkg/data.js')).default;
+  const { sidesOf } = await import('../site/commander/realtime.js');
+  assert.deepEqual(sidesOf('kingdom'), sidesFor(data, 'Kingdom', 'Expedition'));
+  assert.deepEqual(sidesOf('expedition', 'expedition'), sidesFor(data, 'Expedition', 'Expedition'));
+  assert.equal(sidesOf('elves'), null);
+  // the call made for the live game: its instructions name both peoples and both sides' units
+  const sessionOf = (x, i) => JSON.parse(/name="session"\r\n\r\n([^\r]*)\r\n/.exec(x.fake.created[i].body)[1]);
+  const x = await setup(t);
+  assert.equal((await x.voice()).status, 201);
+  const ins = sessionOf(x, 0).instructions;
+  for (const w of ['Kingdom', 'Expedition', 'Villager', 'Knight', 'Bot', 'Android']) assert.ok(ins.includes(w), w);
+  assert.deepEqual(sessionOf(x, 0), voiceSession(undefined, sidesFor(data, 'Kingdom', 'Expedition')));
+  // a hello naming the enemy's people (a mirror game here): the call says so
+  const y = await setup(t);
+  await y.game.webSocketMessage(y.ws, JSON.stringify({ ...JSON.parse(hello()), game: 'fedcba9876543210', people: 'expedition', them: 'expedition' }));
+  assert.equal((await y.voice()).status, 201);
+  assert.deepEqual(sessionOf(y, 0), voiceSession(undefined, sidesFor(data, 'Expedition', 'Expedition')));
+  assert.ok(!sessionOf(y, 0).instructions.includes('Villager'), 'no Kingdom units in a mirror Expedition game');
 });
 
 test('a voice model with no price is refused before anything is spent', { timeout: 60000 }, async t => {

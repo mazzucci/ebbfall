@@ -27,7 +27,7 @@
 //   what is left of the allowance (one that will not open: the call hung up). A reservation never settled is charged
 //   in full (budget.js), never lost.
 import { call } from './rpc.js';
-import { API, WS_HOST, TRANSCRIBE, priceOf, createCall, hangup, usageCost, voiceSession, workerConnect } from './realtime.js';
+import { API, WS_HOST, TRANSCRIBE, priceOf, createCall, hangup, usageCost, voiceSession, sidesOf, workerConnect } from './realtime.js';
 import { Sideband } from '../../src/client/commander/voice/server.js';
 import { scrub } from './scrub.js';
 
@@ -84,7 +84,7 @@ export class VoiceCalls {
       release();
     }
   }
-  async begin({ sdp, game, root = null }) {
+  async begin({ sdp, game, root = null, people = null, them = null }) {
     const v = this.s.voice;
     if (typeof sdp !== 'string' || !sdp.startsWith('v=') || sdp.length > MAX_SDP) return answer(400, { error: 'bad-request', message: 'An SDP offer.' });
     // (a model with no price cannot be capped: refused before anything is spent)
@@ -98,7 +98,7 @@ export class VoiceCalls {
     if (!held.ok) return answer(held.code === 'off' ? 503 : 429, { error: held.code, message: held.code === 'off' ? 'The commander is switched off for now.' : "The commander is resting: this month's budget is spent." });
     let made;
     try {
-      made = await createCall({ sdp, session: voiceSession(v.model), apiKey: v.key, api: this.api, fetch: this.fetch });
+      made = await createCall({ sdp, session: voiceSession(v.model, sidesOf(people, them)), apiKey: v.key, api: this.api, fetch: this.fetch });
     } catch (e) {
       diagnose('call', e);
       await call(this.budget, 'settle', { id, usd: 0 }).catch(() => {});

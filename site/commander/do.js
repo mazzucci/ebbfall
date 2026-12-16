@@ -112,7 +112,7 @@ export class CommanderGame {
     // (the player's own game, live: its socket attached and its game not over)
     if (!live || live.key !== att.key || !meta || meta.ended) return respond(voiceAnswer(409, { error: 'nogame', message: 'Start a commander game first.' }));
     const sdp = await req.text();
-    const out = await this.voice().start({ sdp, game: meta.setup.game, root: meta.trace?.root ?? null });
+    const out = await this.voice().start({ sdp, game: meta.setup.game, root: meta.trace?.root ?? null, people: meta.setup.people, them: meta.setup.them ?? null });
     await this.schedule();
     await this.tracer?.flush();
     return respond(out);

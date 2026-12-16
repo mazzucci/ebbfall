@@ -18,6 +18,11 @@ const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, ei
  *  carries out itself (train N <unit>, hold, your turn; stop always). */
 export function route(text, { direct = false } = {}) {
   const t = heard(text);
+  // (a question is the voice's own, from the details tool)
+  if (/^how (many|much)|^where/i.test(t)) {
+    const topic = /energy|gold/i.test(t) ? 'income' : /their|enemy/i.test(t) ? 'enemy' : /villager|bot|worker/i.test(t) ? 'workers' : 'army';
+    return [{ name: 'details', args: { topic } }, null];
+  }
   // (a compound order ("train five knights and attack") is the brain's)
   if (direct && !/\b(and|then|but)\b/i.test(t)) {
     let m;

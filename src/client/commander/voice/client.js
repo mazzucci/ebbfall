@@ -1,11 +1,13 @@
 // The browser's entry to the voice commander: only what the shipped client needs (the OpenAI Realtime session over
 // WebRTC, the gate, the voice's tools and its own orders, the speech policy, headlines, clean transcripts). The client
 // imports this module and nothing else from voice/: the server side (server.js: call creation, the sideband, prices),
-// Gemini, the mock, the one-model tools and the details answers stay out of the bundle.
+// Gemini, the mock and the one-model tools stay out of the bundle.
 export { VoiceSession, joinSpeech } from './session.js';
 export { OpenAIRealtimeSession, realtimeSession } from './openai-realtime.js';
 export { CommandGate } from './gate.js';
-export { VOICE_TOOLS, VOICE_INSTRUCTIONS, voiceConfig, readVoiceCall } from './voice-tools.js';
+export { VOICE_TOOLS, VOICE_INSTRUCTIONS, voiceConfig, readVoiceCall, DETAILS_TOOL, ANSWER_INSTRUCTIONS } from './voice-tools.js';
+export { details } from './details.js';
+export { sideCheck, sidesFor, sidesText } from './sides.js';
 export { DIRECT_TOOLS, DIRECT_MAX, directLines, readDirect } from './direct.js';
 export { SpeechPolicy, warningOf, isEcho, spoken, ackFor } from './policy.js';
 export { createTrimmer, HeadlinePump, formatBatch, pulseLine } from './headlines.js';

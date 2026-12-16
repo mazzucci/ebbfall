@@ -274,8 +274,8 @@ test('one response at a time: an ask while one runs waits for it; cut-off argume
 test('the shared session config: the voice tools and instructions, its own four orders by default', async () => {
   const { voiceSessionConfig } = await import('../src/client/commander/voice/server.js');
   const on = voiceSessionConfig(), off = voiceSessionConfig({ direct: false });
-  assert.deepEqual(on.tools.map(t => t.name), ['stop', 'cancel_last', 'dispatch_order', 'train', 'hold', 'your_turn']);
-  assert.deepEqual(off.tools.map(t => t.name), ['stop', 'cancel_last', 'dispatch_order']);
+  assert.deepEqual(on.tools.map(t => t.name), ['stop', 'cancel_last', 'dispatch_order', 'train', 'hold', 'your_turn', 'details']);
+  assert.deepEqual(off.tools.map(t => t.name), ['stop', 'cancel_last', 'dispatch_order', 'details']);
   assert.match(on.instructions, /Orders you carry out yourself/);
   assert.equal(on.audio.input.turn_detection.type, 'semantic_vad');
   assert.equal(on.audio.input.turn_detection.eagerness, 'auto');

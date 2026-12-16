@@ -249,14 +249,14 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   incoming ones and clears every plan when the game goes online, all through one predicate, `Game::may_carry_plans`
   (a later step allows a referee-hosted lockstep seat there).
 - One driver at a time: the commander or the player, one hashed value per commander seat. Turning it on, the commander
-  drives. Any ordinary command `World::apply` takes for the seat (every one but a plan edit, a duty edit, Concede and the tide's retreat setting;
-  carried out or refused) takes control for the player at once, as does the drive edit `[10, 0]` (the client sends it
-  when the player merely selects something; selection is client-only; camera moves never take control). Taking control
-  drops the announced action and fails every item under way ("control taken"; standing rules and waiting items stay);
-  units keep their orders, nothing is stopped. While the player drives the runner gives no orders; edits are still
-  taken and the stream flows. The hand-back is `[10, 1]` (a "Claude drives" chip, "your turn"): the stream's `!!`
-  "your turn: Claude drives" wakes the model to replan from where things stand (a hand-back while the commander drives
-  already changes nothing and says nothing).
+  drives. Any ordinary command `World::apply` takes for the seat (every one but a plan edit, a duty edit, Concede and
+  the tide's retreat setting; carried out or refused) takes control for the player at once, as does the drive edit `[10,
+  0]` (the client sends it when the player merely selects something; selection is client-only; camera moves never take
+  control). Taking control drops the announced action and fails every item under way ("control taken"; standing rules
+  and waiting items stay); units keep their orders, nothing is stopped. While the player drives the runner gives no
+  orders; edits are still taken and the stream flows. The hand-back is `[10, 1]` (a "commander drives" chip, "your
+  turn"): the stream's `!!` "your turn: the commander drives" wakes the model to replan from where things stand (a
+  hand-back while the commander drives already changes nothing and says nothing).
 - Visible play: on its turn (every `RUN_EVERY`, 5 ticks) the items bid, each for its next action, and the runner
   announces the most pressing one: first a one-off item's first action (a build, train, research, move, attack, gather,
   build by a mine or raze that has announced none yet), the oldest edit first; then urgent standing work (a wave's

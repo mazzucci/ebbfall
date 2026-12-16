@@ -20,7 +20,7 @@ use crate::world::{Task, World};
 /// The standing label of the home pool: idle army by the main base (`World::home_army`), which new units join.
 pub(super) const HOME: &str = "home";
 /// The wake when the player hands control back.
-const HAND_BACK: &str = "your turn: Claude drives";
+const HAND_BACK: &str = "your turn: the commander drives";
 /// A spending hold is told once it has lasted this long, and again this often while it lasts.
 const HOLD_TOLD: u32 = 20 * TICK_RATE;
 const HOLD_AGAIN: u32 = 60 * TICK_RATE;

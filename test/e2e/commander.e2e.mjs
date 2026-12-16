@@ -92,13 +92,14 @@ for (const [size, device, race, unit, prod] of [
       assert.equal(await page.locator('#optionsList').isVisible(), false);
       await page.locator('#cmdFakeGoogle').waitFor({ state: 'attached' });
       assert.equal(await page.locator('#cmdUpdates').isChecked(), false, 'updates: unticked');
-      // the approved wording: the required box with its two links, the optional one, the small print; no provider but
-      // in the small print, and no name for the commander but "the commander"
+      // the approved wording (v3): the required box with its two links, the optional one, the small print; no provider
+      // named (the privacy page names them), and no name for the commander but "the commander"
       assert.equal((await page.locator('label:has(#cmdAdult)').innerText()).trim(), "I'm 18 or older, I agree to the Terms, and I've read the Privacy notice.");
       assert.equal((await page.locator('label:has(#cmdUpdates)').innerText()).trim(), 'Send me occasional updates about Ebbfall by email.');
       assert.match(await page.locator('#cmdTermsLink').getAttribute('href'), /\/docs\/terms\/commander\/$/);
       assert.equal(await page.locator('#cmdPrivacyLink').getAttribute('href'), './docs/about/#privacy');
-      assert.match(await page.locator('#cmdSignin .cmd-small').innerText(), /^The commander is an AI\..*\(today OpenAI\)\..*don't share personal details with it\.$/s);
+      assert.match(await page.locator('#cmdSignin .cmd-small').innerText(), /^The commander is an AI\. The game and what you type or say to it are sent to AI providers\..*don't share personal details with it\.$/s);
+      assert.doesNotMatch(await page.locator('#cmdSignin .cmd-small').innerText(), /OpenAI|Anthropic|Braintrust/, 'providers named on the privacy page only');
       assert.doesNotMatch(await page.locator('#cmdSignin').innerText(), /Claude/);
       assert.equal(await page.locator('#cmdAdult').isChecked(), false);
       assert.equal(await page.locator('#cmdGoogle').getAttribute('aria-disabled'), 'true');

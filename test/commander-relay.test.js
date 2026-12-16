@@ -312,6 +312,7 @@ test('the system prompt is PROMPT.md\'s (node site/commander/prompt-build.mjs), 
   assert.match(SYSTEM, /## Live play\n/);
   assert.equal(systemPrompt('# A\n\n## Lab play\n\nx\n'), '# A\n\n## Live play\n\nA player commands this seat with you. A turn may start with `player:` lines, their orders in their own words: carry\nthem out with plan edits, and answer each with one short `say`. With no orders, play on.\n');
   const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
+  // (the version moves only under the change policy: site/commander/terms.js, ARCHITECTURE.md "the terms version")
   assert.equal(/^COMMANDER_TERMS_VERSION = "([^"]+)"/m.exec(toml)?.[1], TERMS_VERSION);
   assert.equal(settings({}).termsVersion, TERMS_VERSION);
   assert.equal(/^COMMANDER_MODEL = "([^"]+)"/m.exec(toml)?.[1], settings({}).model);

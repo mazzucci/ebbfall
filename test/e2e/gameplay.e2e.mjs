@@ -4877,7 +4877,7 @@ test('desktop, WASD stored: the lobby name takes W A S D as letters and is remem
     assert.equal(await page.locator('#onlineName').inputValue(), 'Wasd sad');
     await page.locator('#btnOnlineBack').click();
     await page.locator('#btnOptions').click();
-    assert.equal(await page.locator('#options input').count(), 0, 'the name lives in multiplayer');
+    assert.equal(await page.locator('#options input:visible').count(), 0, 'the name lives in multiplayer (the commander sign-in boxes stay hidden)');
     await page.locator('#btnOptionsClose').click();
     await page.locator('#btnOnline').click();
     assert.equal(await page.locator('#onlineName').inputValue(), 'Wasd sad');

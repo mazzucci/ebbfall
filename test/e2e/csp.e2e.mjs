@@ -124,7 +124,10 @@ test("the CSP: no violation in the commander's sign-in, Google's script, frame, 
       : path === 'me' ? { error: 'auth' } : { player: { name: 'T', email: 't@example.com', updates: false, termsVersion: 1, termsCurrent: true, today: { games: 0, limit: 5 } } };
     return r.fulfill({ status: path === 'me' ? 401 : 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
-  const { p } = await underWorker(ctx);
+  // (no service worker here: WebKit's routing misses a controlled page's requests, and the worker is the menu's journey)
+  const p = await ctx.newPage();
+  await p.goto(`${baseUrl()}?seed=4242`, { waitUntil: 'networkidle' });
+  await p.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
   step('commander sign-in');
   await p.locator('#btnOptions').click();
   await p.locator('[data-k="commander:on"]').click();
@@ -133,7 +136,7 @@ test("the CSP: no violation in the commander's sign-in, Google's script, frame, 
   await p.locator('#cmdAdult').check();
   await p.locator('#fakeGoogle').click();
   await p.locator('[data-setting="commander"]').getByText('Signed in as T').waitFor();
-}));
+}, { ...DESKTOP, serviceWorkers: 'block' }));
 
 test('the CSP: no violation opening a room on the relay', { engines: true, timeout: 180000 }, () => journey(async (ctx) => {
   const { p } = await underWorker(ctx);

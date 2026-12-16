@@ -8,7 +8,11 @@
 .cmd-check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 4px 0; font-size: 13px; line-height: 1.35; cursor: pointer; }
 .cmd-check input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ally); }
 .cmd-check a { color: var(--ally2); }
-#cmdGoogle { min-height: 44px; margin: 10px 0 6px; display: flex; align-items: center; justify-content: center; }
+/* Google's button's slot: a fixed size (the button's own, 40 px high in a 44 px row, as wide as the slot up to 300 px),
+   so nothing moves when the button appears; its content hidden but keeping its space until Google's frame has loaded
+   (signin.js `reveal`). */
+#cmdGoogle { height: 44px; width: 100%; max-width: 300px; margin: 10px auto 6px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+#cmdGoogle.pending > * { visibility: hidden; }
 #cmdGoogle[hidden] { display: none; }
 #cmdGoogle.locked > * { opacity: .7; pointer-events: none; } /* (still the clear primary action: only a little dimmed until the box is ticked) */
 #cmdAccept { min-height: 44px; margin: 6px 0; padding: 0 16px; }

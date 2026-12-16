@@ -1,8 +1,8 @@
 // A lab turn as the text the model reads: the patch report, then the stream, header and plan as the relay renders them
 // (site/commander/render.js).
-import { clock, headerLines, patchLine, planLines, streamLines } from '../../site/commander/render.js';
+import { clock, enemyArmyLine, headerLines, patchLine, planLines, streamLines } from '../../site/commander/render.js';
 
-export { headerLines, patchLine, planLines, streamLines };
+export { enemyArmyLine, headerLines, patchLine, planLines, streamLines };
 
 /** The whole turn's text. */
 export function renderTurn({ turn, cap, told, patches = [], first = false, dir, opponent }) {

@@ -1,11 +1,21 @@
 // The Gemini Live voice provider (src/client/commander/voice/gemini-live.js) against a local fake of the protocol
 // (claude/commander-voice/fake-gemini.mjs): the setup it sends, audio and tool calls both ways, silent and answered
 // text context, barge-in, and resuming on goAway. Never connects to Google.
-import { test } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { GeminiLiveSession, GEMINI_LIVE, geminiSetup } from '../src/client/commander/voice/gemini-live.js';
 import { TOOLS } from '../src/client/commander/voice/tools.js';
 import { startFakeGemini } from '../claude/commander-voice/fake-gemini.mjs';
+
+// Everything a test opens (fakes, sessions, sidebands, sockets), closed after it whether it passed or failed: a test
+// that fails midway leaves nothing running, and the file always ends.
+const live = [];
+const keep = (...xs) => { live.push(...xs); return xs[0]; };
+afterEach(async () => {
+  for (const x of live.splice(0).reverse()) {
+    try { await Promise.race([x.close?.(), new Promise(r => setTimeout(r, 2000).unref())]); } catch { /* closed */ }
+  }
+});
 
 const CONFIG = { instructions: 'Be brief.', tools: TOOLS, voice: 'Kore' };
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
@@ -30,8 +40,9 @@ function speech(ms, loud = true) {
 const say = (s, ms) => { for (const f of [...speech(ms), ...speech(700, false)]) s.sendAudio(f); };
 
 async function open(respond, opts = {}) {
-  const fake = await startFakeGemini({ respond });
+  const fake = keep(await startFakeGemini({ respond }));
   const s = new GeminiLiveSession({ apiKey: 'test-key', host: fake.host, ...opts });
+  keep(s);
   const ev = [];
   for (const t of ['open', 'audio', 'transcript', 'toolCall', 'toolCancel', 'turnStart', 'turnEnd', 'usage', 'error', 'close']) {
     s.on(t, e => ev.push({ t, ...e }));

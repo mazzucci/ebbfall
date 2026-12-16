@@ -41,6 +41,9 @@ jobs:
   # The WASM build, the Node tests and the production build (dist/, which the browser tests and the site use).
   build:
     runs-on: ubuntu-latest
+    # (the job takes a few minutes; a test left hanging fails it here, not after GitHub's six hours: npm test also times
+    # each test out at two minutes and exits once they are done, whatever they leave open)
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -68,7 +71,7 @@ jobs:
       - run: npm run build
         env:
           VITE_RELAY_URL: ${{ vars.RELAY_URL }} # (the relay's wss:// address once it is deployed; unset: no PLAY A FRIEND)
-      - run: node --test test/site-worker.test.js test/site-csp.test.js # (again, with dist/ built: their checks of the built pages and service worker)
+      - run: node --test --test-timeout=120000 --test-force-exit test/site-worker.test.js test/site-csp.test.js # (again, with dist/ built: their checks of the built pages and service worker)
       - name: The build, for the browser tests
         uses: actions/upload-artifact@v7
         with:

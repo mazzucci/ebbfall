@@ -70,10 +70,12 @@ export function headerLines(h) {
   const ea = h.enemy.army;
   // (an army object with no army seen yet carries only the enemy production known: seen null)
   if (ea && ea.seen) {
+    // ("seen now" only for an army in sight now; else when and where it was seen; a partial view flagged)
     const ago = Math.max(0, secsOf(h.at) - secsOf(ea.seen));
     const kinds = Object.entries(ea.units).map(([k, n]) => `${n} ${k}${n > 1 && !k.endsWith('s') ? 's' : ''}`).join(' ');
-    out.push(`enemy army ${ago ? `last seen ${clock(ago * 30)} ago` : 'seen now'}: ${ea.count} (${kinds}) at ${ea.at},`
-      + ` value ${ea.value}`);
+    const when = ea.now ? `seen now at ${ea.at}` : `seen ${clock(ago * 30)} ago at ${ea.at}`;
+    out.push(`enemy army ${when}: ${ea.count} (${kinds}), value ${ea.value}`
+      + (ea.partial ? ' (partial view: none of their army buildings seen)' : ''));
   }
   if (eb.length) {
     out.push('enemy buildings: ' + eb.map(b => `#${b.id} ${b.name} ${b.tx},${b.ty}`

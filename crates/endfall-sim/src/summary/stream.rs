@@ -46,6 +46,9 @@ const NEAR_AGAIN: u32 = 60 * TICK_RATE;
 /// least `FIGHT_WORTH` (gold); else it is news (`!`): a poke, a straggler picked off.
 const FIGHT_LOST: u32 = 3;
 const FIGHT_WORTH: i64 = 150;
+/// At its own bases the bar is higher (a raid there is the idle-home reflex's): an enemy side seen at once by its
+/// buildings worth this much, or one of its buildings below half its health.
+const BASE_WORTH: i64 = 300;
 /// A `!!` within this long of the last wake joins it, told as `!` (every wake is a model call); the hand-back and the
 /// end always wake.
 const WAKE_MERGE: u32 = 10 * TICK_RATE;
@@ -131,8 +134,11 @@ struct Fight {
     /// The places attacked during the window: (place, where first, every attacker seen near it, by id and kind).
     attacked: Vec<Attacked>,
     foes: Vec<Id>,
-    /// What its enemy side seen at once is worth at most (gold): by its buildings, or about one of its own that fell.
+    /// What its enemy side seen at once is worth at most (gold): by its buildings, and about one of its own that fell
+    /// away from them; and whether one of its buildings was seen attacked below half its health.
+    base_worth: i64,
     foes_worth: i64,
+    hurt_bldg: bool,
     /// Its last attack or loss, and its last line.
     last: Option<u32>,
     told: u32,
@@ -143,8 +149,9 @@ impl Fight {
         !self.lost.is_empty() || !self.attacked.is_empty() || !self.killed.is_empty()
     }
 
-    /// The news as one line: its rank (`!!` for a building lost, `FIGHT_LOST` units lost, or an enemy side seen worth
-    /// `FIGHT_WORTH`; else `!`), the text, the attackers' ids; then cleared.
+    /// The news as one line: its rank (`!!` for a building lost, `FIGHT_LOST` units lost (workers too), an enemy side
+    /// seen worth `FIGHT_WORTH` away from its buildings or `BASE_WORTH` by them, or a building of its below half its
+    /// health; else `!`), the text, the attackers' ids; then cleared.
     /// `window`: its own units lost over the last `FIGHT_GAP`, told or not.
     fn rank(&self, window: u32) -> u8 {
         let units: u32 = self
@@ -154,7 +161,12 @@ impl Fight {
             .sum::<u32>()
             .max(window);
         let bldgs: u32 = self.lost.iter().flat_map(|f| f.bldgs.iter()).sum();
-        if bldgs > 0 || units >= FIGHT_LOST || self.foes_worth >= FIGHT_WORTH {
+        if bldgs > 0
+            || units >= FIGHT_LOST
+            || self.foes_worth >= FIGHT_WORTH
+            || self.base_worth >= BASE_WORTH
+            || self.hurt_bldg
+        {
             2
         } else {
             1
@@ -164,6 +176,8 @@ impl Fight {
     fn line(&mut self, window: u32) -> (u8, String, Vec<Id>) {
         let rank = self.rank(window);
         self.foes_worth = 0;
+        self.base_worth = 0;
+        self.hurt_bldg = false;
         let mut parts = Vec::new();
         if !self.lost.is_empty() {
             parts.push(format!("lost: {}", fallen_words(&self.lost)));
@@ -225,8 +239,9 @@ pub(super) struct Stream {
     estimate_told: Option<u32>,
     /// Produce items told as starved: (item, since when).
     starved_told: Vec<(u16, u32)>,
-    /// Groups told as faced by a large enemy group: (label, when).
+    /// Groups told as faced by a large enemy group: (label, when); the enemies of the fight's lines told lately.
     near_told: Vec<(String, u32)>,
+    told_foes: Vec<(Id, u32)>,
     /// The last line that woke the model (and whether a fight's), and the fight's last such line.
     last_wake: Option<u32>,
     last_wake_fight: bool,
@@ -335,6 +350,7 @@ impl Stream {
             estimate_told: None,
             starved_told: Vec::new(),
             near_told: Vec::new(),
+            told_foes: Vec::new(),
             last_wake: None,
             last_wake_fight: false,
             fight_woke: None,
@@ -464,7 +480,11 @@ impl Stream {
                 self.lost_at.push(tick);
             }
             fought = true;
-            // (the enemy seen about it: the fight's enemy side at once)
+            // (the enemy seen about it: the fight's enemy side at once; by its buildings, the base's bar)
+            let at_base = w
+                .bldgs
+                .iter()
+                .any(|b| b.team == me && attacks::near(b, d.x, d.y));
             let mut about = 0;
             for u in w.units.iter().filter(|u| {
                 w.enemies(me, u.team)
@@ -477,7 +497,11 @@ impl Stream {
                     self.fight.foes.push(u.id);
                 }
             }
-            self.fight.foes_worth = self.fight.foes_worth.max(about);
+            if at_base {
+                self.fight.base_worth = self.fight.base_worth.max(about);
+            } else {
+                self.fight.foes_worth = self.fight.foes_worth.max(about);
+            }
         }
         // (what of the enemy fell where it could see: told with the fight's next line)
         for d in deaths.iter().filter(|d| w.enemies(me, d.team)) {
@@ -503,7 +527,9 @@ impl Stream {
         if self.fight.pending()
             && ((fought && (quiet || grown)) || tick >= self.fight.told + FIGHT_GAP)
         {
-            fight_line = Some(self.fight.line(self.lost_at.len() as u32));
+            let line = self.fight.line(self.lost_at.len() as u32);
+            self.told_foes.extend(line.2.iter().map(|&id| (id, tick)));
+            fight_line = Some(line);
             self.fight.told = tick;
         }
         // buildings finished, research done
@@ -555,6 +581,7 @@ impl Stream {
                                 | Why::Taken(_)
                                 | Why::BuilderLost
                                 | Why::TargetGone
+                                | Why::Fled
                         ) {
                             1
                         } else {
@@ -705,6 +732,7 @@ impl Stream {
     ) -> Vec<(String, Named)> {
         let tick = w.tick;
         self.near_told.retain(|t| tick < t.1 + NEAR_AGAIN);
+        self.told_foes.retain(|t| tick < t.1 + FIGHT_GAP);
         let home = w.home_army(me);
         let away: Vec<Id> = w
             .units
@@ -737,7 +765,15 @@ impl Stream {
                 })
                 .collect();
             let theirs: i64 = near.iter().map(|e| e.kind.def().cost[0] as i64).sum();
-            if near.is_empty() || theirs * 100 < NEAR_SHARE * value {
+            if near.is_empty() || theirs < FIGHT_WORTH || theirs * 100 < NEAR_SHARE * value {
+                continue;
+            }
+            // (a group at home, or in a fight told or under way: the fight's news says it)
+            let (gx, gy) = middle(w, &ids);
+            let fighting = near.iter().any(|e| {
+                self.fight.foes.contains(&e.id) || self.told_foes.iter().any(|t| t.0 == e.id)
+            });
+            if w.at_home(me, gx, gy) || fighting {
                 continue;
             }
             let n = near.len() as f64;
@@ -925,8 +961,9 @@ impl Stream {
                 }
             }
         }
-        // (the enemy side seen at once: the attackers by its buildings now)
-        let now: i64 = w
+        // (the enemy side seen at once: the attackers by its buildings now; a building of its below half its health
+        // with attackers by it)
+        let by: Vec<&crate::world::Unit> = w
             .units
             .iter()
             .filter(armed)
@@ -935,9 +972,14 @@ impl Stream {
                     .iter()
                     .any(|b| b.team == me && attacks::near(b, u.x, u.y))
             })
-            .map(|u| u.kind.def().cost[0] as i64)
-            .sum();
-        self.fight.foes_worth = self.fight.foes_worth.max(now);
+            .collect();
+        let now: i64 = by.iter().map(|u| u.kind.def().cost[0] as i64).sum();
+        self.fight.base_worth = self.fight.base_worth.max(now);
+        if w.bldgs.iter().any(|b| {
+            b.team == me && b.hp < b.maxhp * 0.5 && by.iter().any(|u| attacks::near(b, u.x, u.y))
+        }) {
+            self.fight.hurt_bldg = true;
+        }
         any
     }
 }

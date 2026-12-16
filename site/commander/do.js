@@ -16,6 +16,8 @@ import { VoiceCalls, voiceAnswer } from './voice.js';
 import { logLine, errorFields, who, clean } from './log.js';
 
 const FORGET_MS = 2 * 3600 * 1000;
+/** The heartbeat's frames, exactly as the client sends and reads them (session.js answers the same when awake). */
+export const PING = '{"t":"ping"}', PONG = '{"t":"pong"}';
 const pad = (i) => String(i).padStart(6, '0');
 const respond = ({ status, body, headers }) => new Response(body, { status, headers });
 
@@ -24,6 +26,9 @@ export class CommanderGame {
     this.state = state;
     this.env = env || {};
     this.session = null;
+    // the client's heartbeat answered by the runtime itself, the object left asleep (a paused game sends nothing else,
+    // and an idle socket is dropped on the way)
+    try { if (typeof WebSocketRequestResponsePair === 'function') state.setWebSocketAutoResponse?.(new WebSocketRequestResponsePair(PING, PONG)); } catch { /* not this runtime */ }
     this.voiceDeps = {}; // (the tests' fake OpenAI)
     // (a new instance: the first, or after a sleep, an eviction, a reset or a deploy; with the sockets it inherits)
     let sockets = 0, key = null;

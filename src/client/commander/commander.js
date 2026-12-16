@@ -12,11 +12,14 @@ import { $, ui, toast, selectWatch } from '../ui.js';
 import { input, drag } from '../input.js';
 import { marker } from '../fx.js';
 import { commanderOn } from '../options.js';
-import { accountLapsed, commanderNotOpen } from './account.js';
+import { accountLapsed, commanderNotOpen, commanderConfig } from './account.js';
+import { Guard, guardConfig, GUARD } from './guard.js';
+import { paused, togglePause } from '../pause.js';
 import { vocabulary } from './adapter.js';
 import { relayBase, socketUrl, mockAsked, debugAsked } from './api.js';
 import { socketTransport, ERRORS } from './transport.js';
-import { TurnLoop, TICK_RATE } from './turns.js';
+import { TurnLoop, TICK_RATE, gameId } from './turns.js';
+import { dotOf, refusal, lastConnected } from './net.js';
 import { chipState, selectionTakes, TAKE } from './driver.js';
 import { CameraDirector } from './camera.js';
 import { VisiblePlay } from './play.js';
@@ -28,6 +31,13 @@ const PEOPLE = { humans: 'kingdom', vael: 'expedition' };
 const URGENT_TICKS = 15 * TICK_RATE;
 const mockModule = mockAsked() ? import('./mock.js') : null;
 
+/** The link as the dot shows it: the loop's status, the last refusal (red), the last time it was up, orders waiting. */
+let net = { status: 'connecting', refused: null, lastLive: 0, queued: 0 };
+/** This tab's live game id, kept for a refresh: its hello says `prev`, so the relay counts it as the same play. */
+const LIVE_KEY = 'endfall.commanderLiveGame';
+const liveGame = { get: () => { try { return sessionStorage.getItem(LIVE_KEY); } catch { return null; } },
+  set: (id) => { try { if (id) sessionStorage.setItem(LIVE_KEY, id); else sessionStorage.removeItem(LIVE_KEY); } catch { /* private mode */ } } };
+let guard = null, hiddenTimer = 0;
 let eligible = false, info = {}, active = false, loop = null, play = null, director = null, drives = null, starts = 0, debugEl = null, lastFrame = 0;
 
 const game = {
@@ -41,7 +51,7 @@ const game = {
 
 /** What the commander shows now (the debug handle's read for the tests): whether it runs, who drives, the turns sent
  *  and whether the relay is ready, and what visible play draws. */
-export const commanderShown = () => ({ active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
+export const commanderShown = () => ({ net: { ...dotOf(net), status: net.status, lastLive: net.lastLive, queued: net.queued }, active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
 
 /** Whether the commander runs in this game (main.js keeps the screen awake while it does and the game runs). */
 export const commanderActive = () => active;
@@ -50,6 +60,8 @@ export const commanderActive = () => active;
  *  `about`: `{map, size}` for the relay's hello. */
 export function resetCommander(ok, about = {}) {
   if (active) { loop?.end('left'); stopUi(); }
+  if (!ok) liveGame.set(null);
+  clearNet();
   eligible = ok; info = about;
   syncCommander();
 }
@@ -63,9 +75,10 @@ export function syncCommander() {
 
 /** The game is over (`result`: won, lost or conceded) or left. */
 export function endCommander(result) {
-  if (!active) return;
+  liveGame.set(null); // (over: a refresh now starts a new game)
+  if (!active) { clearNet(); return; }
   loop?.end(result === 'conceded' ? 'left' : result);
-  stopUi();
+  clearNet(); stopUi();
 }
 
 function start() {
@@ -77,27 +90,57 @@ function start() {
   // (the relay takes the computer's level and the map's id as whole numbers, 0-3 and 0-63, and drops anything else)
   const level = Math.min(3, Math.max(0, ...levels.filter(Number.isInteger)));
   const map = Number.isInteger(info.map) && info.map >= 0 && info.map <= 63 ? info.map : null;
-  const hello = { build: typeof __SIM_BUILD__ === 'string' ? __SIM_BUILD__ : 'dev', people: PEOPLE[me] ?? me, level, map, size: info.size ?? engine.MW };
+  // (a refresh of a game this tab had live: `prev`, so the relay can take it for the same play, not a new game)
+  const id = gameId(), prev = liveGame.get();
+  // (`them`: the first foe's people, so a mirror game names both sides right)
+  const them = PEOPLE[G.factions[foes()[0]]];
+  const hello = { build: typeof __SIM_BUILD__ === 'string' ? __SIM_BUILD__ : 'dev', people: PEOPLE[me] ?? me, ...(them ? { them } : {}), level, map, size: info.size ?? engine.MW,
+    ...(prev && /^[0-9a-f]{16}$/.test(prev) ? { prev } : {}) };
+  net = { status: 'connecting', refused: null, lastLive: 0, queued: 0 };
+  guard = new Guard(GUARD, Date.now());
+  // (the relay's timings: the heartbeat, a hidden tab's and an absent player's limits)
+  commanderConfig().then((c) => {
+    if (token !== starts) return;
+    const g = guardConfig(c);
+    guard.cfg = g;
+    if (loop) { loop.pingMs = g.pingS * 1000; if (loop.ready) loop.heartbeat(true); }
+  }, () => {});
   const make = (connect) => {
     if (token !== starts || !active) return;
     const l = loop = new TurnLoop({
-      game, connect, hello, vocab: vocabulary(data, me),
+      game, connect, hello, id, vocab: vocabulary(data, me), pingMs: guard.cfg.pingS * 1000,
       onSay: (text) => toast(String(text).slice(0, 220), false, true, 'claude', 4500),
-      onError: (code, message, started) => {
+      onStatus: ({ state, queued }) => {
+        if (l !== loop) return;
+        net.status = state; net.queued = queued;
+        if (state === 'live') { net.lastLive = Date.now(); net.refused = null; liveGame.set(id); }
+        drawNet();
+      },
+      onError: (code, message, started, closed = false) => {
         if (l !== loop) return; // (an earlier game's)
         // (a malformed frame once the game runs is this client's fault, not the player's: nothing to tell them)
         if (code === 'proto' && started) { console.warn('commander relay:', message); return; }
-        // (the relay's own words for a refusal, written for players: a day's games used, a game's turns used, another
-        // tab; ours for a failed answer or a lost link)
-        const theirs = !['model', 'proto', 'closed', 'notopen'].includes(code) && typeof message === 'string' && message.length > 0 && message.length <= 160;
-        toast(theirs ? message : ERRORS[code] ?? 'The commander had a problem. Your plan carries on.', true, true, '', 5000);
+        // (a failed answer: the link holds, the plan carries on: said once)
+        if (code === 'model') { toast(ERRORS.model, true, true, '', 5000); return; }
+        // (the relay set an unattended game aside, 4100: not a refusal; the link resumes it, amber meanwhile)
+        if (code === 'abandoned') return;
+        // (a busy with no close: the relay could not check or reserve just then; the link holds: told only. Another tab
+        // taking the game is the 4005 close that follows it)
+        if (code === 'busy' && !closed) { toast(message || 'The commander is busy just now: try again soon.', true, true, '', 5000); return; }
+        // (a game's own turn cap, mid-game: not the day's games)
+        if (code === 'limit' && started) code = 'gamelimit';
+        // a refusal (or a start that never answered): the dot goes red with its own reason, never "not connected"
+        net.refused = { code, message: code === 'closed' ? '' : message };
+        toast(refusal(code, message).detail, true, true, '', 5000);
+        drawNet();
         // (never heard back: nothing in the plan, so the player gets the seat back at once)
         if (!started) { engine.planEdit([1]); stopUi(); }
         // (signed out elsewhere, the sign-in lapsed or the terms changed: off, so turning it on in OPTIONS asks again)
-        if (code === 'auth') accountLapsed(theirs ? message : undefined);
+        if (code === 'auth' || code === 'terms') accountLapsed(refusal(code, message).detail);
         // (not open to this player yet, the owner's test stage: off)
         if (code === 'notopen') commanderNotOpen();
       },
+      onGap: () => toast("Some of the commander's messages were missed while the link was down.", false, true, '', 5000),
       onReady: () => { if (l === loop && !l.started) toast('The commander plays your side. Type an order, or select a unit to take over.', false, true, '', 4500); },
     });
     loop.open();
@@ -110,15 +153,62 @@ function start() {
   play ??= new VisiblePlay({ root: $('stage'), cam, view, mark: marker });
   director = new CameraDirector({ cam, view, clamp: clampCam, ping: (x, y) => ping(x, y, 'notice') });
   $('cmdBar').hidden = false; $('helpCommander').hidden = false; openBox(false);
+  for (const id of ['cmdChip', 'btnOrder']) $(id).hidden = false;
+  drawNet();
   if (debugAsked()) debugPanel().hidden = false;
   updateCommander();
 }
 
+/** The commander stopped in this game: its bar goes, unless a refusal's red dot is still to be read (then the dot alone
+ *  stays, with its reason and details). */
 function stopUi() {
   active = false; drives = null;
-  $('cmdBar').hidden = true; $('helpCommander').hidden = true; openBox(false);
+  const keep = !!net.refused;
+  $('cmdBar').hidden = !keep; $('helpCommander').hidden = true; openBox(false);
+  for (const id of ['cmdChip', 'btnOrder']) $(id).hidden = keep;
   play?.clear(); director = null;
   if (debugEl) debugEl.hidden = true;
+  drawNet();
+}
+
+/** A new game or the end: no dot, nothing refused. */
+function clearNet() {
+  net = { status: 'connecting', refused: null, lastLive: 0, queued: 0 };
+  showNetInfo(false);
+  if (!active) $('cmdBar').hidden = true;
+}
+
+/** The dot on the chip: its color and short label, and its details when open. */
+function drawNet() {
+  const d = dotOf(net), b = $('cmdNet');
+  b.dataset.state = d.state;
+  const label = b.querySelector('span');
+  if (label.textContent !== d.label) label.textContent = d.label;
+  const name = d.state === 'live' ? 'connected' : d.label.toLowerCase();
+  b.setAttribute('aria-label', `Commander connection: ${name}. Details.`); b.title = d.state === 'live' ? 'Connected' : d.label;
+  if (!$('cmdNetInfo').hidden) fillNetInfo(d);
+}
+function fillNetInfo(d = dotOf(net)) {
+  const box = $('cmdNetInfo');
+  box.querySelector('.net-state').textContent = d.state === 'live' ? 'Connected' : d.label;
+  box.querySelector('.net-detail').textContent = d.detail;
+  const when = lastConnected(net.lastLive, Date.now());
+  box.querySelector('.net-when').textContent = when ? (d.state === 'live' ? `Connected since ${when.split(',')[0]}.` : `Last connected: ${when}.`) : 'Not connected yet.';
+  const r = $('cmdNetRetry');
+  r.hidden = !d.retry; r.textContent = d.retry === 'here' ? 'PLAY HERE' : 'RETRY';
+}
+function showNetInfo(open) {
+  $('cmdNetInfo').hidden = !open; $('cmdNet').setAttribute('aria-expanded', String(open));
+  if (open) fillNetInfo();
+}
+/** The details' button: try the link again now, take the game back to this tab, or start the commander again. */
+function retryNet() {
+  const d = dotOf(net);
+  if (d.retry === 'here' && loop?.started) { net.refused = null; loop.revive(); }
+  else if (loop?.parked) { guard?.input(Date.now()); loop.unpark(); }
+  else if (loop && !loop.stopped) loop.reconnectNow();
+  else { net.refused = null; if (active) stopUi(); clearNet(); syncCommander(); }
+  drawNet();
 }
 
 /** Each frame (`now` ms): the turn loop, the camera, visible play. */
@@ -151,6 +241,35 @@ export function updateCommander() {
   c.classList.toggle('you', st.drives === 'player'); c.classList.toggle('held', !!st.paused);
   if (st.drives !== drives) { if (st.drives === 'player') play.clear(); drives = st.drives; }
   if (debugEl && !debugEl.hidden) debugEl.textContent = debugText(status);
+  if (!$('cmdNetInfo').hidden) fillNetInfo(); // (its "last connected" kept current)
+  watchAbsence();
+}
+
+/** The guards, at the HUD's pace: "Still there?" while the commander drives an untouched game, then the game paused and
+ *  the link set aside; picked up again (the same game) once the game runs and the page is in view. */
+function watchAbsence() {
+  if (!guard || !loop || loop.stopped) { showIdle(null); return; }
+  const act = guard.check(Date.now(), { drives, paused: paused() });
+  if (act?.park && !loop.parked) parkFor(act.park);
+  showIdle(act?.ask ?? null);
+  if (loop.parked && !act?.park && !document.hidden && !paused()) loop.unpark();
+}
+
+/** The game paused and the link set aside (`why`: 'hidden' or 'idle'): nothing runs or costs while nobody is there. */
+function parkFor(why) {
+  if (!paused()) togglePause();
+  loop?.park();
+  showIdle(null);
+  if (why === 'idle') toast('Paused: the commander waits for you. Play on to pick it up again.', false, true, '', 6000);
+}
+
+function showIdle(seconds) {
+  const box = $('cmdIdle');
+  if (seconds === null) { if (!box.hidden) box.hidden = true; return; }
+  box.hidden = false;
+  const t = `Still there? The commander pauses in ${seconds} s.`;
+  const p = box.querySelector('p');
+  if (p.textContent !== t) p.textContent = t;
 }
 
 /** The renderer's selection: the player's, else the commander's while it selects (its rings, never the HUD's card). */
@@ -168,8 +287,12 @@ function openBox(open) {
 function send() {
   const text = $('cmdText').value;
   if (!text.trim()) { openBox(false); return; }
-  if (loop?.typed(text)) { $('cmdText').value = ''; openBox(false); }
-  else toast('The commander is not connected yet. Try again in a moment.', true, true);
+  const sent = loop?.typed(text);
+  if (sent) { $('cmdText').value = ''; openBox(false); }
+  // (waiting for the link: kept, and said so; it goes once, when the commander is back)
+  if (sent === 'queued') toast(net.status === 'connecting' ? 'Connecting: your order goes as soon as the commander is ready.' : 'Reconnecting: your order goes as soon as the commander is back.', false, true);
+  // (refused: why, in the refusal's own words)
+  else if (!sent) toast(net.refused ? refusal(net.refused.code, net.refused.message).detail : 'The commander is not running in this game.', true, true);
 }
 
 function takeOrGive() {
@@ -199,6 +322,31 @@ function debugPanel() {
 /** Wire the chip, the order box and the selection watch once. */
 export function initCommander() {
   $('cmdChip').addEventListener('click', takeOrGive);
+  $('cmdNet').addEventListener('click', () => showNetInfo($('cmdNetInfo').hidden));
+  $('cmdNetRetry').addEventListener('click', retryNet);
+  // (back in view, or back online: a link waiting to be tried again is tried at once; hidden: the guard's clock, and the
+  // link set aside once it has been hidden for long, frames being stopped meanwhile)
+  document.addEventListener('visibilitychange', () => {
+    const now = Date.now();
+    clearTimeout(hiddenTimer);
+    if (!document.hidden) { guard?.hidden(false, now); guard?.input(now); loop?.reconnectNow(); return; }
+    if (!guard || !loop || loop.stopped) return;
+    guard.hidden(true, now);
+    hiddenTimer = setTimeout(() => { if (document.hidden && guard?.check(Date.now(), { drives, paused: paused() })?.park === 'hidden') parkFor('hidden'); }, guard.cfg.hiddenS * 1000 + 50);
+  });
+  addEventListener('online', () => loop?.reconnectNow());
+  // (the player there: a tap, a click, a key or the wheel resets the idle clock and answers "Still there?")
+  for (const t of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(t, () => guard?.input(Date.now()), { capture: true, passive: true });
+  $('cmdIdleHere').addEventListener('click', () => guard?.input(Date.now()));
+  // leaving the page (closed, a refresh, another site: never unload, which breaks the back-forward cache): the link
+  // closed as leaving and a bye sent, so the relay stops its calls at once and keeps the game a while for a refresh;
+  // back from the back-forward cache: resumed, the same game
+  addEventListener('pagehide', () => {
+    if (!loop || loop.stopped || !loop.started) return;
+    loop.park('leaving');
+    try { navigator.sendBeacon?.(relayBase() + '/api/commander/bye', new Blob([JSON.stringify({ game: loop.id })], { type: 'text/plain' })); } catch { /* best effort */ }
+  });
+  addEventListener('pageshow', (e) => { if (e.persisted && loop?.parked) loop.unpark(); });
   $('btnOrder').addEventListener('click', () => openBox($('cmdForm').hidden));
   $('cmdForm').addEventListener('submit', (e) => { e.preventDefault(); send(); });
   $('cmdText').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); openBox(false); } });

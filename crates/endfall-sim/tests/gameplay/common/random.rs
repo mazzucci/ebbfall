@@ -372,7 +372,9 @@ pub fn random_plan(g: &mut Game, r: &mut Mulberry32) {
                 out.push(r.below(2) as f64);
             }
             12 => {
-                out.push(12.);
+                // (18: with a minimum, some out of range)
+                let least = r.below(2) == 0;
+                out.push(if least { 18. } else { 12. });
                 if r.below(2) == 0 {
                     out.push(0.);
                 } else {
@@ -381,6 +383,9 @@ pub fn random_plan(g: &mut Game, r: &mut Mulberry32) {
                 }
                 out.extend(point(r));
                 out.push(r.below(20) as f64);
+                if least {
+                    out.push(r.below(60) as f64);
+                }
             }
             0 => {
                 let p = point(r);
@@ -401,13 +406,18 @@ pub fn random_plan(g: &mut Game, r: &mut Mulberry32) {
                 out.extend(point(r));
             }
             4 => {
-                out.push(4.);
+                // (17: with a leash, some out of range)
+                let leash = r.below(2) == 0;
+                out.push(if leash { 17. } else { 4. });
                 group(r, out);
                 if r.below(2) == 0 {
                     out.extend([0., pick(r)]);
                 } else {
                     out.push(1.);
                     out.extend(point(r));
+                }
+                if leash {
+                    out.push(r.below(200) as f64);
                 }
             }
             5 => {

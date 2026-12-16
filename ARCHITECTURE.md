@@ -258,7 +258,9 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   config's client id), locked until the required
   box ("I'm 18 or older, I agree to the Terms, and I've read the Privacy notice.": the config's `termsUrl` and the
   About page's #privacy) is ticked, an optional unticked "Send me occasional updates about Ebbfall by email.", the
-  approved small print (Notion: the commander's terms and privacy wording), then `POST signin`
+  approved small print (Notion: the commander's terms and privacy wording); Google's `initialize` takes a single-use
+  nonce from `GET nonce`, fetched as the sheet opens, again a minute before it expires and after a failed sign-in (the
+  local server's fake credential carries it too); then `POST signin`
   (`signinBody` checks the box again; against the local server's `fakeGoogle`, on loopback only, a plain button gives
   its made-up credential and Google's script is never loaded); a player whose terms are not current ticks the box
   again and `POST terms`. Who is signed in is asked anew each time (OPTIONS opening, ON); a lapsed sign-in, changed

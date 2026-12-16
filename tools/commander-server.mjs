@@ -48,6 +48,7 @@ export function startCommanderServer({ port = PORT, fakeGoogle = false, env: giv
   const env = {
     COMMANDER_SECRET: randomBytes(32).toString('hex'), COMMANDER_DAILY_GAMES: '5', COMMANDER_MONTHLY_USD: '0',
     COMMANDER_ALLOW: 'all', // (this machine: everyone plays; --allow owner with COMMANDER_OWNER tries the owner-only stage)
+    COMMANDER_LISTED: 'on', // (this machine: the toggle listed for everyone, as the e2e expects)
     ...given,
   };
   if (fakeGoogle && !env.COMMANDER_CLIENT_ID) env.COMMANDER_CLIENT_ID = 'fake';

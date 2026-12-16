@@ -832,6 +832,8 @@ test('the owner: plain or hashed, trimmed and case-insensitive; no secret, no ow
   assert.equal(settings({}).allow, 'owner', 'owner-only by default');
   assert.equal(settings({ COMMANDER_ALLOW: 'all' }).allow, 'all');
   assert.equal(settings({ COMMANDER_ALLOW: 'everyone' }).allow, 'owner', 'anything else: owner-only');
+  assert.equal(settings({}).listed, false, 'the toggle unlisted by default (only on a ?commander=1 page)');
+  assert.equal(settings({ COMMANDER_LISTED: 'on' }).listed, true);
   const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
   assert.match(toml.slice(toml.indexOf('[vars]')), /^COMMANDER_ALLOW = "owner"$/m, 'owner-only on the live site, under [vars]');
 });

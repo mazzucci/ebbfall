@@ -555,6 +555,9 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   conversation in its storage (one key per message, appended); everything it stored is deleted when the game ends, at
   sign-out or delete (`POST https://do/close`, before the player's row changes, so a failure is retried with the same
   cookie), and two hours after its last change.
+- **The listing** (`COMMANDER_LISTED`, config `listed`): off by default, so OPTIONS shows the commander's toggle only on a
+  page opened with `?commander=1` (kept for the browser session) even when everyone may play; "on" lists it for
+  everyone ("enable for real"). It is a listing, not access. The Node server lists it.
 - **The owner-only stage** (owner.js): `COMMANDER_ALLOW` is `owner` (the default, the live site's) or `all`. Under
   `owner` anyone may sign in (the row is made, the flow can be tested), but a game's hello is refused with `notopen`
   ("The commander isn't open yet.") for everyone but the owner, before the game counts or any turn of any brain runs;

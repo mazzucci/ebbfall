@@ -291,14 +291,14 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   army can stand on), out of reach and out of the units' own look, never walked home while it waits there, and those
   gathered go in with an attack-move once `min` (default 4) are there or as many as the enemy in the area;
   reinforcements the same way, in batches; a leash: its units gone in, not idle since, attacking past r + 6 tiles from
-  its middle or a target past it, or attack-moving to beyond it, walk back to the area), `rules {focus?, retreat_below
-  %, repairers}` (standing, computed before the items run; a hurt unit in a fight falls back behind its own group, the
-  seat's healthy army within 16 tiles, 4 tiles past its middle away from the nearest enemy it sees; to the main base
-  only within 24 tiles of it or with no group about it; `focus` is recorded, not yet acted on), `build_at {kind, mine,
-  builder?}` (a headquarters by a mine: the site scorer's spot by it at run time, Hard's numbers and a full mine
-  assumed, explored ground only; "needs scouting" while a candidate spot round it, the scorer's rings 5 to 10 tiles out,
-  is unexplored, a free idle army unit (in no other item, not of the home pool while a wave draws on it) taken as its
-  member and sent to the unexplored candidate nearest the main base, again once it stops; "no spot by the mine" once
+  its middle or a target past it, or attack-moving to beyond it, walk back to its gathering point), `rules {focus?,
+  retreat_below %, repairers}` (standing, computed before the items run; a hurt unit in a fight falls back behind its
+  own group, the seat's healthy army within 16 tiles, 4 tiles past its middle away from the nearest enemy it sees; to
+  the main base only within 24 tiles of it or with no group about it; `focus` is recorded, not yet acted on), `build_at
+  {kind, mine, builder?}` (a headquarters by a mine: the site scorer's spot by it at run time, Hard's numbers and a full
+  mine assumed, explored ground only; "needs scouting" while a candidate spot round it, the scorer's rings 5 to 10 tiles
+  out, is unexplored, a free idle army unit (in no other item, not of the home pool while a wave draws on it) taken as
+  its member and sent to the unexplored candidate nearest the main base, again once it stops; "no spot by the mine" once
   they are explored and nothing fits; a spend item), `produce {at, mix, supply, cap, rally?, share?}` (standing: its
   buildings, every able one, every one of a kind, finished later too, or these ids, kept busy with one unit in training
   each, the mix kind furthest below its weight first; `supply`: a supply building raised at the header's sites when free
@@ -318,27 +318,28 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   cheapest) of each item further below its share whose buildings are all busy), `wave {pool?, n, target, repeat, vs?,
   stay?}` (when n idle army units are in its pool, the home pool by default or a selector, and, with `vs`, the pool's
   value (gold) is at least `vs` percent of the enemy estimate (army.rs): the largest enemy army seen at once in the last
-  2 minutes (else the last seen) or 70% of the largest ever seen, whichever is more, refused while the enemy was last
-  looked at over 60 s ago (an enemy building in sight with no army by it is a look: an army of none) ("waiting: estimate
-  1:40 old, scout first") or never ("no estimate yet, scout first"), the whole pool group attack-moves at the target;
-  its units out are its members until home again; once every one of them is idle with no enemy seen within 12 tiles for
-  10 s, they walk to the nearest base and rejoin the pool (with `stay`, they are let go where they are); again for the
-  next n while `repeat`, else done once its units are home), `scout {group?, places?}` (visits its places, or the mines
-  the seat has not seen, nearest first, each kept in hand until seen or its scouts stop; by default one free unit, the
-  fastest idle army unit, else a free worker, never one another item holds nor the home pool while a wave draws on it;
-  done once all are seen; a headquarters by a mine scouts its ground the same way, its status "scouting with a
-  Villager") and `raze {group?, x, y, r}` (every enemy building the plan knows of within r tiles, seen now or remembered
-  until its spot is seen empty (`Commander::known`, hashed), nearest the group first: an attack-move to it, an attack on
-  it once within 10 tiles and in sight; a target it got nowhere with three times running (its group idle again, no
-  damage done) skipped for 60 s, and with only such targets left it waits "can't reach"; the group, by default the idle
-  army and the army within r + 8 tiles, taken once when it starts, never from the home pool while a wave draws on it and
-  never a lone unit (but explicit ids); done when none is known there; with too few units it waits "no units": at the
-  start fewer than 2, after its group fell fewer than 6 or half the group it last started with, whichever is more (a
-  selector's count caps that), then goes again as one group; explicit units that all fell fail it). Points are world
-  pixels, radii tiles, building spots tiles. A group is explicit ids (the seat's own; dead members dropped; unknown or
-  foreign ids refuse the edit) or a selector `{kinds, x, y, r, count}`, resolved once, when the item starts; a selector
-  never takes a unit another item under way holds. The newest word wins: units an item takes leave earlier items for
-  good, and an item left with none fails "units taken by #n".
+  2 minutes (else the last seen) or 70% of the largest ever seen, whichever is more, refused while an army of theirs was
+  last seen over 60 s ago (an empty look, one of their headquarters or army buildings in sight with no army about,
+  lowers the recent army to none and never the age) ("waiting: estimate 1:40 old, scout first") or never ("no estimate
+  yet, scout first"), the whole pool group attack-moves at the target; its units out are its members until home again;
+  once every one of them is idle with no enemy seen within 12 tiles for 10 s, they walk to the nearest base and rejoin
+  the pool (with `stay`, they are let go where they are); again for the next n while `repeat`, else done once its units
+  are home), `scout {group?, places?}` (visits its places, or the mines the seat has not seen, nearest first, each kept
+  in hand until seen or its scouts stop; by default one free unit, the fastest idle army unit, else a free worker, never
+  one another item holds nor the home pool while a wave draws on it; done once all are seen; a headquarters by a mine
+  scouts its ground the same way, its status "scouting with a Villager") and `raze {group?, x, y, r}` (every enemy
+  building the plan knows of within r tiles, seen now or remembered until its spot is seen empty (`Commander::known`,
+  hashed), nearest the group first: an attack-move to it, an attack on it once within 10 tiles and in sight; a target it
+  got nowhere with three times running (its group idle again, no damage done) skipped for 60 s, and with only such
+  targets left it waits "can't reach"; the group, by default the idle army and the army within r + 8 tiles, taken once
+  when it starts, never from the home pool while a wave draws on it and never a lone unit (but explicit ids); done when
+  none is known there; with too few units it waits "no units": at the start fewer than 2, after its group fell fewer
+  than 6 or half the group it last started with, whichever is more (a selector's count caps that), then goes again as
+  one group; explicit units that all fell fail it). Points are world pixels, radii tiles, building spots tiles. A group
+  is explicit ids (the seat's own; dead members dropped; unknown or foreign ids refuse the edit) or a selector `{kinds,
+  x, y, r, count}`, resolved once, when the item starts; a selector never takes a unit another item under way holds. The
+  newest word wins: units an item takes leave earlier items for good, and an item left with none fails "units taken by
+  #n".
 - `when` (optional): gold ≥ n, n of a unit kind, a building kind finished, item n done (its failing fails this one), the
   game at tick n. Items start in queue order once their condition holds; a waiting item never blocks the others, except
   that once a spend item (build, train, research) waits for gold no later spend item spends ("after #n"). There is no
@@ -406,13 +407,14 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
   since the stream began; one seen empty left out); enemy units are those in sight now, enemy buildings those remembered
   until their spot is seen empty. Groups cluster the army by distance and keep their labels while they live, new groups
   numbered on. `enemy.army` is the largest enemy army seen at once over the last 2 minutes (else the last seen; `age`
-  its seconds), `peak` the largest ever seen (a floor: an army seen does not vanish), and `production` the enemy
-  buildings it knows of that train an army, by kind (with none seen yet, a count of 0 and seen and age null; never their
-  income, which the seat cannot see), from the plan's own memory (army.rs: sight only, hashed while on; a wave's
-  strength check reads it). Sites: up to 3 per building kind it can raise now (a kind limited per headquarters, the Wind
-  turbine, as many as its cap still allows, up to 5; those kinds and the supply building listed first), from the AI's
-  own placement (headquarters by its site scorer with Hard's numbers and the gold as last seen; only on explored ground,
-  where a person's seat may build), apart from each other and from the builds planned.
+  the seconds since an army of theirs was last seen), `peak` the largest ever seen (a floor: an army seen does not
+  vanish), and `production` the enemy buildings it knows of that train an army, by kind (with none seen yet, a count of
+  0 and seen and age null; never their income, which the seat cannot see), from the plan's own memory (army.rs: sight
+  only, hashed while on; a wave's strength check reads it). Sites: up to 3 per building kind it can raise now (a kind
+  limited per headquarters, the Wind turbine, as many as its cap still allows, up to 5; those kinds and the supply
+  building listed first), from the AI's own placement (headquarters by its site scorer with Hard's numbers and the gold
+  as last seen; only on explored ground, where a person's seat may build), apart from each other and from the builds
+  planned.
 
 | WASM method | Contract |
 | --- | --- |

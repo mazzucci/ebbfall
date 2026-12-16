@@ -203,8 +203,10 @@ fn an_enemy_building_in_sight_never_keeps_an_old_estimate_fresh() {
         (by.1 / 32.0) as i32,
         true,
     );
+    // (fifteen Guards, 750 against 500, once the estimate is past a minute old)
+    play(&mut w, &mut s, 70 * TPS);
     troopers(&mut w, 15, at);
-    play(&mut w, &mut s, 180 * TPS);
+    play(&mut w, &mut s, 110 * TPS);
     assert_eq!(bought(&w, 1), 0, "3 minutes on: no wave");
     let status = w.plan_json(ME);
     assert!(status.contains("old, scout first"), "{status}");
@@ -239,8 +241,8 @@ fn an_empty_look_at_their_army_buildings_lowers_the_recent_army_to_the_floor_but
         w.plan_json(ME)
     );
     // The look did not make the estimate younger: past a minute from the Guards, waves wait to see an army.
-    let more = troopers(&mut w, 15, at);
     run(&mut w, 45);
+    let more = troopers(&mut w, 15, at);
     w.make_building(BldgKind::Barracks, ENEMY, tx + 4, ty, true);
     seen_once(&mut w, 0, far);
     run(&mut w, 2);

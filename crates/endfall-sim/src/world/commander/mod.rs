@@ -33,6 +33,7 @@ mod waves;
 
 use super::wire::MAX_UNITS;
 use super::*;
+pub use army::{ESTIMATE_STALE, Estimate, PEAK_FLOOR};
 pub use items::*;
 pub use status::counted;
 
@@ -103,11 +104,13 @@ pub struct Commander {
 }
 
 /// The enemy army a seat has seen: its count each second over the last `ARMY_WINDOW` (only seconds with some in sight),
-/// and the last such count however old.
+/// the last such count however old, and the largest ever.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ArmySeen {
     pub samples: Vec<ArmyAt>,
     pub last: Option<ArmyAt>,
+    /// The largest army (by value) ever seen at once: a floor for the estimate (an army seen does not vanish).
+    pub top: Option<ArmyAt>,
 }
 
 /// The enemy army in sight at one moment: its units, their value (gold), by kind, and their middle.

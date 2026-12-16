@@ -2,7 +2,7 @@
 // the PCM helpers, the voice prompt, the command gate, the speech policy, and the voice layer over the mock brain end
 // to end on a game (claude/commander-voice/runner.mjs).
 // The game parts are skipped without the WASM build, like the engine tests.
-import { test } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { createTrimmer, HeadlinePump, formatBatch, pulseLine } from '../src/client/commander/voice/headlines.js';
@@ -14,6 +14,11 @@ import { joinSpeech, VoiceSession } from '../src/client/commander/voice/session.
 import { CommandGate } from '../src/client/commander/voice/gate.js';
 import { SpeechPolicy, warningOf, isEcho } from '../src/client/commander/voice/policy.js';
 import { vocabulary } from '../src/client/commander/adapter.js';
+
+// Every run a test starts, closed after it whether it passed or failed: a run's game loop re-arms a timer every few
+// milliseconds, so one left running keeps the file from ever ending.
+const runs = [];
+afterEach(() => { for (const r of runs.splice(0)) { try { r.close(); } catch { /* closed */ } } });
 
 const pkg = new URL('../src/engine/pkg/', import.meta.url);
 const built = existsSync(new URL('endfall_sim_bg.wasm', pkg));
@@ -266,6 +271,7 @@ test('the gate: a rolled-back "all" batch can be retried; an order that changed 
 test('logged errors are scrubbed of keys', { skip }, async () => {
   const { VoiceRun } = await import('../claude/commander-voice/runner.mjs');
   const run = new VoiceRun({ seed: 11, vs: 'easy', provider: 'mock', speed: 0, secrets: ['the-secret-value'] });
+  runs.push(run);
   await run.start();
   run.log('error', { message: 'Bearer the-secret-value refused; also sk-abcdefghijklmnop' });
   const e = run.events.find(x => x.type === 'error');
@@ -302,6 +308,7 @@ test('the speech policy: one acknowledgment per batch, none for autonomous work,
 test('the voice layer routes, the brain plans: an order lands; a stop during a slow brain commits nothing after it', { skip }, async () => {
   const { VoiceRun } = await import('../claude/commander-voice/runner.mjs');
   const run = new VoiceRun({ seed: 11, vs: 'easy', provider: 'mock', speed: 0, brainMs: 0, direct: false });
+  runs.push(run);
   await run.start();
   await run.settle();
   run.stepTicks(30 * 30);
@@ -360,6 +367,7 @@ test('direct orders: the four kinds become plan lines; the rest is not theirs', 
 test('a direct order lands through the gate without the brain, and "undo that" takes it back', { skip }, async () => {
   const { VoiceRun } = await import('../claude/commander-voice/runner.mjs');
   const run = new VoiceRun({ seed: 11, vs: 'easy', provider: 'mock', speed: 0, brainMs: 5000, direct: true });
+  runs.push(run);
   await run.start();
   run.stepTicks(30 * 20);
   const speak = async (id, text) => {

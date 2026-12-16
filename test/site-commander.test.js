@@ -260,7 +260,14 @@ test('the Node server: a fake sign-in, then the mock answering a game over the W
     ws.on('open', () => resolve({ ws, got }));
     ws.on('error', () => {});
   });
-  const until = async (c, pred) => { while (!pred(c.got)) await new Promise(r => c.ws.once('got', r)); };
+  // (each wait bounded: a message that never comes fails the test, never holds the file open)
+  const until = async (c, pred, ms = 5000) => {
+    const end = Date.now() + ms;
+    while (!pred(c.got)) {
+      if (Date.now() > end) throw new Error('timed out waiting for the socket');
+      await new Promise(r => { const t = setTimeout(r, 50); c.ws.once('got', () => { clearTimeout(t); r(); }); });
+    }
+  };
   // no cookie: told and closed
   const anon = await open({ Origin: origin });
   await until(anon, g => g.length >= 1);

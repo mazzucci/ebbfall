@@ -1,13 +1,23 @@
 // The OpenAI Realtime voice provider (src/client/commander/voice/openai-realtime.js, WebSocket transport) and the
 // server pieces (src/client/commander/voice/server.js) against a local fake of the protocol
 // (claude/commander-voice/fake-openai.mjs). Never connects to OpenAI.
-import { test } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 import { OpenAIRealtimeSession, realtimeSession } from '../src/client/commander/voice/openai-realtime.js';
 import { VOICE_TOOLS, VOICE_INSTRUCTIONS } from '../src/client/commander/voice/voice-tools.js';
 import { startFakeOpenAI } from '../claude/commander-voice/fake-openai.mjs';
 import { createCall, nodeConnect, priceOf, Sideband, usageCost } from '../src/client/commander/voice/server.js';
+
+// Everything a test opens (fakes, sessions, sidebands, sockets), closed after it whether it passed or failed: a test
+// that fails midway leaves nothing running, and the file always ends.
+const live = [];
+const keep = (...xs) => { live.push(...xs); return xs[0]; };
+afterEach(async () => {
+  for (const x of live.splice(0).reverse()) {
+    try { await Promise.race([x.close?.(), new Promise(r => setTimeout(r, 2000).unref())]); } catch { /* closed */ }
+  }
+});
 
 const CONFIG = { instructions: VOICE_INSTRUCTIONS, tools: VOICE_TOOLS };
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
@@ -28,8 +38,9 @@ function speech(ms, loud = true) {
 const say = (s, ms) => { for (const f of [...speech(ms), ...speech(600, false)]) s.sendAudio(f); };
 
 async function open(respond, opts = {}) {
-  const fake = await startFakeOpenAI({ respond, hear: opts.hear });
+  const fake = keep(await startFakeOpenAI({ respond, hear: opts.hear }));
   const s = new OpenAIRealtimeSession({ apiKey: 'test-key', host: fake.host, WebSocket, ...opts });
+  keep(s);
   const ev = [];
   for (const t of ['open', 'audio', 'transcript', 'toolCall', 'turnStart', 'turnEnd', 'usage', 'error', 'close', 'speechStart', 'speechEnd']) {
     s.on(t, e => ev.push({ t, ...e }));
@@ -153,7 +164,7 @@ test('push-to-talk: no voice detection; the key clears and commits the buffer', 
 });
 
 test('server: the Worker creates the call with the server key; the sideband meters responses and transcriptions and hangs up at the cap', async () => {
-  const fake = await startFakeOpenAI({ respond: async (api) => { await api.speak('ok', 400); } });
+  const fake = keep(await startFakeOpenAI({ respond: async (api) => { await api.speak('ok', 400); } }));
   const session = { type: 'realtime', model: 'gpt-realtime-2.1-mini' };
   const { answer, callId } = await createCall({ sdp: 'v=0 offer', session, apiKey: 'server-key', api: fake.http });
   assert.match(answer, /fake answer/);
@@ -168,9 +179,11 @@ test('server: the Worker creates the call with the server key; the sideband mete
   // (the transcription costs $0.0001, the response about $0.0003: the cap falls on the response)
   const sb = new Sideband({ callId, apiKey: 'server-key', capUsd: 0.0003, api: fake.http, host: fake.host, connect: nodeConnect(WebSocket),
     onEnd: e => ends.push(e), onUsage: u => usage.push(u) });
+  keep(sb);
   await sb.opened;
   // (the call's own session: a client socket on the same call id, standing in for the browser's WebRTC call)
   const client = new WebSocket(`${fake.host}/v1/realtime?call_id=${callId}`, { headers: { Authorization: 'Bearer server-key' } });
+  keep(client);
   await new Promise(r => client.on('open', r));
   // a transcription (the fake reports 2 s of it) is metered too
   for (const f of [...speech(300), ...speech(600, false)]) client.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: Buffer.from(f.buffer).toString('base64') }));
@@ -181,6 +194,8 @@ test('server: the Worker creates the call with the server key; the sideband mete
   client.send(JSON.stringify({ type: 'response.create', response: { output_modalities: ['audio'] } }));
   await until(() => sb.responses === 1);
   await until(() => fake.hangups.includes(callId));
+  // (the fake records the hang-up before it answers it: the Sideband ends once the answer is back)
+  await until(() => ends.length > 0);
   assert.equal(ends[0].why, 'cap');
   client.close();
   sb.close();
@@ -188,10 +203,11 @@ test('server: the Worker creates the call with the server key; the sideband mete
 });
 
 test('the sideband: a lost socket reconnects once, then hangs up; a failed connect rejects and hangs up; hangups retry', async () => {
-  const fake = await startFakeOpenAI({});
+  const fake = keep(await startFakeOpenAI({}));
   const { callId } = await createCall({ sdp: 'v=0', session: {}, apiKey: 'k', api: fake.http });
   const ends = [];
   const sb = new Sideband({ callId, apiKey: 'k', api: fake.http, host: fake.host, connect: nodeConnect(WebSocket), onEnd: e => ends.push(e), backoffMs: 5 });
+  keep(sb);
   await sb.opened;
   fake.drop();
   await until(() => sb.opens === 2 && sb.ws?.readyState === 1, 3000);

@@ -1207,6 +1207,7 @@ src/client/           everything that touches the browser
                       - openai-realtime.js, gemini-live.js, mock.js: the providers.
                       - voice-tools.js: the voice layer's tools and instructions.
                       - brain.js: the text brain's interface and the mock brain.
+                      - direct.js: the four orders the voice may carry out itself (the speed test).
                       - gate.js: epoch, idempotency, plan version.
                       - policy.js: when the voice speaks.
                       - headlines.js: the stream as short sentences.

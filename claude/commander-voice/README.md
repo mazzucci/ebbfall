@@ -11,6 +11,12 @@ like the lab (`npm run build:wasm`), against the computer, in real time (30 tick
   placements. OpenAI Realtime (`openai-realtime.js`, gpt-realtime-2.1-mini) is the default. Gemini Live
   (`gemini-live.js`) sits behind the same interface and is tested against a fake only. `mock.js` routes from transcripts
   for key-free runs.
+- **The voice's own orders** (`direct.js`, `--direct`; arm (b) of the speed test): with them on, the voice also has
+  `train {unit, n}`, `hold {}` and `your_turn {}`, and does those (and `stop`) itself. They become the same plan lines
+  the brain would write (a train at the front of the plan; one hold per army group where its units stand; drive back
+  and resume) and go through the same gate: the epoch the answer was asked in, an idempotency key, an order batch
+  "undo that" can take back. Each is logged with the words that led to it (`directOrder`) and shown to the brain on
+  its next call, to correct. A compound order ("train five knights and attack") still goes to the brain.
 - **Brain** (`brain.js`; `openai-brain.mjs`, `--brain openai:<model id>`): the text commander. A request carries the player's orders not yet carried out, in order, so a
   correction reads with what it corrects. It also carries the news since the last request and, once, the refusals to
   retry. The answer is the lab's JSON lines. `MockBrain` is the lab's phrase matcher and scripted play. `RelayBrain`
@@ -27,6 +33,10 @@ like the lab (`npm run build:wasm`), against the computer, in real time (30 tick
   - One acknowledgment per order batch: the voice's own words when it dispatched count. The live model mostly routes
     without a word, so the app then says "On it." ("Stopping.", "Cancelled.") as soon as that turn ends; a batch
     that fails gets a short reason, and an order the brain answered without changing anything gets its answer.
+  - The game's announcer is off while the voice commander is on (the owner's call, Dec 16): the commander's warnings
+    replace it. Runs play the battle's effects without it (`--battle`, looping into the mic all game).
+  - The model's transcript is joined in the voice layer (`joinSpeech`): streamed pieces as they come, whole lines with
+    a space, never a space before punctuation; each piece comes with the turn's clean `full` text for captions.
   - The echo guard: a call triggered by the commander's own words of the last 12 s, or by the announcer's lines,
     is refused ("that was the game speaking"). The announcer's synthesized voice is misheard, though ("Base under
     attack" as "Very soldier attack"): in the live speaker-echo test it is the source of false orders, so the game's
@@ -55,6 +65,7 @@ that response is cut off first.
 node claude/commander-voice/run.mjs --out target/voice/g1 --seed 1 --vs easy [--people kingdom|expedition] \
   [--provider mock|openai-realtime|gemini-live] [--fake | --live] [--minutes 30] [--brain-ms 800] [--silence-ms 350] \
   [--vad semantic|server] [--noise far|near|off] [--brain mock|openai:<model id>] [--brain-effort low]
+  [--direct] [--eagerness low|medium|high|auto] [--battle target/voice/sfx/battle-nospeech.wav --battle-gain 0.35]
   [--trace | --no-trace] [--push-to-talk] [--orders orders/kingdom.json] [--no-tts] [--viewer 8765 --wait-viewer] [--run-cap 1.5]
 ```
 

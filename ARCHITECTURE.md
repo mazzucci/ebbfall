@@ -666,7 +666,11 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   (server.js `Sideband`, `connect: workerConnect()`): it meters, reconnects once when its socket closes or fails and
   then hangs up (no reply goes unmetered), retries a hang-up with a back-off, and gives a response the hang-up cut short
   up to 2 s to report its usage before it closes; voice.js's `GameSideband` adds the
-  stored spend, the traces, the model guard and the switch and gate checks. One start at a time: a start holds a lock (in memory, and a
+  stored spend, the traces, the model guard and the switch and gate checks. A call or a sideband OpenAI refuses logs
+  one line for Workers observability (`wrangler tail`, the dashboard): `commander voice call|sideband failed: status=
+  code= type= message=` (OpenAI's error, the message cut to 200 characters, anything key-like and email-like taken
+  out; never a header, the key, the SDP or the player's words); the player gets the generic 502. One start at a time:
+  a start holds a lock (in memory, and a
   marker in storage), a second is refused (409 `busy`), a hang-up waits for it. The record survives an eviction: the
   alarm comes every 30 s while a call lives (marking its sideband alive), and a new instance's first event rejoins at
   once, the time since the sideband was last alive charged at a rate above any real call's, then a sideband opened
@@ -680,7 +684,8 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
 - **The terms' facts** (the account and commander terms, 2026-12-16), each with a test (test/commander-relay.test.js,
   test/site-commander.test.js): (a) speech is kept as text, never audio (the record's shape); (b) nothing links a game
   to an account (no game id in the player's row or counters); (c) from Google only name, email and sub are kept; (d)
-  the commander logs nothing on any path, so no IP is kept beyond Cloudflare's own, and none is stored; (e) the scrub
+  the commander logs nothing about a player on any path, so no IP is kept beyond Cloudflare's own, and none is stored
+  (its one log line is a voice call OpenAI refused: the status, OpenAI's code, type and message, below); (e) the scrub
   runs before anything holds the text: what the player typed (at once, so the model, the history, storage and the
   trace see it scrubbed), the turn's text, the client's reasons and the model's own replies.
 - Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`, `OPENAI_API_KEY`,

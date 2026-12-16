@@ -99,11 +99,13 @@ export class VoiceCalls {
     let made;
     try {
       made = await createCall({ sdp, session: voiceSession(v.model), apiKey: v.key, api: this.api, fetch: this.fetch });
-    } catch {
+    } catch (e) {
+      diagnose('call', e);
       await call(this.budget, 'settle', { id, usd: 0 }).catch(() => {});
       return answer(502, { error: 'model', message: 'The voice could not start: try again.' });
     }
     if (!made.callId) {
+      diagnose('call', { status: 201, detail: 'no call id in Location' });
       await call(this.budget, 'settle', { id, usd: 0 }).catch(() => {});
       return answer(502, { error: 'model', message: 'The voice could not start: try again.' });
     }
@@ -129,7 +131,7 @@ export class VoiceCalls {
     });
     sb.hook = (m) => { this.chain = this.chain.then(() => this.event(sb, m)).catch(() => {}); };
     this.sideband = sb;
-    await sb.opened.catch(() => {});
+    await sb.opened.catch((e) => diagnose('sideband', e));
     await this.chain;
     return sb;
   }
@@ -282,6 +284,15 @@ export function repriced(got, want) {
   const mo = got.max_output_tokens;
   if (mo !== undefined && !(typeof mo === 'number' && mo <= want.max_output_tokens)) return true;
   return false;
+}
+/** One line for Workers observability when OpenAI refuses a call or its sideband: the HTTP status, OpenAI's error code
+ *  and type, its message cut to 200 characters with anything key-like taken out. Never a header, the key, the SDP or
+ *  anything the player said (none of them is in the error). */
+export function diagnose(what, e) {
+  const clean = (t) => scrub(String(t ?? '')).replace(/Bearer\s+\S+/gi, 'Bearer [key]').replace(/\b(sk|rk|ek)-[\w-]{6,}/g, '[key]')
+    .replace(/[\r\n]+/g, ' ').slice(0, 200);
+  const status = Number.isInteger(e?.status) ? e.status : 'none';
+  console.error(`commander voice ${what} failed: status=${status} code=${clean(e?.code ?? '-')} type=${clean(e?.type ?? '-')} message=${clean(e?.detail ?? e?.message ?? '')}`);
 }
 export { answer as voiceAnswer };
 

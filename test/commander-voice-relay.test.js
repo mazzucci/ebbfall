@@ -21,7 +21,7 @@ const ORIGIN = 'https://ebbfall.com', GAME = '0123456789abcdef', SDP = 'v=0\r\no
 const hello = () => JSON.stringify({ t: 'hello', proto: 1, build: 'b', game: GAME, people: 'kingdom', level: 1, map: 8, size: 128 });
 const turn = (n) => JSON.stringify({ t: 'turn', n, at: '0:00', lines: [], header: HEADER, why: 'start' });
 const wait = async (pred, ms = 3000) => { const t0 = Date.now(); while (!(await pred())) { if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise(r => setTimeout(r, 10)); } };
-import { nodeConnect, Sideband } from '../src/client/commander/voice/server.js';
+import { nodeConnect, Sideband, workerConnect } from '../src/client/commander/voice/server.js';
 import { gapRate, repriced } from '../site/commander/voice.js';
 const connect = nodeConnect(WebSocket); // (the voice's own Node connect, as the Worker's is its workerConnect)
 
@@ -381,6 +381,33 @@ test('a sideband lost while the object lives reconnects once, then hangs up; a h
   await g.alarm();
   assert.ok(y.fake.hangups.includes(id2), 'taken on the alarm\'s try');
   assert.equal(await y.storage.get('hangup'), undefined);
+});
+
+test('a refused call or sideband: one line for the logs (status, OpenAI\'s code, type and message), never a key, a header or the SDP; the client a 502', { timeout: 60000 }, async t => {
+  const logged = [];
+  for (const m of ['log', 'info', 'warn', 'error', 'debug']) t.mock.method(console, m, (...a) => logged.push(a.join(' ')));
+  const refusal = (status) => Response.json({ error: { message: 'Incorrect API key provided: sk-proj-abc123456789xyz. Authorization: Bearer sk-test was refused for ada@example.com',
+    type: 'invalid_request_error', code: 'invalid_api_key', param: null } }, { status });
+  // the call refused
+  const x = await setup(t);
+  x.deps.fetch = async (url, init) => (url.endsWith('/v1/realtime/calls') ? refusal(401) : fetch(url, init));
+  const res = await x.voice(x.make());
+  assert.equal(res.status, 502);
+  assert.deepEqual(await res.json(), { error: 'model', message: 'The voice could not start: try again.' });
+  assert.equal(logged.length, 1, logged.join('\n'));
+  assert.match(logged[0], /^commander voice call failed: status=401 code=invalid_api_key type=invalid_request_error message=Incorrect API key provided: /);
+  // the sideband refused
+  const y = await setup(t);
+  y.deps.connect = workerConnect(async () => refusal(403));
+  const r2 = await y.voice(y.make());
+  assert.equal(r2.status, 502);
+  assert.equal(logged.length, 2, logged.join('\n'));
+  assert.match(logged[1], /^commander voice sideband failed: status=403 code=invalid_api_key type=invalid_request_error /);
+  for (const line of logged) {
+    assert.ok(line.length < 400 && !/[\r\n]/.test(line));
+    assert.doesNotMatch(line, /sk-|Authorization: Bearer sk|Bearer sk|v=0|IN IP4|ada@example\.com/, line);
+  }
+  assert.equal((await call(y.budget, 'status')).reserved, 0, 'nothing left reserved');
 });
 
 test('a voice model with no price is refused before anything is spent', { timeout: 60000 }, async t => {

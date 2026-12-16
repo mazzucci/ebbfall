@@ -29,6 +29,15 @@ export const PRICES = {
   'gpt-realtime-2.1': { textIn: 4.00, textCached: 0.40, textOut: 24.00, audioIn: 32.00, audioCached: 0.40, audioOut: 64.00 },
 };
 
+/** An Error for OpenAI's refusal: its HTTP status and, from its JSON body when there is one, its error's code, type and
+ *  message (what a log line may carry: never a header or the request). */
+async function openaiError(what, r) {
+  let body = {};
+  try { body = JSON.parse(await r.text())?.error ?? {}; } catch { /* not JSON */ }
+  return Object.assign(Error(`${what}: ${r.status}`), { status: r.status, code: body.code ?? null, type: body.type ?? null,
+    detail: typeof body.message === 'string' ? body.message : '' });
+}
+
 /** The Worker: the browser's SDP offer in, the answer SDP and the call id out. */
 export async function createCall({ sdp, session, apiKey, api = API, fetch = globalThis.fetch }) {
   if (!apiKey) throw Error('createCall: the server key (a Worker secret), never the browser\'s');
@@ -36,7 +45,7 @@ export async function createCall({ sdp, session, apiKey, api = API, fetch = glob
   fd.set('sdp', sdp);
   fd.set('session', JSON.stringify(session));
   const r = await fetch(`${api}/v1/realtime/calls`, { method: 'POST', body: fd, headers: { Authorization: `Bearer ${apiKey}` } });
-  if (!r.ok) throw Error(`createCall: ${r.status}`);
+  if (!r.ok) throw await openaiError('createCall', r);
   const location = r.headers.get('Location') ?? r.headers.get('location') ?? '';
   return { answer: await r.text(), callId: location.split('/').pop() || null };
 }
@@ -83,7 +92,7 @@ export function workerConnect(fetch = globalThis.fetch) {
   return async (url, headers) => {
     const r = await fetch(url.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:'), { headers: { Upgrade: 'websocket', ...headers } });
     const ws = r.webSocket;
-    if (!ws) throw Error(`sideband: no WebSocket (${r.status})`);
+    if (!ws) throw await openaiError('sideband', r);
     ws.accept();
     return ws;
   };

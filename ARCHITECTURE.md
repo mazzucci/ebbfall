@@ -596,13 +596,14 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   signs in as ever and is never asked again; rows from before the waitlist stay approved. Sign-in never reads the
   status: it gates games, never a sign-in, a sign-out or a deletion.
   Written at sign-in and at a terms acceptance best effort (D1 down never refuses a sign-in or locks anyone out after
-  new terms; a sign-in with updates off whose write missed fails, so no opt-out is lost), at a change of the updates
-  choice or the request fails, and on `/me` once an isolate (an upsert: a missing or stale row put right). Deleted by
+  new terms; a sign-in turning updates off after a yes whose write missed fails, so no opt-out is lost), at a change of
+  the updates choice or the request fails, and on `/me` once an isolate (an upsert: a missing or stale row put right,
+  but never its updates choice, which only those three write). Deleted by
   DELETE MY DATA in the same request (a cookie that no longer signs in: 401, nothing deleted), before the player's
   object and again after it (a /me or sign-in elsewhere in between cannot bring it back): the first failing fails the
-  request; the last failing three times hands the key (nothing else) to the budget object, whose alarm deletes the row
-  once D1 takes it (doubling back-off from 30 s, at most an hour; one log line a failure, the key's first 8 hex
-  digits). The table makes itself
+  request; the last failing three times hands the key (nothing else) to the budget object (one storage entry a key,
+  `retry:<key>`, at most 10,000: beyond, refused and logged), whose alarm deletes the row once D1 takes it (doubling
+  back-off from 30 s, at most an hour; one log line a failure, the key's first 8 hex digits). The table makes itself
   on the first write. To read it: the D1 console in the Cloudflare dashboard (Storage & Databases, D1,
   `commander-accounts`), or `npx wrangler d1 execute commander-accounts --remote --command "SELECT name, email,
   first_signup, last_signin, updates FROM accounts ORDER BY first_signup"` from `site/`. Personal data: never copy it

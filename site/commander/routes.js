@@ -114,10 +114,12 @@ async function signinAnswer(req, env, s, deps) {
   if (!nonce) return error(401, 'auth', 'Google sign-in did not check out: try again.');
   const key = await playerKey(s.secret, who.sub);
   if (!(await call(deps.players(key), 'useNonce', nonce))) return error(401, 'auth', 'That sign-in was used already: sign in again.');
+  // (the choice about emails before this sign-in: a write that misses fails the sign-in only when the registry may
+  // still say yes against a no given now)
+  const before = await call(deps.players(key), 'get').catch(() => null);
   const row = await call(deps.players(key), 'signin', { sub: who.sub, email: who.email, name: who.name, terms: s.termsVersion, updates: b.updates === true });
-  // (best effort, the next /me puts it right; but a write that missed with updates off fails the sign-in: the registry
-  // might still say yes to emails against the player's no)
-  if (!(await saved(deps, key, row)) && !row.updates) return unsaved();
+  // (best effort, the next /me puts it right; new players and those who said no already sign in whatever D1 does)
+  if (!(await saved(deps, key, row)) && before?.updates && !row.updates) return unsaved();
   return json(200, { player: playerView(row, s) }, { 'Set-Cookie': setCookie(await sign(s.secret, key, row.gen)) });
 }
 

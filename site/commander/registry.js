@@ -28,6 +28,12 @@ const UPSERT = `INSERT INTO ${TABLE} (${COLUMNS}) ${VALUES}
   ON CONFLICT(key) DO UPDATE SET name = excluded.name, email = excluded.email,
     last_signin = COALESCE(excluded.last_signin, ${TABLE}.last_signin), updates = excluded.updates,
     terms_version = excluded.terms_version, terms_at = excluded.terms_at`;
+// (/me's: a new row as it stands, an old one put right except the updates choice, which only a sign-in, a change of it or
+// a terms acceptance writes: a /me reading a stale row never says yes over a fresh no)
+const ENSURE = `INSERT INTO ${TABLE} (${COLUMNS}) ${VALUES}
+  ON CONFLICT(key) DO UPDATE SET name = excluded.name, email = excluded.email,
+    last_signin = COALESCE(excluded.last_signin, ${TABLE}.last_signin),
+    terms_version = excluded.terms_version, terms_at = excluded.terms_at`;
 const DELETE = `DELETE FROM ${TABLE} WHERE key = ?1`;
 
 /** The values of a player's row (players.js), in the table's order. */
@@ -51,7 +57,7 @@ export function registry(db) {
      *  right after a sign-in or terms write that D1 missed (those are best effort). */
     async ensure(key, row) {
       if (!db || seen.has(key)) return;
-      await run(UPSERT, values(key, row));
+      await run(ENSURE, values(key, row));
       seen.add(key);
     },
     /** The row deleted. Throws when D1 fails: the deletion is not done. */

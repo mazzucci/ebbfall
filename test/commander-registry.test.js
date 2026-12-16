@@ -126,8 +126,11 @@ test('D1 down never refuses a sign-in or new terms (the next /me puts the row ri
   const again = await signIn(env, { name: 'Ada L.' }, true);
   assert.equal(again.res.status, 200, 'D1 down: still signed in');
   assert.equal(db.rows()[0].last_signin, before.last_signin, '(the registry missed it)');
-  // a sign-in saying no to emails: the registry might still say yes, so the sign-in fails and the player tries again
+  // a sign-in saying no to emails after a yes: the registry might still say yes, so the sign-in fails and the player
+  // tries again; a new player, or one who said no already, signs in whatever D1 does
   assert.equal((await signIn(env, {}, false)).res.status, 503);
+  assert.equal((await signIn(env, { sub: 'g-new', email: 'new@example.com' }, false)).res.status, 200, 'a new player');
+  assert.equal((await signIn(env, { sub: 'g-new', email: 'new@example.com' }, false)).res.status, 200, 'no before, no now');
   // new terms: accepted all the same, never locked out
   env.COMMANDER_TERMS_VERSION = 'next';
   assert.equal((await api(env, 'terms', { method: 'POST', cookie: again.cookie, body: { terms: 'next', adult: true } })).status, 200);
@@ -225,23 +228,36 @@ test('the last delete failing: the player\'s deletion done all the same, the key
   assert.match(res.headers.get('Set-Cookie') ?? '', /^ebc=;/);
   assert.equal(db.rows().length, 1, 'the row still there for now');
   const budget = env.COMMANDER_BUDGET.get();
-  assert.deepEqual(Object.keys(await budget.storage.get('registry-retry')), [k], 'its key queued, nothing else');
+  const queued = async () => [...(await budget.storage.list({ prefix: 'retry:' })).entries()];
+  assert.deepEqual((await queued()).map(([name]) => name), [`retry:${k}`], 'its key queued, nothing else');
   assert.ok(await budget.storage.getAlarm(), 'an alarm set');
   // D1 still down: the alarm tries, fails, logs one line with the key's prefix only, and backs off
   await budget.alarm();
   assert.equal(db.rows().length, 1);
   assert.deepEqual(logged, [`commander registry delete failed p="${k.slice(0, 8)}" tries=1`]);
   assert.ok(!logged.join().includes(k), 'never the whole key');
-  const r = (await budget.storage.get('registry-retry'))[k];
+  const r = (await queued())[0][1];
   assert.ok(r.next > Date.now() + 20000, 'backed off');
   // D1 back, the time come: the row deleted, the list gone
   down = false;
-  await budget.storage.put('registry-retry', { [k]: { ...r, next: Date.now() } });
+  await budget.storage.put(`retry:${k}`, { ...r, next: Date.now() });
   await budget.alarm();
   assert.deepEqual(db.rows(), []);
-  assert.equal(await budget.storage.get('registry-retry'), undefined);
+  assert.deepEqual(await queued(), []);
   // (a key not a player key is refused)
   assert.deepEqual(await budget.forget({ key: 'ada@example.com' }), { ok: false });
+  // a forget landing while the alarm waits on D1 is kept (one storage key an entry)
+  const other = 'b'.repeat(64);
+  await budget.storage.put(`retry:${'c'.repeat(64)}`, { tries: 0, next: Date.now() });
+  const slow = { ...db, batch: async (stmts) => { await budget.forget({ key: other }); return db.batch(stmts); } };
+  budget.env = { ...budget.env, COMMANDER_ACCOUNTS: slow };
+  await budget.alarm();
+  assert.deepEqual((await queued()).map(([name]) => name), [`retry:${other}`], 'the one queued meanwhile kept');
+  // a full list refuses, loudly
+  t.mock.method(console, 'error', (...a) => logged.push(a.join(' ')));
+  for (let i = 0; i < 10000; i++) await budget.storage.put(`retry:${i.toString(16).padStart(64, '0')}`, { tries: 0, next: Date.now() + 1e9 });
+  assert.deepEqual(await budget.forget({ key: 'd'.repeat(64) }), { ok: false, code: 'full' });
+  assert.match(logged.at(-1), /^commander registry retry list full p="dddddddd" cap=10000$/);
 });
 
 test('/me makes a missing row once; no route but those writes ever touches the binding, and none reads it', async t => {
@@ -276,4 +292,23 @@ test('/me makes a missing row once; no route but those writes ever touches the b
   await api(env, 'delete', { method: 'POST', cookie: c2 });
   assert.ok(db.log.length > 0);
   for (const s of db.log) assert.match(s, /^(CREATE TABLE IF|INSERT INTO accounts|DELETE FROM accounts)$/, `only writes: ${s}`);
+});
+
+test('a stale /me never says yes to emails over a fresh no: its upsert leaves the updates choice alone', async t => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ keys: [key.jwk] }, { headers: { 'Cache-Control': 'max-age=3600' } });
+  t.after(() => { globalThis.fetch = realFetch; });
+  const db = fakeD1(), env = environment(db);
+  const { cookie } = await signIn(env, {}, true);
+  assert.equal((await api(env, 'updates', { method: 'POST', cookie, body: { updates: false } })).status, 200);
+  assert.equal(db.rows()[0].updates, 0);
+  // a /me in another isolate that read the row before the opt-out
+  const { registry } = await import('../site/commander/registry.js');
+  const k = await playerKey('test secret', 'g-1'), row = await env.COMMANDER_PLAYER.get(k).get();
+  await registry(db).ensure(k, { ...row, updates: true, name: 'Ada (stale)' });
+  assert.equal(db.rows()[0].updates, 0, 'the no kept');
+  assert.equal(db.rows()[0].name, 'Ada (stale)', '(the rest put right as it read it)');
+  // a new row from /me takes the choice as it stands
+  await registry(db).ensure('e'.repeat(64), { name: 'B', email: 'b@example.com', signup: 'x', updates: true });
+  assert.equal(db.rows().find(r => r.key === 'e'.repeat(64)).updates, 1);
 });

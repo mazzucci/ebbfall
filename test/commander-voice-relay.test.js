@@ -3,7 +3,7 @@
 // with the server key and the voice's own session config, its sideband metering each response and transcription into
 // the call's reservation, a hang-up at the cap, at the game's end, at sign-out, on the kill switch and at the deadline,
 // the call joined again after an eviction, the guards on the route, and the transcripts traced (scrubbed, never audio).
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { startFakeOpenAI } from '../claude/commander-voice/fake-openai.mjs';
@@ -27,7 +27,12 @@ const connect = nodeConnect(WebSocket); // (the voice's own Node connect, as the
 /** A signed-in player, the budget and a game object on the fake, the game started. */
 async function setup(t, envOver = {}, fakeOpts = {}) {
   const fake = await startFakeOpenAI({ respond: async (api) => { await api.speak('On it.', 400); }, ...fakeOpts });
-  t.after(() => fake.close());
+  const games = new Map();
+  // (every sideband closed before the fake goes, and the fake's going bounded: nothing of this test outlives it)
+  t.after(async () => {
+    for (const g of games.values()) { try { g.voiceCalls?.sideband?.close(); } catch { /* closed */ } }
+    await Promise.race([fake.close(), new Promise(r => setTimeout(r, 2000).unref())]);
+  });
   const env = { COMMANDER_SECRET: 'secret', COMMANDER_ALLOW: 'all', COMMANDER_CALLS: 'on', COMMANDER_MONTHLY_USD: '5', OPENAI_API_KEY: 'sk-test',
     COMMANDER_VOICE_GAME_USD: '0.5', COMMANDER_VOICE_DAY_USD: '2', COMMANDER_VOICE_MINUTES: '30', ...envOver };
   const players = new Map(), budget = new CommanderBudget({ storage: memoryStorage() }, env);
@@ -38,14 +43,14 @@ async function setup(t, envOver = {}, fakeOpts = {}) {
   const att = { key, g: (await call(player, 'get')).gen, e: Math.floor(Date.now() / 1000) + 3600 };
   const sent = [], ws = { send: (m) => sent.push(JSON.parse(m)), close() { ws.closed = true; }, deserializeAttachment: () => att };
   const storage = memoryStorage(), state = { storage, getWebSockets: () => [ws] };
-  const games = new Map();
   Object.assign(env, {
     COMMANDER_PLAYER: { idFromName: k => k, get: playerOf },
     COMMANDER_BUDGET: { idFromName: k => k, get: () => budget },
     COMMANDER_GAME: { idFromName: k => k, get: (k) => games.get(k) },
   });
   const deps = { api: fake.http, host: fake.host, connect, fetch: (...a) => fetch(...a) };
-  const make = () => { const g = new CommanderGame(state, env); g.voiceDeps = deps; games.set(key, g); return g; };
+  const made = [];
+  const make = () => { const g = new CommanderGame(state, env); g.voiceDeps = deps; games.set(key, g); games.set(made.push(g), g); return g; };
   const game = make();
   await game.webSocketMessage(ws, hello());
   await game.webSocketMessage(ws, turn(1));
@@ -56,7 +61,7 @@ async function setup(t, envOver = {}, fakeOpts = {}) {
   return { fake, env, budget, player, key, att, ws, sent, storage, state, game, make, voice, browser, games, deps };
 }
 
-test('a voice call: made with the server key and the voice\'s session, answered with the SDP and the call id; its replies metered', async t => {
+test('a voice call: made with the server key and the voice\'s session, answered with the SDP and the call id; its replies metered', { timeout: 60000 }, async t => {
   const x = await setup(t);
   const res = await x.voice();
   assert.equal(res.status, 201);
@@ -95,7 +100,7 @@ test('a voice call: made with the server key and the voice\'s session, answered 
   assert.ok(Math.abs((await call(x.player, 'voice', {})).usd - spent) < 1e-12);
 });
 
-test('a hang-up at the call\'s cap; the day\'s cap bounds the next call; no live game, no call', async t => {
+test('a hang-up at the call\'s cap; the day\'s cap bounds the next call; no live game, no call', { timeout: 60000 }, async t => {
   const x = await setup(t, { COMMANDER_VOICE_GAME_USD: '0.0015', COMMANDER_VOICE_DAY_USD: '0.0025' }, { respond: async (api) => { await api.speak('A long answer.', 2000); } });
   const res = await x.voice();
   const callId = res.headers.get('Location').split('/').pop();
@@ -123,7 +128,7 @@ test('a hang-up at the call\'s cap; the day\'s cap bounds the next call; no live
   assert.equal((await none.json()).error, 'nogame');
 });
 
-test('the call outlives an eviction: the record kept, the alarm joins the sideband again, metering goes on', async t => {
+test('the call outlives an eviction: the record kept, the alarm joins the sideband again, metering goes on', { timeout: 60000 }, async t => {
   const x = await setup(t);
   const res = await x.voice();
   const callId = res.headers.get('Location').split('/').pop();
@@ -145,7 +150,7 @@ test('the call outlives an eviction: the record kept, the alarm joins the sideba
   assert.ok(x.fake.hangups.includes(callId));
 });
 
-test('hang-ups: sign-out, the kill switch, the deadline, another model asked for by the browser', async t => {
+test('hang-ups: sign-out, the kill switch, the deadline, another model asked for by the browser', { timeout: 60000 }, async t => {
   for (const how of ['signout', 'off', 'deadline', 'model', 'notopen']) {
     const x = await setup(t);
     const res = await x.voice();
@@ -167,7 +172,7 @@ test('hang-ups: sign-out, the kill switch, the deadline, another model asked for
   }
 });
 
-test('the route: the socket\'s checks, then the call guards (calls off: refused clearly), the SDP, the game object', async t => {
+test('the route: the socket\'s checks, then the call guards (calls off: refused clearly), the SDP, the game object', { timeout: 60000 }, async t => {
   const x = await setup(t);
   const cookie = 'ebc=' + await sign('secret', x.key, x.att.g);
   const post = (env, { origin = ORIGIN, type = 'application/sdp', c = cookie } = {}) => worker.fetch(new Request(`${ORIGIN}/api/commander/voice/call`, {
@@ -190,7 +195,7 @@ test('the route: the socket\'s checks, then the call guards (calls off: refused 
   assert.match(toml, /^COMMANDER_CALLS = "off"$/m);
 });
 
-test('spoken orders enter the turn as typed text marked spoken; the call\'s transcripts are traced, scrubbed, never audio', async t => {
+test('spoken orders enter the turn as typed text marked spoken; the call\'s transcripts are traced, scrubbed, never audio', { timeout: 60000 }, async t => {
   const x = await setup(t, {}, { hear: () => 'call me at 617 555 0142 and train five guards' });
   const { Session } = await import('../site/commander/session.js');
   const seen = [];
@@ -230,7 +235,7 @@ test('spoken orders enter the turn as typed text marked spoken; the call\'s tran
   assert.doesNotMatch(JSON.stringify(rows), /audio\/pcm|UklGR|"delta"/, 'no audio in any row');
 });
 
-test('a sideband lost while the object lives reconnects once, then hangs up; a hang-up OpenAI refuses is tried again, then by the alarm', async t => {
+test('a sideband lost while the object lives reconnects once, then hangs up; a hang-up OpenAI refuses is tried again, then by the alarm', { timeout: 60000 }, async t => {
   const x = await setup(t);
   const res = await x.voice();
   const callId = res.headers.get('Location').split('/').pop();
@@ -263,10 +268,18 @@ test('a sideband lost while the object lives reconnects once, then hangs up; a h
   assert.equal(await y.storage.get('hangup'), undefined);
 });
 
-test('a voice model with no price is refused before anything is spent', async t => {
+test('a voice model with no price is refused before anything is spent', { timeout: 60000 }, async t => {
   const x = await setup(t, { COMMANDER_VOICE_MODEL: 'gpt-realtime-9' });
   const res = await x.voice();
   assert.equal(res.status, 503);
   assert.equal(x.fake.created.length, 0);
   assert.equal((await call(x.budget, 'status')).reserved, 0);
+});
+
+// (should anything of these tests stay open once they are done, the file fails saying what, rather than never ending)
+after(() => {
+  setTimeout(() => {
+    console.error('commander-voice-relay: still open after the tests:', process.getActiveResourcesInfo().join(', '));
+    process.exit(1);
+  }, 5000).unref();
 });

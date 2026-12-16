@@ -120,7 +120,7 @@ test('the mock answers a game start and a typed order with lines the client\'s a
 
 /** The objects in memory, and ports over them, as the Node server has them. */
 function objects(envOver = {}) {
-  const env = { COMMANDER_SECRET: 's', COMMANDER_DAILY_GAMES: '2', COMMANDER_MONTHLY_USD: '1', ...envOver };
+  const env = { COMMANDER_SECRET: 's', COMMANDER_DAILY_GAMES: '2', COMMANDER_MONTHLY_USD: '1', COMMANDER_ALLOW: 'all', ...envOver };
   const player = new CommanderPlayer({ storage: memoryStorage() }), budget = new CommanderBudget({ storage: memoryStorage() }, env);
   return { env, player, budget, ports: (o = {}) => sessionPorts({ s: settings(env), player, budget, ...o }) };
 }
@@ -524,8 +524,8 @@ test('no model call while either guard is closed: calls off, a cap of 0, or no k
   assert.equal(settings({ COMMANDER_SECRET: 's', OPENAI_API_KEY: 'sk', COMMANDER_CALLS: v('COMMANDER_CALLS'), COMMANDER_MONTHLY_USD: v('COMMANDER_MONTHLY_USD') }).mock, true);
 });
 
-test('the secrets are never vars: no deploy defines COMMANDER_SECRET, OPENAI_API_KEY, BRAINTRUST_API_KEY or ANTHROPIC_API_KEY', () => {
-  const SECRETS = ['COMMANDER_SECRET', 'OPENAI_API_KEY', 'BRAINTRUST_API_KEY', 'ANTHROPIC_API_KEY'];
+test('the secrets are never vars: no deploy defines COMMANDER_SECRET, OPENAI_API_KEY, BRAINTRUST_API_KEY, ANTHROPIC_API_KEY or COMMANDER_OWNER', () => {
+  const SECRETS = ['COMMANDER_SECRET', 'OPENAI_API_KEY', 'BRAINTRUST_API_KEY', 'ANTHROPIC_API_KEY', 'COMMANDER_OWNER'];
   const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
   for (const k of SECRETS) assert.doesNotMatch(toml, new RegExp(`^\\s*"?${k}"?\\s*=`, 'm'), `wrangler.toml defines ${k}: a var would shadow the secret`);
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
@@ -798,4 +798,59 @@ test('the start is urgent: it cuts nothing short itself but is never cut, and wi
   await s.receive(turn(2, { why: 'minute' }));
   await s.idle();
   assert.ok(api.calls.every(c => c.body.reasoning.effort === 'none' && !c.body.input.some(i => i.type === 'configuration_update')));
+});
+
+// The owner-only stage (COMMANDER_ALLOW, COMMANDER_OWNER: owner.js). The owner here is made up.
+
+const OWNER = 'owner@example.com';
+const sha = async (t) => 'sha256:' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+test('the owner: plain or hashed, trimmed and case-insensitive; no secret, no owner', async () => {
+  const { isOwner } = await import('../site/commander/owner.js');
+  assert.equal(await isOwner(OWNER, 'owner@example.com'), true);
+  assert.equal(await isOwner('  Owner@Example.COM ', ' OWNER@example.com'), true);
+  assert.equal(await isOwner(await sha(OWNER), 'Owner@Example.com'), true, 'the hashed form');
+  assert.equal(await isOwner((await sha(OWNER)).toUpperCase().replace('SHA256', 'sha256'), OWNER), true);
+  assert.equal(await isOwner(await sha(OWNER), 'someone@example.com'), false);
+  assert.equal(await isOwner(OWNER, 'someone@example.com'), false);
+  assert.equal(await isOwner('', OWNER), false, 'no secret: nobody');
+  assert.equal(await isOwner(undefined, OWNER), false);
+  assert.equal(await isOwner(OWNER, ''), false);
+  assert.equal(settings({}).allow, 'owner', 'owner-only by default');
+  assert.equal(settings({ COMMANDER_ALLOW: 'all' }).allow, 'all');
+  assert.equal(settings({ COMMANDER_ALLOW: 'everyone' }).allow, 'owner', 'anything else: owner-only');
+  const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
+  assert.match(toml.slice(toml.indexOf('[vars]')), /^COMMANDER_ALLOW = "owner"$/m, 'owner-only on the live site, under [vars]');
+});
+
+test('owner-only: anyone else is refused (notopen) before any turn or count; the owner plays; all lets everyone', async () => {
+  const play = async (env, email) => {
+    const o = objects(env);
+    await call(o.player, 'signin', { sub: '1', name: 'A', email, terms: TERMS_VERSION, updates: false });
+    let turns = 0;
+    const brain = { ...mockBrain, async *turn(a) { turns++; yield* mockBrain.turn(a); } };
+    const out = [], closed = [];
+    const s = new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: { ...o.ports(), brain } });
+    await s.receive(hello());
+    await s.receive(turn(1, { why: 'start' }));
+    await s.idle();
+    return { out, closed, turns, row: await call(o.player, 'get') };
+  };
+  const refused = await play({ COMMANDER_ALLOW: 'owner', COMMANDER_OWNER: OWNER }, 'someone@example.com');
+  assert.deepEqual(refused.out[0], { t: 'error', code: 'notopen', message: "The commander isn't open yet." });
+  assert.deepEqual(refused.closed, [4007]);
+  assert.equal(refused.turns, 0, 'no turn of any brain ran');
+  assert.equal(refused.row.today.games, 0, 'nothing counted');
+  assert.ok(refused.row, 'signed in all the same: the row exists');
+  const owner = await play({ COMMANDER_ALLOW: 'owner', COMMANDER_OWNER: await sha(OWNER) }, 'Owner@example.com');
+  assert.equal(owner.out[0].t, 'ready');
+  assert.equal(owner.turns, 1, 'the owner plays (the mock, with the call switches closed)');
+  const nobody = await play({ COMMANDER_ALLOW: 'owner' }, OWNER);
+  assert.equal(nobody.out[0].code, 'notopen', 'no COMMANDER_OWNER: nobody is the owner');
+  const all = await play({ COMMANDER_ALLOW: 'all', COMMANDER_OWNER: OWNER }, 'someone@example.com');
+  assert.equal(all.out[0].t, 'ready');
+  assert.equal(all.turns, 1);
+  // the other guards still apply under all: off is off
+  const off = await play({ COMMANDER_ALLOW: 'all', COMMANDER_OFF: '1' }, OWNER);
+  assert.equal(off.out[0].code, 'off');
 });

@@ -65,6 +65,8 @@ test('ID tokens: a good one gives sub, email and name only; a bad signature, aud
   await refused(await idToken(key, { exp: Math.floor(now / 1000) - 120 }), 'expired');
   await refused(await idToken(key, { iat: Math.floor(now / 1000) + 600 }), 'issued in the future');
   await refused(await idToken(key, { email_verified: false }), 'email not verified');
+  await refused(await idToken(key, { email_verified: undefined }), 'email not verified');
+  await refused(await idToken(key, { email: undefined }), 'email not verified');
   await refused(await idToken(key, {}, { alg: 'HS256' }), 'not RS256');
   await refused(await idToken(key, {}, { kid: 'nope' }), 'unknown key');
   await refused('a.b', 'malformed token');
@@ -100,7 +102,7 @@ function environment(over = {}) {
   const players = new Map(), budget = new CommanderBudget({ storage: memoryStorage() }, null);
   const env = {
     COMMANDER_SECRET: 'test secret', COMMANDER_CLIENT_ID: CLIENT, COMMANDER_TERMS_VERSION: TERMS_VERSION, COMMANDER_DAILY_GAMES: '5',
-    COMMANDER_MONTHLY_USD: '0', ...over, players,
+    COMMANDER_MONTHLY_USD: '0', COMMANDER_ALLOW: 'all', ...over, players,
     COMMANDER_PLAYER: { idFromName: k => k, get(k) { if (!players.has(k)) players.set(k, new CommanderPlayer({ storage: memoryStorage() })); return players.get(k); } },
     COMMANDER_BUDGET: { idFromName: k => k, get: () => budget },
     closed: [],
@@ -121,7 +123,7 @@ test('sign-in through the Worker: config, the cookie set and read, terms, update
   t.after(() => { globalThis.fetch = realFetch; });
   const env = environment();
   const config = await (await api(env, 'config')).json();
-  assert.deepEqual(config, { clientId: CLIENT, termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true });
+  assert.deepEqual(config, { clientId: CLIENT, termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all' });
   assert.equal((await api(env, 'me')).status, 401);
   const credential = await idToken(key);
   // the checkboxes and the terms version first
@@ -218,7 +220,7 @@ test('the Node server: a fake sign-in, then the mock answering a game over the W
   const port = await server.ready;
   t.after(() => server.close());
   const base = `http://127.0.0.1:${port}/api/commander/`;
-  assert.deepEqual(await (await fetch(base + 'config')).json(), { clientId: 'fake', termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, fakeGoogle: true });
+  assert.deepEqual(await (await fetch(base + 'config')).json(), { clientId: 'fake', termsVersion: TERMS_VERSION, termsUrl: '/docs/terms/commander/', privacyUrl: '/docs/about/#privacy', mock: true, enabled: true, allow: 'all', fakeGoogle: true });
   const origin = `http://127.0.0.1:${port}`;
   const signin = await fetch(base + 'signin', { method: 'POST', headers: { Origin: origin }, body: JSON.stringify({
     credential: 'fake:' + JSON.stringify({ sub: 'e2e-1', email: 'tester@example.com', name: 'Tester' }), adult: true, terms: TERMS_VERSION, updates: false }) });
@@ -299,4 +301,20 @@ test('fact (d): the commander logs nothing, so its requests leave no IP beyond C
   assert.deepEqual(logged, [], 'nothing logged on any commander path');
   const everything = JSON.stringify([...env.players.values()].flatMap(p => [...p.storage.data.values()]));
   assert.ok(!everything.includes(IP), 'no address stored');
+});
+
+test('owner-only through the Worker: config says the mode, never who; an unverified email never signs in, so never matches', async t => {
+  const key = await workerKey, realFetch = globalThis.fetch;
+  globalThis.fetch = jwks([key]);
+  t.after(() => { globalThis.fetch = realFetch; });
+  const owner = 'ada@example.com';
+  const env = environment({ COMMANDER_ALLOW: 'owner', COMMANDER_OWNER: owner });
+  const res = await api(env, 'config');
+  const text = await res.text();
+  assert.equal(JSON.parse(text).allow, 'owner');
+  assert.ok(!text.includes(owner) && !text.toLowerCase().includes('owner@'), 'the owner never in config');
+  assert.equal((await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key, { email_verified: false }), adult: true, terms: TERMS_VERSION } })).status, 401);
+  // anyone may sign in under owner-only (the flow can be tested), the row made
+  const other = await api(env, 'signin', { method: 'POST', body: { credential: await idToken(key, { sub: 'other', email: 'bo@example.com' }), adult: true, terms: TERMS_VERSION } });
+  assert.equal(other.status, 200);
 });

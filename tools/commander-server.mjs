@@ -4,7 +4,7 @@
 // dev server proxies /api/commander here (vite.config.js); the e2e harness starts one per run.
 //
 //   node tools/commander-server.mjs [--port 8790] [--fake-google] [--client-id ID] [--daily N] [--monthly-usd N] [--off]
-//                                   [--real-model]
+//                                   [--real-model] [--allow all|owner]   (all by default here; owner: COMMANDER_OWNER from the environment)
 //   npm run commander-server   (with --fake-google)
 //
 // --fake-google: sign-in takes a made-up credential, `fake:{"sub":"1","email":"a@example.com","name":"A"}`, instead of
@@ -46,6 +46,7 @@ export function fakeVerify(token) {
 export function startCommanderServer({ port = PORT, fakeGoogle = false, env: given = {}, fetch } = {}) {
   const env = {
     COMMANDER_SECRET: randomBytes(32).toString('hex'), COMMANDER_DAILY_GAMES: '5', COMMANDER_MONTHLY_USD: '0',
+    COMMANDER_ALLOW: 'all', // (this machine: everyone plays; --allow owner with COMMANDER_OWNER tries the owner-only stage)
     ...given,
   };
   if (fakeGoogle && !env.COMMANDER_CLIENT_ID) env.COMMANDER_CLIENT_ID = 'fake';
@@ -154,6 +155,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (o.daily !== undefined) env.COMMANDER_DAILY_GAMES = o.daily;
   if (o['monthly-usd'] !== undefined) env.COMMANDER_MONTHLY_USD = o['monthly-usd'];
   if (o.off) env.COMMANDER_OFF = '1';
+  if (o.allow) env.COMMANDER_ALLOW = o.allow;
+  if (process.env.COMMANDER_OWNER) env.COMMANDER_OWNER = process.env.COMMANDER_OWNER;
   for (const k of ['COMMANDER_PROVIDER', 'COMMANDER_MODEL', 'COMMANDER_EFFORT_URGENT', 'COMMANDER_EFFORT_BACKGROUND']) if (process.env[k]) env[k] = process.env[k];
   if (o['real-model']) {
     env.COMMANDER_CALLS = 'on';

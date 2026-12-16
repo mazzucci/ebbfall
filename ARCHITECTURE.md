@@ -417,7 +417,7 @@ must carry this origin's Origin):
 
 | Endpoint | Answer |
 | --- | --- |
-| `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled}` (`privacyUrl`: About's privacy section, `/docs/about/#privacy`, the privacy notice) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
+| `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow}` (`allow`: `owner` or `all`, the mode only, never who the owner is) (`privacyUrl`: About's privacy section, `/docs/about/#privacy`, the privacy notice) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
 | `POST signin {credential, adult: true, terms, updates}` | 200 `{player}` and the cookie; 400 without `adult` or with another terms version; 401 when Google's ID token fails; 503 with no client id. |
 | `GET me` | `{player}` or 401. `player` = `{name, email, updates, termsVersion, termsCurrent, today: {games, limit}}`. |
 | `POST terms {terms, adult: true}` | `{player}`: the new version accepted. |
@@ -455,6 +455,14 @@ never run. A game id used again after its end is a new game, counted again.
   reconnect mid-turn gets the rest of the turn; nothing is stored twice), the conversation in its storage (one key per
   message, appended), deleted when the game ends, at sign-out or delete (`POST https://do/close`), and two hours after
   its last change.
+- **The owner-only stage** (owner.js): `COMMANDER_ALLOW` is `owner` (the default, the live site's) or `all`. Under
+  `owner` anyone may sign in (the row is made, the flow can be tested), but a game's hello is refused with `notopen`
+  ("The commander isn't open yet.") for everyone but the owner, before the game counts or any turn of any brain runs;
+  the owner plays the normal path (the mock while the call guards are closed, the model when they are open). The
+  owner is a dashboard secret, `COMMANDER_OWNER` (the repo is public): a Google email, plain or `sha256:<hex>` of it
+  lowercased, compared trimmed and case-insensitively with the player's email; no secret, no owner. Sign-in takes only
+  a verified email (`email_verified` true), so an unverified one never matches. Under `all` everyone passes; the other
+  guards still apply. The Node server defaults to `all` (`--allow owner` with COMMANDER_OWNER from the environment).
 - **players.js** `CommanderPlayer`: one Durable Object per player, named by its key, hex HMAC-SHA-256(COMMANDER_SECRET,
   "sub:" + Google's sub). Its row: name, email, Google sub, signup time, terms version and time, adult, updates, the
   sign-in generation, today's games (a count: never a game id) and usage (turns, input, cache reads and writes, output,
@@ -523,13 +531,13 @@ never run. A game id used again after its end is a new game, counted again.
   runs before anything holds the text: what the player typed (at once, so the model, the history, storage and the
   trace see it scrubbed), the turn's text, the client's reasons and the model's own replies.
 - Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`, `OPENAI_API_KEY`,
-  `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`. No var may share their names (it would shadow the secret): a test fails
+  `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`, `COMMANDER_OWNER`. No var may share their names (it would shadow the secret): a test fails
   if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
   id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16`, which the terms page
   /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the commander goes public; a
   new version asks every player to accept again; the privacy notice is About's privacy section, `/docs/about/#privacy`,
   terms.js PRIVACY_URL; test/docs.test.js checks every anchor link in the docs lands on an id), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
-  `COMMANDER_EFFORT_URGENT`, `COMMANDER_EFFORT_BACKGROUND`, `COMMANDER_CALLS`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,
+  `COMMANDER_EFFORT_URGENT`, `COMMANDER_EFFORT_BACKGROUND`, `COMMANDER_ALLOW`, `COMMANDER_CALLS`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,
   `BRAINTRUST_PROJECT`,
   `COMMANDER_OFF`. Nothing logs personal data, a key or a Google id.
 

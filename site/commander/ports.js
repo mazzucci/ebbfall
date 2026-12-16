@@ -7,6 +7,7 @@ import { mockBrain } from './session.js';
 import { anthropicBrain } from './model.js';
 import { openaiBrain } from './openai.js';
 import SYSTEM from './prompt.js';
+import { isOwner } from './owner.js';
 
 /**
  * The brain settings `s` call for: the mock unless model calls are on (config.js `mock`), then the provider's. Every
@@ -29,6 +30,8 @@ export function sessionPorts({ s, player, budget, fetch, save, clear, trace = nu
     brain, save, clear, trace, model: s.model, efforts: s.efforts,
     async hello({ resume }) {
       if (!s.enabled) return { ok: false, code: 'off' };
+      // the owner-only stage: no turn of any brain for anyone else (checked before the game counts)
+      if (s.allow !== 'all' && !(await isOwner(s.owner, (await call(player, 'get'))?.email))) return { ok: false, code: 'notopen' };
       if (!brain.mock) {
         const b = await call(budget, 'check');
         if (!b.ok) return b;

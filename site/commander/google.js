@@ -65,7 +65,8 @@ export function googleVerifier({ clientId, fetch: get = (...a) => fetch(...a), n
     if (typeof c.exp !== 'number' || c.exp + SKEW < t) no('expired');
     if (typeof c.iat !== 'number' || c.iat - SKEW > t || c.iat > c.exp) no('issued in the future');
     if (typeof c.sub !== 'string' || !c.sub || c.sub.length > 255) no('no subject');
-    if (c.email_verified === false) no('email not verified');
+    // (a verified email only: every stored email is verified, the owner check compares them; Google sends this flag)
+    if (c.email_verified !== true || typeof c.email !== 'string' || !c.email) no('email not verified');
     const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
     return { sub: c.sub, email: str(c.email, 254), name: str(c.name, 100) };
   };

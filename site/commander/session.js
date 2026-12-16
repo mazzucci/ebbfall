@@ -422,6 +422,7 @@ export const MESSAGES = {
   cap: "The commander is resting: this month's budget is spent.",
   off: 'The commander is switched off for now.',
   busy: 'The commander is playing in another tab.',
+  notopen: "The commander isn't open yet.",
 };
 /** Close codes past 4000 for refusals at hello. */
-const CLOSE = { auth: 1, limit: 2, cap: 3, off: 4, busy: 5, proto: 6 };
+const CLOSE = { auth: 1, limit: 2, cap: 3, off: 4, busy: 5, proto: 6, notopen: 7 };

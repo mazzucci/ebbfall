@@ -12,6 +12,7 @@ export const TEXT_PRICES = {
   'gpt-6-luna': { in: 0.10, cached: 0.01, out: 0.50 },
   'gpt-6.1-terra': { in: 1.00, cached: 0.05, out: 5.00 },
   'gpt-6.2-sol': { in: 2.00, cached: 0.10, out: 10.00 },
+  'gpt-6.3-astra': { in: 8.00, cached: 0.40, out: 40.00 },
 };
 
 const BRAIN_RULES = `## How you are called

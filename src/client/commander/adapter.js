@@ -18,12 +18,12 @@
 //            {"research":upgrade}  {"move":G,"to":[tx,ty]}  {"attack":G,"to":[tx,ty]} or {"attack":G,"target":enemyId}
 //            {"gather":G,"mine":mineId}  {"hold":G,"to":[tx,ty],"r":tiles}  {"defend":[tx,ty],"r":tiles}
 //            {"rules":{"retreat":0..99,"repairers":0..16,"focus":kind}}  {"build":"Castle","mine":mineIdOrRole}
-//            {"produce":{"from":"Barracks"|id|[ids]?,"mix":{"Guard":2,"Archer":1},"supply":true,"cap":60,"rally":P?}}
+//            {"produce":{"from":"Barracks"|id|[ids]?,"mix":{"Guard":2,"Archer":1},"supply":true,"cap":60,"rally":P?,"share":1..100?}}
 //            {"wave":{"n":16,"to":P|"target":enemyId,"repeat":true,"pool":{"select":{...}}?}}
 //            {"raze":{"at":P,"r":12,"group":G?}}  {"defend":P,"r":14,"min":6}
 //            {"scout":{"places":"unexplored"|[P,...],"group":G?}}  {"wave":{...,"vs":1.5,"stay":true}}
 //   any spend item (build, train, research) may carry "background":true (it holds nothing and buys last)
-//   points P: a tile [tx,ty] or a mine's role ("their natural"), wherever a point or a mine goes
+//   points P: a tile [tx,ty], a mine's role ("their natural") or a mine's id, wherever a point or a mine goes
 //   groups:  {"units":[ids]}  {"select":{"kinds":[...],"near":[tx,ty],"r":tiles,"count":n}}  "g1" or {"group":"g1"}
 //   when:    {"gold":n}  {"ready":{"kind":k,"n":n}}  {"built":k}  {"done":itemId}  {"at":"m:ss"}
 //   edits:   {"op":"replace","id":3,<item>}  {"op":"cancel","id":3}  {"op":"reorder","id":3,"pos":0|"before":id}
@@ -128,11 +128,17 @@ function mineOf(ctx, v, what) {
 /** A point in world px: a tile [tx, ty] (its middle), or a mine's role (the mine's middle: every field is one 2x2 mine
  *  on every map today, GAMEPLAY.md "Mines", and the header gives no size; use it here if it ever does). */
 function point(ctx, v, what) {
-  if (typeof v === 'string') {
+  if (typeof v === 'string' || typeof v === 'number') {
     const m = mineOf(ctx, v, what);
+    // (a mine by id: its place from the header's list)
+    if (m.tx === undefined) {
+      const known = ctx.mines?.find(x => x.id === m.id);
+      if (!known) bad(`${what}: no mine #${m.id} on the header's list`);
+      return [(known.tx + 1) * TILE, (known.ty + 1) * TILE];
+    }
     return [(m.tx + 1) * TILE, (m.ty + 1) * TILE];
   }
-  if (!Array.isArray(v)) bad(`${what}: a tile [tx, ty] or a mine's role ("their natural"), got ${show(v)}`);
+  if (!Array.isArray(v)) bad(`${what}: a tile [tx, ty], a mine's role ("their natural") or a mine id, got ${show(v)}`);
   return tile(v, what).map(px);
 }
 const only = (o, keys, what) => {
@@ -330,7 +336,7 @@ function pool(ctx, g, what, selectorOnly) {
 /** `produce`: `[10, producers, mix, supply, cap, rally]`. */
 function produce(ctx, v) {
   if (!isObj(v)) bad('produce: {"from":"Barracks","mix":{"Guard":2,"Archer":1},"supply":true,"cap":60}');
-  only(v, ['from', 'mix', 'supply', 'cap', 'rally'], 'produce');
+  only(v, ['from', 'mix', 'supply', 'cap', 'rally', 'share'], 'produce');
   const f = v.from;
   let producers;
   if (f === undefined || f === null || f === 'all') producers = [0];
@@ -347,8 +353,10 @@ function produce(ctx, v) {
   if (new Set(mix.map(e => e[0])).size !== mix.length) bad('produce.mix: a kind twice');
   if (mix.every(e => e[1] === 0)) bad('produce.mix: give a weight above 0');
   const rally = v.rally === undefined || v.rally === null ? [0] : [1, ...point(ctx, v.rally, 'produce.rally')];
-  return [10, ...producers, mix.length, ...mix.flat(), flag(v.supply ?? true, 'produce.supply'),
+  const body = [...producers, mix.length, ...mix.flat(), flag(v.supply ?? true, 'produce.supply'),
     whole(v.cap ?? 0, 'produce.cap', 0, LIMITS.cap), ...rally];
+  // (with a share, body 16: body 10's numbers and the share, percent of the produce items' spending)
+  return v.share === undefined ? [10, ...body] : [16, ...body, whole(v.share, 'produce.share', 1, 100)];
 }
 
 /** An item (`[id, when..., body...]`) from a line; `extra` are the edit's own keys allowed beside it. */

@@ -41,7 +41,6 @@ export const ENDED = { hangup: 'The voice call ended (its time for this game may
 /** Item ids for the voice's own orders: a range of their own, apart from the relay's (turn x 100 + k, at most 120
  *  turns a game). */
 const DIRECT_FIRST = 60000;
-/** A start that has not connected by then is given up (the mic let go, the player told). */
 /** What the browser applied to the mic (its track's settings, and what echo cancellation it can do), never which
  *  device it is: the echo canceller on or not, for the PR's checks and a player's report. */
 export function micSettingsOf(stream) {
@@ -54,6 +53,7 @@ export function micSettingsOf(stream) {
   } catch { return null; }
 }
 
+/** A start that has not connected by then is given up (the mic let go, the player told). */
 export const START_MS = 15000;
 
 export class VoiceRun {

@@ -26,8 +26,8 @@
 .cmd-account .line { font: 11px var(--mono); color: var(--muted); margin: 4px 0; }
 /* The voice's battle sound: the label, then the slider taking the room left (under the label where the row is narrow)
    and its percentage. */
-.cmd-battle { min-height: 44px; margin: 6px 0; }
-.cmd-battle .lbl { width: auto; flex: none; }
+.setting .opt.cmd-battle { min-height: 44px; margin: 6px 0; flex-wrap: wrap; } /* (over the card's rows, which never wrap) */
+.setting .opt.cmd-battle .lbl { width: auto; min-width: 0; flex: none; }
 .cmd-battle input { flex: 1 1 140px; min-width: 0; max-width: 260px; height: 28px; margin: 0; accent-color: var(--ally); }
 .cmd-battle output { flex: none; width: 5ch; font: 12px var(--mono); color: var(--fg); text-align: right; }
 .cmd-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

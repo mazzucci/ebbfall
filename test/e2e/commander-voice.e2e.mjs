@@ -311,6 +311,17 @@ test("Commander voice: the battle's sound low while the mic is open, at OPTIONS'
     assert.equal(await page.locator('#cmdBattle').inputValue(), '40');
     assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
   } finally { await d.close(); }
+  // on a phone: the slider wide enough to use, its label and percentage readable
+  const p = await commanderGame(PHONE);
+  try {
+    await p.press(p.page.locator('#btnPause')); await p.press(p.page.locator('#btnPauseOptions'));
+    // (OPTIONS draws again once it has asked who is signed in: measured in the page, on the slider there now)
+    await p.page.waitForFunction(() => document.getElementById('cmdBattle')?.getBoundingClientRect().width > 0);
+    await p.page.waitForTimeout(500);
+    const width = await p.page.evaluate(() => { const r = document.getElementById('cmdBattle'); r.scrollIntoView({ block: 'center' }); return r.getBoundingClientRect().width; });
+    assert.ok(width >= 120, `the slider ${width} px wide`);
+    await p.page.screenshot({ path: fileURLToPath(new URL('phone-voice-battle.png', shots)) });
+  } finally { await p.d.close(); }
 });
 
 test('Commander voice: inside an in-app browser, a line to open the page in Safari or Chrome instead of the mic', async () => {

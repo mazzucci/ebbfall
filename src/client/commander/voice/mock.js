@@ -12,9 +12,22 @@ export const heard = (text) => text.replace(/[.,!?;:]+/g, ' ').replace(/\s+/g, '
 const STOP = /^(stop|halt|hold on|wait)\b/i;
 const CANCEL = /^(cancel that|cancel it|scrap that|never mind|nevermind|undo that)\b/i;
 
-/** The voice layer's routing of the player's words: [tool call, words to say]. */
-export function route(text) {
+const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
+/** The voice layer's routing of the player's words: [tool call, words to say]. With `direct`, the four kinds it
+ *  carries out itself (train N <unit>, hold, your turn; stop always). */
+export function route(text, { direct = false } = {}) {
   const t = heard(text);
+  // (a compound order ("train five knights and attack") is the brain's)
+  if (direct && !/\b(and|then|but)\b/i.test(t)) {
+    let m;
+    if ((m = /^(?:train|make) (\d+|one|two|three|four|five|six|seven|eight|nine|ten) ([a-z ]+)$/i.exec(t))) {
+      const n = Number(m[1]) || WORDS[m[1].toLowerCase()];
+      return [{ name: 'train', args: { unit: m[2].trim(), n } }, `${n} ${m[2].trim()}.`];
+    }
+    if (/^hold\b/i.test(t)) return [{ name: 'hold', args: {} }, 'Holding.'];
+    if (/^(your turn|carry on|go ahead|resume)\b/i.test(t)) return [{ name: 'your_turn', args: {} }, 'Carrying on.'];
+  }
   if (STOP.test(t)) return [{ name: 'stop', args: {} }, 'Stopping.'];
   if (CANCEL.test(t)) return [{ name: 'cancel_last', args: {} }, 'Cancelled.'];
   return [{ name: 'dispatch_order', args: { order: text, urgency: /attack|defend|help/i.test(t) ? 'now' : 'normal' } }, 'On it.'];
@@ -26,9 +39,9 @@ export class MockVoiceSession extends VoiceSession {
    * @param {(text: string) => Promise<Int16Array|null>} [o.speak] a voice for its words, PCM16 at `outputRate`
    * @param {number} [o.outputRate]  @param {number} [o.thinkMs] a pause before each answer
    */
-  constructor({ speak = null, outputRate = 24000, thinkMs = 0 } = {}) {
+  constructor({ speak = null, outputRate = 24000, thinkMs = 0, direct = false } = {}) {
     super({ provider: 'mock', inputRate: 16000, outputRate });
-    Object.assign(this, { voice: speak, thinkMs });
+    Object.assign(this, { voice: speak, thinkMs, direct });
     this.streamsPieces = false; // (whole lines)
     this.calls = 0;
     this.generation = 0;
@@ -68,7 +81,7 @@ export class MockVoiceSession extends VoiceSession {
     const text = this.heardText;
     this.heardText = null;
     if (!audio || !text) return;
-    const [call, words] = route(text);
+    const [call, words] = route(text, { direct: this.direct });
     this.enqueue(() => this.answer(call, words));
   }
 

@@ -15,6 +15,7 @@ export { VOICE_TOOLS, VOICE_INSTRUCTIONS, readVoiceCall } from './voice-tools.js
 export { CommandGate } from './gate.js';
 export { MockBrain, RelayBrain } from './brain.js';
 export { SpeechPolicy, warningOf } from './policy.js';
+export { DIRECT_TOOLS, DIRECT_INSTRUCTIONS, directLines, readDirect } from './direct.js';
 
 export const PROVIDERS = { mock: MockVoiceSession, 'gemini-live': GeminiLiveSession, 'openai-realtime': OpenAIRealtimeSession };
 

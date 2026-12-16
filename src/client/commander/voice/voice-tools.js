@@ -43,8 +43,12 @@ to you while they play. You do not plan: a separate commander does. Your job:
   what the commander did; when asked to say something, say exactly that, briefly.
 - If the player talks over you, stop.`;
 
+import { readDirect } from './direct.js';
+
 /** A voice tool call as the app reads it, or {error}. */
 export function readVoiceCall({ name, args }) {
+  const d = readDirect(name, args);
+  if (d) return d;
   if (name === 'stop' || name === 'cancel_last') return { kind: name };
   if (name === 'dispatch_order') {
     // (arguments cut short: the order's words are still there)
@@ -53,5 +57,5 @@ export function readVoiceCall({ name, args }) {
     if (!order) return { error: 'dispatch_order: needs "order", the player\'s words' };
     return { kind: 'dispatch', order, urgency: args?.urgency === 'now' ? 'now' : 'normal', salvaged: !!cut && !args?.order };
   }
-  return { error: `no tool "${name}" (stop, cancel_last, dispatch_order)` };
+  return { error: `no tool "${name}" (stop, cancel_last, dispatch_order, and with direct orders train, hold, your_turn)` };
 }

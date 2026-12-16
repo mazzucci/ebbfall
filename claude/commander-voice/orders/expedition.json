@@ -1,15 +1,49 @@
 {
-  "about": "The player agent's spoken orders for an Expedition game (see kingdom.json).",
+  "about": "The player agent's spoken orders for an Expedition game (see kingdom.json). \"Hold.\" at 7:30 holds the army where it stands (one of the four kinds the voice may do itself).",
   "orders": [
-    { "at": "0:15", "text": "Build a recruiting post by the east mine." },
-    { "at": "0:50", "text": "Train 3 bots." },
-    { "at": "2:00", "text": "Keep making sellswords." },
-    { "at": "3:30", "text": "Train 4 drones." },
-    { "at": "4:30", "text": "Stop." },
-    { "at": "4:45", "text": "Your turn." },
-    { "at": "6:00", "text": "Attack their natural." },
-    { "at": "6:03", "text": "Burn their natural." },
-    { "at": "9:00", "text": "Burn their base." },
-    { "at": "15:00", "text": "Attack their main." }
+    {
+      "at": "0:15",
+      "text": "Build a recruiting post by the east mine."
+    },
+    {
+      "at": "0:50",
+      "text": "Train 3 bots."
+    },
+    {
+      "at": "2:00",
+      "text": "Keep making sellswords."
+    },
+    {
+      "at": "3:30",
+      "text": "Train 4 drones."
+    },
+    {
+      "at": "4:30",
+      "text": "Stop."
+    },
+    {
+      "at": "4:45",
+      "text": "Your turn."
+    },
+    {
+      "at": "6:00",
+      "text": "Attack their natural."
+    },
+    {
+      "at": "6:03",
+      "text": "Burn their natural."
+    },
+    {
+      "at": "7:30",
+      "text": "Hold."
+    },
+    {
+      "at": "9:00",
+      "text": "Burn their base."
+    },
+    {
+      "at": "15:00",
+      "text": "Attack their main."
+    }
   ]
 }

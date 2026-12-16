@@ -39,6 +39,10 @@ export function brainInput(req, nextId) {
   if (req.orders.length) out.push('orders (oldest first):', ...req.orders.map(o => `  "${o.text}"`));
   else out.push(`no order: ${req.why === 'clock' ? 'your minute' : req.why === 'news' ? 'urgent news' : 'the game starts'}`);
   if (req.retry?.length) out.push('refused last time (fix these):', ...req.retry.map(r => '  ' + r));
+  if (req.voiceOrders?.length) {
+    out.push('the voice carried these out itself (check them against the words; replace or cancel if wrong):',
+      ...req.voiceOrders.map(v => `  "${v.heard}" -> ${v.lines.join(' ')} (${v.results.join('; ')})`));
+  }
   if (req.news.length) out.push('news:', ...req.news.slice(-20).map(n => '  ' + n));
   out.push(...headerLines(req.header), ...planLines(req.status), `next id: ${nextId}`);
   return out.join('\n');

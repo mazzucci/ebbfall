@@ -17,6 +17,9 @@ import { usageCost } from './server/realtime.mjs';
 import { createVoiceSession, createTrimmer, HeadlinePump, VOICE_TOOLS, VOICE_INSTRUCTIONS, readVoiceCall, CommandGate,
   MockBrain, SpeechPolicy, warningOf } from '../../src/client/commander/voice/index.js';
 import { isEcho } from '../../src/client/commander/voice/policy.js';
+import { DIRECT_TOOLS, DIRECT_INSTRUCTIONS, directLines } from '../../src/client/commander/voice/direct.js';
+import { heard as plain } from '../../src/client/commander/voice/mock.js';
+import { loadEngine } from '../bots/game.mjs';
 
 export const TICK_MS = 1000 / 30;
 const WAKE_TICKS = 60 * 30;
@@ -77,6 +80,21 @@ function transcriptTiming(us) {
   };
 }
 
+/** The four kinds the voice may do itself (stop, hold, train N <unit>, your turn), told by the player's words, so the
+ *  arms of the speed test compare the same orders. */
+export function fourKinds(text) {
+  const t = plain(text ?? '').toLowerCase();
+  if (/\b(and|then|but)\b/.test(t)) return false;
+  return /^(stop|halt)\b/.test(t) || /^hold\b/.test(t) || /^(your turn|carry on|go ahead|resume)\b/.test(t)
+    || /^(train|make) (\d+|one|two|three|four|five|six|seven|eight|nine|ten) [a-z ]+$/.test(t);
+}
+
+/** End of speech to accepted, to the tool call and to the first audio, for a set of utterances. */
+function kindStats(us) {
+  const since = (k) => us.filter(u => u[k] !== null).map(u => u[k] - u.end);
+  return { n: us.length, accepted: stat(since('acceptedAt')), tool: stat(since('toolAt')), audio: stat(since('audioAt')), stages: stagesOf(us) };
+}
+
 /** Median and p95 of each stage over the utterances. */
 function stagesOf(us) {
   const all = us.map(stageMs), out = {};
@@ -123,6 +141,8 @@ export class VoiceRun {
     this.audioOut = 0;
     this.sayQueue = [];
     this.reportedCosts = [];
+    this.voiceOrders = [];
+    this.directId = 60000;
     this.spokenLines = [];
   }
 
@@ -182,14 +202,15 @@ export class VoiceRun {
         this.log('voiceContext', { text, respond });
       } });
     if (o.spend?.over) throw Error(`runaway guard: $${o.spend.everything} of $${o.spend.guard} spent on the commander`);
-    const opts = o.provider === 'mock' ? { speak: o.speak ?? null, ...o.providerOpts } : { ...o.providerOpts };
+    const opts = o.provider === 'mock' ? { speak: o.speak ?? null, direct: !!o.direct, ...o.providerOpts } : { ...o.providerOpts };
     this.session = createVoiceSession(o.provider, opts);
     this.wire();
     this.log('connect', { provider: o.provider });
     // (a connect lost to the network is tried again, twice, 2 s apart; a refusal (quota, policy) is not)
     for (let attempt = 1; ; attempt++) {
       try {
-        await this.session.connect({ instructions: VOICE_INSTRUCTIONS, tools: VOICE_TOOLS, voice: o.voice, model: o.model });
+        await this.session.connect({ instructions: VOICE_INSTRUCTIONS + (o.direct ? DIRECT_INSTRUCTIONS : ''),
+          tools: o.direct ? [...VOICE_TOOLS, ...DIRECT_TOOLS] : VOICE_TOOLS, voice: o.voice, model: o.model });
         break;
       } catch (e) {
         if (attempt >= 3 || /1008|1013|quota|refused/.test(e.message)) throw e;
@@ -258,7 +279,8 @@ export class VoiceRun {
         // the voice routed without a word (it mostly does): the app says the acknowledgment now, the batch's one
         else if (t.cause === 'utterance' && !e.interrupted && t.tools.length) {
           const kind = t.tools.find(x => !x.error)?.name;
-          const words = kind === 'stop' ? 'Stopping.' : kind === 'cancel_last' ? 'Cancelled.' : kind === 'dispatch_order' ? 'On it.' : null;
+          const words = kind === 'stop' ? 'Stopping.' : kind === 'cancel_last' ? 'Cancelled.' : kind === 'dispatch_order' ? 'On it.'
+            : t.direct?.[0] ?? null;
           for (const o of t.orderObjs ?? []) o.acked = true;
           if (words) this.sayAfterTurn = { text: words, why: 'ack' };
         }
@@ -314,6 +336,8 @@ export class VoiceRun {
     // the player's words first: a response still running (news, a warning) is cut off, and this one follows it
     if (this.session.busy || this.session.responding) { this.log('preempt', {}); this.session.interrupt(); }
     this.cause = 'utterance';
+    // (the epoch the answer belongs to: a direct order from it is superseded if the player speaks again first)
+    this.respondEpoch = this.gate.epoch;
     this.session.respond({ audio: true });
     this.log('respond', { epoch: this.gate.epoch });
     // a cough: no dispatch follows, so orders still waiting go to the brain again shortly
@@ -345,9 +369,11 @@ export class VoiceRun {
       this.session.sendToolResult(id, name, { error: c.error });
       return;
     }
-    this.calls[name]++;
+    this.calls[name] = (this.calls[name] ?? 0) + 1;
     let result;
-    if (c.kind === 'stop' || c.kind === 'cancel_last') {
+    if (c.kind === 'train' || c.kind === 'hold' || c.kind === 'your_turn') {
+      result = this.direct(c, { id, name, args, u });
+    } else if (c.kind === 'stop' || c.kind === 'cancel_last') {
       if (this.inFlight) { this.inFlight.ctrl.abort(); this.log('brainAbort', { key: this.inFlight.key, why: c.kind }); this.inFlight = null; }
       this.orders = [];
       this.stopsAt.push({ at: this.now(), epoch: this.gate.epoch + 1, kind: c.kind });
@@ -364,12 +390,38 @@ export class VoiceRun {
     this.session.sendToolResult(id, name, result);
   }
 
+  /** A tile [tx, ty] per own unit id, from the game now (for a hold where the army stands). */
+  unitTiles() {
+    const { schema } = loadEngine();
+    const U = Object.fromEntries(schema.unit.map((k, i) => [k, i])), S = schema.unit.length, a = this.lab.g.units(), m = new Map();
+    for (let i = 0; i < a.length; i += S) m.set(a[i + U.id], [Math.floor(a[i + U.x] / 32), Math.floor(a[i + U.y] / 32)]);
+    return m;
+  }
+
+  /** The voice's own order (arm (b)): plan lines through the gate, logged with the words that led to it, shown to the
+   *  brain on its next call. */
+  direct(c, { id, name, args, u }) {
+    const heard = this.voiceTurn?.heard ?? this.lastHeard ?? null;
+    if (!this.o.direct) return { status: 'refused', why: 'not available: use dispatch_order' };
+    const tiles = this.unitTiles();
+    const d = directLines(c, { header: this.lab.fresh(), unitTile: (uid) => tiles.get(uid) ?? null, nextId: () => ++this.directId });
+    const r = d.error ? { status: 'error', results: [d.error], items: [] }
+      : this.gate.editQueue({ lines: d.lines, epoch: this.respondEpoch ?? this.gate.epoch, key: `v-${id}`, order: true, at: this.now() });
+    if (u && u.acceptedAt === null && r.results.some(x => / ok$/.test(x))) { u.acceptedAt = this.now(); u.items.push(...r.items); }
+    if (u && u.linesAt === null) { u.brainAt = this.now(); u.linesAt = this.now(); }
+    if (this.voiceTurn) (this.voiceTurn.direct ??= []).push(d.words);
+    this.voiceOrders.push({ heard, lines: d.lines ?? [], results: r.results });
+    this.log('directOrder', { id, tool: name, args, heard, said: u?.text ?? null, lines: d.lines ?? [], status: r.status, results: r.results });
+    return { status: r.status, results: r.results };
+  }
+
   /** A brain request with the orders waiting and the news since the last; a newer one aborts it. */
   think(why, retry = null, retryOf = null) {
     if (this.inFlight) { this.inFlight.ctrl.abort(); this.log('brainAbort', { key: this.inFlight.key, why: 'newer' }); this.news.unshift(...this.inFlight.news); }
     const ctrl = new AbortController();
     const req = { key: `b${++this.brainSeq}`, epoch: this.gate.epoch, orders: retryOf?.orders ?? [...this.orders], news: this.news.splice(0),
-      retry, header: this.lab.fresh(), status: this.status(), tick: this.lab.tick, at: this.now(), why, ctrl, retried: !!retry };
+      retry, header: this.lab.fresh(), status: this.status(), tick: this.lab.tick, at: this.now(), why, ctrl, retried: !!retry,
+      voiceOrders: this.voiceOrders.splice(0) };
     this.inFlight = req;
     this.lastWake = this.lab.tick;
     this.boundary();
@@ -617,6 +669,7 @@ export class VoiceRun {
         toAccepted: accepted,
         toFirstAnnounced: stat(since('announcedAt')),
         stages: stagesOf(us),
+        byKind: { four: kindStats(us.filter(u => fourKinds(u.text))), rest: kindStats(us.filter(u => !fourKinds(u.text))) },
         transcript: transcriptTiming(us),
         perUtterance: us.map(u => ({ id: u.id, text: u.text, at: clock(u.endTick), tool: u.firstTool,
           audio: u.audioAt === null ? null : Math.round(u.audioAt - u.end), toolMs: u.toolAt === null ? null : Math.round(u.toolAt - u.end),

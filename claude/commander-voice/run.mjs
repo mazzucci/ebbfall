@@ -31,7 +31,7 @@ function args(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i].replace(/^--/, '');
-    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet', 'push-to-talk', 'trace', 'no-trace', 'news-response'].includes(k)) o[k] = true;
+    if (['fake', 'live', 'no-tts', 'wait-viewer', 'quiet', 'push-to-talk', 'trace', 'no-trace', 'news-response', 'direct'].includes(k)) o[k] = true;
     else o[k] = argv[++i];
   }
   return o;
@@ -46,7 +46,7 @@ function fakeVoice(run, provider, silent = false) {
       const line = quoted(response.instructions);
       if (line) { await api.speak(line, Math.min(3000, 60 * line.length)); return; }
       if (!(response.output_modalities ?? ['audio']).includes('audio') || !run.lastUtterance) return;
-      const [call, words] = route(run.lastUtterance.text);
+      const [call, words] = route(run.lastUtterance.text, { direct: !!run.o.direct });
       api.call(call.name, call.args);
       if (!silent) await api.speak(words, Math.min(3000, 60 * words.length));
     };
@@ -78,7 +78,9 @@ export async function runGame(o) {
   if (!tts && kind !== 'noise') { /* (clips were rendered with the TTS; --no-tts only silences the commander) */ }
   // scenario hooks: [{at, fn, name}] at game times; background speech in the room: [{at, text, gain}]
   const hooks = (o.hooks ?? []).map(h => ({ ...h, tick: secondsOf(h.at) * 30 })).sort((a, b) => a.tick - b.tick);
-  const bg = (o.background ?? []).map(b => ({ ...b, tick: secondsOf(b.at) * 30 })).sort((a, b) => a.tick - b.tick);
+  // (--battle <wav>: the game's sound effects, no announcer, looping into the mic from 0:05 for the whole game)
+  const battle = o.battle ? [{ at: '0:05', wav: o.battle, gain: Number(o['battle-gain'] ?? 0.35), loop: true }] : [];
+  const bg = [...(o.background ?? []), ...battle].map(b => ({ ...b, tick: secondsOf(b.at) * 30 })).sort((a, b) => a.tick - b.tick);
   // (a background is spoken text in the commander's voice, or a WAV: the game's battle sound from sfx.mjs)
   const spokenBg = bg.filter(b => !b.wav);
   const rendered = spokenBg.length ? (await renderClips(spokenBg.map(b => b.text), { dir: 'target/voice/clips', rate, voice: VOICES.commander })).clips : [];
@@ -115,6 +117,7 @@ export async function runGame(o) {
     if (o['push-to-talk']) providerOpts.pushToTalk = true;
     if (o['silence-ms']) providerOpts.silenceMs = Number(o['silence-ms']);
     if (o.vad) providerOpts.vad = o.vad;
+    if (o.eagerness) providerOpts.eagerness = o.eagerness;
     if (o.noise) providerOpts.noise = o.noise;
   }
 
@@ -148,7 +151,8 @@ export async function runGame(o) {
     run = new VoiceRun({
       seed: Number(o.seed ?? 1), vs: o.vs ?? 'easy', people, map: o.map === undefined ? undefined : Number(o.map), provider,
       brainMs: o['brain-ms'] === undefined ? 800 : Number(o['brain-ms']), spend, wrapBrain: o.wrapBrain, brain, brainName, trace,
-      newsResponse: !!o['news-response'],
+      providerName: provider,
+      newsResponse: !!o['news-response'], direct: !!o.direct,
       providerOpts, capTicks, speak: cmdVoice ? (text) => cmdVoice.say(text, 24000) : null, model: o.model, voice: o.voice,
       onAudio: (e) => {
         speaker.play(e.pcm, e.rate);
@@ -170,7 +174,7 @@ export async function runGame(o) {
       onTick: (r) => {
         const tick = r.lab.tick;
         while (hooks.length && hooks[0].tick <= tick) { const h = hooks.shift(); h.fn({ run: r, fake, mouth }); r.log('hook', { name: h.name ?? 'hook' }); }
-        while (mouth && bgNext < bg.length && bg[bgNext].tick <= tick) { mouth.background(bgClips[bgNext].pcm, bg[bgNext].gain ?? 0.3); r.log('background', { text: bg[bgNext].text }); bgNext++; }
+        while (mouth && bgNext < bg.length && bg[bgNext].tick <= tick) { mouth.background(bgClips[bgNext].pcm, bg[bgNext].gain ?? 0.3, !!bg[bgNext].loop); r.log('background', { text: bg[bgNext].text }); bgNext++; }
         while (mouth && next < orders.length && orders[next].tick <= tick) { mouth.say({ ...clips[next], id: `u${next + 1}` }); next++; }
         if (viewer && tick % 3 === 0) {
           if (tick % 30 === 0) r.lab.fresh();

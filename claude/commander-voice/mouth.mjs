@@ -37,8 +37,8 @@ export class Mouth {
 
   /** Sound in the room that is not the player (game speech from the speakers): mixed into the mic from now, with no
    *  hint, so only a provider's own ears can tell it apart. */
-  background(pcm, gain = 0.3) {
-    this.bg.push({ pcm, gain, i: 0 });
+  background(pcm, gain = 0.3, loop = false) {
+    this.bg.push({ pcm, gain, i: 0, loop });
     this.onPlay?.({ at: this.now(), pcm: Int16Array.from(pcm, x => x * gain), rate: this.rate, who: 'background' });
   }
 
@@ -47,7 +47,10 @@ export class Mouth {
     if (!this.bg.length) return frame;
     const out = Int16Array.from(frame);
     for (const b of this.bg) {
-      for (let j = 0; j < out.length && b.i < b.pcm.length; j++, b.i++) out[j] = Math.max(-32768, Math.min(32767, out[j] + b.pcm[b.i] * b.gain));
+      for (let j = 0; j < out.length && b.i < b.pcm.length; j++, b.i++) {
+        out[j] = Math.max(-32768, Math.min(32767, out[j] + b.pcm[b.i] * b.gain));
+        if (b.loop && b.i === b.pcm.length - 1) b.i = -1;
+      }
     }
     this.bg = this.bg.filter(b => b.i < b.pcm.length);
     return out;

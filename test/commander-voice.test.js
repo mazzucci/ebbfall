@@ -278,3 +278,47 @@ test('the voice layer routes, the brain plans: an order lands; a stop during a s
   assert.ok(m.brain.aborted >= 1);
   run.close();
 });
+
+test('direct orders: the four kinds become plan lines; the rest is not theirs', async () => {
+  const { directLines, readDirect } = await import('../src/client/commander/voice/direct.js');
+  const { route } = await import('../src/client/commander/voice/mock.js');
+  let id = 60000;
+  const ctx = { header: { groups: { home: { units: [1, 2] }, g1: { units: [3] } } }, unitTile: (u) => ({ 1: [10, 10], 2: [12, 10], 3: [40, 41] })[u], nextId: () => ++id };
+  assert.deepEqual(readDirect('train', { unit: 'Guard', n: 'five' }), { kind: 'train', unit: 'Guard', n: 5 });
+  assert.match(readDirect('train', { unit: 'Guard', n: 99 }).error, /1 to 50/);
+  assert.equal(readDirect('dispatch_order', {}), null);
+  assert.deepEqual(directLines({ kind: 'train', unit: 'Guard', n: 5 }, ctx).lines, ['{"id":60001,"train":"Guard","n":5,"pos":0}']);
+  assert.deepEqual(directLines({ kind: 'hold' }, ctx).lines, ['{"id":60002,"hold":"home","to":[11,10],"r":4}', '{"id":60003,"hold":"g1","to":[40,41],"r":3}']);
+  assert.deepEqual(directLines({ kind: 'your_turn' }, ctx).lines, ['{"op":"drive","commander":1}', '{"op":"resume"}']);
+  assert.match(directLines({ kind: 'hold' }, { ...ctx, header: { groups: {} } }).error, /no army/);
+  assert.deepEqual(route('Train 3 villagers.', { direct: true })[0], { name: 'train', args: { unit: 'villagers', n: 3 } });
+  assert.equal(route('Hold.', { direct: true })[0].name, 'hold');
+  assert.equal(route('Your turn.', { direct: true })[0].name, 'your_turn');
+  assert.equal(route('Train 5 knights and attack.', { direct: true })[0].name, 'dispatch_order');
+  assert.equal(route('Train 3 villagers.')[0].name, 'dispatch_order', 'without direct orders, the brain');
+});
+
+test('a direct order lands through the gate without the brain, and "undo that" takes it back', { skip }, async () => {
+  const { VoiceRun } = await import('../claude/commander-voice/runner.mjs');
+  const run = new VoiceRun({ seed: 11, vs: 'easy', provider: 'mock', speed: 0, brainMs: 5000, direct: true });
+  await run.start();
+  run.stepTicks(30 * 20);
+  const speak = async (id, text) => {
+    run.session.sendAudio(new Int16Array(320), { utteranceStart: true });
+    run.markSpeechStart({ id, text });
+    run.session.sendAudio(new Int16Array(320), { utteranceEnd: true, transcript: text });
+    run.markSpeechEnd({ id, text, ms: 900 });
+    await run.settle(60);
+  };
+  await speak('u1', 'Train 2 villagers.');
+  const u1 = run.utterances.get('u1');
+  assert.equal(u1.firstTool, 'train');
+  assert.ok(u1.acceptedAt !== null, 'accepted with the brain still thinking 5 s');
+  assert.ok(run.status().items.some(i => i.id === 60001));
+  const audit = run.events.find(e => e.type === 'directOrder');
+  assert.deepEqual([audit.tool, audit.said, audit.status], ['train', 'Train 2 villagers.', 'ok']);
+  await speak('u2', 'Undo that.');
+  assert.ok(!run.status().items.some(i => i.id === 60001), 'undone');
+  assert.equal(run.measures().voice.byKind.four.n, 1);
+  run.close();
+});

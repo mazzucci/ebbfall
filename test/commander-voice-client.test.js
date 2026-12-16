@@ -33,12 +33,12 @@ class FakeSession extends VoiceSession {
 }
 const track = () => ({ stopped: false, stop() { this.stopped = true; } });
 
-async function run({ fail = null, mic = null, gum = null, later = null, hang = false } = {}) {
+async function run({ fail = null, mic = null, gum = null, later = null, hang = false, fresh = undefined } = {}) {
   const { vocabulary } = await import('../src/client/commander/adapter.js');
   const data = (await import(new URL('data.js', pkg))).default;
   const vocab = vocabulary(data, 'kingdom');
   const tracks = [track()];
-  const applied = [], typed = [], lines = [], states = [], audio = [];
+  const applied = [], typed = [], lines = [], states = [], audio = [], present = [];
   const session = new FakeSession();
   const header = { groups: { g1: { units: [7, 8] } }, mines: [], buildings: [], starts: [{ who: 'you', tx: 5, ty: 5 }] };
   const plan = { on: true, driver: 'commander', items: [], actions: { minute: 3, perMinute: 40 } };
@@ -48,14 +48,15 @@ async function run({ fail = null, mic = null, gum = null, later = null, hang = f
     getUserMedia: gum ?? (async (c) => { audio.push(['gum', c]); if (mic) throw mic; return { getTracks: () => tracks }; }),
     makeSession: ({ callUrl, mic: m }) => { session.callUrl = callUrl; session.mic = m; if (fail) session.connect = async () => { throw fail; }; if (hang) session.connect = () => new Promise(() => {}); return session; },
     ...(later ? { later } : {}),
-    game: { header: () => header, status: () => plan, ctx: () => ({ vocab, plan, groups: { g1: [7, 8] }, mines: [], buildings: [] }),
+    present: () => present.push(1),
+    game: { header: () => header, ...(fresh ? { fresh } : {}), status: () => plan, ctx: () => ({ vocab, plan, groups: { g1: [7, 8] }, mines: [], buildings: [] }),
       apply: (w) => { applied.push(Array.from(w)); return ''; }, unitTile: (id) => (id === 7 ? [10, 10] : id === 8 ? [12, 10] : null) },
     loop, ui: { state: (s) => states.push(s), line: (t) => lines.push(t) }, audio: { duck: (on) => audio.push(['duck', on]), voiceAudio: (on) => audio.push(['voice', on]) },
     audioEl: { srcObject: null, pause() {}, play() { return Promise.resolve(); } },
     now: (() => { let t = 1000; return () => t++; })(), every: () => () => {}, // (a clock that moves: each event a ms on)
   });
   if (!gum && !hang) await v.start();
-  return { v, session, tracks, applied, typed, lines, states, audio, loop };
+  return { v, session, tracks, applied, typed, lines, states, audio, loop, present };
 }
 
 test('voice: the mic opened with echo cancellation, noise suppression and gain control; the call on the relay', { skip }, async () => {
@@ -90,16 +91,28 @@ test('voice: speech bumps the gate; its end asks the voice to answer; a dispatch
 });
 
 test('voice: a question answered from the header by the details tool, never sent to the commander', { skip }, async () => {
-  const { session, typed, applied } = await run();
+  const now = { money: 'gold', gold: 420, income: 90, places: 2, workers: 9, army: 4 };
+  const { session, typed, applied, present } = await run({ fresh: () => now });
   session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  assert.equal(present.length, 1, 'talking is being there (the idle guard)');
+  session.fire('toolCall', { id: 'd0', name: 'details', args: { topic: 'income' } });
+  assert.match(session.asked.at(-2)[2].answer, /^420 gold, 90 mined/, 'the game now, not the header last sent');
+  assert.deepEqual(session.asked.at(-1), ['respond', { audio: true }], 'then asked to say the answer');
   session.fire('toolCall', { id: 'd1', name: 'details', args: { topic: 'plan' } });
-  const [kind, name, result] = session.asked.at(-1);
+  const [kind, name, result] = session.asked.at(-2);
   assert.equal(kind, 'result'); assert.equal(name, 'details');
   assert.match(result.answer, /You drive\. The plan is empty\. Hands 3 of 40/);
   // (a header it cannot read: an error the voice reads, never a call left unanswered)
   session.fire('toolCall', { id: 'd2', name: 'details', args: { topic: 'income', near: 'nowhere' } });
-  assert.ok(session.asked.at(-1)[2].error, JSON.stringify(session.asked.at(-1)));
+  assert.ok(session.asked.at(-2)[2].error, JSON.stringify(session.asked.at(-2)));
   assert.deepEqual(typed, []); assert.deepEqual(applied, []);
+  session.fire('turnEnd', { interrupted: false });
+  // a question and an order in one response: the order still acknowledged
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('toolCall', { id: 'd3', name: 'details', args: { topic: 'plan' } });
+  session.fire('toolCall', { id: 'o3', name: 'dispatch_order', args: { order: 'attack their natural' } });
+  session.fire('turnEnd', { interrupted: false });
+  assert.ok(session.asked.some(a => a[0] === 'speak' && a[1] === ackFor('attack their natural')), JSON.stringify(session.asked.slice(-4)));
 });
 
 test("voice: its own orders and stop through the gate; cancel that takes back the relay's lines for the last order", { skip }, async () => {

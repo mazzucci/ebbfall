@@ -141,6 +141,7 @@ function start() {
         if (code === 'limit' && started) code = 'gamelimit';
         // a refusal (or a start that never answered): the dot goes red with its own reason, never "not connected"
         net.refused = { code, message: code === 'closed' ? '' : message };
+        mic.hangUp(VOICE_OFF.stopped); // (the relay hangs it up with the game; said now, in its own words)
         toast(refusal(code, message).detail, true, true, '', 5000);
         drawNet();
         // (never heard back: nothing in the plan, so the player gets the seat back at once)
@@ -337,6 +338,7 @@ function debugPanel() {
  *  group labels), the plan now, edits, a unit's tile. */
 const voiceGame = {
   header: () => loop?.headers.get(loop.n) ?? null,
+  fresh: () => engine.commanderHeader(), // (the game now, for questions)
   status: () => engine.planStatus(),
   ctx: () => contextOf(vocab, loop?.headers.get(loop.n) ?? null, engine.planStatus()),
   apply: (wire) => engine.planEdit(wire) ?? '',
@@ -349,10 +351,12 @@ const VOICE_OFF = {
   hidden: 'Voice off while the page was hidden: tap the mic to talk again.',
   parked: 'Voice off while the commander waits: tap the mic to talk again.',
   link: 'Voice off: the link to the commander dropped. Tap the mic once it is back.',
+  stopped: 'Voice off: the commander stopped in this game.',
 };
 
 /** Why a tap on the mic cannot start the voice now, or '': the game paused, or no link to the commander yet. */
 function voiceRefused() {
+  if (loop?.stopped) return VOICE_OFF.stopped;
   if (paused()) return 'Resume the game to talk to the commander.';
   if (!loop?.ready || loop.parked) return 'Voice waits for the commander to connect: try again in a moment.';
   return '';
@@ -365,7 +369,8 @@ export function initCommander() {
     load: () => import('./voice-run.js'),
     runDeps: () => ({ callUrl: relayBase() + '/api/commander/voice/call', getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
       supported: () => !!navigator.mediaDevices?.getUserMedia && typeof RTCPeerConnection === 'function',
-      game: voiceGame, loop, audio: { duck, voiceAudio } }),
+      game: voiceGame, loop, audio: { duck, voiceAudio },
+      present: () => guard?.input(Date.now()) }), // (the player talking: there, as a tap or a key says)
   });
   // (the page hidden or left: the mic let go, the call ended; the player taps it on again)
   document.addEventListener('visibilitychange', () => { if (document.hidden) mic.hangUp(VOICE_OFF.hidden); });

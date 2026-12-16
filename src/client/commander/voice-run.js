@@ -141,7 +141,7 @@ export class VoiceRun {
   wire(s) {
     const d = this.d;
     s.on('remoteStream', ({ stream }) => { if (d.audioEl) { d.audioEl.srcObject = stream; d.audioEl.play?.()?.catch?.(() => {}); } });
-    s.on('speechStart', () => { if (this.hearing) return; this.hearing = true; this.heardStartAt = d.now(); this.gate.bump('speech'); this.policy.talking({ player: true }); });
+    s.on('speechStart', () => { if (this.hearing) return; this.hearing = true; this.heardStartAt = d.now(); d.present?.(); this.gate.bump('speech'); this.policy.talking({ player: true }); });
     s.on('speechEnd', () => {
       if (!this.hearing) return;
       this.hearing = false;
@@ -164,7 +164,7 @@ export class VoiceRun {
       this.turn = null;
       // the voice routed without a word (it mostly does): the app says the acknowledgment, one per order
       if (t && !t.words && t.cause === 'utterance' && !e.interrupted && t.tools.length) {
-        const first = t.tools.find(x => !x.error);
+        const first = t.tools.find(x => !x.error && x.name !== 'details'); // (a question answers itself)
         const words = !first ? null : first.name === 'stop' ? 'Stopping.' : first.name === 'cancel_last' ? 'Cancelled.'
           : first.name === 'dispatch_order' ? ackFor(first.order) : first.words ?? null;
         if (words) this.say(words);
@@ -204,8 +204,11 @@ export class VoiceRun {
     if (name === 'details') {
       this.turn?.tools.push({ name, error: null });
       let r;
-      try { r = details(args ?? {}, d.game.header(), d.game.status()); } catch { r = { error: 'not known right now' }; }
+      // (the game now, not the header last sent: a turn goes out on a wake or once a minute)
+      try { r = details(args ?? {}, (d.game.fresh ?? d.game.header)(), d.game.status()); } catch { r = { error: 'not known right now' }; }
       s.sendToolResult(id, name, r);
+      // (the session never answers a tool result by itself: asked to, with the answer it now has)
+      this.cause = 'answer'; s.respond({ audio: true });
       return;
     }
     let c = readVoiceCall({ name, args });

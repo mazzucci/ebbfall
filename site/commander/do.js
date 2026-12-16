@@ -4,30 +4,39 @@
 // in storage, so the object may sleep between turns and wake with it. One session, whatever the socket: a reconnect
 // (or a second tab, which closes the first with "busy") rebinds it, so a turn running meanwhile answers on the new
 // socket and nothing is stored twice. The stored conversation is deleted when the game ends, when the player signs out
-// or is deleted (POST https://do/close from routes.js), and two hours after its last change.
+// or is deleted (POST https://do/close from routes.js), and two hours after its last change. The player's key and
+// sign-in (its cookie's generation and expiry) ride on the socket's attachment only, never in storage beside the game,
+// and are checked against the player's row before every turn. A live game may have a voice call (voice.js: POST
+// https://do/voice from routes.js), hung up with the game, and checked by the same alarm while it lasts.
 import { Session, MESSAGES } from './session.js';
 import { sessionPorts } from './ports.js';
 import { settings } from './config.js';
 import { tracer } from './trace.js';
+import { VoiceCalls, voiceAnswer } from './voice.js';
 
 const FORGET_MS = 2 * 3600 * 1000;
 const pad = (i) => String(i).padStart(6, '0');
+const respond = ({ status, body, headers }) => new Response(body, { status, headers });
 
 export class CommanderGame {
   constructor(state, env) {
     this.state = state;
     this.env = env || {};
     this.session = null;
+    this.voiceDeps = {}; // (the tests' fake OpenAI)
   }
 
   /** The upgrade, from the Worker (routes.js) once the cookie checked out: the player's key in X-Commander-Player. Or
-   *  `close`: the player signed out or was deleted. */
+   *  `close`: the player signed out or was deleted; or `voice`: a voice call for the live game. */
   async fetch(req) {
-    if (new URL(req.url).pathname === '/close' && req.method === 'POST') return this.closeAll();
-    if (req.headers.get('Upgrade') !== 'websocket') return new Response(null, { status: 426 });
+    this.wake();
+    const path = new URL(req.url).pathname;
+    if (path === '/close' && req.method === 'POST') return this.closeAll();
     const key = req.headers.get('X-Commander-Player'), signIn = /^(\d+)\.(\d+)$/.exec(req.headers.get('X-Commander-Sign-In') || '');
     if (!/^[0-9a-f]{64}$/.test(key || '') || !signIn) return new Response(null, { status: 400 });
     const att = { key, g: Number(signIn[1]), e: Number(signIn[2]) };
+    if (path === '/voice' && req.method === 'POST') return this.voiceCall(req, att);
+    if (req.headers.get('Upgrade') !== 'websocket') return new Response(null, { status: 426 });
     for (const old of this.state.getWebSockets()) {
       try { old.send(JSON.stringify({ t: 'error', code: 'busy', message: MESSAGES.busy })); old.close(4005, 'busy'); } catch { /* gone */ }
     }
@@ -39,15 +48,86 @@ export class CommanderGame {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** The player signed out or was deleted: the socket closed, the game dropped, nothing kept. */
+  /** The socket's player (its attachment), after a sleep too. */
+  attachment() {
+    if (this.att) return this.att;
+    for (const ws of this.state.getWebSockets?.() ?? []) {
+      try { const a = ws.deserializeAttachment?.(); if (a?.key) return (this.att = a); } catch { /* none */ }
+    }
+    return null;
+  }
+
+  /** The session's ports for the socket's player (made once per player). */
+  portsFor(key) {
+    if (this.ports?.key === key) return this.ports.ports;
+    const env = this.env, s = settings(env), storage = this.state.storage;
+    this.tracer ??= tracer(s);
+    const ports = sessionPorts({
+      trace: this.tracer,
+      auth: () => this.att ?? null,
+      s, player: env.COMMANDER_PLAYER.get(env.COMMANDER_PLAYER.idFromName(key)),
+      budget: env.COMMANDER_BUDGET.get(env.COMMANDER_BUDGET.idFromName('global')),
+      save: async (m, added) => {
+        const at = (await storage.get('length')) ?? 0, puts = { meta: m, length: at + added.length, forgetAt: Date.now() + FORGET_MS };
+        added.forEach((h, i) => { puts['h:' + pad(at + i)] = h; });
+        await storage.put(puts);
+        await this.schedule();
+      },
+      // (a game's end, a new game, a sign-out: the voice call hung up, everything the object stored gone)
+      clear: async () => { await this.voice()?.hangup('end'); await this.wipe(); },
+    });
+    this.ports = { key, ports };
+    return ports;
+  }
+
+  /** This instance's first event (a new one after a deploy or an eviction): a live voice call's sideband joined again
+   *  at once, not at the next alarm (voice.js resume: the gap charged). Not awaited: the call's lock orders it. */
+  wake() {
+    this.woken ??= (async () => {
+      if (this.attachment() && (await this.state.storage.get('voice'))) await this.voice()?.resume();
+    })().catch(() => {});
+    return this.woken;
+  }
+
+  /** The voice calls of this game, for the socket's player (null without one). */
+  voice() {
+    const a = this.attachment();
+    if (!a) return this.voiceCalls ?? null;
+    if (this.voiceCalls?.key === a.key) return this.voiceCalls;
+    const env = this.env, s = settings(env), ports = this.portsFor(a.key);
+    this.voiceCalls = new VoiceCalls({
+      storage: this.state.storage, s, trace: this.tracer,
+      player: env.COMMANDER_PLAYER.get(env.COMMANDER_PLAYER.idFromName(a.key)),
+      budget: env.COMMANDER_BUDGET.get(env.COMMANDER_BUDGET.idFromName('global')),
+      gate: () => ports.gate(), deps: this.voiceDeps,
+    });
+    this.voiceCalls.key = a.key;
+    return this.voiceCalls;
+  }
+
+  /** A voice call for the live game (routes.js checked the cookie, the origin, the owner and the call guards). */
+  async voiceCall(req, att) {
+    const live = this.attachment();
+    const meta = this.session?.meta ?? (await this.state.storage.get('meta'));
+    // (the player's own game, live: its socket attached and its game not over)
+    if (!live || live.key !== att.key || !meta || meta.ended) return respond(voiceAnswer(409, { error: 'nogame', message: 'Start a commander game first.' }));
+    const sdp = await req.text();
+    const out = await this.voice().start({ sdp, game: meta.setup.game, root: meta.trace?.root ?? null, people: meta.setup.people, them: meta.setup.them ?? null });
+    await this.schedule();
+    await this.tracer?.flush();
+    return respond(out);
+  }
+
+  /** The player signed out or was deleted: the socket closed, the voice hung up, the game dropped, nothing kept. */
   async closeAll() {
     for (const ws of this.state.getWebSockets()) {
       try { ws.send(JSON.stringify({ t: 'error', code: 'auth', message: MESSAGES.auth })); ws.close(4001, 'auth'); } catch { /* gone */ }
     }
+    await this.voiceCalls?.starting; // (a call being made: made first, then hung up below, never missed)
+    if (await this.state.storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('signout');
     await this.session?.stop();
     this.session = null;
-    await this.state.storage.deleteAll();
-    await this.state.storage.deleteAlarm?.();
+    await this.wipe();
     return Response.json(true);
   }
 
@@ -61,26 +141,15 @@ export class CommanderGame {
     const history = meta ? [...(await storage.list({ prefix: 'h:' })).values()] : [];
     const key = this.att?.key;
     if (!key) throw new Error('no player on this socket');
-    const env = this.env, s = settings(env);
-    this.tracer = tracer(s);
-    const ports = sessionPorts({
-      trace: this.tracer,
-      auth: () => this.att ?? null,
-      s, player: env.COMMANDER_PLAYER.get(env.COMMANDER_PLAYER.idFromName(key)),
-      budget: env.COMMANDER_BUDGET.get(env.COMMANDER_BUDGET.idFromName('global')),
-      save: async (m, added) => {
-        const at = (await storage.get('length')) ?? 0, puts = { meta: m, length: at + added.length };
-        added.forEach((h, i) => { puts['h:' + pad(at + i)] = h; });
-        await storage.put(puts);
-        await storage.setAlarm(Date.now() + FORGET_MS);
-      },
-      // (a game's end, a new game, a sign-out: everything the object stored goes)
-      clear: async () => { await storage.deleteAll(); await storage.deleteAlarm?.(); },
-    });
+    const ports = this.portsFor(key);
     // (sent to the socket of the moment: a reconnect gets the rest of a turn running)
     const session = new Session({
       send: (m) => { try { this.socket?.send(JSON.stringify(m)); } catch { /* closed */ } },
-      close: (code, reason) => { try { this.socket?.close(code, reason); } catch { /* closed */ } },
+      close: (code, reason) => {
+        try { this.socket?.close(code, reason); } catch { /* closed */ }
+        // (the player refused, signed out or no longer the owner: no voice either)
+        if (reason === 'auth' || reason === 'notopen') this.voice()?.hangup(reason).catch(() => {});
+      },
       ports, state: meta ? { meta, history } : null,
     });
     this.session = session;
@@ -88,6 +157,7 @@ export class CommanderGame {
   }
 
   async webSocketMessage(ws, data) {
+    this.wake();
     const session = await this.sessionFor(ws);
     await session.receive(typeof data === 'string' ? data : '');
     await session.idle(); // (the object stays awake while a turn runs)
@@ -97,10 +167,46 @@ export class CommanderGame {
   webSocketClose(ws) { if (this.socket === ws) this.socket = null; }
   webSocketError(ws) { this.webSocketClose(ws); }
 
-  /** Two hours after the last change: the conversation forgotten (the session too, if the object is awake). */
+  /** One alarm for both: the conversation's forgetting (two hours after its last change) and a voice call's check. */
+  async schedule(next = null) {
+    const storage = this.state.storage, forgetAt = await storage.get('forgetAt');
+    const live = (await storage.get('voice')) || (await storage.get('hangup'));
+    const times = [forgetAt, next ?? (live ? Date.now() + 30000 : null)].filter(t => Number.isFinite(t));
+    if (times.length) await storage.setAlarm(Math.min(...times));
+  }
+
   async alarm() {
-    if (this.session?.running) { await this.state.storage.setAlarm(Date.now() + FORGET_MS); return; }
-    this.session = null;
-    await this.state.storage.deleteAll();
+    const storage = this.state.storage;
+    // a voice call's check: its deadline, the switches, the player's gate, its sideband (joined again after an
+    // eviction); a call whose game socket is gone (the player left) ends
+    let next = null;
+    if (await storage.get('voice')) next = this.attachment() ? await this.voice().tick() : await this.orphan().hangup('gone').then(() => null);
+    else if (await storage.get('hangup')) next = await (this.voice() ?? this.orphan()).tick(); // (a hang-up not yet taken)
+    const forgetAt = await storage.get('forgetAt');
+    if (forgetAt && Date.now() >= forgetAt) {
+      if (this.session?.running) await storage.put('forgetAt', Date.now() + FORGET_MS);
+      else {
+        if (await storage.get('voice')) await (this.voice() ?? this.orphan()).hangup('gone');
+        this.session = null;
+        await this.wipe();
+        return;
+      }
+    }
+    await this.schedule(next);
+  }
+
+  /** Everything stored deleted, but a hang-up OpenAI has not taken yet (a call id alone, tried again by the alarm). */
+  async wipe() {
+    const storage = this.state.storage, pending = await storage.get('hangup');
+    await storage.deleteAll();
+    if (pending) { await storage.put('hangup', pending); await this.schedule(); }
+    else await storage.deleteAlarm?.();
+  }
+
+  /** A voice call's ending with no player on the object (its socket gone): OpenAI told, the budget settled. */
+  orphan() {
+    const env = this.env;
+    return new VoiceCalls({ storage: this.state.storage, s: settings(env), trace: null, player: null,
+      budget: env.COMMANDER_BUDGET.get(env.COMMANDER_BUDGET.idFromName('global')), deps: this.voiceDeps });
   }
 }

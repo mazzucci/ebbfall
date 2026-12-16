@@ -76,6 +76,25 @@ export function tracer(s, { fetch: get = (...a) => fetch(...a), now = () => Date
           tokens: usage.input + usage.cacheRead + usage.cacheWrite + usage.output, estimated_cost: usd } : {}) } }]);
       return span;
     },
+    /** A voice call under the game's span; returns its id. */
+    voiceCall(root, { game, model }) {
+      const span = newId();
+      send([{ id: span, span_id: span, root_span_id: root, span_parents: [root], span_attributes: { name: 'voice call', type: 'task' },
+        metadata: { game, mode: 'live', model, provider: 'openai' }, metrics: { start: secs(now()) } }]);
+      return span;
+    },
+    /** What the call heard or said (transcripts only, never audio), its usage and cost, under the call's span. */
+    voiceEvent(root, call, { game, kind, text, usd, usage, at }) {
+      const span = newId();
+      send([{ id: span, span_id: span, root_span_id: root, span_parents: [call], span_attributes: { name: kind === 'heard' ? 'voice heard' : 'voice reply', type: 'llm' },
+        ...(kind === 'heard' ? { input: { transcript: text } } : { output: { transcript: text } }),
+        metadata: { game, mode: 'live', kind }, metrics: { start: secs(at), end: secs(at), estimated_cost: usd,
+          ...(usage ? { prompt_tokens: usage.input_tokens ?? 0, completion_tokens: usage.output_tokens ?? 0, tokens: usage.total_tokens ?? 0 } : {}) } }]);
+    },
+    /** The call's end, merged into its span. */
+    voiceEnd(root, call, { why, usd, end }) {
+      send([{ id: call, span_id: call, root_span_id: root, _is_merge: true, output: { ended: why }, metrics: { end: secs(end), estimated_cost: usd } }]);
+    },
     /** The client's results for a turn's lines, merged into its span. */
     results(root, span, results) {
       send([{ id: span, span_id: span, root_span_id: root, _is_merge: true, output: { results } }]);

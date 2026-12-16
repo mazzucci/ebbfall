@@ -1,6 +1,7 @@
 // The commander's HTTP endpoints under /api/commander/ (ARCHITECTURE.md "Commander", the relay protocol), the same in
 // the site's Worker (worker.js, its objects through `workerDeps`) and the Node server (its objects in memory):
-//   GET  config     {clientId, termsVersion, termsUrl, privacyUrl, mock, enabled}
+//   GET  config     {clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow: "owner"|"all"}
+//   GET  nonce      {nonce, expiresIn: 600}: for Google's sign-in (its `nonce`); the ID token must carry it, once
 //   POST signin     {credential, adult: true, terms, updates} -> {player} and the cookie (token.js)
 //   GET  me         {player}, or 401
 //   POST terms      {terms, adult: true} -> {player} (accepting a new version)
@@ -12,7 +13,7 @@
 // work under the kill switch while the secret is set. No client id: sign-in answers 503. Nothing here logs.
 import { settings } from './config.js';
 import { call } from './rpc.js';
-import { playerKey, sign, verify, readCookie, setCookie, clearCookie } from './token.js';
+import { playerKey, sign, verify, readCookie, setCookie, clearCookie, makeNonce, checkNonce, NONCE_S } from './token.js';
 import { TokenError, googleVerifier } from './google.js';
 import { playerView } from './players.js';
 import { MESSAGES } from './session.js';
@@ -28,11 +29,11 @@ const json = (status, body, headers = {}) => new Response(JSON.stringify(body), 
 const error = (status, code, message) => json(status, { error: code, message });
 const off = () => error(503, 'off', MESSAGES.off);
 
-/** A same-origin request: its Origin (sent with every POST and WebSocket) is this host's. */
+/** A same-origin request: its Origin (sent with every POST and WebSocket) is this site's, scheme, host and port. */
 function sameOrigin(req) {
   const origin = req.headers.get('Origin');
   if (!origin) return false;
-  try { return new URL(origin).host === new URL(req.url).host; } catch { return false; }
+  try { return new URL(origin).origin === new URL(req.url).origin; } catch { return false; }
 }
 
 async function body(req) {
@@ -55,7 +56,7 @@ export async function signedIn(req, s, deps) {
   if (!c) return null;
   const row = await call(deps.players(c.k), 'get');
   if (!row || row.gen !== c.g) return null;
-  return { key: c.k, row };
+  return { key: c.k, row, g: c.g, e: c.e };
 }
 
 /** The response to a request under PREFIX. `deps`: `{players(key), budget(), verify(token), games(key)?}`. */
@@ -63,11 +64,17 @@ export async function commander(req, env, deps) {
   const s = settings(env), path = new URL(req.url).pathname.slice(PREFIX.length);
   const method = req.method;
   if (path === 'config' && (method === 'GET' || method === 'HEAD')) {
-    return json(200, { clientId: s.clientId, termsVersion: s.termsVersion, termsUrl: s.termsUrl, privacyUrl: s.privacyUrl, mock: s.mock, enabled: s.enabled, ...deps.extraConfig });
+    return json(200, { clientId: s.clientId, termsVersion: s.termsVersion, termsUrl: s.termsUrl, privacyUrl: s.privacyUrl, mock: s.mock, enabled: s.enabled,
+      allow: s.allow, ...deps.extraConfig }); // (the mode only, never who the owner is)
   }
   if (path === 'ws') return socket(req, env, s, deps);
-  const routes = { signin, me, terms, updates, signout, delete: remove };
-  const route = routes[path];
+  // a sign-in's nonce: for Google's sign-in (`nonce`), back in its ID token, good once and for ten minutes
+  if (path === 'nonce' && method === 'GET') {
+    if (!s.secret || s.off) return off();
+    return json(200, { nonce: await makeNonce(s.secret), expiresIn: NONCE_S });
+  }
+  // (own entries only: a path naming an inherited property, "constructor", "__proto__", "toString", is not a route)
+  const route = ROUTES.get(path);
   if (!route || method !== (path === 'me' ? 'GET' : 'POST')) return error(404, 'not-found', 'Not found');
   if (method === 'POST' && !sameOrigin(req)) return error(403, 'origin', 'Not from this site');
   const leaving = path === 'signout' || path === 'delete';
@@ -87,8 +94,12 @@ async function signin(req, env, s, deps) {
     if (e instanceof TokenError) return error(401, 'auth', 'Google sign-in did not check out: try again.');
     throw e;
   }
+  // the token must carry a nonce this server made, unexpired and never used: a copied credential signs in nobody again
+  const nonce = await checkNonce(s.secret, who.nonce);
+  if (!nonce) return error(401, 'auth', 'Google sign-in did not check out: try again.');
   const key = await playerKey(s.secret, who.sub);
-  const row = await call(deps.players(key), 'signin', { ...who, terms: s.termsVersion, updates: b.updates === true });
+  if (!(await call(deps.players(key), 'useNonce', nonce))) return error(401, 'auth', 'That sign-in was used already: sign in again.');
+  const row = await call(deps.players(key), 'signin', { sub: who.sub, email: who.email, name: who.name, terms: s.termsVersion, updates: b.updates === true });
   return json(200, { player: playerView(row, s) }, { 'Set-Cookie': setCookie(await sign(s.secret, key, row.gen)) });
 }
 
@@ -117,8 +128,9 @@ async function updates(req, env, s, deps) {
 async function signout(req, env, s, deps) {
   const p = await signedIn(req, s, deps);
   if (p) {
-    await call(deps.players(p.key), 'signout');
+    // (the live game first: should it fail, the cookie still works and signing out again finishes the job)
     await deps.endGame?.(p.key);
+    await call(deps.players(p.key), 'signout');
   }
   return json(200, {}, { 'Set-Cookie': clearCookie() });
 }
@@ -126,8 +138,8 @@ async function signout(req, env, s, deps) {
 async function remove(req, env, s, deps) {
   const p = await signedIn(req, s, deps);
   if (p) {
+    await deps.endGame?.(p.key); // (first, as for signing out: retryable with the same cookie)
     await call(deps.players(p.key), 'remove');
-    await deps.endGame?.(p.key);
   }
   return json(200, {}, { 'Set-Cookie': clearCookie() });
 }
@@ -142,7 +154,7 @@ export async function socketAuth(req, env, s = settings(env), deps) {
   const p = await signedIn(req, s, deps);
   if (!p) return { code: 'auth', message: MESSAGES.auth };
   if (p.row.terms.version !== s.termsVersion) return { code: 'auth', message: 'Accept the new commander terms first.' };
-  return { key: p.key };
+  return { key: p.key, g: p.g, e: p.e };
 }
 
 async function socket(req, env, s, deps) {
@@ -150,7 +162,8 @@ async function socket(req, env, s, deps) {
   const a = await socketAuth(req, env, s, deps);
   if (a.code) return refusedSocket(a);
   const headers = new Headers(req.headers);
-  headers.set('X-Commander-Player', a.key);
+  headers.set('X-Commander-Player', a.key); // (the Worker's own: any the client sent is overwritten)
+  headers.set('X-Commander-Sign-In', `${a.g}.${a.e}`);
   return deps.games(a.key).fetch(new Request(req.url, { headers }));
 }
 
@@ -178,3 +191,6 @@ export function workerDeps(env) {
     verify: (token) => verifier.verify(token),
   };
 }
+
+/** The POST routes and `me`, by path: a Map, so only these names route. */
+const ROUTES = new Map([['signin', signin], ['me', me], ['terms', terms], ['updates', updates], ['signout', signout], ['delete', remove]]);

@@ -4,10 +4,11 @@
 // dev server proxies /api/commander here (vite.config.js); the e2e harness starts one per run.
 //
 //   node tools/commander-server.mjs [--port 8790] [--fake-google] [--client-id ID] [--daily N] [--monthly-usd N] [--off]
-//                                   [--real-model]
+//                                   [--real-model] [--allow all|owner]   (all by default here; owner: COMMANDER_OWNER from the environment)
 //   npm run commander-server   (with --fake-google)
 //
-// --fake-google: sign-in takes a made-up credential, `fake:{"sub":"1","email":"a@example.com","name":"A"}`, instead of
+// --fake-google: sign-in takes a made-up credential, `fake:{"sub":"1","email":"a@example.com","name":"A","nonce":N}`
+// (N from GET /api/commander/nonce, as a real sign-in's: good once), instead of
 // a Google ID token (config says `fakeGoogle: true` and, with no --client-id, the client id "fake"). Only here, only
 // with this flag; the Worker always checks Google's signature. The mock answers unless --real-model is given (model
 // calls on) with the provider's key in the environment (OPENAI_API_KEY, or ANTHROPIC_API_KEY with
@@ -36,7 +37,7 @@ export function fakeVerify(token) {
   let c;
   try { c = JSON.parse(token.slice(5)); } catch { throw new TokenError('malformed fake credential'); }
   if (typeof c?.sub !== 'string' || !c.sub) throw new TokenError('no subject');
-  return { sub: c.sub, email: String(c.email ?? ''), name: String(c.name ?? '') };
+  return { sub: c.sub, email: String(c.email ?? ''), name: String(c.name ?? ''), nonce: String(c.nonce ?? '') };
 }
 
 /**
@@ -46,9 +47,12 @@ export function fakeVerify(token) {
 export function startCommanderServer({ port = PORT, fakeGoogle = false, env: given = {}, fetch } = {}) {
   const env = {
     COMMANDER_SECRET: randomBytes(32).toString('hex'), COMMANDER_DAILY_GAMES: '5', COMMANDER_MONTHLY_USD: '0',
+    COMMANDER_ALLOW: 'all', // (this machine: everyone plays; --allow owner with COMMANDER_OWNER tries the owner-only stage)
     ...given,
   };
   if (fakeGoogle && !env.COMMANDER_CLIENT_ID) env.COMMANDER_CLIENT_ID = 'fake';
+  // (the fake sign-in lets anyone who reaches the dev server in, the LAN included: never with paid calls, whoever starts it)
+  if (fakeGoogle && !settings(env).mock) throw new Error('fake Google sign-in and real model calls do not go together');
   const s = () => settings(env);
   const players = new Map(), budget = new CommanderBudget({ storage: memoryStorage() }, env);
   const player = (key) => {
@@ -84,9 +88,9 @@ export function startCommanderServer({ port = PORT, fakeGoogle = false, env: giv
   const gameOf = (key) => {
     let g = games.get(key);
     if (g) return g;
-    g = { ws: null, kept: null };
+    g = { ws: null, kept: null, auth: null };
     const ports = sessionPorts({
-      s: s(), player: player(key), budget, fetch,
+      s: s(), player: player(key), budget, fetch, auth: () => g.auth,
       save: async (meta, added) => { g.kept = { meta: structuredClone(meta), history: [...(g.kept?.history ?? []), ...structuredClone(added)] }; },
       clear: async () => { g.kept = null; },
     });
@@ -116,6 +120,7 @@ export function startCommanderServer({ port = PORT, fakeGoogle = false, env: giv
       const g = gameOf(auth.key);
       if (g.ws && g.ws.readyState === 1) { g.ws.send(JSON.stringify({ t: 'error', code: 'busy', message: MESSAGES.busy })); g.ws.close(4005, 'busy'); }
       g.ws = ws;
+      g.auth = { g: auth.g, e: auth.e }; // (this socket's sign-in, checked before every turn)
       ws.on('message', (data, binary) => { if (!binary) g.session.receive(data.toString()); });
       ws.on('close', () => { if (g.ws === ws) g.ws = null; });
     });
@@ -154,6 +159,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (o.daily !== undefined) env.COMMANDER_DAILY_GAMES = o.daily;
   if (o['monthly-usd'] !== undefined) env.COMMANDER_MONTHLY_USD = o['monthly-usd'];
   if (o.off) env.COMMANDER_OFF = '1';
+  if (o.allow) env.COMMANDER_ALLOW = o.allow;
+  if (process.env.COMMANDER_OWNER) env.COMMANDER_OWNER = process.env.COMMANDER_OWNER;
   for (const k of ['COMMANDER_PROVIDER', 'COMMANDER_MODEL', 'COMMANDER_EFFORT_URGENT', 'COMMANDER_EFFORT_BACKGROUND']) if (process.env[k]) env[k] = process.env[k];
   if (o['real-model']) {
     env.COMMANDER_CALLS = 'on';

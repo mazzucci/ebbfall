@@ -13,7 +13,7 @@ export const API_URL = 'https://api.anthropic.com/v1/messages';
 export const API_VERSION = '2026-10-21';
 // refusals: the API re-runs a declined request on its default fallback model inside the same call
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
-const MAX_TOKENS = 16000;
+import { MAX_OUTPUT as MAX_TOKENS } from './prices.js';
 const TIMEOUT_MS = 90000;
 
 export { PRICES, costUsd } from './prices.js';
@@ -132,7 +132,7 @@ export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (..
         }
         if (!res.ok || !res.body) throw new ModelError(`the model answered ${res.status}`);
         const blocks = [], split = lineSplitter();
-        let usage = usageOf(), served = model, stop = null, fellBack = false, said = false;
+        let usage = usageOf(), served = model, stop = null, fellBack = false, said = false, finished = false;
         try {
           for await (const { event, data } of sse(res.body)) {
             if (event === 'error' || data.type === 'error') throw new ModelError(`the model failed: ${data.error?.type ?? 'error'}`);
@@ -149,6 +149,8 @@ export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (..
               if (d.type === 'text_delta') { b.text = (b.text ?? '') + d.text; if (b.type === 'text') yield* split.push(d.text); }
               else if (d.type === 'thinking_delta') b.thinking = (b.thinking ?? '') + d.thinking;
               else if (d.type === 'signature_delta') b.signature = (b.signature ?? '') + d.signature;
+            } else if (data.type === 'message_stop') {
+              finished = true;
             } else if (data.type === 'message_delta') {
               usage = deltaUsage(usage, data.usage ?? {});
               if ((data.usage?.iterations ?? []).some(i => i?.type === 'fallback_message')) fellBack = true;
@@ -157,13 +159,15 @@ export function anthropicBrain({ apiKey, model, effort, system, fetch: get = (..
               if (blocks[data.index]?.type === 'text') yield* split.end();
             }
           }
+          // (the stream ended without message_stop: incomplete, charged as far as it went and a margin)
+          if (!finished) throw new ModelError('the model stopped early');
         } catch (e) {
           // billed all the same, as far as it got (cut short: what message_start said, else an estimate)
           const cancelled = !!signal?.aborted;
           const err = cancelled ? new ModelError('the turn was cut short', { cancelled: true })
             : e instanceof ModelError ? e : new ModelError(e.name === 'AbortError' ? 'the model took too long' : 'the model stopped');
           const streamed = blocks.map(b => (b?.text ?? '') + (b?.thinking ?? '')).join('');
-          err.usage = said ? { ...usage, output: Math.max(usage.output, Math.ceil(streamed.length / 4)) + (cancelled ? REASONING_MARGIN : 0) }
+          err.usage = said ? { ...usage, output: Math.max(usage.output, Math.ceil(streamed.length / 4)) + (finished ? 0 : REASONING_MARGIN) }
             : estimateUsage({ system, messages, streamed });
           err.served = fellBack ? null : served;
           throw err;

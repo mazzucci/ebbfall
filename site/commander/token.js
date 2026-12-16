@@ -39,7 +39,7 @@ export async function sign(secret, k, g, now = Date.now()) {
   return payload + '.' + b64url(await hmac(secret, 'ebc:' + payload));
 }
 
-/** `{k, g}` from a cookie value, or null (unsigned, tampered or expired). */
+/** `{k, g, e}` (key, generation, expiry in s) from a cookie value, or null (unsigned, tampered or expired). */
 export async function verify(secret, value, now = Date.now()) {
   if (typeof value !== 'string' || value.length > 512) return null;
   const [payload, mac, extra] = value.split('.');
@@ -48,8 +48,24 @@ export async function verify(secret, value, now = Date.now()) {
   try {
     const o = JSON.parse(new TextDecoder().decode(unb64url(payload)));
     if (typeof o.k !== 'string' || !/^[0-9a-f]{64}$/.test(o.k) || !Number.isInteger(o.g) || !(o.e > now / 1000)) return null;
-    return { k: o.k, g: o.g };
+    return { k: o.k, g: o.g, e: o.e };
   } catch { return null; }
+}
+
+/** A sign-in nonce (GET /api/commander/nonce, given to Google's sign-in as its `nonce`, back in the ID token): a random
+ *  id and its expiry, signed; good for NONCE_S seconds and once (the player's object records it used, players.js). */
+export const NONCE_S = 600;
+export async function makeNonce(secret, now = Date.now()) {
+  const id = b64url(crypto.getRandomValues(new Uint8Array(16))), exp = Math.floor(now / 1000) + NONCE_S;
+  return `${id}.${exp}.${b64url(await hmac(secret, 'nonce:' + id + '.' + exp))}`;
+}
+/** `{id, exp}` from a nonce made here and not expired, or null. */
+export async function checkNonce(secret, value, now = Date.now()) {
+  if (typeof value !== 'string' || value.length > 200) return null;
+  const [id, exp, mac, extra] = value.split('.');
+  if (!id || !exp || !mac || extra !== undefined || !/^\d+$/.test(exp)) return null;
+  if (!same(mac, b64url(await hmac(secret, 'nonce:' + id + '.' + exp)))) return null;
+  return Number(exp) > now / 1000 ? { id, exp: Number(exp) } : null;
 }
 
 /** The `ebc` cookie's value in a request's Cookie header, or null. */

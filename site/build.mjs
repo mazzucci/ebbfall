@@ -20,7 +20,7 @@ if (!existsSync(page)) {
   process.exit(1);
 }
 writeFileSync(new URL('_headers', dist), headersFile());
-writePrompt();
+if (!process.argv[2]) writePrompt(); // (a deploy's run; a test's, on its own folder, leaves the committed prompt as it is, so its staleness test still sees it)
 const token = process.env.CF_ANALYTICS_TOKEN;
 let carrying = 0;
 const all = pages(fileURLToPath(dist));

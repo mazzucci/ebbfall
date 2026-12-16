@@ -469,8 +469,9 @@ must carry this origin's Origin):
 
 | Endpoint | Answer |
 | --- | --- |
-| `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled}` (`privacyUrl`: About's privacy section, `/docs/about/#privacy`, the privacy notice) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
-| `POST signin {credential, adult: true, terms, updates}` | 200 `{player}` and the cookie; 400 without `adult` or with another terms version; 401 when Google's ID token fails; 503 with no client id. |
+| `GET config` | `{clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow}` (`allow`: `owner` or `all`, the mode only, never who the owner is) (`privacyUrl`: About's privacy section, `/docs/about/#privacy`, the privacy notice) (`enabled` false under the kill switch or with no `COMMANDER_SECRET`; the Node server adds `fakeGoogle: true` under `--fake-google`). |
+| `GET nonce` | `{nonce, expiresIn: 600}`: for Google's sign-in, passed as its `nonce` option (`google.accounts.id.initialize({client_id, nonce, callback})`); the ID token carries it back. Signed here, good for ten minutes and once. |
+| `POST signin {credential, adult: true, terms, updates}` | 200 `{player}` and the cookie; 400 without `adult` or with another terms version; 401 when Google's ID token fails, its email is not verified, or its `nonce` is missing, not made here, expired or used already (a copied credential signs in nobody again); 503 with no client id. |
 | `GET me` | `{player}` or 401. `player` = `{name, email, updates, termsVersion, termsCurrent, today: {games, limit}}`. |
 | `POST terms {terms, adult: true}` | `{player}`: the new version accepted. |
 | `POST updates {updates}` | `{player}`. |
@@ -493,34 +494,54 @@ turn whose model call fails carries them to the next, and more than 20 waiting a
 lines under the latest `n`, a `done` for every `n` it covered whatever happens (the usage on the last). A line the
 model wrote that is not one JSON object is not sent; the model is told so with its next turn. An `end`, or a hello for
 another game, drops the game: a turn still running tells and stores nothing more (its cost is counted), those waiting
-never run. A game id used again after its end is a new game, counted again.
+never run. A game id used again after its end is a new game, counted again. A turn number at or below the highest
+taken buys no second answer: its `done` again, nothing more (the client's numbers rise). Before every turn the
+socket's sign-in is checked against the player's row (the cookie's generation and expiry ride on the socket from its
+upgrade; signed out, deleted, expired or the terms changed: `auth`, and the socket closes).
 
 - **session.js** (pure; the Durable Object's and the Node server's): the protocol, the queue, the limits on what a
-  client sends (400 lines, 500 typed characters, 64 KB of header, 120 turns a game, a turn's text at most 16 KB: the
-  stream's oldest lines left out first), the patch reports saved as they come (the object may sleep before the next
-  turn), the turn as the model reads it
+  client sends (400 lines, 500 typed characters, 64 KB of header, 120 brain calls a game, cut ones too, 32 turns and 20
+  orders waiting at once, one results report a turn and only for turns sent, a turn's text at most 16 KB: the stream's
+  oldest lines left out first; a frame is checked whole before it changes anything), the patch reports saved as they
+  come (the object may sleep before the next turn), the turn as the model reads it
   (render.js: the lab's own rendering of the stream, header and plan, so the model reads what it was tuned on; the
   first turn names the people, the computer's level and the map; typed orders as `player: "..."` lines).
 - **do.js** `CommanderGame`: one Durable Object per player's live game (named by the player's key; a new game id starts
   afresh, the same one carries on after a reconnect; a second socket closes the first with `busy`), its socket through
-  the WebSocket Hibernation API (the player's key in the socket's attachment), one session whatever the socket (a
-  reconnect mid-turn gets the rest of the turn; nothing is stored twice), the conversation in its storage (one key per
-  message, appended), deleted when the game ends, at sign-out or delete (`POST https://do/close`), and two hours after
-  its last change.
+  the WebSocket Hibernation API (the player's key and its sign-in in the socket's attachment, never in storage), one
+  session whatever the socket (a reconnect mid-turn gets the rest of the turn; nothing is stored twice), the
+  conversation in its storage (one key per message, appended); everything it stored is deleted when the game ends, at
+  sign-out or delete (`POST https://do/close`, before the player's row changes, so a failure is retried with the same
+  cookie), and two hours after its last change.
+- **The owner-only stage** (owner.js): `COMMANDER_ALLOW` is `owner` (the default, the live site's) or `all`. Under
+  `owner` anyone may sign in (the row is made, the flow can be tested), but a game's hello is refused with `notopen`
+  ("The commander isn't open yet.") for everyone but the owner, before the game counts or any turn of any brain runs;
+  the owner plays the normal path (the mock while the call guards are closed, the model when they are open). The
+  owner is a dashboard secret, `COMMANDER_OWNER` (the repo is public): a Google email, plain or `sha256:<hex>` of it
+  lowercased, compared trimmed and case-insensitively with the player's email; no secret, no owner. Sign-in takes only
+  a verified email (`email_verified` true), so an unverified one never matches. Under `all` everyone passes; the other
+  guards still apply. The Node server defaults to `all` (`--allow owner` with COMMANDER_OWNER from the environment).
 - **players.js** `CommanderPlayer`: one Durable Object per player, named by its key, hex HMAC-SHA-256(COMMANDER_SECRET,
   "sub:" + Google's sub). Its row: name, email, Google sub, signup time, terms version and time, adult, updates, the
-  sign-in generation, today's games (a count: never a game id) and usage (turns, input, cache reads and writes, output,
-  USD; in all and today). `COMMANDER_DAILY_GAMES` games a UTC day (5); a game counts at its first hello (a reconnect to
+  sign-in generation (random at signup) and usage (turns, input, cache reads and writes, output, USD; in all and today).
+  Apart: today's games (a count, never a game id), which a deletion keeps to the end of its UTC day (an alarm then
+  deletes it: a new sign-up the same day carries on the count, as the terms say), and the sign-in nonces used (random
+  ids, until they expire). `COMMANDER_DAILY_GAMES` games a UTC day (5); a game counts at its first hello (a reconnect to
   a game its game object still holds counts nothing; the game id never reaches the player's object).
 - **budget.js** `CommanderBudget`: one global object, this UTC month's spend against `COMMANDER_MONTHLY_USD` (0: every
-  model call refused, the mock still answers) and the kill switch `COMMANDER_OFF`. Checked at a hello (for a model)
-  and before every model call; each reply's cost added after it.
+  model call refused, the mock still answers) and the kill switch `COMMANDER_OFF`. Every model call reserves a
+  conservative amount first, atomically (its whole input uncached and the longest reply it may write: the month's
+  spend plus every reservation outstanding plus this one within the cap, so concurrent games never pass it), and
+  settles it with the reported cost after, by the call's id, once; a reservation never settled is charged in full
+  after an hour.
 - **google.js**: Google's ID token checked with WebCrypto: RS256 against Google's JWKS (kept for its Cache-Control
-  max-age; an unknown key id fetches again at most once a minute), `aud` the client id, `iss` Google's, `exp` and `iat`
-  within a minute's skew, `email_verified` not false; stale keys serve while Google's cannot be fetched. Only `sub`,
-  `email` and `name` are kept. **token.js**: the player key and the signed cookie. `COMMANDER_SECRET` must never
+  max-age; one fetch at a time for the isolate; an unknown key id fetches again at most once a minute; after a failed
+  fetch, 30 s before the next; keys serve stale while Google's cannot be fetched, never past a day), `aud` the client
+  id, `iss` Google's, `exp` and `iat` within a minute's skew, `email_verified` true, the `nonce` (checked and used once
+  by the sign-in, never kept). Only `sub`, `email` and `name` are kept. **token.js**: the player key and the signed cookie. `COMMANDER_SECRET` must never
   rotate: every player's object is named by a key derived from it. **routes.js**: the endpoints (the Worker's objects
-  by `workerDeps`); `COMMANDER_LIMIT` (10 a minute an address) on sign-ins.
+  by `workerDeps`; the routes a Map, so a path naming an inherited property routes nowhere; a POST's and a socket's
+  Origin must be this site's, scheme, host and port); `COMMANDER_LIMIT` (10 a minute an address) on sign-ins.
 - **The brain** (ports.js `brainFor`, one interface whatever the provider): `COMMANDER_PROVIDER` (`openai`, the
   default, or `anthropic`) and its model, `COMMANDER_MODEL` (`gpt-6.1-terra`, the lab's bake-off pick; Anthropic's
   default `claude-sonnet-5-5`). Reasoning effort by urgency: the start, a typed order, a wake or a hand-back at
@@ -575,13 +596,13 @@ never run. A game id used again after its end is a new game, counted again.
   runs before anything holds the text: what the player typed (at once, so the model, the history, storage and the
   trace see it scrubbed), the turn's text, the client's reasons and the model's own replies.
 - Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`, `OPENAI_API_KEY`,
-  `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`. No var may share their names (it would shadow the secret): a test fails
+  `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`, `COMMANDER_OWNER`. No var may share their names (it would shadow the secret): a test fails
   if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
   id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16`, which the terms page
   /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the commander goes public; a
   new version asks every player to accept again; the privacy notice is About's privacy section, `/docs/about/#privacy`,
   terms.js PRIVACY_URL; test/docs.test.js checks every anchor link in the docs lands on an id), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
-  `COMMANDER_EFFORT_URGENT`, `COMMANDER_EFFORT_BACKGROUND`, `COMMANDER_CALLS`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,
+  `COMMANDER_EFFORT_URGENT`, `COMMANDER_EFFORT_BACKGROUND`, `COMMANDER_ALLOW`, `COMMANDER_CALLS`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,
   `BRAINTRUST_PROJECT`,
   `COMMANDER_OFF`. Nothing logs personal data, a key or a Google id.
 

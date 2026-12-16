@@ -85,7 +85,9 @@ async function cspReport(req) {
 /** The commander's answer; an object out of reach (a deploy, an outage) is a 503 the client can say. */
 async function commanderAnswer(req, env) {
   try {
-    return await commander(req, env, workerDeps(env));
+    const res = await commander(req, env, workerDeps(env));
+    if (!(res instanceof Response)) throw new TypeError('not a response'); // (a handler answers a Response, nothing else)
+    return res;
   } catch {
     return new Response(JSON.stringify({ error: 'busy', message: 'The commander is unavailable: try again soon.' }),
       { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });

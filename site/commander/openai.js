@@ -8,7 +8,7 @@ import { ModelError, lineSplitter, sse } from './model.js';
 import { costUsd, estimateUsage, priceModel } from './prices.js';
 
 export const OPENAI_URL = 'https://api.openai.com/v1/responses';
-const MAX_TOKENS = 16000;
+import { MAX_OUTPUT as MAX_TOKENS } from './prices.js';
 const TIMEOUT_MS = 90000;
 
 /**
@@ -82,7 +82,7 @@ export function openaiBrain({ apiKey, model, effort, system, fetch: get = (...a)
         }
         if (!res.ok || !res.body) throw new ModelError(`the model answered ${res.status}`);
         const split = lineSplitter();
-        let refused = false;
+        let refused = false, finished = false;
         try {
           for await (const { event, data } of sse(res.body)) {
             const type = data.type ?? event;
@@ -95,6 +95,7 @@ export function openaiBrain({ apiKey, model, effort, system, fetch: get = (...a)
             } else if (type === 'response.refusal.delta' || type === 'response.refusal.done') {
               refused = true;
             } else if (type === 'response.completed' || type === 'response.incomplete') {
+              finished = true;
               usage = openaiUsage(data.response?.usage);
               served = priceModel(data.response?.model, model) ?? served;
             } else if (type === 'response.failed') {
@@ -105,10 +106,11 @@ export function openaiBrain({ apiKey, model, effort, system, fetch: get = (...a)
             }
           }
           yield* split.end();
+          // (the stream ended without its last event: incomplete, charged the estimate, never at nothing)
+          if (!finished) throw new ModelError('the model stopped early');
         } catch (e) {
           throw fail(e);
         }
-        usage ??= openaiUsage();
         if (refused) throw new ModelError('the model declined this turn', { usage, served });
         yield { done: { content: text.trim(), usage, usd: costUsd(served, usage), model: served } };
       } finally {

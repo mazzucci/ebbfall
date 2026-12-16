@@ -1,0 +1,14 @@
+{
+  "trooper": "Cheap melee screen. Weak to ranged fire and Knights.",
+  "lancer": "Shoot Drones and melee from behind a screen. Fragile.",
+  "rider": "Fast raider. Catch workers and ranged units.",
+  "knight": "Heavy cavalry. Beats Guards and Sellswords. Fears flyers, Cannon, Android and Rover.",
+  "bastion": "Anti-air. Weak up close.",
+  "siegeTank": "Sets up on stopping. Shell clumps and buildings.",
+  "prism": "Melee. Beats Guards and Archers. Fears Knights and splash.",
+  "bruiser": "Frontline tank. Slow, kiteable.",
+  "shrike": "Raid workers and melee armies. Fears Archers and armor.",
+  "scythe": "Fast raider. Counters Drones.",
+  "umbra": "Costly heavy hitter. Breaks Knights and armor.",
+  "monolith": "Mobile artillery. Outranges Cannons. Bombard clumps and buildings."
+}

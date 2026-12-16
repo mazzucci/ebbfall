@@ -17,6 +17,9 @@ export const PRICES = {
   'gpt-5.6-terra': { input: 2.00, cacheRead: 0.20, cacheWrite: 2.50, output: 12.00,
     long: { input: 4.00, cacheRead: 0.40, cacheWrite: 5.00, output: 18.00 } },
 };
+/** The longest reply a call may write (both providers' `max_output_tokens` / `max_tokens`). */
+export const MAX_OUTPUT = 16000;
+
 /** OpenAI's long-context threshold: more input tokens than this in one request bill at `long`. */
 export const LONG_ABOVE = 272000;
 /** The dearest listed, for a model not listed (dearest on output, which weighs most in a reply's cost, and on input). */

@@ -31,12 +31,19 @@ function modelOf(dir) {
   const failedPath = join(dir, 'calls.failed.jsonl');
   const failed = existsSync(failedPath) ? readFileSync(failedPath, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
   const sum = (k) => calls.reduce((a, c) => a + (c.tokens?.[k] ?? 0), 0);
-  const ms = (k) => calls.map(c => c.latency?.[k]).filter(x => x !== null && x !== undefined);
   const s = (x) => x === null ? null : Math.round(x / 100) / 10;
-  return { name: calls[0].model, effort: calls[0].effort, calls: calls.length, failed: failed.length,
+  // latency in seconds, over all calls and per urgency (urgent: a `!!` turn; background: the rest)
+  const lat = (cs) => {
+    const ms = (k) => cs.map(c => c.latency?.[k]).filter(x => x !== null && x !== undefined);
+    return { calls: cs.length, effort: [...new Set(cs.map(c => c.effort))].join('/'),
+      firstLine: { median: s(quantile(ms('first'), 0.5)), p90: s(quantile(ms('first'), 0.9)) },
+      lastLine: { median: s(quantile(ms('last'), 0.5)), p90: s(quantile(ms('last'), 0.9)) } };
+  };
+  const all = lat(calls);
+  const by = Object.fromEntries(['urgent', 'background'].map(w => [w, lat(calls.filter(c => c.why === w))]).filter(([, v]) => v.calls));
+  return { name: calls[0].model, effort: all.effort, calls: calls.length, failed: failed.length,
     cost: Math.round([...calls, ...failed].reduce((a, c) => a + (c.cost ?? 0), 0) * 1e4) / 1e4,
-    firstLine: { median: s(quantile(ms('first'), 0.5)), p90: s(quantile(ms('first'), 0.9)) },
-    lastLine: { median: s(quantile(ms('last'), 0.5)), p90: s(quantile(ms('last'), 0.9)) },
+    firstLine: all.firstLine, lastLine: all.lastLine, by,
     tokens: { input: sum('input'), cached: sum('cached'), output: sum('output'), reasoning: sum('reasoning') } };
 }
 
@@ -136,6 +143,10 @@ export function report(dirs, { json = false } = {}) {
         + ` first line s median ${m.firstLine.median}, p90 ${m.firstLine.p90}; last line median ${m.lastLine.median},`
         + ` p90 ${m.lastLine.p90} | tokens in ${m.tokens.input} (cached ${m.tokens.cached}), out ${m.tokens.output}`
         + ` (reasoning ${m.tokens.reasoning})`);
+      for (const [w, v] of Object.entries(m.by ?? {})) {
+        out.push(`    ${w} (effort ${v.effort}): ${v.calls} calls | first line s median ${v.firstLine.median}, p90 ${v.firstLine.p90};`
+          + ` last line median ${v.lastLine.median}, p90 ${v.lastLine.p90}`);
+      }
     }
   }
   out.push(`${all.wins}/${all.decided} won of ${games.length} games`);

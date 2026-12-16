@@ -1,11 +1,15 @@
 // A commander player: one Durable Object each, named by the player's key (token.js: HMAC(COMMANDER_SECRET, Google's
 // sub)), holding one row: name, email, Google sub, signup time, the terms version accepted and when, adult, updates,
 // the sign-in generation (random at signup, so a cookie from before a delete never matches a new row; signing out moves
-// it on), today's games (UTC day and a count: never a game id, so nothing links a game, or a game record, to the
-// player) and the usage counters (sums, no game id either). Deleting the player deletes the row and every counter. Nothing here is logged.
+// it on) and the usage counters (sums, no game id either). Apart, today's games (`quota`: the UTC day and a count, never
+// a game id, so nothing links a game, or a game record, to the player): deleting the player deletes the row and every
+// counter but that one, which stays to the end of its day (an alarm then deletes it), so the daily limit holds across
+// a deletion and a new sign-up the same day (the terms say so). The object's name is a one-way code from the Google id
+// (token.js). Nothing here is logged.
 import { serve } from './rpc.js';
 
-const METHODS = ['get', 'signin', 'accept', 'setUpdates', 'signout', 'remove', 'game', 'usage'];
+const METHODS = ['get', 'signin', 'accept', 'setUpdates', 'signout', 'remove', 'game', 'usage', 'useNonce'];
+const nextDay = (t = Date.now()) => { const d = new Date(t); d.setUTCHours(24, 0, 0, 0); return d.getTime(); };
 const day = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
 const randomGen = () => crypto.getRandomValues(new Uint32Array(1))[0] % 2 ** 31;
 const ZERO = { turns: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, usd: 0 };
@@ -15,17 +19,24 @@ export class CommanderPlayer {
   fetch(req) { return serve(this, req, METHODS); }
 
   async row() { return (await this.storage.get('row')) ?? null; }
+  async quota() {
+    const q = await this.storage.get('quota');
+    return q?.day === day() && typeof q.games === 'number' ? q : { day: day(), games: 0 };
+  }
   async put(row) { await this.storage.put('row', row); return row; }
 
-  /** The row, or null. */
-  async get() { return this.row(); }
+  /** The row (with today's games), or null. */
+  async get() {
+    const row = await this.row();
+    return row ? { ...row, today: await this.quota() } : null;
+  }
 
   /** Sign in (the first time: sign up). Keeps the generation and counters; the name and email as Google says now. */
   async signin({ sub, name, email, terms, updates }) {
     const now = new Date().toISOString(), old = await this.row();
     return this.put({
       sub, name, email, signup: old?.signup ?? now, terms: { version: terms, at: old?.terms?.version === terms ? old.terms.at : now },
-      adult: true, updates: !!updates, gen: old?.gen ?? randomGen(), today: old?.today ?? { day: day(), games: 0 },
+      adult: true, updates: !!updates, gen: old?.gen ?? randomGen(),
       usage: old?.usage ?? { ...ZERO }, todayUsage: old?.todayUsage ?? { day: day(), ...ZERO },
     });
   }
@@ -48,18 +59,39 @@ export class CommanderPlayer {
     return row ? this.put({ ...row, gen: (row.gen + 1) % 2 ** 31 }) : null;
   }
 
-  /** Delete the player: the row and every counter. */
-  async remove() { await this.storage.deleteAll(); return true; }
+  /** Delete the player: the row and every counter but today's games, kept to the end of the day (and the sign-in
+   *  nonces already used, random ids kept until they expire, so a copied sign-in cannot make the account again). */
+  async remove() {
+    const q = await this.quota(), nonces = await this.storage.get('nonces');
+    await this.storage.deleteAll();
+    if (q.games > 0) await this.storage.put('quota', q);
+    if (nonces) await this.storage.put('nonces', nonces);
+    if (q.games > 0 || nonces) await this.storage.setAlarm(nextDay());
+    return true;
+  }
+
+  /** The end of a quota's day: a deleted player's last trace goes. */
+  async alarm() {
+    if (!(await this.row())) await this.storage.deleteAll();
+  }
+
+  /** A sign-in's nonce (routes.js), consumed once: true the first time, false after. Kept until it expires. */
+  async useNonce({ id, exp }) {
+    const now = Date.now() / 1000, used = Object.fromEntries(Object.entries((await this.storage.get('nonces')) ?? {}).filter(([, e]) => e > now));
+    if (used[id]) return false;
+    used[id] = exp;
+    await this.storage.put('nonces', used);
+    return true;
+  }
 
   /** A game's hello: a game resumed (a reconnect to one its game object still holds: counted when it started) counts
    *  nothing; any other counts one, refused past `limit`. The game id never reaches this object. */
   async game({ limit, resume = false }) {
-    const row = await this.row();
-    if (!row) return { ok: false, code: 'auth' };
-    const today = row.today?.day === day() && typeof row.today.games === 'number' ? row.today : { day: day(), games: 0 };
+    if (!(await this.row())) return { ok: false, code: 'auth' };
+    const today = await this.quota();
     if (resume) return { ok: true, today: { games: today.games, limit } };
     if (today.games >= limit) return { ok: false, code: 'limit', today: { games: today.games, limit } };
-    await this.put({ ...row, today: { day: today.day, games: today.games + 1 } });
+    await this.storage.put('quota', { day: today.day, games: today.games + 1 });
     return { ok: true, today: { games: today.games + 1, limit } };
   }
 

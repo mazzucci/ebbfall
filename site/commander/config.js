@@ -36,6 +36,9 @@ export function settings(env = {}) {
       urgent: PROVIDER_EFFORTS[provider].includes(env.COMMANDER_EFFORT_URGENT) ? env.COMMANDER_EFFORT_URGENT : DEFAULT_EFFORTS[provider].urgent,
       background: PROVIDER_EFFORTS[provider].includes(env.COMMANDER_EFFORT_BACKGROUND) ? env.COMMANDER_EFFORT_BACKGROUND : DEFAULT_EFFORTS[provider].background,
     },
+    // who may play: "owner" (the default: turns only for the owner, owner.js) or "all"; the owner a secret
+    allow: env.COMMANDER_ALLOW === 'all' ? 'all' : 'owner',
+    owner: env.COMMANDER_OWNER || '',
     // the whole feature: off with the kill switch or with no secret (no sign-in, no game)
     enabled: !off && !!secret,
     mock: !calls,

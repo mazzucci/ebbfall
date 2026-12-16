@@ -56,11 +56,11 @@ const opts = (rest) => Object.fromEntries(rest.map(p => { const i = p.indexOf('=
 /** The pages, in the sitemap's order: [copy file, path]. The Expedition before the Kingdom: single player starts as it. */
 export const PAGES = [['home', '/docs/'], ['how-to-play', '/docs/how-to-play/'], ['expedition', '/docs/expedition/'], ['kingdom', '/docs/kingdom/'], ['lieutenant', '/docs/lieutenant/'], ['about', '/docs/about/'], ['feedback', '/docs/feedback/']];
 
-/** Draft pages: built at their addresses, but listed nowhere (not the sitemap, llms.txt, the tabs or the home's cards),
- *  linked from nothing public and marked noindex, until their wording is approved: [copy file, path]. The commander's
- *  terms carry the version the Worker asks players to accept (site/commander/terms.js, wrangler.toml's
- *  COMMANDER_TERMS_VERSION). */
-export const DRAFTS = [['terms-commander', '/docs/terms/commander/']];
+/** Unlisted pages: built at their addresses, but listed nowhere (not the sitemap, llms.txt, the tabs or the home's
+ *  cards), linked from nothing public and marked noindex, until they go public with their feature: [copy file, path].
+ *  The account and commander terms (final, approved Dec 16) carry the version the Worker asks players to accept
+ *  (site/commander/terms.js, wrangler.toml's COMMANDER_TERMS_VERSION); they go public with the commander. */
+export const UNLISTED = [['terms-commander', '/docs/terms/commander/']];
 
 /** A copy file: its head comment's fields (title, description, crumb, people) and the body after it. */
 export function readCopy(name) {
@@ -325,9 +325,9 @@ export function fill(body, ctx) {
   }
 }
 
-/** Every page: { name, path, title, description, crumb, body } with its tokens filled. `drafts`: the DRAFTS instead. */
-export function pages(version = '', { drafts = false } = {}) {
-  const list = (drafts ? DRAFTS : PAGES).map(([name, path]) => {
+/** Every page: { name, path, title, description, crumb, body } with its tokens filled. `unlisted`: the UNLISTED instead. */
+export function pages(version = '', { unlisted = false } = {}) {
+  const list = (unlisted ? UNLISTED : PAGES).map(([name, path]) => {
     const { meta, body } = readCopy(name);
     const tab = TABS.find(([p]) => p === path);
     const people = PEOPLES.find(p => p.slug === meta.people) || null;

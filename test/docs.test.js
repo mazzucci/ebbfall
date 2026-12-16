@@ -137,7 +137,7 @@ test('every figure token names a figure, every diagram and screenshot exists (an
   assert.throws(() => P.fill('{{nope}}', {}), /unknown token/);
   assert.throws(() => P.fill('{{diagram nope}}', {}), /no diagram/);
   assert.throws(() => P.fill('{{figure shot-desktop-hud | nope=x}}', {}), /no box "nope"/);
-  assert.deepEqual(P.copyFiles().sort(), [...P.PAGES, ...P.DRAFTS].map(([n]) => n).sort(), 'each copy file is a page or a draft');
+  assert.deepEqual(P.copyFiles().sort(), [...P.PAGES, ...P.UNLISTED].map(([n]) => n).sort(), 'each copy file is a page or unlisted');
   const shots = JSON.parse(readFileSync(P.SHOTS, 'utf8'));
   for (const p of P.PAGES) {
     const { body } = P.readCopy(p[0]);
@@ -601,16 +601,17 @@ test('About explains anonymous game counts and the device switch', { skip }, () 
   }
 });
 
-test('the commander terms: a draft at its address, with the Worker\'s terms version, kept out of search and listed nowhere', { skip }, async () => {
+test('the account and commander terms: final, with the Worker\'s terms version and date, kept out of search and listed nowhere', { skip }, async () => {
   const { TERMS_VERSION, TERMS_URL } = await import('../site/commander/terms.js');
-  assert.deepEqual(P.DRAFTS, [['terms-commander', TERMS_URL]]);
+  assert.deepEqual(P.UNLISTED, [['terms-commander', TERMS_URL]]);
   const html = readFileSync(join(out, TERMS_URL, 'index.html'), 'utf8');
   assert.match(html, /<meta name="robots" content="noindex">/);
-  assert.match(html, /<title>Commander terms \(draft\)/);
-  assert.match(html, /Draft, not in force/);
+  assert.match(html, /<title>Account and commander terms/);
+  assert.match(html, /Last updated December 16, 2026/);
   assert.ok(html.includes(`Version ${TERMS_VERSION}`), 'the version players accept');
-  assert.match(html, /\[support email\]/, 'the placeholders kept as the draft has them');
-  assert.match(html, /\[owner name\]/);
+  assert.doesNotMatch(html, /[Dd]raft|\[[a-z ]+\]/, 'final: no draft banner, no placeholders');
+  assert.equal((html.match(/<li><b>/g) ?? []).length, 12, 'twelve clauses');
+  assert.match(html, /OPTIONS \(DELETE MY DATA\)/, 'the client\'s button by its label');
   assert.doesNotMatch(html, /\u2014/, 'no em dashes');
   assert.ok(!pages.some(p => p.path === TERMS_URL), 'not one of the listed pages');
   for (const f of ['sitemap.xml', 'llms.txt']) assert.ok(!readFileSync(join(out, f), 'utf8').includes(TERMS_URL), `not in ${f}`);

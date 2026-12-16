@@ -542,6 +542,9 @@ iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices")
   not an enemy's, one settling in pushed clear and never moved once settled),
   crowds (`crowd`: groups in formation passing a waypoint they crowd and arriving, groups sent to one point stopping
   round it, one held up far from its goal still on its way, a packing Cannon driving off, Balloons hanging a body apart),
+  the gathering round never freezing (`round`: two starting workers stopped on their way, a line holding along the
+  headquarters, the seat's own or an ally's or Cannons set up, an idle crowd against it, a Castle ringed by Cottages
+  but for a gap, never banking through a one-tile ring of rock or of deep water at high tide),
   construction that stalls without a builder and resumes, a builder waiting idle beside what it finished, a
   headquarters' rally on its nearest mine (a Castle or Data center built later too) and its new workers mining there by
   themselves while a builder, a mover and a repairer do as before, a rally cleared on the building itself, the
@@ -604,8 +607,8 @@ claude/commander-voice/ the commander's voice prototype (README.md there): run.m
                       viewer.mjs and viewer.html), scenarios.mjs (the awkward cases), capture.mjs (the demo video),
                       fake-openai.mjs and fake-gemini.mjs (local fakes of the protocols), server/realtime.mjs (the
                       Worker's call creation and the Durable Object's sideband and cap, as stubs for the relay),
-                      key.mjs (the OpenAI and Braintrust keys, read in code only), spend.mjs (the live runs' spend
-                      ledger and the runaway guard shared with the lab's), trace.mjs (Braintrust spans per game),
+                      key.mjs (the OpenAI and Braintrust keys, read in code only), spend.mjs (live charges to the
+                      shared commander ledger and the $45 runaway guard), trace.mjs (Braintrust spans per game),
                       openai-brain.mjs (an OpenAI text model as the brain, the Responses API) and sfx.mjs (a battle's
                       sound rendered through audio.js for the speaker-echo test)
 claude/commander-lab/lab.mjs  the commander's offline lab (README.md there): a model or the scripted mock (mock.mjs) plays
@@ -613,6 +616,9 @@ claude/commander-lab/lab.mjs  the commander's offline lab (README.md there): a m
                       draft system prompt it tunes. Each game directory (target/commander-lab/) holds game.json (setup
                       and the wire edits by turn: rebuilt exactly, hashes checked), turns.jsonl (with each turn's
                       order-to-action timing from the runner's announcement events) and result.json.
+                      `play` (play.mjs) has an OpenAI model play a game (openai.mjs: streamed Responses API, prices;
+                      keys.mjs: keys from ~/.config/ebbfall only; spend.mjs: the shared $45 guard; trace.mjs: Braintrust
+                      spans, fire and forget).
 replay.html           the unlisted /replay page for local agent sparring logs. Under src/client/replay/, log.js reads
                       the JSONL and playback.js applies the seed, opening plan, the AI openings the header names
                       (`openings`, optional: each seat's as recorded, forced through `setAiOpening`; older logs draw
@@ -824,7 +830,10 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       multiplier, `Diff::income`, applies once, to each load banked, its rounding's fraction carried per
                       seat in `World::income_frac`, hashed, `bonus_load`, and to a paying building's rate); a main mine holds seven
                       `CRYSTAL_GOLD`, over 20 minutes at its full rate, so a normal game never runs it dry and expanding
-                      is a choice for rate; an empty mine stays, takes nobody in, its workers to the nearest other), construction (a finished building's crew waits idle beside it),
+                      is a choice for rate; an empty mine stays, takes nobody in, its workers to the nearest other; a
+                      worker held up by units `WORK_PATIENCE` on its route within two bodies of touching its mine or
+                      drop-off, the ground between walkable, is there, `reach_work`, so a crowd by the headquarters
+                      never freezes the round), construction (a finished building's crew waits idle beside it),
                       repair.rs (paid repairs for buildings and parked machines), ai/repair.rs (idle workers service the home rally),
                       wire.rs (commands as numbers for the network: encode, a total decode),
                       combat (the leash, `CHASE_LEASH` in data: a fight a unit picks up itself, idle, at a rally point,
@@ -1568,7 +1577,10 @@ test/commander-voice-openai.test.js the OpenAI Realtime client against a local f
 test/commander-voice-gemini.test.js the Gemini Live client against a local fake: setup, audio, tool calls, context,
                       barge-in, resuming on goAway
 test/commander-voice-live.test.js the voice's live-run pieces against fake fetches: Braintrust spans, the OpenAI brain's
-                      request and parsing, the runaway guard over both ledgers
+                      request and parsing, the shared ledger and its guard
+test/commander-play.test.js the commander lab's model play without live calls: keys only from their files and never
+                      leaked, the streamed reply parsed, cost, the shared spend guard, tracing that never breaks a game,
+                      a short game against a fake model
 test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuilt game telling what the live one did
 test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (teams as they
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a

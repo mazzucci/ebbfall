@@ -270,13 +270,16 @@ const RESULT_GAMES: [(u32, usize, MapKind, bool); 3] = [
 // income the player's), at 7:03 with its Castle watch held out of the draw, Hard training 26; the level-3 mirror, two
 // Brutal Kingdoms taking control (its waves regrouping before they go again, its quick units harassing), runs to the
 // 20-minute cap, where the second seat won at 14:56)
-// With field recovery and machine repairs, seat 0 wins the Medium mirror at tick 29529.
+// With field recovery and machine repairs, seat 0 won the Medium mirror at tick 29529.
 // The Brutal mirror reaches the cap with two buildings razed by seat 0.
 // (Dec 10, the Hard Kingdom pass: its harassers sent home hurt wait at its rally, out of its waves, until mended,
 // `Ai::mending`: the Brutal mirror still reaches the cap with two buildings razed by seat 0, fewer units lost on both
 // sides, 108 and 114 where 118 and 119)
+// (Dec 15, the gathering round never freezes, `World::reach_work`: at 9:25 in the Medium mirror three of seat 0's workers
+// coming home loaded stood some 4 s a body and a half short of their Castle, held up by their own Lancer walking to a
+// point by it, and now bank after 1 s; the mirror still goes to seat 0, at 17:28, not 16:24)
 const EXPECTED_RESULTS: [&str; 3] = [
-    "102/54/63/12 lost_to 54 | 59/63/54/0 lost_to 63 | over true winner 0 conceded -1 at 29529",
+    "115/72/66/13 lost_to 72 | 62/66/72/0 lost_to 66 | over true winner 0 conceded -1 at 31443",
     "151/108/114/2 lost_to 108 | 148/114/108/0 lost_to 114 | over false winner -1 conceded -1 at 36000",
     "1/5/0/0 lost_to 5 | 26/0/5/1 lost_to 0 | over true winner 1 conceded -1 at 12693",
 ];

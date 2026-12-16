@@ -6,6 +6,8 @@
 //   lab.mjs auto <dir> --mock [--turns N] [--orders "turn:text;..."] [new's options when <dir> is new]
 //   lab.mjs report [--json] <dir>...
 //   lab.mjs samples [--n 5] <dir>...
+//   lab.mjs play <dir> --model openai:<id> [--effort E | --effort-urgent E --effort-background E] [--no-trace] [--turns N]
+//     [new's options when <dir> is new]; E: none, low, medium, high (unset: none)
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adapt } from '../../src/client/commander/adapter.js';
@@ -88,7 +90,7 @@ export function step(dir, text = '', live = null) {
   }
   save(dir, file);
   log(dir, { turn: n + 1, tick: lab.tick, patches, output, timing: lab.timing.slice(timed), actions: lab.actions.slice(acted) });
-  return { output, live, done, file };
+  return { output, live, done, file, patches };
 }
 
 /** "3:train 5 knights;6:attack their natural" as {3: 'train 5 knights', 6: ...}. */
@@ -121,7 +123,7 @@ function args(argv) {
     const a = argv[i];
     if (!a.startsWith('--')) { o._.push(a); continue; }
     const k = a.slice(2);
-    if (['mock', 'json'].includes(k)) o[k] = true;
+    if (['mock', 'json', 'no-trace'].includes(k)) o[k] = true;
     else o[k] = argv[++i];
   }
   return o;
@@ -136,6 +138,7 @@ const USAGE = `usage:
   lab.mjs auto <dir> --mock [--turns N] [--orders "turn:text;..."] [--seed N ...]
   lab.mjs report [--json] <dir>...
   lab.mjs samples [--n 5] <dir>...
+  lab.mjs play <dir> --model openai:<id> [--effort E | --effort-urgent E --effort-background E] [--no-trace] [--turns N] [--seed N ...]
 `;
 
 async function main() {
@@ -156,6 +159,17 @@ async function main() {
     auto(o._[0], { turns: o.turns === undefined ? Infinity : Number(o.turns), orders: ordersOf(o.orders), ...newOpts(o) });
   } else if (cmd === 'report') {
     process.stdout.write(report(o._, { json: o.json }));
+  } else if (cmd === 'play') {
+    const dir = o._[0];
+    if (!dir || !o.model) throw Error('play needs <dir> and --model openai:<id>');
+    for (const k of ['effort', 'effort-urgent', 'effort-background']) {
+      if (o[k] !== undefined && !['none', 'low', 'medium', 'high'].includes(o[k])) throw Error(`--${k} none|low|medium|high`);
+    }
+    const { play } = await import('./play.mjs');
+    const r = await play(dir, { model: o.model, effort: o.effort, effortUrgent: o['effort-urgent'],
+      effortBackground: o['effort-background'], trace: !o['no-trace'],
+      turns: o.turns === undefined ? undefined : Number(o.turns), ...newOpts(o) });
+    if (r.stopped) process.exitCode = 2;
   } else if (cmd === 'samples') {
     process.stdout.write(samples(o._, o.n === undefined ? 5 : Number(o.n)));
   } else {

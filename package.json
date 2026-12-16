@@ -7,6 +7,7 @@
   "description": "Ebbfall: a classic real-time strategy game for the browser, a medieval kingdom against time travelers.",
   "scripts": {
     "build:wasm": "node scripts/build-wasm.mjs",
+    "prompt:peoples": "node claude/commander-lab/peoples.mjs",
     "predev": "npm run build:wasm",
     "dev": "vite",
     "prebuild": "npm run build:wasm",

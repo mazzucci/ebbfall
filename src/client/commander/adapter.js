@@ -84,19 +84,29 @@ export function vocabulary(data, people) {
   };
 }
 
+/** A bad value as echoed in an error: JSON, at most 80 characters (a hostile line cannot blow up the reply). */
+const ECHO_MAX = 80;
+export const show = (v) => {
+  let t;
+  try { t = typeof v === 'string' ? v : JSON.stringify(v) ?? String(v); } catch { t = String(v); }
+  return t.length > ECHO_MAX ? t.slice(0, ECHO_MAX - 3) + '...' : t;
+};
+/** The longest `say` passed on; a longer one is cut, not refused. */
+export const SAY_MAX = 300;
+
 class Bad extends Error {}
 const bad = (msg) => { throw new Bad(msg); };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const whole = (v, what, min, max) => {
-  if (!Number.isInteger(v) || v < min || v > max) bad(`${what}: a whole number ${min} to ${max}, got ${JSON.stringify(v)}`);
+  if (!Number.isInteger(v) || v < min || v > max) bad(`${what}: a whole number ${min} to ${max}, got ${show(v)}`);
   return v;
 };
 const num = (v, what, min, max) => {
-  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) bad(`${what}: a number ${min} to ${max}, got ${JSON.stringify(v)}`);
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) bad(`${what}: a number ${min} to ${max}, got ${show(v)}`);
   return v;
 };
 const tile = (v, what) => {
-  if (!Array.isArray(v) || v.length !== 2) bad(`${what}: a tile [tx, ty], got ${JSON.stringify(v)}`);
+  if (!Array.isArray(v) || v.length !== 2) bad(`${what}: a tile [tx, ty], got ${show(v)}`);
   return [num(v[0], what + '[0]', 0, 4096), num(v[1], what + '[1]', 0, 4096)];
 };
 const px = (t) => (t + 0.5) * TILE;
@@ -108,31 +118,32 @@ function mineOf(ctx, v, what) {
     const m = ctx.mines?.find(m => m.role && norm(m.role) === norm(v));
     if (!m) {
       const roles = (ctx.mines ?? []).filter(m => m.role).map(m => m.role);
-      bad(`${what}: no mine "${v}" (${roles.length ? roles.join(', ') : 'no mine roles known'})`);
+      bad(`${what}: no mine "${show(v)}" (${roles.length ? roles.join(', ') : 'no mine roles known'})`);
     }
     return m;
   }
   return { id: whole(v, what, 1, ID_MAX) };
 }
 
-/** A point in world px: a tile [tx, ty] (its middle), or a mine's role (the 2x2 mine's middle). */
+/** A point in world px: a tile [tx, ty] (its middle), or a mine's role (the mine's middle: every field is one 2x2 mine
+ *  on every map today, GAMEPLAY.md "Mines", and the header gives no size; use it here if it ever does). */
 function point(ctx, v, what) {
   if (typeof v === 'string') {
     const m = mineOf(ctx, v, what);
     return [(m.tx + 1) * TILE, (m.ty + 1) * TILE];
   }
-  if (!Array.isArray(v)) bad(`${what}: a tile [tx, ty] or a mine's role ("their natural"), got ${JSON.stringify(v)}`);
+  if (!Array.isArray(v)) bad(`${what}: a tile [tx, ty] or a mine's role ("their natural"), got ${show(v)}`);
   return tile(v, what).map(px);
 }
 const only = (o, keys, what) => {
-  for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`${what}: unknown key "${k}" (allowed: ${keys.join(', ')})`);
+  for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`${what}: unknown key "${show(k)}" (allowed: ${keys.join(', ')})`);
 };
 function kind(table, keys, v, what, people) {
-  if (typeof v !== 'string') bad(`${what}: a kind name, got ${JSON.stringify(v)}`);
+  if (typeof v !== 'string') bad(`${what}: a kind name, got ${show(v)}`);
   const n = norm(v);
   const i = table.get(n) ?? (n.endsWith('s') ? table.get(n.slice(0, -1)) : undefined)
     ?? (n.endsWith('ies') ? table.get(n.slice(0, -3) + 'y') : undefined);
-  if (i === undefined) bad(`${what}: "${v}" is not one of the ${people}'s (${keys.join(', ')})`);
+  if (i === undefined) bad(`${what}: "${show(v)}" is not one of the ${people}'s (${keys.join(', ')})`);
   return i;
 }
 const unitKind = (ctx, v, what) => kind(ctx.vocab.unit, ctx.vocab.keys.unit, v, what, ctx.vocab.people);
@@ -147,10 +158,10 @@ export function clockTick(v) {
   if (typeof v === 'number' && Number.isFinite(v) && v >= 0) tick = Math.round(v * TICK_RATE);
   else {
     const m = typeof v === 'string' && /^(\d{1,7}):([0-5]\d)$/.exec(v.trim());
-    if (!m) bad(`when.at: a game time "m:ss", got ${JSON.stringify(v)}`);
+    if (!m) bad(`when.at: a game time "m:ss", got ${show(v)}`);
     tick = (Number(m[1]) * 60 + Number(m[2])) * TICK_RATE;
   }
-  if (tick > TICK_MAX) bad(`when.at: at most ${Math.floor(TICK_MAX / TICK_RATE / 60)}:00, got ${JSON.stringify(v)}`);
+  if (tick > TICK_MAX) bad(`when.at: at most ${Math.floor(TICK_MAX / TICK_RATE / 60)}:00, got ${show(v)}`);
   return tick;
 }
 
@@ -168,7 +179,7 @@ function when(ctx, w) {
     case 'built': return [3, bldgKind(ctx, v, 'when.built')];
     case 'done': return [4, whole(v, 'when.done', 1, LIMITS.id)];
     case 'at': return [5, clockTick(v)];
-    default: bad(`when: unknown condition "${k}" (gold, ready, built, done, at)`);
+    default: bad(`when: unknown condition "${show(k)}" (gold, ready, built, done, at)`);
   }
 }
 
@@ -177,7 +188,7 @@ function group(ctx, g, what) {
     const name = typeof g === 'string' ? g : g.group;
     if (isObj(g)) only(g, ['group'], what);
     const ids = ctx.groups?.[name];
-    if (!Array.isArray(ids) || !ids.length) bad(`${what}: no group "${name}" now (${Object.keys(ctx.groups ?? {}).join(', ') || 'none'})`);
+    if (!Array.isArray(ids) || !ids.length) bad(`${what}: no group "${show(name)}" now (${Object.keys(ctx.groups ?? {}).join(', ') || 'none'})`);
     return group(ctx, { units: ids }, what);
   }
   if (!isObj(g)) bad(`${what}: a group: {"units":[ids]}, {"select":{...}} or a group name "g1"`);
@@ -394,7 +405,7 @@ function edit(ctx, o) {
       return [DRIVE_OP, c];
     }
     case 'release': bad('release: gone (one driver at a time: the commander drives your units)');
-    default: bad(`op: unknown "${op}" (insert, replace, cancel, reorder, clear, pause, resume, on, off, drive)`);
+    default: bad(`op: unknown "${show(op)}" (insert, replace, cancel, reorder, clear, pause, resume, on, off, drive)`);
   }
 }
 
@@ -410,7 +421,7 @@ export function adapt(line, ctx) {
     if ('say' in o) {
       only(o, ['say', 'id'], 'say'); // (an id on a say is ignored)
       if (typeof o.say !== 'string') bad('say: text');
-      return { say: o.say };
+      return { say: o.say.length > SAY_MAX ? o.say.slice(0, SAY_MAX - 1) + '…' : o.say };
     }
     return { wire: Float64Array.from(edit(ctx, o)) };
   } catch (e) {

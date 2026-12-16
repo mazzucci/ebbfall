@@ -122,31 +122,49 @@ You drive from the start. When the player gives orders, the stream says `you dri
 
 ## Peoples
 
-A hit does its damage less the target's armor (at least 1): armor beats small hits. Melee and artillery hit ground
-only; other ranged weapons hit flyers too.
+<!-- peoples:begin -->
+Buildings train indented units. Read cost (units: cost/places), HP/armor, ground/air damage@range (tiles). Zero damage means cannot hit. Subtract armor per hit, minimum 1.
 
-**Kingdom** (gold). Castle 300 trains Villager 50; Cottage 100: +12 places; Barracks 150 unlocks Blacksmith 300
-(Weapons, Armor, Shield Wall), Watchtower 150, Market 75 (income; Trade) and Workshop 300; Blacksmith unlocks Stables
-350 (Horseshoes). Knight, Ballista and Cannon need a Blacksmith.
-- Guard 50 (Barracks): cheap armored melee line. Screens; weak to ranged fire and Knights.
-- Archer 75 (Barracks): range 6, hits flyers, 60 hp. Good vs Drones and melee behind a screen; fragile.
-- Rider 100, 2 places (Stables): fastest unit, 90 hp melee. Raids workers, catches ranged units.
-- Knight 325, 3 places (Stables): 420 hp, armor 3, heavy melee. Good vs Guards, Sellswords; weak to flyers and big
-  hits (Cannon, Android, Rover).
-- Ballista 125, 2 places (Workshop): range 7, strong vs flyers; weak up close.
-- Cannon 275, 3 places (Workshop): range 11 splash, sets up when it stops; not within 2.5 tiles. Good vs clumps and
-  buildings.
-- Balloon 50 (Workshop): unarmed flying scout.
+**Kingdom** (gold)
+```
+Castle 300 1300/2, +12 places
+  Villager 50/1 40/0 4/0@0.6. Mines gold, builds, repairs.
+Barracks 150 720/1
+  Guard 50/1 60/1 7/0@0.8. Cheap melee screen. Weak to ranged fire and Knights.
+  Archer 75/1 60/0 16/24@6. Shoot Drones and melee from behind a screen. Fragile.
+Cottage 100 360/1, +12 places
+Blacksmith 300 820/1 needs Barracks, research Weapons, Armor, Shield Wall
+Stables 350 760/1 needs Barracks→Blacksmith, research Horseshoes
+  Rider 100/2 90/0 10/0@0.8. Fast raider. Catch workers and ranged units.
+  Knight 325/3 420/3 38/0@0.9 needs Barracks→Blacksmith. Heavy cavalry. Beats Guards and Sellswords. Fears flyers, Cannon, Android and Rover.
+Watchtower 150 380/1 needs Barracks, 18/26@7
+Workshop 300 800/1 needs Barracks
+  Ballista 125/2 120/1 24/56@7 needs Barracks→Blacksmith. Anti-air. Weak up close.
+  Cannon 275/3 240/1 85/0@2.5–11 splash when deployed needs Barracks→Blacksmith. Sets up on stopping. Shell clumps and buildings.
+  Balloon 50/1 60/0 unarmed. Flying. Scouts far, unarmed.
+Market 75 200/1 needs Barracks, research Trade, income, 1/HQ
+```
 
-**Expedition** (energy). Data center 350 trains Bot 50; Substation 100: +15 places; Sentry mast 125 (tower);
-Recruiting post 150 unlocks Factory 120, Lab 200 (Weapons, Energy efficiency) and Wind turbine 18 (income, five per Data
-center); Lab unlocks Uplink 275 and Portal 350. Bruiser and Buggy need a Lab.
-- Sellsword 100 (Recruiting post): sturdy melee, 108 hp. Good vs Guards and Archers; weak to Knights and splash.
-- Bruiser 225, 2 places (Recruiting post): 418 hp melee tank. Holds a line; slow, weak to ranged fire.
-- Drone 65 (Factory): fast flyer, range 3, small hits. Good vs melee-only armies, workers; weak to Archers, armor.
-- Buggy 80 (Factory): fast, range 4, hits flyers. Good vs Drones, raids; light.
-- Android 525, 5 places (Portal): range 8, 575 hp, big hits, hits flyers. Good vs Knights and armor; costly.
-- Rover 550, 6 places (Portal): range 12 splash, not within 3 tiles; outranges Cannons. Good vs clumps and buildings.
+**Expedition** (energy)
+```
+Data center 350 1400/2, +12 places
+  Bot 50/1 40/0 4/0@0.6. Mines thorium, builds, repairs.
+Recruiting post 150 600/1
+  Sellsword 100/1 108/0 12/0@0.8. Melee. Beats Guards and Archers. Fears Knights and splash.
+  Bruiser 225/2 418/0 22/0@0.9 needs Recruiting post→Lab. Frontline tank. Slow, kiteable.
+Substation 100 400/1, +15 places
+Sentry mast 125 220/0, 20/28@8
+Factory 120 800/1 needs Recruiting post
+  Drone 65/1 40/0 4/4@3. Flying. Raid workers and melee armies. Fears Archers and armor.
+  Buggy 80/1 118/0 10/10@4 needs Recruiting post→Lab. Fast raider. Counters Drones.
+Lab 200 800/1 needs Recruiting post, research Weapons, Energy efficiency
+Wind turbine 18 200/1 needs Recruiting post, income, 5/HQ
+Uplink 275 750/2 needs Recruiting post→Lab, map-wide signal
+Portal 350 1000/2 needs Recruiting post→Lab
+  Android 525/5 575/0 63/50@8. Costly heavy hitter. Breaks Knights and armor.
+  Rover 550/6 388/0 120/0@3–12 splash. Mobile artillery. Outranges Cannons. Bombard clumps and buildings.
+```
+<!-- peoples:end -->
 
 ## Playing well
 

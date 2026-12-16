@@ -22,6 +22,31 @@ const secs = (ticks) => ticks === null ? null : Math.round(ticks / 3) / 10;
 /** A reason without its particulars (ids, quoted words, numbers), so like refusals tally together. */
 const reasonOf = (s) => s.replace(/"[^"]*"/g, '"…"').replace(/\(.*\)/g, '(…)').replace(/#?\d+/g, 'N').slice(0, 90);
 
+/** A model-played game's calls (calls.jsonl): the model, its cost, latency per turn and tokens; null for other games. */
+function modelOf(dir) {
+  const path = join(dir, 'calls.jsonl');
+  if (!existsSync(path)) return null;
+  const calls = readFileSync(path, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+  if (!calls.length) return null;
+  const failedPath = join(dir, 'calls.failed.jsonl');
+  const failed = existsSync(failedPath) ? readFileSync(failedPath, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
+  const sum = (k) => calls.reduce((a, c) => a + (c.tokens?.[k] ?? 0), 0);
+  const s = (x) => x === null ? null : Math.round(x / 100) / 10;
+  // latency in seconds, over all calls and per urgency (urgent: a `!!` turn; background: the rest)
+  const lat = (cs) => {
+    const ms = (k) => cs.map(c => c.latency?.[k]).filter(x => x !== null && x !== undefined);
+    return { calls: cs.length, effort: [...new Set(cs.map(c => c.effort))].join('/'),
+      firstLine: { median: s(quantile(ms('first'), 0.5)), p90: s(quantile(ms('first'), 0.9)) },
+      lastLine: { median: s(quantile(ms('last'), 0.5)), p90: s(quantile(ms('last'), 0.9)) } };
+  };
+  const all = lat(calls);
+  const by = Object.fromEntries(['urgent', 'background'].map(w => [w, lat(calls.filter(c => c.why === w))]).filter(([, v]) => v.calls));
+  return { name: calls[0].model, effort: all.effort, calls: calls.length, failed: failed.length,
+    cost: Math.round([...calls, ...failed].reduce((a, c) => a + (c.cost ?? 0), 0) * 1e4) / 1e4,
+    firstLine: all.firstLine, lastLine: all.lastLine, by,
+    tokens: { input: sum('input'), cached: sum('cached'), output: sum('output'), reasoning: sum('reasoning') } };
+}
+
 /** One game directory's numbers. */
 export function summarize(dir) {
   const file = JSON.parse(readFileSync(join(dir, 'game.json'), 'utf8'));
@@ -42,7 +67,7 @@ export function summarize(dir) {
     announce: { median: secs(quantile(toAnnounce, 0.5)), p90: secs(quantile(toAnnounce, 0.9)) },
     action: { median: secs(quantile(toAction, 0.5)), p90: secs(quantile(toAction, 0.9)) } };
   const tick = result?.tick ?? rows.at(-1)?.tick ?? 0;
-  return { play: measures(rows, tick), dir, settings: file.settings, result: result?.result ?? 'playing', how: result?.how ?? null, tick,
+  return { play: measures(rows, tick), model: modelOf(dir), dir, settings: file.settings, result: result?.result ?? 'playing', how: result?.how ?? null, tick,
     at: clock(tick), turns: file.turns.length, accepted: patches.filter(p => !p.refused && !p.error && p.say === undefined).length,
     refused: refused.length, said: patches.filter(p => p.say !== undefined).length,
     reasons: Object.fromEntries(Object.entries(reasons).sort((a, b) => b[1] - a[1])),
@@ -112,6 +137,17 @@ export function report(dirs, { json = false } = {}) {
     }
     for (const [k, n] of Object.entries(g.reasons)) out.push(`  ${n}x ${k}`);
     out.push(...playLines(g.play));
+    const m = g.model;
+    if (m) {
+      out.push(`  model ${m.name} (effort ${m.effort}): ${m.calls} calls${m.failed ? `, ${m.failed} failed` : ''}, $${m.cost} |`
+        + ` first line s median ${m.firstLine.median}, p90 ${m.firstLine.p90}; last line median ${m.lastLine.median},`
+        + ` p90 ${m.lastLine.p90} | tokens in ${m.tokens.input} (cached ${m.tokens.cached}), out ${m.tokens.output}`
+        + ` (reasoning ${m.tokens.reasoning})`);
+      for (const [w, v] of Object.entries(m.by ?? {})) {
+        out.push(`    ${w} (effort ${v.effort}): ${v.calls} calls | first line s median ${v.firstLine.median}, p90 ${v.firstLine.p90};`
+          + ` last line median ${v.lastLine.median}, p90 ${v.lastLine.p90}`);
+      }
+    }
   }
   out.push(`${all.wins}/${all.decided} won of ${games.length} games`);
   return out.join('\n') + '\n';

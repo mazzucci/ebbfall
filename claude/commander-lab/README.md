@@ -62,7 +62,63 @@ bytes of turn text (median, max, total; tokens are about bytes / 4), and the sim
 with new items, game seconds from its patches applied to the first announcement of one of its items (the runner's
 `commander` event), and from there to the action carried out (`LEAD`, 12 ticks); median and p90.
 
+## A model as the commander
+
+```sh
+node claude/commander-lab/lab.mjs play target/commander-lab/luna-k51 --model openai:gpt-6-luna [--effort none|low|medium] \
+  [--no-trace] [--turns N] --seed 51 --map 8 --vs hard --people kingdom
+```
+
+`--effort` sets the reasoning effort for every turn (default `none`: terra at `none` won both Easy games of the bake-off
+with a first line at about 1.1 s); `--effort-urgent` and `--effort-background` split it: a turn with a
+`!!` line (attacks, losses, failures, the hand-back) is urgent, the heartbeat and `!`-only turns background, and each
+call records its `why` and effort (the report gives latency per urgency). The model sits behind a provider-neutral brain
+(brain.mjs: `estimate`, `reply`), so a Claude brain can come back.
+
+`play` (play.mjs) plays a whole game with an OpenAI text model in place of an agent: PROMPT.md is the system prompt
+(`instructions`), each turn's text the next user message (without the CLI's `rules:` and `answer:` lines), the
+conversation append-only so OpenAI's prompt cache holds; one streamed Responses API call a turn (openai.mjs, plain
+`fetch`), its JSON lines applied through `step`. Each call goes into `calls.jsonl` in the game directory: latency to the
+first and the last line, tokens (input, cached, cache writes, output, reasoning), cost and the reply. A failed call goes
+into `calls.failed.jsonl`; play stops on a quota error or three failures in a row, and the game resumes where it
+stopped. `report` adds the model's cost, latency per turn and tokens.
+
+- Keys (keys.mjs): `OPENAI_API_KEY` only from `~/.config/ebbfall/openai.env` and `BRAINTRUST_API_KEY` only from
+  `~/.config/ebbfall/braintrust.env` (`NAME=value`), never the environment; handed to their one client, never printed,
+  logged or written, and redacted from any error text.
+- Prices (openai.mjs `PRICES`, USD per 1M tokens, standard tier, short context): gpt-6-luna input 0.10, cached 0.01,
+  output 0.50; gpt-6.1-terra input 1.00, cached 0.05, output 5.00 (the GPT-5.6 pair too). Cache writes bill at 1.25x
+  input (30-minute lifetime, the default). Sources: https://developers.openai.com/api/docs/pricing and
+  https://developers.openai.com/api/docs/guides/prompt-caching (read 2026-12-16). A model with no price does not play.
+- Spend (spend.mjs): one ledger shared with the voice agent, outside any worktree:
+  `~/.local/state/ebbfall/commander-spend.jsonl`, a JSON line per charge `{at, who: "lab"|"voice", run, usd, model}`
+  appended in one write (atomic on Linux, no lock), summed on read. Before each call play checks the call's upper bound
+  (the request's size at the input price plus 16,000 output tokens at the output price) against $45 in all, and stops
+  if it would pass, or if the ledger is missing, unreadable or has a malformed line (never counted as $0). A call that
+  went out but reported no usage (a timeout, a broken stream, a failed response) is charged that estimate; an HTTP
+  error response costs nothing. The guard checks before each call and charges after it, so several processes at once
+  can overshoot the limit by about one call each.
+- Tracing (trace.mjs): Braintrust's HTTP API, project "ebbfall-commander" (made on first use). One span per game (a
+  random game id, mode `lab`, the settings) and a child `llm` span per call: the turn, the reply, each line's result
+  (refusals included), latency, tokens, cost and the model. Fire and forget with a 4 s timeout; a failure never stops a
+  game. `--no-trace` turns it off.
+
+The bake-off (luna and terra, two games each against Hard on map 8, seeds 51 and 52, one Kingdom and one Expedition):
+
+```sh
+for m in gpt-6-luna gpt-6.1-terra; do
+  node claude/commander-lab/lab.mjs play target/commander-lab/bake-$m-k51 --model openai:$m --seed 51 --map 8 --vs hard --people kingdom
+  node claude/commander-lab/lab.mjs play target/commander-lab/bake-$m-e52 --model openai:$m --seed 52 --map 8 --vs hard --people expedition
+done
+node claude/commander-lab/lab.mjs report target/commander-lab/bake-*/
+```
+
 ## Tests
 
-`npm test` runs test/commander-adapter.test.js and test/commander-lab.test.js (a few mock turns twice, and the rebuilt
+After a balance change, run `npm run build:wasm` then `npm run prompt:peoples` to refresh the marked roster in
+PROMPT.md. Edit tactical advice in peoples-notes.json using the sim's stable kind keys. The commander-peoples test
+checks the generated text, roster coverage and note keys on every `npm test`.
+
+`npm test` runs test/commander-adapter.test.js, test/commander-lab.test.js and test/commander-play.test.js (model play
+against a recorded stream and a fake model: no live calls) (a few mock turns twice, and the rebuilt
 step path against the live auto path, on seed 11).

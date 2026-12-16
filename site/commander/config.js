@@ -39,6 +39,9 @@ export function settings(env = {}) {
     // who may play: "owner" (the default: turns only for the owner, owner.js) or "all"; the owner a secret
     allow: env.COMMANDER_ALLOW === 'all' ? 'all' : 'owner',
     owner: env.COMMANDER_OWNER || '',
+    // whether OPTIONS shows the commander's toggle to everyone, or only on a ?commander=1 page (a client-side listing,
+    // not access: who may play is `allow`)
+    listed: on(env.COMMANDER_LISTED),
     // the whole feature: off with the kill switch or with no secret (no sign-in, no game)
     enabled: !off && !!secret,
     mock: !calls,

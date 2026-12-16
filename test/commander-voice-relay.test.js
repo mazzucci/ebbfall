@@ -303,11 +303,10 @@ test('the route: the socket\'s checks, then the call guards (calls off: refused 
     assert.equal(r.status, 503, JSON.stringify(over));
     if (!over.COMMANDER_OFF) assert.deepEqual(await r.json(), { error: 'off', message: 'Voice is switched off for now.' });
   }
-  // the live site's vars: the voice's own switch off, and calls off, so voice refused
+  // the live site's vars: the voice's own switch off (the model calls may be on), so voice refused
   const { readFileSync } = await import('node:fs');
   const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
   assert.match(toml, /^COMMANDER_VOICE = "off"$/m);
-  assert.match(toml, /^COMMANDER_CALLS = "off"$/m);
 });
 
 test('spoken orders enter the turn as typed text marked spoken; the call\'s transcripts are traced, scrubbed, never audio', { timeout: 60000 }, async t => {

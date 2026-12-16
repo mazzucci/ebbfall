@@ -97,7 +97,9 @@ const RULES = parseHeaders(headersFile().replace(cspValue(), () => TEST_CSP));
  *  (nothing is sent), `mailFails`, the binding throwing as a failed send does; the minute's limit and the budget object
  *  always say yes (test/site-feedback.test.js tests them). `sent`: every file asked for, [path, status, bytes of body];
  *  `deployed`: files a later deploy changed (a Map, path to bytes: '/sw.js'), served in their dist/ copies' place. */
-export const site = { blocked: false, worker: [], mail: [], mailFails: false, sent: [], deployed: null, commander: null };
+export const site = { blocked: false, worker: [], mail: [], mailFails: false, sent: [], deployed: null, commander: null,
+  /** The commander's live proxied sockets: `cut()` drops them all, as a network blip or an idle timeout does. */
+  commanderSockets: new Set(), cutCommander() { for (const c of site.commanderSockets) c(); } };
 const env = {
   FEEDBACK_EMAIL: { async send(m) { if (site.mailFails) { const e = new Error('not sent'); e.code = 'E_DELIVERY_FAILED'; throw e; } site.mail.push(m); return { messageId: 'test' }; } },
   FEEDBACK_LIMIT: { async limit() { return { success: true }; } },
@@ -123,8 +125,9 @@ function upgradeCommander(req, sock, head) {
     if (head?.length) up.write(head);
     sock.pipe(up).pipe(sock);
   });
-  const done = () => { sock.destroy(); up.destroy(); };
-  up.on('error', done); sock.on('error', done);
+  const done = () => { sock.destroy(); up.destroy(); site.commanderSockets.delete(done); };
+  site.commanderSockets.add(done);
+  up.on('error', done); sock.on('error', done); up.on('close', done); sock.on('close', done);
 }
 
 /** The paths the Worker answers before any file (site/wrangler.toml's run_worker_first). */

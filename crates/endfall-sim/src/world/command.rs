@@ -171,6 +171,7 @@ impl World {
             && !matches!(cmd, Command::Concede | Command::SetRetreat { .. })
             && let Some(c) = self.commander[seat as usize].as_mut()
         {
+            c.note_pulled(cmd, self.tick);
             c.player_takes(self.tick);
         }
         self.execute(seat, cmd)?;

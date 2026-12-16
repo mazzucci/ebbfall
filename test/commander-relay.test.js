@@ -43,16 +43,18 @@ function heldBrain() {
 }
 const tick = () => new Promise(r => setImmediate(r));
 
+/** A frame without its resume number (`s`: the numbering has its own test). */
+const plain = ({ s: _s, ...m }) => m;
 function session(brain, ports = {}) {
   const out = [];
-  const s = new Session({ send: (m) => out.push(m), ports: { brain, hello: async () => ({ ok: true, today: { games: 1, limit: 5 } }), reserve: async () => ({ ok: true }), settle: async () => {}, ...ports } });
+  const s = new Session({ send: (m) => out.push(plain(m)), ports: { brain, hello: async () => ({ ok: true, today: { games: 1, limit: 5 } }), reserve: async () => ({ ok: true }), settle: async () => {}, ...ports } });
   return { s, out };
 }
 
 test('one turn in flight: what arrives meanwhile goes as one turn, every typed order kept, lines in order', async () => {
   const brain = heldBrain(), { s, out } = session(brain);
   await s.receive(hello());
-  assert.deepEqual(out.shift(), { t: 'ready', mock: true, today: { games: 1, limit: 5 } });
+  assert.deepEqual(out.shift(), { t: 'ready', mock: true, today: { games: 1, limit: 5 }, turn: 0, seq: 0, resumed: false });
   await s.receive(turn(0, { why: 'start', lines: ['0:00 ! a'] }));
   await tick();
   assert.equal(brain.turns.length, 1, 'the first turn runs');
@@ -210,10 +212,10 @@ test('the model: streamed JSON lines, the request cached and keyed, the reply ke
   ]);
   const o = objects({ ...ANTHROPIC, ANTHROPIC_API_KEY: 'test-key' });
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
-  const out = [], s = new Session({ send: (m) => out.push(m), ports: o.ports({ fetch: api.fetch }) });
+  const out = [], s = new Session({ send: (m) => out.push(plain(m)), ports: o.ports({ fetch: api.fetch }) });
   assert.equal(s.ports.brain.mock, false);
   await s.receive(hello());
-  assert.deepEqual(out.shift(), { t: 'ready', mock: false, today: { games: 1, limit: 2 } });
+  assert.deepEqual(out.shift(), { t: 'ready', mock: false, today: { games: 1, limit: 2 }, turn: 0, seq: 0, resumed: false });
   await s.receive(turn(1, { why: 'start' }));
   await s.idle();
   assert.deepEqual(out.filter(m => m.t === 'line').map(m => m.line), [{ say: 'Opening.' }, { id: 1, train: 'Villager', n: 4 }]);
@@ -330,7 +332,7 @@ test('a game id used again after its end counts as a new game; an end mid-turn s
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
   const brain = heldBrain(), saves = [], clears = [];
   const ports = { ...o.ports(), brain, save: async (m, added) => saves.push([structuredClone(m), added.length]), clear: async () => clears.push(1) };
-  const out = [], s = new Session({ send: (m) => out.push(m), ports });
+  const out = [], s = new Session({ send: (m) => out.push(plain(m)), ports });
   await s.receive(hello());
   await s.receive(turn(0));
   await s.receive(turn(1, { typed: 'queued' }));
@@ -361,7 +363,7 @@ test('the patch reports, a failed turn\'s typed orders and an empty reply surviv
     },
   };
   const saved = [];
-  const out = [], s = new Session({ send: (m) => out.push(m), ports: { brain, hello: async () => ({ ok: true }), reserve: async () => ({ ok: true }),
+  const out = [], s = new Session({ send: (m) => out.push(plain(m)), ports: { brain, hello: async () => ({ ok: true }), reserve: async () => ({ ok: true }),
     settle: async () => { throw new Error('budget unreachable'); }, save: async (m, added) => saved.push([structuredClone(m), added]) } });
   await s.receive(hello());
   await s.receive(turn(0, { typed: 'build a castle', why: 'typed' }));
@@ -469,7 +471,7 @@ test('OpenAI: the Responses API streamed, instructions first, the history append
   const api = fakeApi([oreply(['{"say":"Opening."}', '{"id":1,"train":"Villager","n":4}']), oreply(['{"op":"pause"}'])]);
   const o = objects(OPENAI);
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
-  const out = [], s = new Session({ send: (m) => out.push(m), ports: o.ports({ fetch: api.fetch }) });
+  const out = [], s = new Session({ send: (m) => out.push(plain(m)), ports: o.ports({ fetch: api.fetch }) });
   await s.receive(hello());
   assert.equal(out.shift().mock, false);
   await s.receive(turn(1, { why: 'start' }));
@@ -516,7 +518,7 @@ test('no model call while either guard is closed: calls off, a cap of 0, or no k
     const spy = async (...a) => { fetched++; return api.fetch(...a); };
     const o = objects(env);
     await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
-    const out = [], s = new Session({ send: (m) => out.push(m), ports: o.ports({ fetch: spy }) });
+    const out = [], s = new Session({ send: (m) => out.push(plain(m)), ports: o.ports({ fetch: spy }) });
     const realFetch = globalThis.fetch;
     globalThis.fetch = spy; // (and nothing reaches the network some other way)
     try {
@@ -571,7 +573,7 @@ test('tracing: off by default; on, a span per game and per turn, results merged,
   await call(o.player, 'signin', { sub: 'google-sub-123', name: 'Ada Lovelace', email: 'ada@example.com', terms: TERMS_VERSION, updates: false });
   const tr = tracer(settings(o.env), { fetch: bt.fetch });
   const api = fakeApi([oreply(['{"say":"Mailing you at ada@example.com, call +1 617 555 0142."}', '{"id":1,"train":"Villager","n":4}'])]);
-  const out = [], s = new Session({ send: (m) => out.push(m), ports: o.ports({ fetch: api.fetch, trace: tr }) });
+  const out = [], s = new Session({ send: (m) => out.push(plain(m)), ports: o.ports({ fetch: api.fetch, trace: tr }) });
   await s.receive(hello());
   await s.receive(turn(1, { why: 'typed', typed: 'my email is ada@example.com, train villagers' }));
   await s.idle();
@@ -848,7 +850,7 @@ test('owner-only: anyone else is refused (notopen) before any turn or count; the
     let turns = 0;
     const brain = { ...mockBrain, async *turn(a) { turns++; yield* mockBrain.turn(a); } };
     const out = [], closed = [];
-    const s = new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: { ...o.ports(), brain } });
+    const s = new Session({ send: (m) => out.push(plain(m)), close: (c) => closed.push(c), ports: { ...o.ports(), brain } });
     await s.receive(hello());
     await s.receive(turn(1, { why: 'start' }));
     await s.idle();
@@ -883,7 +885,7 @@ test('review 2: a settlement lost leaves the reservation standing; review 4: cut
   const settle = ports.settle;
   let lose = true;
   ports.settle = async (a) => { if (lose) throw new Error('budget unreachable'); return settle(a); };
-  const out = [], s = new Session({ send: (m) => out.push(m), ports });
+  const out = [], s = new Session({ send: (m) => out.push(plain(m)), ports });
   await s.receive(hello());
   await s.receive(turn(1));
   await s.idle();
@@ -915,7 +917,7 @@ test('review 5: a stream ending without its last event is incomplete: an error, 
   const api = fakeApi([cut]);
   const o = objects(OPENAI);
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
-  const out = [], s = new Session({ send: (m) => out.push(m), ports: o.ports({ fetch: api.fetch }) });
+  const out = [], s = new Session({ send: (m) => out.push(plain(m)), ports: o.ports({ fetch: api.fetch }) });
   await s.receive(hello());
   await s.receive(turn(1));
   await s.idle();
@@ -937,7 +939,7 @@ test('review 6: a socket\'s sign-in is checked before every turn: signed out, ex
     let turns = 0;
     const brain = { ...mockBrain, async *turn(x) { turns++; yield* mockBrain.turn(x); } };
     const out = [], closed = [];
-    const s = new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: { ...o.ports({ auth: () => auth }), brain } });
+    const s = new Session({ send: (m) => out.push(plain(m)), close: (c) => closed.push(c), ports: { ...o.ports({ auth: () => auth }), brain } });
     await s.receive(hello());
     await s.receive(turn(1));
     await s.idle();
@@ -947,7 +949,7 @@ test('review 6: a socket\'s sign-in is checked before every turn: signed out, ex
     if (change === 'terms') o.env.COMMANDER_TERMS_VERSION = 'next';
     if (change === 'deleted') await call(o.player, 'remove');
     // (the settings are read when the ports are made: new terms reach a new session's ports)
-    const s2 = change === 'terms' ? new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: { ...o.ports({ auth: () => auth }), brain }, state: { meta: s.meta, history: [] } }) : s;
+    const s2 = change === 'terms' ? new Session({ send: (m) => out.push(plain(m)), close: (c) => closed.push(c), ports: { ...o.ports({ auth: () => auth }), brain }, state: { meta: s.meta, history: [] } }) : s;
     await s2.receive(turn(2));
     await s2.idle();
     assert.equal(turns, 1, `${change}: no turn ran`);
@@ -988,7 +990,7 @@ test('review 9 and 11: the scrubber stays cheap on long words; phones side by si
   assert.equal(scrub('id 1234567890123456789'), 'id [phone]');
   const brain = heldBrain(), { s } = session(brain);
   await s.receive(hello({ build: 'Ada Lovelace +1 617 555 0142', level: '+1 617 555 0142', map: 6175550142 }));
-  assert.deepEqual(s.meta.setup, { game: GAME, people: 'kingdom', level: null, map: null, size: 128 }, 'no client label kept; the level and map only as the game\'s numbers');
+  assert.deepEqual(s.meta.setup, { game: GAME, people: 'kingdom', them: null, level: null, map: null, size: 128 }, 'no client label kept; the level and map only as the game\'s numbers');
   await s.receive(turn(1));
   await tick(); brain.release(); await s.idle();
   await s.receive(JSON.stringify({ t: 'results', n: 1, results: [{ line: { op: 'ada@example.com', id: 2 }, ok: false, reason: 'r' }] }));
@@ -1048,13 +1050,13 @@ test('recheck 1 and 2: the owner rule holds on every turn (a switch from all to 
   await call(o.player, 'signin', { sub: 'someone', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
   let turns = 0;
   const brain = { ...mockBrain, async *turn(x) { turns++; yield* mockBrain.turn(x); } };
-  const out = [], closed = [], s = new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: { ...o.ports(), brain } });
+  const out = [], closed = [], s = new Session({ send: (m) => out.push(plain(m)), close: (c) => closed.push(c), ports: { ...o.ports(), brain } });
   await s.receive(hello());
   await s.receive(turn(1));
   await s.idle();
   assert.equal(turns, 1);
   o.env.COMMANDER_ALLOW = 'owner'; // (a new deploy's vars: the next ports read them)
-  const s2 = new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: { ...o.ports(), brain }, state: { meta: s.meta, history: [] } });
+  const s2 = new Session({ send: (m) => out.push(plain(m)), close: (c) => closed.push(c), ports: { ...o.ports(), brain }, state: { meta: s.meta, history: [] } });
   await s2.receive(turn(2));
   await s2.idle();
   assert.equal(turns, 1, 'no turn for a non-owner once the mode is owner');
@@ -1072,7 +1074,7 @@ test('recheck 8: an expired or revoked socket can send nothing more: no results,
   const o = objects();
   await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
   const auth = { g: (await call(o.player, 'get')).gen, e: Date.now() / 1000 + 3600 };
-  const out = [], closed = [], s = new Session({ send: (m) => out.push(m), close: (c) => closed.push(c), ports: o.ports({ auth: () => auth }) });
+  const out = [], closed = [], s = new Session({ send: (m) => out.push(plain(m)), close: (c) => closed.push(c), ports: o.ports({ auth: () => auth }) });
   await s.receive(hello());
   await s.receive(turn(1));
   await s.idle();
@@ -1116,4 +1118,29 @@ test('recheck 3: the day\'s count and the used nonces expire each at its own tim
   t.mock.timers.tick(6 * 60 * 1000);
   await o.player.alarm();
   assert.equal(o.player.storage.data.size, 0);
+});
+
+test('a reconnect: lines and dones numbered, the turn the relay last took told, what came after `seen` sent again in order; a ping answered', async () => {
+  const brain = { mock: true, async *turn() { yield { line: { say: 'reach me at ada@example.com' } }; yield { line: { id: 3, train: 'Guard' } }; yield { done: { content: null, usage: null, usd: 0 } }; } };
+  const out = [], saved = [];
+  const s = new Session({ send: (m) => out.push(m), ports: { brain, hello: async () => ({ ok: true, today: { games: 1, limit: 5 } }), reserve: async () => ({ ok: true }), settle: async () => {},
+    save: async (m) => saved.push(JSON.stringify(m)) } });
+  await s.receive(hello()); await s.idle();
+  assert.equal(out.shift().turn, 0);
+  await s.receive(turn(1, { why: 'start' })); await s.idle();
+  const frames = out.splice(0);
+  assert.deepEqual(frames.map(f => [f.t, f.s]), [['line', 1], ['line', 2], ['done', 3]]);
+  assert.equal(frames[0].line.say, 'reach me at ada@example.com', 'sent to the player as said');
+  assert.ok(saved.length && !saved.join('').includes('ada@example.com'), 'the copy kept is scrubbed');
+  // the client had frame 1 only: the rest again, in order, after `ready` (which says turn 1 was taken)
+  await s.receive(hello({ seen: 1 })); await s.idle();
+  const again = out.splice(0);
+  assert.deepEqual(again[0], { t: 'ready', mock: true, today: { games: 1, limit: 5 }, turn: 1, seq: 3, resumed: true });
+  assert.deepEqual(again.slice(1).map(f => [f.t, f.s]), [['line', 2], ['done', 3]]);
+  // a turn number already taken is answered done, numbered, never run again
+  await s.receive(turn(1, { why: 'start' })); await s.idle();
+  assert.deepEqual(out.splice(0).map(f => [f.t, f.n, f.s]), [['done', 1, 4]]);
+  await s.receive(JSON.stringify({ t: 'ping' })); await s.idle();
+  assert.deepEqual(out.splice(0), [{ t: 'pong' }]);
+  assert.ok((s.meta.outbox ?? []).length <= LIMITS.outbox);
 });

@@ -12,6 +12,7 @@ import { mockOrder, mockTurn } from './mock.js';
 import { headerLines, patchLine, planLines, streamLines } from './render.js';
 import { ModelError, costUsd } from './model.js';
 import { scrub } from './scrub.js';
+import { logLine, errorFields } from './log.js';
 
 export const PROTO = 1;
 export const WHY = ['start', 'wake', 'minute', 'typed', 'handback'];
@@ -24,7 +25,9 @@ const REQUEUED = Symbol('requeued');
 /** Limits on what a client sends, per message and per game. `turns`: brain calls a game (cut ones too); `waitingTurns`:
  *  turns merged into one while a call runs; `reported`: the turns whose results are kept per socket. */
 export const LIMITS = { lines: 400, lineChars: 1000, typed: 500, header: 64 * 1024, results: 64, turns: 120, message: 128 * 1024,
-  waitingTyped: 20, waitingTurns: 32, turnText: 16 * 1024, reported: 64 };
+  waitingTyped: 20, waitingTurns: 32, turnText: 16 * 1024, reported: 64,
+  // (the numbered frames kept for a client that resumes: a reconnect's worth, small enough for one stored value)
+  outbox: 64 };
 /** The edits a line may name (adapter.js's), for the labels kept and told; anything else is "line". */
 const OPS = ['insert', 'replace', 'cancel', 'reorder', 'clear', 'pause', 'resume', 'on', 'off', 'drive'];
 const PEOPLE = { kingdom: 'kingdom', humans: 'kingdom', expedition: 'expedition', vael: 'expedition' };
@@ -104,6 +107,8 @@ export class Session {
   }
 
   fail(e) {
+    // (each one logged for the diagnosis: its kind and message, never the frame)
+    logLine(e instanceof Proto ? 'proto' : 'exception', { where: 'session', ...errorFields(e) }, e instanceof Proto ? 'log' : 'error');
     if (e instanceof Proto) this.send({ t: 'error', code: 'proto', message: e.message });
     else this.send({ t: 'error', code: 'model', message: 'The commander hit a snag.' });
   }
@@ -112,7 +117,11 @@ export class Session {
   async refused() {
     let why;
     try { why = this.ports.gate ? await this.ports.gate() : ((await (this.ports.authorized?.() ?? true)) ? null : 'auth'); }
-    catch { this.send({ t: 'error', code: 'busy', message: 'The commander is unavailable: try again soon.' }); return 'busy'; }
+    catch (e) {
+      logLine('exception', { where: 'gate', ...errorFields(e) }, 'error');
+      this.send({ t: 'error', code: 'busy', message: 'The commander is unavailable: try again soon.' });
+      return 'busy';
+    }
     if (!why) return null;
     this.send({ t: 'error', code: why, message: MESSAGES[why] });
     this.close(4000 + CLOSE[why], why);
@@ -121,6 +130,8 @@ export class Session {
   }
 
   async handle(msg) {
+    // a heartbeat: answered at once, nothing checked (the game object answers it itself without waking: do.js)
+    if (msg.t === 'ping') { this.send({ t: 'pong' }); return; }
     // every frame but a hello (whose own check is the ports'): the socket's sign-in and the owner-only stage still hold
     if (msg.t !== 'hello' && this.meta && (await this.refused())) return;
     switch (msg.t) {
@@ -140,7 +151,8 @@ export class Session {
     // (nothing of the client's own words: its build label is not kept, the level and map are the game's numbers, so
     // nothing personal rides on them)
     const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
-    const setup = { game: m.game, people, level: int(m.level, 0, LEVEL_MAX), map: int(m.map, 0, MAP_MAX), size: int(m.size, 16, 1024) };
+    // (`them`: the enemy's people when the client says, for the voice's sides; else the other people)
+    const setup = { game: m.game, people, them: PEOPLE[m.them] ?? null, level: int(m.level, 0, LEVEL_MAX), map: int(m.map, 0, MAP_MAX), size: int(m.size, 16, 1024) };
     // the same game, not ended, still held (a reconnect) carries on with its history and counts nothing; anything else
     // is a new game, counted (a game id used again after its end counts again)
     const resume = !!this.meta && this.meta.setup.game === setup.game && !this.meta.ended;
@@ -152,12 +164,36 @@ export class Session {
     }
     if (!resume) {
       this.forget();
-      this.meta = { setup, turns: 0, results: [], carry: [], ended: false };
+      this.meta = { setup, turns: 0, results: [], carry: [], ended: false, started: Date.now(), seq: 0, outbox: [] };
       if (this.ports.trace) this.meta.trace = { root: this.ports.trace.game(setup), last: null };
       await this.ports.clear?.();
       await this.save([]);
     }
-    this.send({ t: 'ready', mock: !!this.ports.brain.mock, today: r.today });
+    // (never number below what the client had: frames numbered since the last save, lost with the object, are past it)
+    if (resume && Number.isInteger(m.seen) && m.seen > (this.meta.seq ?? 0)) this.meta.seq = m.seen;
+    // (`turn`: the last turn this game took, so a resumed client sends again only what never arrived; `seq` the last
+    // frame number, `resumed` whether this is the game it had: a fresh one numbers from 1 again)
+    this.send({ t: 'ready', mock: !!this.ports.brain.mock, today: r.today, turn: this.meta.lastN ?? 0, seq: this.meta.seq ?? 0, resumed: resume });
+    // a resumed client says the last numbered frame it had (`seen`): what it missed meanwhile goes again, in order, so
+    // every line reaches it, and only once (it skips any number it had); as sent while this object kept it, else the
+    // stored (scrubbed) copy
+    if (resume && Number.isInteger(m.seen) && m.seen >= 0) {
+      for (const f of this.meta.outbox ?? []) if (f.s > m.seen) this.send(this.sentLately?.get(f.s) ?? f);
+    }
+  }
+
+  /** A line or a done, numbered (`s`) and kept a while (`outbox`, saved with the game) for a client that resumes. */
+  sendNumbered(frame) {
+    const meta = this.meta;
+    if (!meta) { this.send(frame); return; }
+    const f = { ...frame, s: (meta.seq = (meta.seq ?? 0) + 1) };
+    // (the copy kept is stored with the game: scrubbed as everything stored is, the model's lines may echo the player)
+    meta.outbox = [...(meta.outbox ?? []), f.line === undefined ? f : { ...f, line: scrubbedLine(f.line) }].slice(-LIMITS.outbox);
+    // (the frame as sent, in memory only while this object lives: a replay sends it unchanged)
+    this.sentLately ??= new Map();
+    this.sentLately.set(f.s, f);
+    for (const k of this.sentLately.keys()) if (k <= f.s - LIMITS.outbox) this.sentLately.delete(k);
+    this.send(f);
   }
 
   /** The game so far dropped: the turn running stores nothing, those waiting never run. */
@@ -194,8 +230,9 @@ export class Session {
     }
     if (m.header !== undefined && m.header !== null && (!isObj(m.header) || JSON.stringify(m.header).length > LIMITS.header)) bad('header: the commander header');
     if (m.typed !== undefined && m.typed !== null && (typeof m.typed !== 'string' || m.typed.length > LIMITS.typed)) bad(`typed: at most ${LIMITS.typed} characters`);
+    if (m.spoken !== undefined && typeof m.spoken !== 'boolean') bad('spoken: true or false');
     // a turn number already taken (a client's retry, a replay) buys no second answer: its done again, nothing more
-    if (m.n <= (this.meta.lastN ?? -1)) { this.send({ t: 'done', n: m.n }); return; }
+    if (m.n <= (this.meta.lastN ?? -1)) { this.sendNumbered({ t: 'done', n: m.n }); await this.save([]); return; }
     const w = this.waiting;
     if (w && w.ns.length >= LIMITS.waitingTurns) bad(`at most ${LIMITS.waitingTurns} turns waiting at once`);
     if (w && w.typed.length + (m.typed?.trim?.() ? 1 : 0) > LIMITS.waitingTyped) bad(`at most ${LIMITS.waitingTyped} orders waiting at once`);
@@ -203,7 +240,8 @@ export class Session {
     this.meta.lastN = m.n;
     // (a turn sent, its results awaited: one report each, bounded)
     this.meta.open = [...(this.meta.open ?? []), m.n].slice(-LIMITS.reported);
-    const typed = typeof m.typed === 'string' && m.typed.trim() ? [scrub(m.typed.trim())] : [];
+    // (an order, typed or spoken: `spoken` marks the voice's, its transcript as the player said it)
+    const typed = typeof m.typed === 'string' && m.typed.trim() ? [{ text: scrub(m.typed.trim()), spoken: m.spoken === true }] : [];
     const urgent = URGENT.includes(m.why) || typed.length > 0;
     if (w) {
       // waiting already: one turn, everything in order, the latest header
@@ -262,7 +300,8 @@ export class Session {
       this.current = null;
       // (cut short: its turns go with the urgent one, whose answer covers them)
       if (epoch === this.epoch && usage !== REQUEUED) {
-        t.ns.forEach((k, i) => this.send(i === t.ns.length - 1 && usage ? { t: 'done', n: k, usage } : { t: 'done', n: k }));
+        t.ns.forEach((k, i) => this.sendNumbered(i === t.ns.length - 1 && usage ? { t: 'done', n: k, usage } : { t: 'done', n: k }));
+        await this.save([]); // (the dones' numbers kept: an object that sleeps before the client's results never reuses them)
       }
     }
   }
@@ -301,7 +340,8 @@ export class Session {
     this.meta.calls = (this.meta.calls ?? 0) + 1;
     this.meta.turns++;
     // orders a failed turn left, then this turn's; the patch reports so far (those arriving while it runs: the next's)
-    const typed = [...(this.meta.carry ?? []), ...t.typed], told = this.meta.results;
+    const typed = [...(this.meta.carry ?? []), ...t.typed].map(o => (typeof o === 'string' ? { text: o, spoken: false } : o)), told = this.meta.results;
+    const words = typed.map(o => o.text), heard = typed.map(o => (o.spoken ? '(spoken) ' : '') + o.text);
     this.meta.carry = [];
     this.meta.results = [];
     const effort = t.urgent ? this.ports.efforts?.urgent : this.ports.efforts?.background;
@@ -317,16 +357,16 @@ export class Session {
       const results = t.ns.flatMap(k => this.early.get(k) ?? []);
       t.ns.forEach(k => this.early.delete(k));
       const span = this.ports.trace.turn(this.meta.trace.root, { game: this.meta.setup.game, ns: t.ns, why: t.why, text: user.content,
-        typed, lines, bad, start, end: Date.now(), model: brain.mock ? 'mock' : (result?.model ?? this.ports.model ?? ''), results, ...extra });
+        typed: heard, lines, bad, start, end: Date.now(), model: brain.mock ? 'mock' : (result?.model ?? this.ports.model ?? ''), results, ...extra });
       this.meta.trace.last = { ns: t.ns, span };
     };
     try {
-      for await (const out of brain.turn({ messages: [...this.history, user], view, typed, effort, signal: abort.signal })) {
+      for await (const out of brain.turn({ messages: [...this.history, user], view, typed: words, effort, signal: abort.signal })) {
         if (epoch !== this.epoch) continue; // (dropped: read to the end for its usage, tell nothing)
         if (out.line) {
           // (once a line is out the client has acted on it: this call runs to its end, never cut)
           if (this.current) this.current.streaming = true;
-          this.send({ t: 'line', n, line: out.line });
+          this.sendNumbered({ t: 'line', n, line: out.line });
           lines.push(out.line);
         }
         else if (out.bad !== undefined) bad.push(out.bad);
@@ -386,7 +426,7 @@ export class Session {
       head.push(`game: you play ${PEOPLE_NAME[s.people]}` + (s.level !== null ? ` against the computer (${s.level})` : '')
         + (s.map !== null ? ` on map ${s.map}` : '') + (s.size ? `, ${s.size}x${s.size} tiles` : ''));
     }
-    for (const o of typed) head.push(`player: ${JSON.stringify(o)}`);
+    for (const o of typed) head.push(`player${o.spoken ? ' (spoken)' : ''}: ${JSON.stringify(o.text)}`);
     if (told.length) head.push('patches: ' + told.map(patchLine).join(' | '));
     if (t.header) {
       try { tail.push(...headerLines(t.header), ...planLines(t.header.plan)); } catch { tail.push('header: unreadable this turn'); }
@@ -443,6 +483,11 @@ export class Session {
       this.unsaved = [];
     } catch { /* the next save carries them */ }
   }
+}
+
+/** A line as the outbox keeps it: its words scrubbed (null if it no longer reads as JSON: the client skips it). */
+function scrubbedLine(line) {
+  try { return JSON.parse(scrub(JSON.stringify(line))); } catch { return null; }
 }
 
 /** A reply's content as the history keeps it (text, or a list of blocks): its text scrubbed (the model may echo the

@@ -6,7 +6,7 @@
 // voice routed without a word gets the app's acknowledgment; the stream's headlines go to it as silent news, urgent ones
 // spoken as warnings. Loaded on the mic's first tap (commander/mic.js), never before. The mic is always let go when it
 // stops, whatever stopped it.
-import { OpenAIRealtimeSession, CommandGate, voiceConfig, readVoiceCall, DIRECT_MAX, directLines,
+import { OpenAIRealtimeSession, CommandGate, voiceConfig, readVoiceCall, details, DIRECT_MAX, directLines,
   SpeechPolicy, isEcho, ackFor, warningOf, createTrimmer, HeadlinePump } from './voice/client.js';
 
 /** getUserMedia's audio: the browser's echo cancellation, noise suppression and gain control, all on (an open mic over
@@ -200,6 +200,14 @@ export class VoiceRun {
   tool({ id, name, args }) {
     const s = this.session, d = this.d, now = d.now();
     if (!s) return;
+    // (a question: answered from what the commander header shows, never the brain)
+    if (name === 'details') {
+      this.turn?.tools.push({ name, error: null });
+      let r;
+      try { r = details(args ?? {}, d.game.header(), d.game.status()); } catch { r = { error: 'not known right now' }; }
+      s.sendToolResult(id, name, r);
+      return;
+    }
     let c = readVoiceCall({ name, args });
     if (c.kind === 'train' && c.n > DIRECT_MAX) c = { kind: 'dispatch', order: this.heard() ?? `Train ${c.n} ${c.unit}`, urgency: 'normal' };
     // (the commander's own words, or the announcer's, heard back through the speakers: not the player)

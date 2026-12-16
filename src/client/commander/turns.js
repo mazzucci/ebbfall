@@ -5,15 +5,23 @@
 // `done`. Pure: the game, the transport and the clock come in (`game`: the WASM Game's commander methods, parsed), so
 // the unit tests drive it with fakes.
 import { adapt as adaptLine, DRIVE_OP } from './adapter.js';
-import { PROTO, FINAL, refused } from './transport.js';
+import { PROTO, FINAL, refused, CLOSE_CODES } from './transport.js';
 
 export const TICK_RATE = 30;
 /** A turn at least this often (ticks) while nothing wakes the model. */
 export const MINUTE = 60 * TICK_RATE;
 /** The longest typed order sent (longer is cut). */
 export const MAX_TYPED = 300;
-/** Reconnects after a socket that closed by itself (not after a final error), and the wait before each (ms). */
-export const RECONNECTS = 2, RECONNECT_MS = 3000;
+/** The waits before each reconnect once a game is under way (ms), the last repeated: a dropped socket (a phone in the
+ *  background, a blip, a deploy, an idle link cut on the way) is tried again for as long as the game lasts. */
+export const BACKOFF = [500, 1000, 2000, 4000, 8000, 10000];
+/** Tries at the start before the seat is handed back (the relay never answered: nothing in the plan yet). */
+export const FIRST_TRIES = 3;
+/** A heartbeat this often (ms) while the link is up (a paused game sends nothing else); none heard back for HEARD_MS:
+ *  the link is dead, and it is opened again. */
+export const PING_MS = 20000, HEARD_MS = 45000;
+/** Orders typed while the link is down, sent in order once it is back (the oldest dropped past this). */
+export const QUEUE_MAX = 5;
 /** The relay's limits (site/commander/session.js LIMITS): stream lines a turn and characters a line, results a turn. */
 export const RELAY = { lines: 400, lineChars: 1000, results: 64 };
 
@@ -45,25 +53,70 @@ export function contextOf(vocab, header, plan) {
  * line, groups?}]`; wake: whether they held a `!!`; header and status: objects; edit: '' or why not). `connect()`: a new
  * transport. `hello`: the game's fields for the relay's hello (`build, people, level, map, size`). `id`: the game's
  * random id. Callbacks: `onSay(text)`, `onError(code, message)`, `onReady(frame)`, `onApplied(line, result)`,
- * `onStream(lines)` (each drained batch of stream lines: the voice's news). `edit(n, wire)`, if set, applies a relay
- * line's edit for turn `n` instead of `game.edit` (the voice routes them through its gate: '' or why not).
+ * `onStream(lines)` (each drained batch of stream lines: the voice's news), `onStatus(state)` ('live', or 'reconnecting' with the orders queued: `{state, queued}`). `later(fn, ms)` returns a
+ * cancel; `every(fn, ms)` returns a stop; `now()` in ms.
+ *
+ * Across a reconnect (the same game id: the relay resumes it, counting nothing), every plan edit lands exactly once: the
+ * relay numbers its lines and dones (`s`) and sends again what came after the `seen` the hello carries, and this side
+ * skips any number it had; turns the relay never took (its `ready.turn` says its last) go again, and a repeated turn
+ * number is answered `done` there, never twice. `edit(n, wire)`, if set, applies a relay line's edit for turn `n`
+ * instead of `game.edit` (the voice routes them through its gate: '' or why not).
  */
 export class TurnLoop {
-  constructor({ game, connect, hello, id = gameId(), vocab, adapt = adaptLine, later = (fn, ms) => setTimeout(fn, ms),
-    onSay = () => {}, onError = () => {}, onReady = () => {}, onApplied = () => {}, onStream = () => {} }) {
-    Object.assign(this, { game, connect, hello, id, vocab, adapt, later, onSay, onError, onReady, onApplied, onStream });
+  constructor({ game, connect, hello, id = gameId(), vocab, adapt = adaptLine,
+    later = (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+    every = (fn, ms) => { const t = setInterval(fn, ms); return () => clearInterval(t); }, now = () => Date.now(),
+    pingMs = PING_MS, onSay = () => {}, onError = () => {}, onReady = () => {}, onApplied = () => {}, onStatus = () => {}, onGap = () => {}, onStream = () => {} }) {
+    Object.assign(this, { game, connect, hello, id, vocab, adapt, later, every, now, pingMs, onSay, onError, onReady, onApplied, onStatus, onGap, onStream });
     this.edit = null;
+    this.parked = false;
     this.n = 0; this.ready = false; this.stopped = false; this.started = false;
     this.lines = []; this.woke = false; this.lastTurn = 0; this.lastWake = -Infinity;
-    this.headers = new Map(); this.results = new Map(); this.reconnects = 0; this.transport = null;
+    this.headers = new Map(); this.results = new Map(); this.tries = 0; this.transport = null;
     this.typedOpen = new Set(); // typed turns not yet done (the relay may answer several turns as one, numbered the last)
+    this.seen = 0; // the last numbered frame applied
+    this.unanswered = new Map(); // turn number -> its message, until its done
+    this.queued = []; // orders typed while the link was down
+    this.retry = null; this.beat = null; this.heard = 0;
   }
 
-  /** Open the link: hello on open, then the start turn once the relay is ready. */
+  /** Open the link: hello on open (a resumed game says the last frame it had), then the start turn once ready. */
   open() {
     if (this.stopped) return;
+    this.retry?.(); this.retry = null;
     const t = this.transport = this.connect();
     t.listen((m) => { if (t === this.transport) this.receive(m); });
+  }
+
+  /** The page came back into view or online: a link waiting to be tried again is tried now. */
+  reconnectNow() {
+    if (this.stopped || this.parked || this.ready || !this.started || !this.retry) return;
+    this.open();
+  }
+
+  /** Put the game aside (a hidden tab, an absent player): the link closed and not tried again, nothing sent, so nothing
+   *  runs or costs on the relay; `unpark` resumes it, the same game. */
+  park(reason = 'parked') {
+    if (this.stopped || this.parked) return;
+    this.parked = true; this.ready = false;
+    this.retry?.(); this.retry = null; this.heartbeat(false);
+    this.transport?.close(1000, reason);
+    this.onStatus({ state: 'parked', queued: this.queued.length });
+  }
+
+  unpark() {
+    if (this.stopped || !this.parked) return;
+    this.parked = false; this.tries = 0;
+    this.onStatus({ state: this.started ? 'reconnecting' : 'connecting', queued: this.queued.length });
+    this.open();
+  }
+
+  /** Stopped by another tab taking the game (`busy`): taken back here, the same game resumed. */
+  revive() {
+    if (!this.stopped || !this.started) return;
+    this.stopped = false; this.parked = false; this.tries = 0;
+    this.onStatus({ state: 'reconnecting', queued: this.queued.length });
+    this.open();
   }
 
   /** Each frame: drain the stream; a turn on a wake, or a minute after the last. `hidden`: the tab is hidden (no turn
@@ -76,11 +129,18 @@ export class TurnLoop {
     else if (this.game.tick() - this.lastTurn >= MINUTE) this.turn('minute');
   }
 
-  /** The player's typed order, at once (`spoken`: said to the voice, its transcript). False when it cannot go (no
-   *  relay yet, or stopped). */
+  /** The player's typed order (`spoken`: said to the voice, its transcript): true when sent at once, 'queued' while
+   *  the link is being made or made again (it goes once the relay is ready), false when it cannot go (stopped:
+   *  refused, or the game over). */
   typed(text, { spoken = false } = {}) {
     const t = String(text ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, MAX_TYPED);
-    if (!t || !this.ready || this.stopped) return false;
+    if (!t || this.stopped) return false;
+    if (this.parked) this.unpark(); // (an order typed: the player is back)
+    if (!this.ready) {
+      this.queued = [...this.queued, { t, spoken }].slice(-QUEUE_MAX);
+      this.onStatus({ state: this.started ? 'reconnecting' : 'connecting', queued: this.queued.length });
+      return 'queued';
+    }
     this.drain();
     this.turn('typed', t, spoken);
     return true;
@@ -104,7 +164,20 @@ export class TurnLoop {
     this.stop();
   }
 
-  stop() { this.stopped = true; this.ready = false; this.transport?.close(); }
+  stop() { this.stopped = true; this.ready = false; this.retry?.(); this.retry = null; this.beat?.(); this.beat = null; this.transport?.close(); }
+
+  /** The heartbeat while the link is up: a ping now and then; nothing heard back for HEARD_MS, the link is dropped and
+   *  opened again (a half-open socket never says it closed). */
+  heartbeat(on) {
+    this.beat?.(); this.beat = null;
+    if (!on) return;
+    this.heard = this.now();
+    this.beat = this.every(() => {
+      if (!this.ready) return;
+      if (this.now() - this.heard > Math.max(HEARD_MS, this.pingMs * 2.5)) { const t = this.transport; t?.close(); if (t === this.transport) this.receive({ t: 'closed', code: 0 }); return; }
+      this.transport.send({ t: 'ping' });
+    }, this.pingMs);
+  }
 
   drain() {
     const got = this.game.stream();
@@ -123,39 +196,82 @@ export class TurnLoop {
     const msg = { t: 'turn', n, at: clock(tick), lines: this.lines, header, why, ...(typed ? { typed } : {}), ...(spoken ? { spoken: true } : {}) };
     this.lines = []; this.woke = false; this.lastTurn = tick;
     if (typed) this.typedOpen.add(n);
+    this.unanswered.set(n, msg);
     this.transport.send(msg);
   }
 
   receive(m) {
     if (this.stopped) return;
+    if (m.t !== 'closed' && m.t !== 'open') this.heard = this.now();
+    // (a numbered frame already had: sent again after a reconnect; applied once)
+    if ((m.t === 'line' || m.t === 'done') && Number.isInteger(m.s)) {
+      // (a resumed link before its `ready`: the relay may send a running turn's next frames on it before the replay of
+      // what was missed; they are in that replay too, after `ready`, so taking them now would skip the missed ones)
+      if (this.started && !this.ready) return;
+      if (m.s <= this.seen) return; // (had already: sent again after a reconnect; applied once)
+      if (m.s > this.seen + 1 && this.seen > 0) console.warn(`commander: frames ${this.seen + 1}-${m.s - 1} missed`);
+      this.seen = m.s;
+    }
     switch (m.t) {
       case 'open':
-        this.transport.send({ t: 'hello', proto: PROTO, game: this.id, ...this.hello });
+        this.transport.send({ t: 'hello', proto: PROTO, game: this.id, ...this.hello, ...(this.started ? { seen: this.seen } : {}) });
         break;
-      case 'ready':
-        this.ready = true; this.reconnects = 0;
+      case 'ready': {
+        const again = this.started;
+        this.ready = true; this.tries = 0;
+        // (the relay started this game afresh, not resumed: its numbering and its turns begin again)
+        if (again && m.resumed === false) { this.seen = 0; this.unanswered.clear(); this.typedOpen.clear(); this.results.clear(); }
+        else if (again && Number.isInteger(m.seq)) this.seen = Math.min(this.seen, m.seq);
         this.onReady(m);
         this.drain();
-        // (after a reconnect, a wake the next frame sends: never while the tab is hidden)
-        if (this.started) this.woke = true; else this.turn('start');
+        if (again) {
+          // the turns the relay never took go again, in order (one it took is answered `done` there, never twice);
+          // then the orders typed meanwhile; then a wake the next frame sends (never while the tab is hidden)
+          if (Number.isInteger(m.turn)) for (const [k, msg] of this.unanswered) if (k > m.turn) this.transport.send(msg);
+          this.woke = true;
+        } else this.turn('start');
+        // (then the orders typed while the link was being made, in order, once each)
+        const queued = this.queued; this.queued = [];
+        for (const q of queued) this.turn('typed', q.t, q.spoken);
         this.started = true;
+        this.heartbeat(true);
+        this.onStatus({ state: 'live', queued: 0 });
         break;
+      }
+      case 'pong': break;
+      // (frames lost for good: the numbering moves past them, the player told once; the game carries on)
+      case 'gap': if (m.to > this.seen) { this.seen = m.to; this.onGap(m); } break;
       case 'line': this.apply(m.n, m.line); break;
       case 'done':
         this.transport.send({ t: 'results', n: m.n, results: capResults(this.results.get(m.n) ?? []) });
         this.results.delete(m.n);
         this.typedOpen.delete(m.n);
+        this.unanswered.delete(m.n);
         break;
       case 'error':
+        this.said = { code: m.code, message: m.message };
         // (a refusal before the relay was ever ready, at hello: final, as the relay closes the socket after it)
         this.onError(m.code, m.message, this.started);
         if (FINAL.has(m.code) || !this.started) this.stop();
         break;
       case 'closed':
         this.ready = false;
-        if (refused(m.code)) { this.stop(); break; } // (the relay's own refusal, told in its error frame before)
-        if (this.reconnects < RECONNECTS) { this.reconnects++; this.later(() => this.open(), RECONNECT_MS * this.reconnects); }
-        else { this.onError('closed', '', this.started); this.stop(); }
+        this.heartbeat(false);
+        if (this.parked) break; // (put aside on purpose: tried again when unparked)
+        if (refused(m.code)) {
+          // (the relay's own refusal, told in its error frame before: a `busy` only once this close follows, another
+          // tab having taken the game; told with that frame's words)
+          const code = CLOSE_CODES[m.code] ?? 'off', words = this.said?.code === code ? this.said.message : '';
+          this.stop();
+          this.onError(code, words, this.started, true);
+          break;
+        }
+        // (the start never answered: the seat handed back after a few tries; a game under way: tried again for good)
+        if (!this.started && this.tries >= FIRST_TRIES) { this.onError('closed', '', false); this.stop(); break; }
+        this.retry?.();
+        this.retry = this.later(() => { this.retry = null; this.open(); }, BACKOFF[Math.min(this.tries, BACKOFF.length - 1)]);
+        this.tries++;
+        if (this.started) this.onStatus({ state: 'reconnecting', queued: this.queued.length });
         break;
     }
   }

@@ -180,6 +180,10 @@ impl Stream {
             if recent.is_none() && production.is_empty() {
                 return "null".into();
             }
+            // (`now`: the army shown is in sight now, sampled this second; `partial`: part of their base is known but
+            // none of their army buildings, so the estimate is low-confidence)
+            let now = recent.is_some_and(|a| a.tick + crate::TICK_RATE > w.tick);
+            let partial = !c.known.is_empty() && production.is_empty();
             let mut o = match recent {
                 Some(a) => {
                     let units = a
@@ -192,6 +196,8 @@ impl Stream {
                         .raw("units", units.done())
                         .str("at", &place(a.x, a.y))
                         .str("seen", &clock(a.tick))
+                        .raw("now", if now { "true" } else { "false" })
+                        .num("ago", age(a.tick))
                         // (since an army of theirs was last seen: what a wave's strength check reads)
                         .num("age", age(w.tick - c.army.age(w.tick).unwrap_or(0)))
                 }
@@ -200,8 +206,10 @@ impl Stream {
                     .num("value", 0)
                     .raw("units", "{}")
                     .raw("seen", "null")
+                    .raw("now", "false")
                     .raw("age", "null"),
             };
+            o = o.raw("partial", if partial { "true" } else { "false" });
             o = o.raw(
                 "peak",
                 c.army.top.as_ref().map_or("null".into(), |t| {

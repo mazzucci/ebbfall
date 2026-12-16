@@ -308,7 +308,9 @@ test("Commander: a relay that is not open yet ('notopen') is told kindly and tur
     assert.equal(await page.locator('[data-k="commander:off"]').getAttribute('aria-checked'), 'true', 'turned off');
     await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
     await page.locator('.toast').getByText("The commander isn't open yet.").waitFor();
-    await page.locator('#cmdBar').waitFor({ state: 'hidden' });
+    // (the bar keeps only the red dot, saying why)
+    await page.locator('#cmdChip').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#cmdNet span').innerText(), 'Not open yet');
     assert.equal(await d.eval(() => endfall.engine.planStatus().on), false, 'the plan off: the seat is the player\'s');
     assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
   } finally {

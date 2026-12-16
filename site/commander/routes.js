@@ -1,6 +1,6 @@
 // The commander's HTTP endpoints under /api/commander/ (ARCHITECTURE.md "Commander", the relay protocol), the same in
 // the site's Worker (worker.js, its objects through `workerDeps`) and the Node server (its objects in memory):
-//   GET  config     {clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow: "owner"|"all", listed}
+//   GET  config     {clientId, termsVersion, termsUrl, privacyUrl, mock, enabled, allow: "owner"|"all", listed, voice}
 //   GET  nonce      {nonce, expiresIn: 600}: for Google's sign-in (its `nonce`); the ID token must carry it, once
 //   POST signin     {credential, adult: true, terms, updates} -> {player} and the cookie (token.js)
 //   GET  me         {player}, or 401
@@ -9,6 +9,8 @@
 //   POST signout    clears the cookie (and every copy of it: the player's generation moves on), ends a live game
 //   POST delete     deletes the player's row and counters, ends a live game and its conversation, clears the cookie
 //   GET  ws         the game's WebSocket (cookie required): to the player's game object (do.js)
+//   POST voice/call a voice call for the live game: the browser's SDP offer (application/sdp) in, OpenAI's answer SDP
+//                   and Location (the call id) out (do.js, voice.js); as the socket is checked, and the call guards
 // Off (the kill switch, or no COMMANDER_SECRET): everything but config answers 503 `off`; signing out and deleting still
 // work under the kill switch while the secret is set. No client id: sign-in answers 503. Nothing here logs.
 import { settings } from './config.js';
@@ -18,6 +20,7 @@ import { TokenError, googleVerifier } from './google.js';
 import { playerView } from './players.js';
 import { MESSAGES } from './session.js';
 import { isOwner } from './owner.js';
+import { registry } from './registry.js';
 import { readCapped } from '../body.js';
 import { addressKey } from '../../relay/limits.js';
 
@@ -66,9 +69,10 @@ export async function commander(req, env, deps) {
   const method = req.method;
   if (path === 'config' && (method === 'GET' || method === 'HEAD')) {
     return json(200, { clientId: s.clientId, termsVersion: s.termsVersion, termsUrl: s.termsUrl, privacyUrl: s.privacyUrl, mock: s.mock, enabled: s.enabled,
-      allow: s.allow, listed: s.listed, ...deps.extraConfig }); // (the mode only, never who the owner is)
+      allow: s.allow, listed: s.listed, voice: voiceOpen(s, deps), ...deps.extraConfig }); // (the mode only, never who the owner is)
   }
   if (path === 'ws') return socket(req, env, s, deps);
+  if (path === 'voice/call') return voiceCall(req, env, s, deps);
   // a sign-in's nonce: for Google's sign-in (`nonce`), back in its ID token, good once, for ten minutes, and only in
   // this browser (its `ebn` cookie)
   if (path === 'nonce' && method === 'GET') {
@@ -110,13 +114,21 @@ async function signinAnswer(req, env, s, deps) {
   if (!nonce) return error(401, 'auth', 'Google sign-in did not check out: try again.');
   const key = await playerKey(s.secret, who.sub);
   if (!(await call(deps.players(key), 'useNonce', nonce))) return error(401, 'auth', 'That sign-in was used already: sign in again.');
+  // (the choice about emails before this sign-in: a write that misses fails the sign-in only when the registry may
+  // still say yes against a no given now)
+  const before = await call(deps.players(key), 'get').catch(() => null);
   const row = await call(deps.players(key), 'signin', { sub: who.sub, email: who.email, name: who.name, terms: s.termsVersion, updates: b.updates === true });
+  // (best effort, the next /me puts it right; new players and those who said no already sign in whatever D1 does)
+  if (!(await saved(deps, key, row)) && before?.updates && !row.updates) return unsaved();
   return json(200, { player: playerView(row, s) }, { 'Set-Cookie': setCookie(await sign(s.secret, key, row.gen)) });
 }
 
 async function me(req, env, s, deps) {
   const p = await signedIn(req, s, deps);
-  return p ? json(200, { player: playerView(p.row, s) }) : error(401, 'auth', MESSAGES.auth);
+  if (!p) return error(401, 'auth', MESSAGES.auth);
+  // (the row made, or put right after a sign-in or terms write that missed, once an isolate; best effort)
+  await registryOf(deps).ensure(p.key, p.row).catch(() => {});
+  return json(200, { player: playerView(p.row, s) });
 }
 
 async function terms(req, env, s, deps) {
@@ -125,7 +137,9 @@ async function terms(req, env, s, deps) {
   const b = await body(req);
   if (!b || b.adult !== true) return error(400, 'adult', 'You must be 18 or older.');
   if (b.terms !== s.termsVersion) return error(400, 'terms', 'Accept the current commander terms.');
-  return json(200, { player: playerView(await call(deps.players(p.key), 'accept', { terms: s.termsVersion }), s) });
+  const row = await call(deps.players(p.key), 'accept', { terms: s.termsVersion });
+  await saved(deps, p.key, row); // (best effort: new terms never lock a player out; the next /me puts the row right)
+  return json(200, { player: playerView(row, s) });
 }
 
 async function updates(req, env, s, deps) {
@@ -133,7 +147,10 @@ async function updates(req, env, s, deps) {
   if (!p) return error(401, 'auth', MESSAGES.auth);
   const b = await body(req);
   if (!b || typeof b.updates !== 'boolean') return error(400, 'bad-request', '{updates: true or false}');
-  return json(200, { player: playerView(await call(deps.players(p.key), 'setUpdates', { updates: b.updates }), s) });
+  const row = await call(deps.players(p.key), 'setUpdates', { updates: b.updates });
+  // (the choice about update emails reaches the registry, or the request fails: an opt-out is never lost)
+  if (!(await saved(deps, p.key, row))) return unsaved();
+  return json(200, { player: playerView(row, s) });
 }
 
 async function signout(req, env, s, deps) {
@@ -148,11 +165,29 @@ async function signout(req, env, s, deps) {
 
 async function remove(req, env, s, deps) {
   const p = await signedIn(req, s, deps);
-  if (p) {
-    await deps.endGame?.(p.key); // (first, as for signing out: retryable with the same cookie)
-    await call(deps.players(p.key), 'remove');
+  // (a cookie that no longer signs in, expired or from before a sign-out elsewhere, deletes nothing: told so)
+  if (!p) return error(401, 'auth', 'Sign in again to delete your data.');
+  await deps.endGame?.(p.key); // (first, as for signing out: retryable with the same cookie)
+  // the registry's row next, in this request: should it fail, nothing else is deleted yet and the player tries again
+  try { await registryOf(deps).remove(p.key); } catch { return error(503, 'busy', 'Your data could not be deleted just now: try again.'); }
+  await call(deps.players(p.key), 'remove');
+  // and again once the player's object is gone: a /me or a sign-in elsewhere in between may have written the row back
+  // (tried a few times; then the key handed to the budget object, whose alarm deletes it once D1 takes it: the player's
+  // data is deleted, the leftover is ours)
+  if (!(await removedAgain(deps, p.key))) {
+    const queued = await call(deps.budget(), 'forget', { key: p.key }).then(r => r?.ok).catch(() => false);
+    if (!queued) return json(503, { error: 'busy', message: 'Your data is deleted, but our account list could not be updated just now: write to us through Feedback and we will remove it.' }, { 'Set-Cookie': clearCookie() });
   }
   return json(200, {}, { 'Set-Cookie': clearCookie() });
+}
+
+/** The registry's row deleted, tried three times: whether it took. */
+async function removedAgain(deps, key, waits = [0, 200, 800]) {
+  for (const ms of waits) {
+    if (ms) await new Promise(r => setTimeout(r, ms));
+    try { await registryOf(deps).remove(key); return true; } catch { /* again */ }
+  }
+  return false;
 }
 
 /**
@@ -180,6 +215,29 @@ async function socket(req, env, s, deps) {
   return deps.games(a.key).fetch(new Request(req.url, { headers }));
 }
 
+/**
+ * A voice call for the player's live game: checked as the game's socket is (on, this origin, signed in, the terms, the
+ * owner-only stage), then the call guards (model calls on, a cap above 0, OpenAI's key: the voice is always paid),
+ * then rate-limited with the sign-ins; the SDP offer then goes to the player's game object, which makes the call.
+ */
+/** Whether a voice call may start here (config's `voice`, for the client's toggle): the commander on, the voice's switch,
+ *  the model-call guards and its key, on the site's Worker (the Node server has no game objects). The player's own
+ *  checks (sign-in, owner-only, the day's spend) still come at the call. */
+const voiceOpen = (s, deps) => s.enabled && s.voice.allowed && !!deps.games;
+async function voiceCall(req, env, s, deps) {
+  if (req.method !== 'POST') return error(404, 'not-found', 'Not found');
+  if (!(req.headers.get('Content-Type') || '').startsWith('application/sdp')) return error(415, 'bad-request', 'An SDP offer (application/sdp).');
+  const a = await socketAuth(req, env, s, deps);
+  if (a.code) return error(a.code === 'off' ? 503 : a.code === 'notopen' ? 403 : 401, a.code, a.message);
+  if (!s.voice.allowed) return error(503, 'off', 'Voice is switched off for now.');
+  if (!deps.games) return error(503, 'off', "Voice runs on the site's Worker only.");
+  if (await limited(req, env)) return error(429, 'busy', 'Too many calls: try again in a minute.');
+  const sdp = await readCapped(req, 32 * 1024).catch(() => null);
+  if (!sdp) return error(400, 'bad-request', 'An SDP offer, at most 32 KB.');
+  return deps.games(a.key).fetch(new Request('https://do/voice', { method: 'POST', body: sdp,
+    headers: { 'Content-Type': 'application/sdp', 'X-Commander-Player': a.key, 'X-Commander-Sign-In': `${a.g}.${a.e}` } }));
+}
+
 /** A refusal the client can read: the socket opened, the error said, the socket closed. */
 function refusedSocket({ code, message }) {
   if (typeof WebSocketPair === 'undefined') return error(code === 'off' ? 503 : 401, code, message); // (Node: no pair)
@@ -190,7 +248,9 @@ function refusedSocket({ code, message }) {
   return new Response(null, { status: 101, webSocket: client });
 }
 
-let verifier = null;
+let verifier = null, accountsOf = null;
+/** The registry over this deploy's D1 binding, kept per isolate (its rows made sure of, once). */
+const accounts = (db) => { if (!accountsOf || accountsOf.db !== db) accountsOf = { db, reg: registry(db ?? null) }; return accountsOf.reg; };
 /** The Worker's objects: each player's, the budget, each player's game; Google's keys cached per isolate. */
 export function workerDeps(env) {
   const s = settings(env);
@@ -201,9 +261,19 @@ export function workerDeps(env) {
     games: (key) => env.COMMANDER_GAME.get(env.COMMANDER_GAME.idFromName(key)),
     // (signed out or deleted: the live game closed and its conversation deleted)
     endGame: (key) => env.COMMANDER_GAME.get(env.COMMANDER_GAME.idFromName(key)).fetch(new Request('https://do/close', { method: 'POST' })),
+    registry: accounts(env.COMMANDER_ACCOUNTS),
     verify: (token) => verifier.verify(token),
   };
 }
 
 /** The POST routes and `me`, by path: a Map, so only these names route. */
 const ROUTES = new Map([['signin', signin], ['me', me], ['terms', terms], ['updates', updates], ['signout', signout], ['delete', remove]]);
+
+/** The account registry (registry.js) of these deps; one that does nothing without a binding. */
+const noRegistry = registry(null);
+const registryOf = (deps) => deps.registry ?? noRegistry;
+/** The player's row written to the registry: whether it took. */
+async function saved(deps, key, row) {
+  try { await registryOf(deps).put(key, row); return true; } catch { return false; }
+}
+const unsaved = () => error(503, 'busy', 'Your account could not be saved just now: try again.');

@@ -78,10 +78,14 @@ pub(super) fn encode_item(item: &Item, out: &mut Vec<f64>) {
             encode_group(group, out);
             out.extend([*x, *y]);
         }
-        Body::Attack { group, target } => {
-            out.push(4.);
+        Body::Attack { group, target, r } => {
+            // (17: with a leash, after the rest)
+            out.push(if r.is_some() { 17. } else { 4. });
             encode_group(group, out);
             encode_target(*target, out);
+            if let Some(r) = r {
+                out.push(*r);
+            }
         }
         Body::Gather { group, mine } => {
             out.push(5.);
@@ -175,10 +179,20 @@ pub(super) fn encode_item(item: &Item, out: &mut Vec<f64>) {
                 out.extend([*vs as f64, *stay as u8 as f64]);
             }
         }
-        Body::Raze { group, x, y, r } => {
-            out.push(12.);
+        Body::Raze {
+            group,
+            x,
+            y,
+            r,
+            min,
+        } => {
+            // (18: with a minimum, after the rest)
+            out.push(if min.is_some() { 18. } else { 12. });
             encode_maybe_group(group, out);
             out.extend([*x, *y, *r]);
+            if let Some(m) = min {
+                out.push(*m as f64);
+            }
         }
     }
 }
@@ -283,7 +297,7 @@ impl Reader<'_> {
             4 => Some(When::Done(self.small_id()?)),
             _ => Some(When::Time(self.id()?)),
         };
-        let code = self.whole(16)?;
+        let code = self.whole(18)?;
         let body = match code {
             0 => Body::Build {
                 kind: self.bldg_kind()?,
@@ -304,10 +318,14 @@ impl Reader<'_> {
                 x: self.num()?,
                 y: self.num()?,
             },
-            4 => {
+            4 | 17 => {
                 let group = self.group()?;
                 let target = self.target()?;
-                Body::Attack { group, target }
+                let r = match code {
+                    17 => Some(self.num()?),
+                    _ => None,
+                };
+                Body::Attack { group, target, r }
             }
             5 => Body::Gather {
                 group: self.group()?,
@@ -393,11 +411,15 @@ impl Reader<'_> {
                 repeat: self.whole(1)? == 1,
                 extra: None,
             },
-            12 => Body::Raze {
+            12 | 18 => Body::Raze {
                 group: self.maybe_group()?,
                 x: self.num()?,
                 y: self.num()?,
                 r: self.num()?,
+                min: match code {
+                    18 => Some(self.whole(u16::MAX as u64)? as u16),
+                    _ => None,
+                },
             },
             8 => {
                 let focus = match self.whole(UNIT_KINDS.len() as u64)? {

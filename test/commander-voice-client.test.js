@@ -41,7 +41,7 @@ async function run({ fail = null, mic = null, gum = null, later = null, hang = f
   const applied = [], typed = [], lines = [], states = [], audio = [];
   const session = new FakeSession();
   const header = { groups: { g1: { units: [7, 8] } }, mines: [], buildings: [], starts: [{ who: 'you', tx: 5, ty: 5 }] };
-  const plan = { on: true, driver: 'commander', items: [] };
+  const plan = { on: true, driver: 'commander', items: [], actions: { minute: 3, perMinute: 40 } };
   const loop = { edit: null, onStream: () => {}, typed: (t, o) => { typed.push([t, o]); return true; }, answersOrder: (n) => n >= 2 };
   const v = new VoiceRun({
     callUrl: '/api/commander/voice/call',
@@ -63,7 +63,7 @@ test('voice: the mic opened with echo cancellation, noise suppression and gain c
   assert.deepEqual(audio[0], ['gum', { audio: MIC }]);
   assert.deepEqual(MIC, { echoCancellation: true, noiseSuppression: true, autoGainControl: true });
   assert.equal(session.callUrl, '/api/commander/voice/call');
-  assert.deepEqual(session.config.tools.map(t => t.name).sort(), ['cancel_last', 'dispatch_order', 'hold', 'stop', 'train', 'your_turn']);
+  assert.deepEqual(session.config.tools.map(t => t.name).sort(), ['cancel_last', 'details', 'dispatch_order', 'hold', 'stop', 'train', 'your_turn']);
   assert.deepEqual(states, ['starting', 'live']); assert.equal(v.state, 'live');
   assert.ok(audio.some(a => a[0] === 'voice' && a[1] === true), 'the announcer off while the voice is on');
   assert.equal(typeof loop.edit, 'function', "the relay's lines through the gate while it is on");
@@ -87,6 +87,19 @@ test('voice: speech bumps the gate; its end asks the voice to answer; a dispatch
   const before = session.asked.length;
   session.fire('turnEnd', { interrupted: false });
   assert.equal(session.asked.length, before);
+});
+
+test('voice: a question answered from the header by the details tool, never sent to the commander', { skip }, async () => {
+  const { session, typed, applied } = await run();
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('toolCall', { id: 'd1', name: 'details', args: { topic: 'plan' } });
+  const [kind, name, result] = session.asked.at(-1);
+  assert.equal(kind, 'result'); assert.equal(name, 'details');
+  assert.match(result.answer, /You drive\. The plan is empty\. Hands 3 of 40/);
+  // (a header it cannot read: an error the voice reads, never a call left unanswered)
+  session.fire('toolCall', { id: 'd2', name: 'details', args: { topic: 'income', near: 'nowhere' } });
+  assert.ok(session.asked.at(-1)[2].error, JSON.stringify(session.asked.at(-1)));
+  assert.deepEqual(typed, []); assert.deepEqual(applied, []);
 });
 
 test("voice: its own orders and stop through the gate; cancel that takes back the relay's lines for the last order", { skip }, async () => {

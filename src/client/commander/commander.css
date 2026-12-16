@@ -67,3 +67,29 @@
 #cmdVoice { flex: 1 0 100%; order: 9; margin: 2px 0 0; text-align: right; font-size: 12px; line-height: 1.35; color: var(--ally2); text-shadow: 0 1px 2px #000, 0 0 6px #000; }
 @media (prefers-reduced-motion: no-preference) { #btnMic.live span::before { animation: micPulse 1.6s ease-in-out infinite; } }
 @keyframes micPulse { 50% { opacity: .35; } }
+/* The connection dot (net.js), attached to the chip's left: green when live (the dot alone), amber with "Reconnecting…",
+   red with the reason; a tap opens its details under the bar. The HUD's own colors; a finger-sized target on a phone. */
+#cmdNet { gap: 5px; padding-inline: 7px; border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: -4px; }
+#cmdNet + #cmdChip { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+#cmdNet span:empty { display: none; }
+.net-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px rgba(11, 15, 22, .7); flex: none; }
+#cmdNet[data-state="amber"] .net-dot { background: var(--warn); }
+#cmdNet[data-state="amber"] span { color: var(--warn); }
+#cmdNet[data-state="red"] { border-color: var(--bad); }
+#cmdNet[data-state="red"] .net-dot { background: var(--bad); }
+#cmdNet[data-state="red"] span { color: #ffb3b3; }
+@media (prefers-reduced-motion: no-preference) { #cmdNet[data-state="amber"] .net-dot { animation: netBlink 1.2s ease-in-out infinite; } }
+@keyframes netBlink { 50% { opacity: .35; } }
+#cmdNetInfo { flex-basis: 100%; order: 10; margin-top: 4px; padding: 8px 10px; max-width: 22em; margin-left: auto; box-sizing: border-box;
+  background: rgba(11, 15, 22, .92); border: 1px solid var(--line2); border-radius: 4px; font-size: 12px; line-height: 1.4; }
+#cmdNetInfo[hidden] { display: none; }
+#cmdNetInfo p { margin: 0 0 3px; } #cmdNetInfo .net-state { font-weight: 600; color: var(--fg); } #cmdNetInfo .net-detail, #cmdNetInfo .net-when { color: var(--muted); }
+#cmdNetInfo .ib { margin-top: 4px; min-height: 32px; }
+@media (any-pointer: coarse) { #cmdNet { min-width: 44px; } #cmdNetInfo .ib { min-height: 40px; } }
+/* "Still there?" (guard.js): under the bar, the HUD's warm amber, a button to answer (any tap answers too). */
+#cmdIdle { flex-basis: 100%; order: 11; display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px;
+  padding: 6px 10px; box-sizing: border-box; background: rgba(11, 15, 22, .92); border: 1px solid var(--warn); border-radius: 4px; font-size: 12px; color: var(--warn); }
+#cmdIdle[hidden] { display: none; }
+#cmdIdle p { margin: 0; }
+#cmdIdle .ib { min-height: 32px; }
+@media (any-pointer: coarse) { #cmdIdle .ib { min-height: 40px; } }

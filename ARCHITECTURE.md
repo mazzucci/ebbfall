@@ -52,7 +52,8 @@ npm run test:e2e   # end-to-end gameplay through the real UI in headless Chromiu
 node tools/stats.mjs [--help] # last seven days of anonymous game counters; CF_ACCOUNT_ID and CF_API_TOKEN (Account Analytics Read)
 node tools/training-games.mjs --help # manage device approvals and read private owner recordings
 npm run commander-server # the commander's relay and sign-in on this machine (port 8790, fake Google sign-in, the mock;
-                         # tools/commander-server.mjs also takes --port, --daily N, --monthly-usd N, --off, --real-model);
+                         # tools/commander-server.mjs also takes --port, --daily N, --monthly-usd N, --off, and
+                         # --real-model: calls on with OPENAI_API_KEY or ANTHROPIC_API_KEY from the environment);
                          # npm run dev proxies /api/commander to it
 node tools/e2e-times.mjs <run id>... # refresh test/e2e/times.json from green ci.yml runs' e2e logs (each test's median); plan [n]: the shards
 node tools/devices/smoke.mjs # the device smoke (tools/devices/README.md): local Playwright, the iOS Simulator, an
@@ -406,7 +407,7 @@ stream_header.rs, groups.rs, sight.rs, commander_game.rs.
 
 The model runs behind the site's Worker, on the game's own origin (`https://ebbfall.com/api/commander/...`; never
 relay.ebbfall.com): the model key never reaches the browser. Each turn the client sends the stream's new lines and the
-header; the relay asks the model (or the mock, while no `ANTHROPIC_API_KEY` is set: `mock: true`) and streams its JSON
+header; the relay asks the model (or the mock, `mock: true`, while model calls are off: below) and streams its JSON
 lines back as they come; the client adapts each (src/client/commander/adapter.js) into a plan edit at once. Local dev and
 the e2e tests run the same session and routes in a Node server, `tools/commander-server.mjs` (`npm run
 commander-server`: port 8790, loopback only, its objects in memory), which Vite's dev server proxies `/api/commander` to.
@@ -456,8 +457,9 @@ never run. A game id used again after its end is a new game, counted again.
   its last change.
 - **players.js** `CommanderPlayer`: one Durable Object per player, named by its key, hex HMAC-SHA-256(COMMANDER_SECRET,
   "sub:" + Google's sub). Its row: name, email, Google sub, signup time, terms version and time, adult, updates, the
-  sign-in generation, today's games (the game ids counted this UTC day) and usage (turns, input, cache reads and writes,
-  output, USD; in all and today). `COMMANDER_DAILY_GAMES` games a UTC day (5); a game counts at its first hello.
+  sign-in generation, today's games (a count: never a game id) and usage (turns, input, cache reads and writes, output,
+  USD; in all and today). `COMMANDER_DAILY_GAMES` games a UTC day (5); a game counts at its first hello (a reconnect to
+  a game its game object still holds counts nothing; the game id never reaches the player's object).
 - **budget.js** `CommanderBudget`: one global object, this UTC month's spend against `COMMANDER_MONTHLY_USD` (0: every
   model call refused, the mock still answers) and the kill switch `COMMANDER_OFF`. Checked at a hello (for a model)
   and before every model call; each reply's cost added after it.
@@ -467,26 +469,55 @@ never run. A game id used again after its end is a new game, counted again.
   `email` and `name` are kept. **token.js**: the player key and the signed cookie. `COMMANDER_SECRET` must never
   rotate: every player's object is named by a key derived from it. **routes.js**: the endpoints (the Worker's objects
   by `workerDeps`); `COMMANDER_LIMIT` (10 a minute an address) on sign-ins.
-- **model.js**: the Messages API over fetch, streamed, `COMMANDER_MODEL` (`claude-sonnet-5-5`) at `output_config.effort`
-  `COMMANDER_EFFORT` (`low`), adaptive thinking, the API's default refusal fallback. The system prompt (**prompt.js**:
-  claude/commander-lab/PROMPT.md's text, its "Lab play" section replaced by a short "Live play"; written by
-  prompt-build.mjs, which the site's build step runs before every deploy; committed, and a test fails while it is stale)
-  carries a cache breakpoint, and the request's automatic one caches the conversation, which only ever grows by
-  appending (each reply's content blocks kept whole, thinking signatures included), so every turn reads the history
-  from the cache. Usage at the published prices: Sonnet 5.5 $2 / $10 a million tokens, cache reads $0.10, writes
-  1.25x input; Opus 5.5 $4 / $20, reads $0.20; another model, or a reply a fallback served (every attempt's usage
-  summed), at Opus's. A failed call adds nothing to the history and counts what it used; an empty reply adds no
-  assistant message (whitespace-only text blocks are left out); after a fallback, the declined attempt's thinking is
-  left out of the echo, as the API asks.
+- **The brain** (ports.js `brainFor`): `COMMANDER_PROVIDER` (`openai`, the default, or `anthropic`) and its model,
+  `COMMANDER_MODEL` (`gpt-6-luna`, OpenAI's cheap one, until a bake-off picks between it and `gpt-6.1-terra`; Anthropic's
+  default `claude-sonnet-5-5`), at `COMMANDER_EFFORT` (`low`). **Model calls go out only with both guards open**:
+  `COMMANDER_CALLS` on and `COMMANDER_MONTHLY_USD` above 0, and the provider's key set (config.js `mock`); otherwise
+  the mock answers, whatever keys exist (the live site: both closed until Stelian opens them; a test plays a game
+  through every closed combination with fetch spied and sees no call).
+  - **openai.js**: the Responses API over fetch, streamed, `store: false`. The system prompt goes as `instructions`,
+    first, and the conversation as input messages appended turn by turn (each reply's text), so OpenAI's implicit
+    prompt caching (`prompt_cache_options: {mode: "implicit", ttl: "30m"}`) reads the prefix so far each turn and writes
+    only what the turn added. Usage: `input_tokens` less `input_tokens_details.cached_tokens` and `cache_write_tokens`,
+    those two, and `output_tokens`.
+  - **model.js**: Anthropic's: the Messages API, adaptive thinking, the API's default refusal fallback; a cache
+    breakpoint on the system prompt and the request's automatic one on the conversation, which only ever grows by
+    appending (each reply's content blocks kept whole, thinking signatures included). After a fallback, the declined
+    attempt's thinking is left out of the echo, as the API asks.
+  - **prices.js**: the published prices a million tokens (input, cache read, cache write, output). `gpt-6-luna` $0.10,
+    $0.01, $0.125, $0.50; `gpt-6.1-terra` $1, $0.05, $1.25, $5 (and the GPT-5.6 pair); past 272,000 input tokens
+    OpenAI's long-context rates (https://developers.openai.com/api/docs/pricing, read 2026-12-16). Sonnet 5.5 $2, $0.10,
+    $2.50, $10; Opus 5.5 $4, $0.20, $5, $20. Another model, or a reply a fallback served, at the dearest.
+  - Either way: a failed call adds nothing to the history and counts what it used; an empty reply adds no assistant
+    message. The system prompt (**prompt.js**: claude/commander-lab/PROMPT.md's text, its "Lab play" section replaced
+    by a short "Live play"; written by prompt-build.mjs, which the site's build step runs before every deploy;
+    committed, and a test fails while it is stale).
+- **trace.js**: Braintrust tracing, `COMMANDER_TRACE` (off by default) into `BRAINTRUST_PROJECT`
+  (`ebbfall-commander-prod`), over its HTTP API (`POST /v1/project` for the project's id, kept per isolate; `POST
+  /v1/project_logs/{id}/insert`): no SDK, plain fetch from the game object. One span per game (`task`: the random game
+  id, mode `live`, the setup, provider and model) and one child span per brain turn (`llm`: the turn's text and the
+  player's words in, the reply's lines out, tokens, cost, start and end, model), the client's results for its lines
+  (refusals included) merged in later (`_is_merge`). Input and output scrubbed; no name, email, Google id or player key
+  in any row. Fire and forget: a 2-second timeout each, failures dropped; the object waits for them only after the
+  client has its answer. The Node server does not trace.
 - **mock.js**: the scripted mock, shared with the lab (claude/commander-lab/mock.mjs looks typed buildings up in the
-  data tables; the relay by the header's names). **scrub.js**: email addresses and phone numbers out of typed text, and
-  a game record's shape (no name, email or Google id); nothing is recorded yet (the PRD's "Not now").
-- Secrets: `COMMANDER_SECRET` (CI's deploy pushes the GitHub secret of that name to the Worker when it is set) and,
-  later, `ANTHROPIC_API_KEY` (set on the Worker by hand). Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity
-  Services' client id; empty: sign-in answers 503), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, which the
-  draft page /docs/terms/commander/ carries: tools/docs DRAFTS, listed nowhere, noindex), `COMMANDER_DAILY_GAMES`,
-  `COMMANDER_MONTHLY_USD`, `COMMANDER_MODEL`, `COMMANDER_EFFORT`, `COMMANDER_OFF`. Nothing logs personal data, a key
-  or a Google id.
+  data tables; the relay by the header's names). **scrub.js**: email addresses and phone numbers out of text, and a
+  game record's shape, built field by field (text only: speech as its transcript, never audio; no name, email, Google
+  id or player key); nothing is recorded yet (the PRD's "Not now").
+- **The terms' facts** (the account and commander terms, 2026-12-16), each with a test (test/commander-relay.test.js,
+  test/site-commander.test.js): (a) speech is kept as text, never audio (the record's shape); (b) nothing links a game
+  to an account (no game id in the player's row or counters); (c) from Google only name, email and sub are kept; (d)
+  the commander logs nothing on any path, so no IP is kept beyond Cloudflare's own, and none is stored; (e) the scrub
+  runs before anything holds the text: what the player typed (at once, so the model, the history, storage and the
+  trace see it scrubbed), the turn's text, the client's reasons and the model's own replies.
+- Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`, `OPENAI_API_KEY`,
+  `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`. No var may share their names (it would shadow the secret): a test fails
+  if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
+  id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16`, which the terms page
+  /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the commander goes public; a
+  new version asks every player to accept again), `COMMANDER_DAILY_GAMES`, `COMMANDER_PROVIDER`, `COMMANDER_MODEL`,
+  `COMMANDER_EFFORT`, `COMMANDER_CALLS`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`, `BRAINTRUST_PROJECT`,
+  `COMMANDER_OFF`. Nothing logs personal data, a key or a Google id.
 
 ### The gameplay tests' rules in detail
 

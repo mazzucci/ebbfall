@@ -42,6 +42,17 @@ const STARVED_TOLD: u32 = 45 * TICK_RATE;
 const NEAR_TILES: f64 = 12.0;
 const NEAR_SHARE: i64 = 80;
 const NEAR_AGAIN: u32 = 60 * TICK_RATE;
+/// A fight wakes the model (`!!`) only for a building lost, this many units lost, or an enemy side seen worth at
+/// least `FIGHT_WORTH` (gold); else it is news (`!`): a poke, a straggler picked off.
+const FIGHT_LOST: u32 = 3;
+const FIGHT_WORTH: i64 = 150;
+/// A `!!` within this long of the last wake joins it, told as `!` (every wake is a model call); the hand-back and the
+/// end always wake.
+const WAKE_MERGE: u32 = 10 * TICK_RATE;
+/// Produce items waiting this long with gold banked for one of their units, nothing bought: a stall, told as `!!`.
+const STALL_TOLD: u32 = 20 * TICK_RATE;
+/// Enemies seen within this many tiles of one of its own that fell are the fight's enemy side too.
+const LOSS_SEEN: f64 = 8.0;
 /// Lines kept undrained at most (the oldest go first).
 const LINES_MAX: usize = 200;
 
@@ -120,6 +131,8 @@ struct Fight {
     /// The places attacked during the window: (place, where first, every attacker seen near it, by id and kind).
     attacked: Vec<Attacked>,
     foes: Vec<Id>,
+    /// What its enemy side seen at once is worth at most (gold): by its buildings, or about one of its own that fell.
+    foes_worth: i64,
     /// Its last attack or loss, and its last line.
     last: Option<u32>,
     told: u32,
@@ -130,14 +143,21 @@ impl Fight {
         !self.lost.is_empty() || !self.attacked.is_empty() || !self.killed.is_empty()
     }
 
-    /// The news as one line: its rank (`!!` for its own losses or an attack; kills alone `!`), the text, the attackers'
-    /// ids; then cleared.
-    fn line(&mut self) -> (u8, String, Vec<Id>) {
-        let rank = if self.lost.is_empty() && self.attacked.is_empty() {
-            1
-        } else {
+    /// The news as one line: its rank (`!!` for a building lost, `FIGHT_LOST` units lost, or an enemy side seen worth
+    /// `FIGHT_WORTH`; else `!`), the text, the attackers' ids; then cleared.
+    fn rank(&self) -> u8 {
+        let units: u32 = self.lost.iter().flat_map(|f| f.units.iter()).sum();
+        let bldgs: u32 = self.lost.iter().flat_map(|f| f.bldgs.iter()).sum();
+        if bldgs > 0 || units >= FIGHT_LOST || self.foes_worth >= FIGHT_WORTH {
             2
-        };
+        } else {
+            1
+        }
+    }
+
+    fn line(&mut self) -> (u8, String, Vec<Id>) {
+        let rank = self.rank();
+        self.foes_worth = 0;
         let mut parts = Vec::new();
         if !self.lost.is_empty() {
             parts.push(format!("lost: {}", fallen_words(&self.lost)));
@@ -201,6 +221,11 @@ pub(super) struct Stream {
     starved_told: Vec<(u16, u32)>,
     /// Groups told as faced by a large enemy group: (label, when).
     near_told: Vec<(String, u32)>,
+    /// The last line that woke the model, and the fight's last such line.
+    last_wake: Option<u32>,
+    fight_woke: Option<u32>,
+    /// Since when production has stalled, and whether that was told.
+    stalled: Option<(u32, bool)>,
     /// The mines' roles and walks (mines.rs), worked out at the first header.
     pub(super) mine_table: Option<super::mines::MineTable>,
 }
@@ -299,6 +324,9 @@ impl Stream {
             estimate_told: None,
             starved_told: Vec::new(),
             near_told: Vec::new(),
+            last_wake: None,
+            fight_woke: None,
+            stalled: None,
         }
     }
 
@@ -313,6 +341,16 @@ impl Stream {
     }
 
     fn push_foes(&mut self, tick: u32, rank: u8, text: String, groups: Named, foes: Vec<Id>) {
+        // (a `!!` close after the last wake joins it as `!`; the hand-back and the end always wake)
+        let mut rank = rank;
+        if rank == 2 {
+            let always = text == HAND_BACK || self.ended;
+            if !always && self.last_wake.is_some_and(|t| tick < t + WAKE_MERGE) {
+                rank = 1;
+            } else {
+                self.last_wake = Some(tick);
+            }
+        }
         self.lines.push(Line {
             tick,
             rank,
@@ -375,6 +413,20 @@ impl Stream {
         for d in deaths.iter().filter(|d| d.team == me) {
             fell(&mut self.fight.lost, place(d.x, d.y), d.thing);
             fought = true;
+            // (the enemy seen about it: the fight's enemy side at once)
+            let mut about = 0;
+            for u in w.units.iter().filter(|u| {
+                w.enemies(me, u.team)
+                    && u.kind.def().threat()
+                    && w.sees_unit(me, u)
+                    && ((u.x - d.x).powi(2) + (u.y - d.y).powi(2)).sqrt() <= LOSS_SEEN * 32.0
+            }) {
+                about += u.kind.def().cost[0] as i64;
+                if !self.fight.foes.contains(&u.id) {
+                    self.fight.foes.push(u.id);
+                }
+            }
+            self.fight.foes_worth = self.fight.foes_worth.max(about);
         }
         // (what of the enemy fell where it could see: told with the fight's next line)
         for d in deaths.iter().filter(|d| w.enemies(me, d.team)) {
@@ -392,8 +444,16 @@ impl Stream {
             self.fight.last = Some(tick);
         }
         let mut fight_line = None;
-        if self.fight.pending() && ((fought && quiet) || tick >= self.fight.told + FIGHT_GAP) {
-            fight_line = Some(self.fight.line());
+        // (a fight grown to a wake goes at once, unless one was told within `FIGHT_GAP`)
+        let grown = self.fight.rank() == 2 && self.fight_woke.is_none_or(|t| tick >= t + FIGHT_GAP);
+        if self.fight.pending()
+            && ((fought && (quiet || grown)) || tick >= self.fight.told + FIGHT_GAP)
+        {
+            let line = self.fight.line();
+            if line.0 == 2 {
+                self.fight_woke = Some(tick);
+            }
+            fight_line = Some(line);
             self.fight.told = tick;
         }
         // buildings finished, research done
@@ -436,8 +496,20 @@ impl Stream {
                     State::Done => {
                         out.push((1, format!("done: #{} {}", r.item.id, r.item.words())))
                     }
+                    // (control taken, or its units lost: news; the rest needs a decision)
                     State::Failed(why) => out.push((
-                        if why == Why::ControlTaken { 1 } else { 2 },
+                        if matches!(
+                            why,
+                            Why::ControlTaken
+                                | Why::Lost
+                                | Why::Taken(_)
+                                | Why::BuilderLost
+                                | Why::TargetGone
+                        ) {
+                            1
+                        } else {
+                            2
+                        },
                         format!("failed: #{} {}: {}", r.item.id, r.item.words(), why.words()),
                     )),
                     _ => {}
@@ -518,6 +590,12 @@ impl Stream {
             if let Some(line) = self.estimate_line(w, me) {
                 out.push((1, line));
             }
+        }
+        // production stalled with gold banked (a wake)
+        if tick.is_multiple_of(IDLE_EVERY)
+            && let Some(line) = self.stall_line(w, me)
+        {
+            out.push((2, line));
         }
         // a produce item starved while another buys
         if tick.is_multiple_of(IDLE_EVERY) {
@@ -651,6 +729,60 @@ impl Stream {
         ))
     }
 
+    /// Production stalled: produce items waiting (for gold, places, their turn or a hand) with gold banked for one of
+    /// their units, and no produce item bought, for `STALL_TOLD`: "production stalled: 260 gold banked, nothing bought
+    /// for 20 s (#1 needs places, #2 #1's turn)". Once a stall.
+    fn stall_line(&mut self, w: &World, me: u8) -> Option<String> {
+        use crate::world::commander::Body;
+        let c = w.commander_of(me)?;
+        let tick = w.tick;
+        let gold = w.res[me as usize][0] as i64;
+        let produce = || {
+            c.items.iter().filter(|r| {
+                r.started && !r.state.ended() && matches!(r.item.body, Body::Produce { .. })
+            })
+        };
+        let waiting: Vec<_> = produce()
+            .filter(|r| {
+                matches!(
+                    r.state,
+                    State::Waiting(Why::Gold | Why::Places | Why::Turn(_) | Why::Hands)
+                )
+            })
+            .filter(|r| match &r.item.body {
+                Body::Produce { mix, .. } => mix
+                    .iter()
+                    .filter(|m| m.1 > 0)
+                    .any(|m| w.unit_cost(me, m.0)[0] as i64 <= gold),
+                _ => false,
+            })
+            .collect();
+        let bought = produce().filter_map(|r| r.bought).max();
+        let stuck = !waiting.is_empty() && bought.is_none_or(|b| tick >= b + STALL_TOLD);
+        if !stuck {
+            self.stalled = None;
+            return None;
+        }
+        let (since, told) = *self.stalled.get_or_insert((tick, false));
+        let quiet = tick - bought.map_or(since, |b| b.max(since));
+        if told || tick < since + STALL_TOLD {
+            return None;
+        }
+        self.stalled = Some((since, true));
+        let each: Vec<String> = waiting
+            .iter()
+            .map(|r| match r.state {
+                State::Waiting(why) => format!("#{} {}", r.item.id, why.words()),
+                _ => format!("#{}", r.item.id),
+            })
+            .collect();
+        Some(format!(
+            "production stalled: {gold} gold banked, nothing bought for {} s ({})",
+            quiet / TICK_RATE,
+            each.join(", ")
+        ))
+    }
+
     /// Produce items that have wanted to buy and bought nothing for `STARVED_TOLD` while another produce item bought:
     /// "#5 produce Knight bought nothing in 45 s (needs gold) while #3 produce Guard bought 6". Once a wait.
     fn starved_lines(&mut self, w: &World, me: u8) -> Vec<String> {
@@ -742,6 +874,19 @@ impl Stream {
                 }
             }
         }
+        // (the enemy side seen at once: the attackers by its buildings now)
+        let now: i64 = w
+            .units
+            .iter()
+            .filter(armed)
+            .filter(|u| {
+                w.bldgs
+                    .iter()
+                    .any(|b| b.team == me && attacks::near(b, u.x, u.y))
+            })
+            .map(|u| u.kind.def().cost[0] as i64)
+            .sum();
+        self.fight.foes_worth = self.fight.foes_worth.max(now);
         any
     }
 }

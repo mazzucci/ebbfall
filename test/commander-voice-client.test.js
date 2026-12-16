@@ -37,10 +37,11 @@ async function run({ fail = null, mic = null, gum = null, later = null, hang = f
   const { vocabulary } = await import('../src/client/commander/adapter.js');
   const data = (await import(new URL('data.js', pkg))).default;
   const vocab = vocabulary(data, 'kingdom');
+  const c = await import('../src/engine/constants.js');
   const tracks = [track()];
-  const applied = [], typed = [], lines = [], states = [], audio = [], present = [];
+  const applied = [], typed = [], lines = [], states = [], audio = [], present = [], shown = [];
   const session = new FakeSession();
-  const header = { groups: { g1: { units: [7, 8] } }, mines: [], buildings: [], starts: [{ who: 'you', tx: 5, ty: 5 }] };
+  const header = { groups: { g1: { units: [7, 8] } }, mines: [], buildings: [], starts: [{ who: 'you', tx: 5, ty: 5 }], landmarks: [{ name: 'your main base', tx: 5, ty: 5 }] };
   const plan = { on: true, driver: 'commander', items: [], actions: { minute: 3, perMinute: 40 } };
   const loop = { edit: null, onStream: () => {}, typed: (t, o) => { typed.push([t, o]); return true; }, answersOrder: (n) => n >= 2 };
   const v = new VoiceRun({
@@ -49,6 +50,8 @@ async function run({ fail = null, mic = null, gum = null, later = null, hang = f
     makeSession: ({ callUrl, mic: m }) => { session.callUrl = callUrl; session.mic = m; if (fail) session.connect = async () => { throw fail; }; if (hang) session.connect = () => new Promise(() => {}); return session; },
     ...(later ? { later } : {}),
     present: () => present.push(1),
+    show: (text, o) => shown.push([text, o]),
+    tables: () => ({ units: c.UNITS, buildings: c.BUILDINGS, upgrades: c.UPGRADES, factions: c.FACTIONS }),
     game: { header: () => header, ...(fresh ? { fresh } : {}), status: () => plan, ctx: () => ({ vocab, plan, groups: { g1: [7, 8] }, mines: [], buildings: [] }),
       apply: (w) => { applied.push(Array.from(w)); return ''; }, unitTile: (id) => (id === 7 ? [10, 10] : id === 8 ? [12, 10] : null) },
     loop, ui: { state: (s) => states.push(s), line: (t) => lines.push(t) }, audio: { duck: (on) => audio.push(['duck', on]), voiceAudio: (on) => audio.push(['voice', on]) },
@@ -56,7 +59,7 @@ async function run({ fail = null, mic = null, gum = null, later = null, hang = f
     now: (() => { let t = 1000; return () => t++; })(), every: () => () => {}, // (a clock that moves: each event a ms on)
   });
   if (!gum && !hang) await v.start();
-  return { v, session, tracks, applied, typed, lines, states, audio, loop, present };
+  return { v, session, tracks, applied, typed, lines, states, audio, loop, present, shown };
 }
 
 test('voice: the mic opened with echo cancellation, noise suppression and gain control; the call on the relay', { skip }, async () => {
@@ -70,34 +73,38 @@ test('voice: the mic opened with echo cancellation, noise suppression and gain c
   assert.equal(typeof loop.edit, 'function', "the relay's lines through the gate while it is on");
 });
 
-test('voice: speech bumps the gate; its end asks the voice to answer; a dispatched order is a spoken typed turn, acknowledged by the app', { skip }, async () => {
-  const { v, session, typed } = await run();
+test('voice: speech bumps the gate; its end asks the voice to answer in text; a dispatched order is a spoken typed turn, acknowledged by the app', { skip }, async () => {
+  const { v, session, typed, shown } = await run();
   session.fire('speechStart'); assert.equal(v.gate.epoch, 1);
   session.fire('speechEnd');
-  assert.deepEqual(session.asked.at(-1), ['respond', { audio: true }]);
+  assert.deepEqual(session.asked.at(-1), ['respond', { audio: false }]);
   session.fire('turnStart');
   session.fire('toolCall', { id: 'c1', name: 'dispatch_order', args: { order: 'build a barracks by the east mine' } });
   assert.deepEqual(typed, [['build a barracks by the east mine', { spoken: true }]]);
   assert.deepEqual(session.asked.at(-1), ['result', 'dispatch_order', { status: 'dispatched' }]);
+  session.fire('transcript', { role: 'player', text: 'Build a barracks by the east mine.' });
   session.fire('turnEnd', { interrupted: false });
-  assert.deepEqual(session.asked.at(-1), ['speak', ackFor('build a barracks by the east mine')], 'routed without a word: the app says it');
-  // spoken by the voice itself: no second acknowledgment
+  assert.equal(ackFor('build a barracks by the east mine'), 'On it: Barracks.');
+  assert.deepEqual(shown.at(-1)[0], 'On it: Barracks.', 'routed without a word: the app shows it');
+  assert.equal(session.asked.some(a => a[0] === 'speak'), false, 'never sent to the model to say');
+  // written by the voice itself: its words, trimmed, and no second acknowledgment
   session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
-  session.fire('transcript', { role: 'model', text: 'On it.', full: 'On it.' });
+  session.fire('transcript', { role: 'model', text: 'On it, sending everything at their natural right now.', full: 'On it, sending everything at their natural right now.' });
   session.fire('toolCall', { id: 'c2', name: 'dispatch_order', args: { order: 'attack their natural' } });
-  const before = session.asked.length;
+  const before = shown.length;
   session.fire('turnEnd', { interrupted: false });
-  assert.equal(session.asked.length, before);
+  assert.deepEqual(shown.slice(before).map(x => x[0]), ['On it, sending everything.'], 'an acknowledgment cut to five words');
+  assert.equal(v.log.at(-1).words, 4);
 });
 
 test('voice: a question answered from the header by the details tool, never sent to the commander', { skip }, async () => {
   const now = { money: 'gold', gold: 420, income: 90, places: 2, workers: 9, army: 4 };
-  const { session, typed, applied, present } = await run({ fresh: () => now });
+  const { session, typed, applied, present, shown } = await run({ fresh: () => now });
   session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
   assert.equal(present.length, 1, 'talking is being there (the idle guard)');
   session.fire('toolCall', { id: 'd0', name: 'details', args: { topic: 'income' } });
   assert.match(session.asked.at(-2)[2].answer, /^420 gold, 90 mined/, 'the game now, not the header last sent');
-  assert.deepEqual(session.asked.at(-1), ['respond', { audio: true }], 'then asked to say the answer');
+  assert.deepEqual(session.asked.at(-1), ['respond', { audio: false }], 'then asked to write the answer');
   session.fire('toolCall', { id: 'd1', name: 'details', args: { topic: 'plan' } });
   const [kind, name, result] = session.asked.at(-2);
   assert.equal(kind, 'result'); assert.equal(name, 'details');
@@ -105,14 +112,19 @@ test('voice: a question answered from the header by the details tool, never sent
   // (a header it cannot read: an error the voice reads, never a call left unanswered)
   session.fire('toolCall', { id: 'd2', name: 'details', args: { topic: 'income', near: 'nowhere' } });
   assert.ok(session.asked.at(-2)[2].error, JSON.stringify(session.asked.at(-2)));
+  // a rules question: from the page's tables, ours by the money, never dispatched
+  session.fire('toolCall', { id: 'd4', name: 'details', args: { topic: 'rules', about: 'markets' } });
+  assert.match(session.asked.at(-2)[2].answer, /^Market: \d+ gold, .*at most 1 per finished Castle/, JSON.stringify(session.asked.at(-2)));
+  assert.deepEqual(session.asked.at(-1), ['respond', { audio: false }]);
   assert.deepEqual(typed, []); assert.deepEqual(applied, []);
   session.fire('turnEnd', { interrupted: false });
   // a question and an order in one response: the order still acknowledged
   session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
   session.fire('toolCall', { id: 'd3', name: 'details', args: { topic: 'plan' } });
   session.fire('toolCall', { id: 'o3', name: 'dispatch_order', args: { order: 'attack their natural' } });
+  session.fire('transcript', { role: 'player', text: 'Attack their natural.' });
   session.fire('turnEnd', { interrupted: false });
-  assert.ok(session.asked.some(a => a[0] === 'speak' && a[1] === ackFor('attack their natural')), JSON.stringify(session.asked.slice(-4)));
+  assert.ok(shown.some(a => a[0] === ackFor('attack their natural')), JSON.stringify(shown.slice(-4)));
 });
 
 test("voice: its own orders and stop through the gate; cancel that takes back the relay's lines for the last order", { skip }, async () => {
@@ -128,13 +140,51 @@ test("voice: its own orders and stop through the gate; cancel that takes back th
   assert.deepEqual(applied.at(-1), [4, 301], "the relay's insert cancelled");
 });
 
-test("voice: the commander's own words heard back are never an order (the echo guard)", { skip }, async () => {
+test("voice: the game's announcer heard back is never an order (the echo guard); the bubble's lines are read, never heard: answering one is an order", { skip }, async () => {
   const { v, session, typed } = await run();
-  v.say('Under attack at your main base.');
   session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
-  session.fire('toolCall', { id: 'e1', name: 'dispatch_order', args: { order: 'under attack at your main base' } });
+  session.fire('transcript', { role: 'player', text: 'Base under attack' });
+  session.fire('toolCall', { id: 'e1', name: 'dispatch_order', args: { order: 'base under attack' } });
   assert.deepEqual(typed, []);
   assert.equal(session.asked.at(-1)[2].status, 'ignored');
+  session.fire('turnEnd', { interrupted: false });
+  // the bubble asked which mine: "East." is the player's answer, not an echo
+  v.say('Which mine, east or west?');
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('transcript', { role: 'player', text: 'East.' });
+  session.fire('toolCall', { id: 'e2', name: 'dispatch_order', args: { order: 'East.' } });
+  assert.deepEqual(typed, [['East.', { spoken: true }]]);
+});
+
+test("voice: an order's acknowledgment waits for its words' transcript (their language), and says what really happened", { skip }, async () => {
+  const later = [];
+  const { session, shown } = await run({ later: (fn, ms) => { later.push([fn, ms]); return () => { later.length = 0; }; } });
+  // Romanian heard only after the turn ended: the acknowledgment waits, then speaks Romanian
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('toolCall', { id: 'a1', name: 'train', args: { unit: 'Guard', n: 5 } });
+  session.fire('turnEnd', { interrupted: false });
+  assert.equal(shown.length, 0, 'held for the transcript');
+  session.fire('transcript', { role: 'player', text: 'Antrenează cinci gardieni.' });
+  assert.deepEqual(shown.map(x => x[0]), ['Antrenez 5 Guards.']);
+  // no transcript at all: shown after the wait, in the last language
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('toolCall', { id: 'a2', name: 'cancel_last', args: {} });
+  session.fire('turnEnd', { interrupted: false });
+  assert.equal(later.at(-1)?.[1], 1500);
+  later.at(-1)[0]();
+  assert.equal(shown.at(-1)[0], 'Anulat.');
+  // nothing to cancel: said so, never "Cancelled."
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('transcript', { role: 'player', text: 'Cancel that, never mind.' });
+  session.fire('toolCall', { id: 'a3', name: 'cancel_last', args: {} });
+  session.fire('turnEnd', { interrupted: false });
+  assert.equal(shown.at(-1)[0], 'Nothing to cancel.');
+  // a train the game refuses (a unit we do not have): never "Training"
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('transcript', { role: 'player', text: 'Train five dragons.' });
+  session.fire('toolCall', { id: 'a4', name: 'train', args: { unit: 'Dragon', n: 5 } });
+  session.fire('turnEnd', { interrupted: false });
+  assert.equal(shown.at(-1)[0], "Can't do that.");
 });
 
 test('voice: every way out lets the mic go and closes the call; a hang-up and a lost link each say so', { skip }, async () => {
@@ -199,15 +249,51 @@ test("voice: the words checked against echo are this utterance's, never the last
   assert.notEqual(session.asked.at(-1)[2]?.status, 'ignored', 'not taken for the game speaking');
 });
 
-test("voice: the app's lines wait while the player talks or a response runs, then go", { skip }, async () => {
-  const { v, session } = await run();
-  session.fire('speechStart');
-  v.say('Under attack at your main base.');
-  assert.equal(session.asked.filter(a => a[0] === 'speak').length, 0, 'held while the player talks');
-  session.fire('speechEnd'); session.fire('turnStart');
-  assert.equal(session.asked.filter(a => a[0] === 'speak').length, 0, 'held while the answer runs');
+test('voice: text out: narration dropped, answers cut, nothing unprompted; warnings bold at once; the player\'s language followed', { skip }, async () => {
+  const { v, session, shown } = await run();
+  // an answer after a lookup: its narration taken out
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('transcript', { role: 'player', text: 'How many wind turbines can I build?' });
+  session.fire('transcript', { role: 'model', text: 'Let me check the rules.', full: 'Let me check the rules.' });
+  session.fire('toolCall', { id: 'r1', name: 'details', args: { topic: 'rules', about: 'Wind turbine' } });
   session.fire('turnEnd', { interrupted: false });
-  assert.deepEqual(session.asked.filter(a => a[0] === 'speak').at(-1), ['speak', 'Under attack at your main base.']);
+  assert.equal(shown.length, 0, 'only narration: nothing shown');
+  session.fire('turnStart');
+  session.fire('transcript', { role: 'model', text: 'One moment. Five per finished Data center.', full: 'One moment. Five per finished Data center.' });
+  session.fire('turnEnd', { interrupted: false });
+  assert.deepEqual(shown.map(x => x[0]), ['Five per finished Data center.']);
+  // a turn nobody asked for: dropped, logged as such
+  session.fire('turnStart');
+  session.fire('transcript', { role: 'model', text: 'Their army is moving.', full: 'Their army is moving.' });
+  session.fire('turnEnd', { interrupted: false });
+  assert.equal(shown.length, 1);
+  assert.deepEqual([v.log.at(-1).cause, v.log.at(-1).shown], ['none', null]);
+  // a warning: at once, bold, while the player talks too
+  session.fire('speechStart');
+  v.news([{ tick: 900, rank: '!!', line: '0:30 !! under attack: your main base by 3 Knights' }]);
+  v.say('Under attack at your main base.', { warning: true, place: 'your main base' });
+  assert.deepEqual(shown.at(-1), ['Under attack at your main base.', { warning: true, place: 'your main base', tile: [5, 5] }]);
+  session.fire('speechEnd'); session.fire('turnStart'); session.fire('turnEnd', { interrupted: false });
+  // Romanian heard: the app's own lines in Romanian, the game's names in English
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('transcript', { role: 'player', text: 'Antrenează cinci cavaleri.' });
+  assert.equal(v.lang, 'ro');
+  session.fire('toolCall', { id: 'r2', name: 'train', args: { unit: 'cavaleri', n: 5 } });
+  session.fire('turnEnd', { interrupted: false });
+  assert.equal(shown.at(-1)[0], 'Antrenez 5 Knights.');
+  // "stop" is a word of both: the last language stays
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('transcript', { role: 'player', text: 'Stop.' });
+  session.fire('toolCall', { id: 'r3', name: 'stop', args: {} });
+  session.fire('turnEnd', { interrupted: false });
+  assert.equal(shown.at(-1)[0], 'Opresc.');
+  // and back to English
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart');
+  session.fire('transcript', { role: 'player', text: 'Cancel that.' });
+  session.fire('toolCall', { id: 'r4', name: 'cancel_last', args: {} });
+  session.fire('turnEnd', { interrupted: false });
+  assert.equal(v.lang, 'en');
+  assert.equal(shown.at(-1)[0], 'Cancelled.');
 });
 
 test('voice: a mic that comes after its start was replaced is let go; a start that never connects gives up', { skip }, async () => {
@@ -234,12 +320,13 @@ test('voice: a mic that comes after its start was replaced is let go; a start th
   assert.match(h.lines.at(-1), /could not connect/); assert.ok(h.tracks.every(t => t.stopped)); assert.equal(h.v.state, 'off');
 });
 
-test("voice: the game's sound ducks while the voice is heard (its playback), not for the response's length", { skip }, async () => {
-  const { session, audio } = await run();
-  session.fire('turnStart'); session.fire('turnEnd', { interrupted: false });
-  assert.equal(audio.some(a => a[0] === 'duck'), false, 'a silent response: no duck');
-  session.fire('playback', { playing: true }); assert.deepEqual(audio.at(-1), ['duck', true]);
-  session.fire('playback', { playing: false }); assert.deepEqual(audio.at(-1), ['duck', false]);
+test("voice: the game's sound at the battle setting while the mic is open, nothing lower: the voice writes", { skip }, async () => {
+  const { v, session, audio } = await run();
+  assert.deepEqual(audio.filter(a => a[0] === 'voice'), [['voice', true]], 'the mic open: the battle setting (voiceAudio)');
+  session.fire('speechStart'); session.fire('speechEnd'); session.fire('turnStart'); session.fire('turnEnd', { interrupted: false });
+  assert.equal(audio.some(a => a[0] === 'duck'), false, 'neither the player talking nor a reply ducks it');
+  v.stop();
+  assert.deepEqual(audio.filter(a => a[0] === 'voice').at(-1), ['voice', false]);
 });
 
 /** The toggle over fake DOM: a button, a line, a wake lock recording its reasons, a run whose stop draws off. */

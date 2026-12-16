@@ -4,6 +4,7 @@
 // take back); the brain is shown them on its next call so it can correct them. Pure.
 
 import { sideCheck } from './sides.js';
+import { gameName, linesFor } from './lang.js';
 
 /** The most a direct train takes; a larger count goes to the brain. */
 export const DIRECT_MAX = 20;
@@ -37,10 +38,11 @@ export const DIRECT_INSTRUCTIONS = `
 
 ## Orders you carry out yourself
 
-Four kinds of order you do yourself, without the commander: "stop" or "hold on" (call stop), "hold" or "hold position"
-(call hold), "train N <unit>" up to 20 (call train with the unit and the number) and "your turn" or "carry on" (call your_turn). Say two or three words with
-it ("Five Guards.", "Holding.", "Carrying on."). Anything else, or anything with more to it ("train five knights and
-attack"), goes to dispatch_order.`;
+Four kinds of order you carry out at once, with their own tools: "stop" or "hold on" (call stop), "hold" or "hold
+position" (call hold), "train N <unit>" up to 20 (call train with the unit's English name and the number; "antrenează
+cinci cavaleri": Knight, 5) and "your turn" or "carry on" ("e rândul tău": call your_turn). The app writes their
+acknowledgment: write nothing yourself. Anything else, or anything with more to it ("train five knights and attack"),
+goes to dispatch_order.`;
 
 const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11,
   twelve: 12, fifteen: 15, twenty: 20 };
@@ -63,15 +65,16 @@ export function readDirect(name, args) {
 export function directLines(order, ctx) {
   if (order.kind === 'train') {
     // (a unit our side lacks is refused by name, never guessed at: ctx.sides from sides.js)
-    const bad = sideCheck(order.unit, ctx.sides);
+    const bad = sideCheck(order.unit, ctx.sides, ctx.lang);
     if (bad) return bad;
+    // (the game's name: the voice translates, and a Romanian one it passed as said is read here)
+    const unit = gameName(order.unit), say = linesFor(ctx.lang);
     // (appended last, like any other order: a direct train jumps no queue)
-    if (order.n > DIRECT_MAX) return { error: `train: more than ${DIRECT_MAX} goes to the commander`, toBrain: true };
-    return { lines: [JSON.stringify({ id: ctx.nextId(), train: order.unit, n: order.n })],
-      words: `Training ${order.n} ${order.n > 1 && !/s$/i.test(order.unit) ? order.unit + 's' : order.unit}.` };
+    if (order.n > DIRECT_MAX) return { error: `train: more than ${DIRECT_MAX}: use dispatch_order`, toBrain: true };
+    return { lines: [JSON.stringify({ id: ctx.nextId(), train: unit, n: order.n })], words: say.train(order.n, unit) };
   }
   if (order.kind === 'your_turn') {
-    return { lines: [JSON.stringify({ op: 'drive', commander: 1 }), JSON.stringify({ op: 'resume' })], words: 'Carrying on.' };
+    return { lines: [JSON.stringify({ op: 'drive', commander: 1 }), JSON.stringify({ op: 'resume' })], words: linesFor(ctx.lang).resume };
   }
   if (order.kind === 'hold') {
     const lines = [];
@@ -84,7 +87,7 @@ export function directLines(order, ctx) {
       lines.push(JSON.stringify({ id: ctx.nextId(), hold: label, to: [tx, ty], r: Math.ceil(2 + Math.sqrt(tiles.length)) }));
     }
     if (!lines.length) return { error: 'hold: no army out to hold (it is at home)' };
-    return { lines, words: 'Holding.' };
+    return { lines, words: linesFor(ctx.lang).hold };
   }
   return { error: `no direct order "${order.kind}"` };
 }

@@ -9,8 +9,9 @@ import { canSpeak, speakLine, stopSpeech, unlockSpeech } from './speech.js';
 import { store } from './store.js';
 
 let actx = null, master = null, noiseBuf = null, wind = null;
-/** The master level (levelNow): full, the battle setting's share while the mic is open, a third of that while the voice speaks. */
-const FULL = 0.9, UNDER_VOICE = 1 / 3;
+/** The master level (levelNow): full, or the battle setting's share while the commander's mic is open (the voice
+ *  writes since Dec 16: nothing of its own to duck under). */
+const FULL = 0.9;
 export const BATTLE_DEFAULT = 15;
 export const audio = {
   muted: false,
@@ -20,10 +21,8 @@ export const audio = {
   // race's synth style A (voice.js STYLES[race]); null: silent. voice-lab.html plays them all.
   announcer: null,
   /** The commander's voice is on (commander/voice-run.js): the announcer stays silent (its lines would be heard back as
-   *  orders), the game's sound ducks while the voice speaks (`duck`). */
+   *  orders), the game's sound at the battle setting (`battle`). */
   voiceOn: false,
-  /** The game's sound is ducked under the commander's voice now (tests read it). */
-  ducked: false,
   /** The game's sound while the commander's mic is open, 0..1 of its usual level (OPTIONS' "battle sound while
    *  talking", remembered): low by default, so the voice does not take the battle for the player's words. */
   battle: battleStored(),
@@ -69,7 +68,7 @@ function battleStored() {
   const v = Number(store.get('voiceBattle'));
   return (store.get('voiceBattle') !== null && Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : BATTLE_DEFAULT) / 100;
 }
-const levelNow = () => FULL * (audio.voiceOn ? audio.battle : 1) * (audio.ducked ? UNDER_VOICE : 1);
+const levelNow = () => FULL * (audio.voiceOn ? audio.battle : 1);
 /** The master gain eased to its level now (never cut: a step would click). */
 function applyLevel() {
   audio.level = levelNow();
@@ -122,13 +121,6 @@ function live() {
   return !!actx && !held && !hidden && !audio.muted && (actx.state === 'running' || audio.now() < grace);
 }
 
-/** The game's music and effects dip further under the commander's voice while it speaks (`on`), and come back after:
- *  the master gain eased, never cut. */
-export function duck(on) {
-  audio.ducked = !!on;
-  applyLevel();
-}
-
 /** OPTIONS' "battle sound while talking", 0..100 (%): remembered, and applied at once if the mic is open. */
 export function setBattleSound(pct) {
   const p = Math.min(100, Math.max(0, Math.round(Number(pct) || 0)));
@@ -143,7 +135,6 @@ export function setBattleSound(pct) {
  *  all back after. */
 export function voiceAudio(on) {
   audio.voiceOn = !!on;
-  if (!on) audio.ducked = false;
   applyLevel();
   if (on) stopSpeech();
   try { if (navigator.audioSession) navigator.audioSession.type = on ? 'play-and-record' : 'ambient'; } catch { /* not this browser */ }
@@ -207,7 +198,8 @@ const SFX = {
   done: (b, t) => [523, 659, 784].forEach((f, k) => tone(b, t, { f, dur: 0.22, type: 'triangle', vol: 0.07, delay: k * 0.09 })),
   researched: (b, t) => { SFX.done(b, t); say('research', 0.35); }, // (after the chime)
   ready: (b, t) => { tone(b, t, { f: 440, dur: 0.08, type: 'triangle', vol: 0.05 }); tone(b, t, { f: 660, dur: 0.12, type: 'triangle', vol: 0.05, delay: 0.08 }); },
-  tick: (b, t) => tone(b, t, { f: 1250, dur: 0.035, type: 'triangle', vol: 0.05 }), // (a finger held on the map: the box is armed)
+  tick: (b, t) => tone(b, t, { f: 1250, dur: 0.035, type: 'triangle', vol: 0.05 }),
+  cue: (b, t) => { tone(b, t, { f: 880, dur: 0.07, type: 'triangle', vol: 0.06 }); tone(b, t, { f: 660, dur: 0.1, type: 'triangle', vol: 0.06, delay: 0.09 }); }, // (the commander's warning in its bubble: two short notes, apart from the siren) // (a finger held on the map: the box is armed)
   coin: (b, t) => tone(b, t, { f: 1500, to: 1900, dur: 0.035, type: 'sine', vol: 0.018 }),
   // a unit of ours lost (heard wherever it falls), an enemy killed
   lost: (b, t) => { tone(b, t, { f: 330, to: 165, dur: 0.24, type: 'triangle', vol: 0.06 }); tone(b, t, { f: 247, to: 124, dur: 0.24, type: 'triangle', vol: 0.04, delay: 0.05 }); },

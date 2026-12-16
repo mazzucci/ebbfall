@@ -39,7 +39,9 @@ const say = (s, ms) => { for (const f of [...speech(ms), ...speech(600, false)])
 
 async function open(respond, opts = {}) {
   const fake = keep(await startFakeOpenAI({ respond, hear: opts.hear }));
-  const s = new OpenAIRealtimeSession({ apiKey: 'test-key', host: fake.host, WebSocket, ...opts });
+  // (audio out: these tests play the provider's audio protocol, which the prototype's measures still use; the game's
+  // session writes text, as the config test holds)
+  const s = new OpenAIRealtimeSession({ apiKey: 'test-key', host: fake.host, WebSocket, audioOut: true, ...opts });
   keep(s);
   const ev = [];
   for (const t of ['open', 'audio', 'transcript', 'toolCall', 'turnStart', 'turnEnd', 'usage', 'error', 'close', 'speechStart', 'speechEnd']) {
@@ -56,14 +58,29 @@ test('keys: the WebSocket transport needs a server key, the WebRTC one a Worker 
   assert.ok(new OpenAIRealtimeSession({ transport: 'webrtc', callUrl: '/commander/voice/call' }));
 });
 
-test('the session config: 24 kHz PCM both ways, voice detection that never answers by itself, the voice tools', async () => {
-  const { fake, s } = await open(async () => {});
+test('the session config: 24 kHz PCM in, text out, voice detection that never answers by itself, the voice tools', async () => {
+  const { fake, s } = await open(async () => {}, { audioOut: false });
   const st = fake.sessions[0];
   assert.equal(st.type, 'realtime');
   assert.equal(st.model, 'gpt-realtime-2.1-mini');
   assert.deepEqual(st.audio.input.format, { type: 'audio/pcm', rate: 24000 });
-  assert.deepEqual(st.audio.output.format, { type: 'audio/pcm', rate: 24000 });
-  assert.equal(st.audio.output.voice, 'marin');
+  // speech in, text out (Stelian, Dec 16): no audio output at all, and no fixed language heard (English or Romanian)
+  assert.deepEqual(st.output_modalities, ['text']);
+  assert.equal(st.audio.output, undefined);
+  assert.equal(st.audio.input.transcription.language, undefined);
+  // (audio out only when asked: the prototype's measures)
+  const audio = realtimeSession(CONFIG, { audioOut: true });
+  assert.deepEqual(audio.output_modalities, ['audio']);
+  assert.deepEqual(audio.audio.output.format, { type: 'audio/pcm', rate: 24000 });
+  assert.equal(audio.audio.output.voice, 'marin');
+  // (a text session's responses are text, even when audio is asked for; its own lines are shown, never sent)
+  const said = [];
+  s.on('said', (e) => said.push(e.text));
+  s.respond({ audio: true });
+  s.speak('On it.');
+  assert.deepEqual(said, ['On it.']);
+  await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual(sent(fake, 'response.create').map(m => m.response.output_modalities), [['text']]);
   const td = st.audio.input.turn_detection;
   assert.equal(td.type, 'semantic_vad');
   assert.deepEqual(st.audio.input.noise_reduction, { type: 'far_field' });

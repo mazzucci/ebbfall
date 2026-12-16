@@ -7,7 +7,11 @@
 // spoken as warnings. Loaded on the mic's first tap (commander/mic.js), never before. The mic is always let go when it
 // stops, whatever stopped it.
 import { OpenAIRealtimeSession, CommandGate, voiceConfig, readVoiceCall, details, DIRECT_MAX, directLines,
-  SpeechPolicy, isEcho, ackFor, warningOf, createTrimmer, HeadlinePump } from './voice/client.js';
+  SpeechPolicy, isEcho, ackFor, warningOf, createTrimmer, HeadlinePump, rulesBook, replyOf, detectLang, linesFor, placeOf, gameName } from './voice/client.js';
+
+/** How long an acknowledgment waits for the transcript of the words it answers (their language), at most (ms). */
+export const ACK_WAIT_MS = 1500;
+
 
 /** getUserMedia's audio: the browser's echo cancellation, noise suppression and gain control, all on (an open mic over
  *  the game's own sound). */
@@ -62,8 +66,10 @@ export class VoiceRun {
    * - `callUrl`; `getUserMedia(constraints)`; `makeSession({callUrl, mic})` (an OpenAIRealtimeSession by default)
    * - `game`: `{header(), status(), apply(wire) -> '' | why, ctx(), unitTile(id) -> [tx, ty] | null}`
    * - `loop`: the TurnLoop (typed with `spoken`, `answersOrder`, `edit` and `onStream` set here)
-   * - `ui`: `{state(s), line(text)}` (s: 'starting', 'live', 'off'); `audio`: `{duck(on), voiceAudio(on)}`
-   * - `audioEl`: the <audio> the voice plays in (primed inside the tap); `now()`; `every(fn, ms)` -> stop function
+   * - `ui`: `{state(s), line(text)}` (s: 'starting', 'live', 'off'); `audio`: `{voiceAudio(on)}` (the battle setting)
+   * - `audioEl`: the <audio> the call's stream goes to (primed inside the tap); `now()`; `every(fn, ms)` -> stop function
+   * - `show(text, {warning, place})`: the voice's line in the bubble (bubble.js; a warning bold, with its ping and cue)
+   * - `tables()`: the game's tables for the rules topic (rules.js)
    */
   constructor(deps) {
     this.d = { now: () => performance.now(), every: (fn, ms) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
@@ -80,10 +86,10 @@ export class VoiceRun {
     const d = this.d, token = this.token = {};
     this.state = 'starting'; d.ui.state('starting'); d.ui.line('');
     this.gate = new CommandGate({ ctx: () => d.game.ctx(), apply: (w) => d.game.apply(w) });
-    this.policy = new SpeechPolicy({ duck: (on) => d.audio.duck(on) });
+    this.policy = new SpeechPolicy();
     this.pump = new HeadlinePump({ send: (text) => this.session?.ready && this.session.sendContext(text), trim: createTrimmer() });
     this.spokenLines = []; this.hearing = false; this.turn = null; this.directId = DIRECT_FIRST; this.lastHeard = null;
-    this.heardStartAt = 0; this.lastHeardAt = -1; this.sayQueue = [];
+    this.heardStartAt = 0; this.lastHeardAt = -1; this.lang = this.lang ?? 'en'; this.endAt = null; this.log = this.log ?? [];
     let cancelTimer = () => {};
     try {
       if (!d.supported()) throw Object.assign(Error('no WebRTC or mic here'), { name: 'NotSupportedError' });
@@ -155,56 +161,85 @@ export class VoiceRun {
   wire(s) {
     const d = this.d;
     s.on('remoteStream', ({ stream }) => { if (d.audioEl) { d.audioEl.srcObject = stream; d.audioEl.play?.()?.catch?.(() => {}); } });
-    s.on('speechStart', () => { if (this.hearing) return; this.hearing = true; this.heardStartAt = d.now(); d.present?.(); this.gate.bump('speech'); this.policy.talking({ player: true }); });
+    s.on('speechStart', () => { if (this.hearing) return; this.hearing = true; this.heardLang = false; this.heardStartAt = d.now(); d.present?.(); this.gate.bump('speech'); this.policy.talking({ player: true }); });
     s.on('speechEnd', () => {
       if (!this.hearing) return;
       this.hearing = false;
       this.policy.talking({ player: false });
+      this.endAt = d.now();
       // (the player's words first: a response still running is cut off, this one follows it)
       if (s.busy || s.responding) s.interrupt();
       this.respondEpoch = this.gate.epoch;
       this.cause = 'utterance';
-      s.respond({ audio: true });
+      s.respond({ audio: false });
     });
     s.on('transcript', (e) => {
       if (e.role === 'model') {
-        if (this.turn) { this.turn.words = true; this.turn.text = e.full ?? e.text; }
-        this.spokenLines.push({ text: e.full ?? e.text, at: d.now() });
-      } else { this.lastHeard = e.text; this.lastHeardAt = d.now(); }
+        if (this.turn) { this.turn.text = e.full ?? ((this.turn.text ?? '') + e.text); this.turn.firstAt ??= d.now(); }
+      } else {
+        this.lastHeard = e.text; this.lastHeardAt = d.now();
+        // (the player's language: what they said last, when it tells; else the last one stays)
+        const lang = detectLang(e.text);
+        this.heardLang = !!lang;
+        if (lang) this.lang = lang;
+        this.flushAck();
+      }
     });
-    s.on('turnStart', () => { this.turn = { cause: this.cause ?? 'none', tools: [], words: false, text: '' }; this.cause = null; });
+    s.on('turnStart', () => { this.turn = { cause: this.cause ?? 'none', tools: [], text: '', at: d.now(), endAt: this.endAt }; this.cause = null; });
     s.on('turnEnd', (e) => {
       const t = this.turn;
       this.turn = null;
-      // the voice routed without a word (it mostly does): the app says the acknowledgment, one per order
-      if (t && !t.words && t.cause === 'utterance' && !e.interrupted && t.tools.length) {
-        const first = t.tools.find(x => !x.error && x.name !== 'details'); // (a question answers itself)
-        const words = !first ? null : first.name === 'stop' ? 'Stopping.' : first.name === 'cancel_last' ? 'Cancelled.'
-          : first.name === 'dispatch_order' ? ackFor(first.order) : first.words ?? null;
-        if (words) this.say(words);
+      if (!t || e.interrupted) return;
+      const routed = t.tools.find(x => !x.error && x.name !== 'details'); // (a question answers itself)
+      // the model's words, trimmed to the rules (terse.js); unprompted ones dropped
+      let line = t.text ? replyOf({ text: t.text, cause: t.cause, routed: !!routed }) : null;
+      if (t.text && !line) this.logReply({ t, text: t.text, shown: null });
+      // (the voice's own language when what was heard did not tell)
+      if (line && !this.heardLang) { const l = detectLang(line); if (l) this.lang = l; }
+      if (line) { this.show(line); this.logReply({ t, text: t.text, shown: line }); return; }
+      // routed without a word (or only narration): the app's acknowledgment, one per order, in the player's language,
+      // which the words' transcript tells (it often lands after the turn: waited for, briefly)
+      if (t.cause === 'utterance' && routed?.ack) {
+        this.flushAck();
+        this.pendingAck = { make: routed.ack, t, cancel: d.later(() => this.flushAck(), ACK_WAIT_MS) };
+        if (this.lastHeardAt >= this.heardStartAt) this.flushAck();
       }
-      this.drainSay();
     });
-    // (the game's sound ducks while the voice is heard: its playback, which outlasts the response that made it)
-    s.on('playback', (e) => this.policy.talking({ model: !!e.playing }));
     s.on('toolCall', (e) => this.tool(e));
     s.on('close', () => { if (this.session === s && this.state === 'live') this.stop(s.pc && s.pc.connectionState !== 'connected' ? ENDED.lost : ENDED.hangup); });
   }
 
-  /** A line the app has the voice say (an acknowledgment, a warning), remembered for the echo guard; held while the
-   *  player talks or a response runs (a request now would take the place of the player's own answer). */
-  say(text) {
-    this.sayQueue.push(text);
-    this.drainSay();
+  /** The waiting acknowledgment shown, in the player's language as now known. */
+  flushAck() {
+    const p = this.pendingAck;
+    if (!p) return;
+    this.pendingAck = null;
+    p.cancel?.();
+    const line = p.make(this.lang);
+    if (line) { this.show(line); this.logReply({ t: p.t, text: p.t.text, shown: line }); }
   }
 
-  drainSay() {
-    const s = this.session;
-    if (!s?.ready || !this.sayQueue.length || this.hearing || s.busy || s.responding) return;
-    const text = this.sayQueue.shift();
-    this.spokenLines.push({ text, at: this.d.now() });
-    this.cause = 'policy';
-    s.speak(text);
+  /** A line in the bubble (the voice's reply, the app's acknowledgment or a warning). Never kept for the echo guard:
+   *  it is read, not heard (the guard still drops the announcer's words). */
+  show(text, { warning = false, place = null } = {}) {
+    // (a warning's place as a tile, for its minimap ping: a mine role or a landmark the header knows)
+    let tile = null;
+    if (warning && place) { try { const p = placeOf(this.d.game.header(), place.replace(/^near /, '')); if (p) tile = [p.tx, p.ty]; } catch { /* no header */ } }
+    this.d.show?.(text, { warning, place, tile });
+  }
+
+  /** An app line (a warning): shown at once, no model call (speech in, text out). */
+  say(text, o = {}) { this.show(text, o); }
+
+  /** What each turn showed, for the measures (the debug handle's `replies`): its cause, its words, the time from the
+   *  end of the player's speech to the first text and to the line shown. The last 60. */
+  logReply({ t = null, text, shown, warning = false }) {
+    const now = this.d.now(), words = (x) => x ? x.split(/\s+/).filter(Boolean).length : 0;
+    this.log = [...this.log, { cause: warning ? 'warning' : t?.cause ?? 'none',
+      prompted: !warning && (t?.cause === 'utterance' || t?.cause === 'answer'), warning,
+      text: String(text ?? '').slice(0, 200), shown, words: words(shown), lang: this.lang,
+      firstMs: t?.endAt != null && t.firstAt != null ? Math.round(t.firstAt - t.endAt) : null,
+      shownMs: t?.endAt != null && shown ? Math.round(now - t.endAt) : null }].slice(-60);
   }
 
   /** The words being answered, if they came after the player began: never the ones before. */
@@ -219,10 +254,10 @@ export class VoiceRun {
       this.turn?.tools.push({ name, error: null });
       let r;
       // (the game now, not the header last sent: a turn goes out on a wake or once a minute)
-      try { r = details(args ?? {}, (d.game.fresh ?? d.game.header)(), d.game.status()); } catch { r = { error: 'not known right now' }; }
+      try { r = details(args ?? {}, (d.game.fresh ?? d.game.header)(), d.game.status(), this.rules()); } catch { r = { error: 'not known right now' }; }
       s.sendToolResult(id, name, r);
       // (the session never answers a tool result by itself: asked to, with the answer it now has)
-      this.cause = 'answer'; s.respond({ audio: true });
+      this.cause = 'answer'; s.respond({ audio: false });
       return;
     }
     let c = readVoiceCall({ name, args });
@@ -236,20 +271,35 @@ export class VoiceRun {
     this.turn?.tools.push(record);
     if (c.error) { s.sendToolResult(id, name, { error: c.error }); return; }
     let result;
-    if (c.kind === 'stop') result = this.gate.stop(now);
-    else if (c.kind === 'cancel_last') result = this.gate.cancelLast(now);
-    else if (c.kind === 'train' || c.kind === 'hold' || c.kind === 'your_turn') {
-      const dl = directLines(c, { header: d.game.header(), unitTile: (uid) => d.game.unitTile(uid), nextId: () => this.nextDirectId() });
+    // (each order's acknowledgment, made when shown: in the player's language then, and saying what really happened)
+    if (c.kind === 'stop') {
+      result = this.gate.stop(now);
+      record.ack = (lang) => result.status === 'ok' ? linesFor(lang).stop : linesFor(lang).failed;
+    } else if (c.kind === 'cancel_last') {
+      result = this.gate.cancelLast(now);
+      record.ack = (lang) => result.status === 'ok' ? linesFor(lang).cancel : linesFor(lang).nothing;
+    } else if (c.kind === 'train' || c.kind === 'hold' || c.kind === 'your_turn') {
+      const dl = directLines(c, { header: d.game.header(), unitTile: (uid) => d.game.unitTile(uid), nextId: () => this.nextDirectId(), lang: this.lang });
       const r = dl.error ? { status: 'error', results: [dl.error], items: [] }
         : this.gate.editQueue({ lines: dl.lines, epoch: this.respondEpoch ?? this.gate.epoch, key: `v-${id}`, order: true, at: now, what: c.kind });
-      record.words = dl.words;
+      record.ack = (lang) => {
+        if (dl.say) return dl.say; // (a unit not ours, refused in the voice's words)
+        if (r.status !== 'ok') return linesFor(lang).failed;
+        const say = linesFor(lang);
+        return c.kind === 'train' ? say.train(c.n, gameName(c.unit)) : c.kind === 'hold' ? say.hold : say.resume;
+      };
       result = { status: r.status, results: r.results };
     } else {
       const sent = d.loop.typed(c.order, { spoken: true });
-      result = sent ? { status: 'dispatched' } : { status: 'refused', why: 'the commander is not connected' };
+      result = sent ? { status: 'dispatched' } : { status: 'refused', why: 'not connected right now' };
+      record.ack = (lang) => sent ? ackFor(c.order, lang) : linesFor(lang).failed;
     }
     s.sendToolResult(id, name, result);
   }
+
+  /** The rules the details tool answers from: the page's tables (`d.tables()`, the engine's UNITS, BUILDINGS, UPGRADES
+   *  and FACTIONS), made into the rules book once. */
+  rules() { return this.book ??= this.d.tables ? rulesBook(this.d.tables()) : null; }
 
   nextDirectId() { this.directId = this.directId >= 65000 ? DIRECT_FIRST : this.directId + 1; return this.directId; }
 
@@ -272,14 +322,13 @@ export class VoiceRun {
     const now = this.d.now();
     this.pump.push(lines, now);
     const warnings = this.pump.queue.filter(t => t.urgent).map(t => warningOf(t.text)).filter(Boolean);
-    const w = warnings.length ? this.policy.warn(warnings, now) : null;
-    if (w && this.session?.ready) this.say(w.text);
+    const w = warnings.length ? this.policy.warn(warnings, now, this.lang) : null;
+    if (w && this.session?.ready) { this.say(w.text, { warning: true, place: w.places?.[0] ?? null }); this.logReply({ text: w.text, shown: w.text, warning: true }); }
   }
 
   tick() {
     const s = this.session;
     if (!s?.ready) return;
-    this.drainSay();
     this.pump.tick(this.d.now(), { busy: s.busy || s.responding, speaking: this.hearing });
   }
 }

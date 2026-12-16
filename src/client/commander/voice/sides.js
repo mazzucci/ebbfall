@@ -2,6 +2,7 @@
 // theirs), and every unit kind in the voice's own orders is checked against them: it never orders a unit its side
 // lacks, and refuses an enemy unit by name with a short spoken line rather than guess. Pure.
 import { vocabulary } from '../adapter.js';
+import { gameName, linesFor } from './lang.js';
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const plural = (w) => /s$/i.test(w) ? w : w + 's';
@@ -20,14 +21,15 @@ export function sidesFor(data, me, them) {
   return { me: a.name, them: b.name, mine: a.units, theirs: b.units, myWorker: a.worker, theirWorker: b.worker };
 }
 
-/** A unit kind checked against the sides: null when it is ours (or the sides are unknown), else {error, say}. */
-export function sideCheck(unit, sides) {
+/** A unit kind checked against the sides: null when it is ours (or the sides are unknown), else {error, say} (`say` in
+ *  the player's language, `lang`). A Romanian name is read as the game's ("cavaleri": Knight). */
+export function sideCheck(unit, sides, lang = 'en') {
   if (!sides || !unit) return null;
-  const u = single(unit);
+  const u = single(gameName(unit));
   if (sides.mine.some(n => single(n) === u)) return null;
   const theirs = sides.theirs.find(n => single(n) === u);
-  if (theirs) return { error: `unit: ${theirs} is the enemy's, not ours`, say: `${plural(theirs)} are theirs, not ours.` };
-  return { error: `unit: "${unit}" is not one of ours`, say: `We have no ${unit}.` };
+  if (theirs) return { error: `unit: ${theirs} is the enemy's, not ours`, say: linesFor(lang).theirs(plural(theirs)) };
+  return { error: `unit: "${unit}" is not one of ours`, say: linesFor(lang).none(unit) };
 }
 
 /** The sides for the voice's instructions. */

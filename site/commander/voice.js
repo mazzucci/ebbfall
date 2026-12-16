@@ -147,6 +147,9 @@ export class VoiceCalls {
       this.traced(rec, 'heard', m.transcript ?? '', m.usage ? usageCost({ transcription: m.usage }) : 0, null);
     } else if (m.type === 'session.updated' && repriced(m.session, voiceSession(rec.model))) {
       await sb.hangupCall('model');
+    } else if (m.type === 'response.created' && audioOut(m.response, voiceSession(rec.model))) {
+      // (one response asking for audio in a text session: priced as another session, so hung up as one)
+      await sb.hangupCall('model');
     }
   }
 
@@ -274,12 +277,13 @@ export class VoiceCalls {
     }, () => null);
   }
 }
-/** Dollars a second a call may spend while nobody meters it: audio both ways all the time (10 input and 20 output
- *  tokens a second), the transcription, times three for the context billed again on each response. Above any real
- *  call's rate, so an estimated gap never undercounts. */
+/** Dollars a second a call may spend while nobody meters it: audio in and text out all the time (10 input and 20
+ *  output tokens a second: the session writes text, never audio, as `repriced` holds it), the transcription, times
+ *  three for the context billed again on each response. Above any real call's rate, so an estimated gap never
+ *  undercounts. */
 export function gapRate(model) {
   const p = priceOf(model);
-  return 3 * (10 * p.audioIn + 20 * p.audioOut) / 1e6 + TRANSCRIBE.perMinute / 60;
+  return 3 * (10 * p.audioIn + 20 * p.textOut) / 1e6 + TRANSCRIBE.perMinute / 60;
 }
 /** The same model, or its dated snapshot (OpenAI may echo `gpt-realtime-2.1-mini-2026-10-01` for the alias). */
 const sameModel = (got, want) => got === want || (typeof got === 'string' && typeof want === 'string'
@@ -296,6 +300,11 @@ export function repriced(got, want) {
   const mo = got.max_output_tokens;
   if (mo !== undefined && !(typeof mo === 'number' && mo <= want.max_output_tokens)) return true;
   return false;
+}
+/** Whether a response writes audio that the call's own session does not (a text session: speech in, text out). */
+export function audioOut(response, want) {
+  const mods = response?.output_modalities;
+  return Array.isArray(mods) && mods.includes('audio') && !(want.output_modalities ?? []).includes('audio');
 }
 /** One line for Workers observability when OpenAI refuses a call or its sideband: the HTTP status, OpenAI's error code
  *  and type, its message cut to 200 characters with anything key-like (masked keys too), any IP address, email or phone taken out. Never a header, the key, the SDP or

@@ -96,6 +96,7 @@ export function micToggle(deps) {
     on: () => state !== 'off',
     /** A new game: off, a fresh run (off by default each game). */
     reset() { run?.stop(); run = null; draw('off'); say(''); },
-    shown: () => ({ offered, inApp, state, live: state === 'live', line: line.hidden ? '' : line.textContent, mic: run?.micSettings ?? null }),
+    shown: () => ({ offered, inApp, state, live: state === 'live', line: line.hidden ? '' : line.textContent, mic: run?.micSettings ?? null,
+      lang: run?.lang ?? null, replies: run?.log ?? [] }),
   };
 }

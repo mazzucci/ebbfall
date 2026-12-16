@@ -140,10 +140,14 @@ test('the model\'s words join cleanly: streamed pieces as they come, whole lines
 
 test('an order handed to the brain is acknowledged at once, by its gist', async () => {
   const { ackFor } = await import('../claude/commander-voice/runner.mjs');
-  assert.equal(ackFor('Build a barracks by the east mine.'), 'On it: Barracks by the east mine.');
+  // (2 to 5 words: the gist cut before its first place word, at most three words; terse.js ACK_MAX)
+  assert.equal(ackFor('Build a barracks by the east mine.'), 'On it: Barracks.');
   assert.equal(ackFor('Attack their natural.'), 'On it: Attack their natural.');
-  assert.equal(ackFor('Send everything to 40, 52 and burn the whole base right now please'), 'On it: Send everything to and burn the whole base.');
+  assert.equal(ackFor('Send everything to 40, 52 and burn the whole base right now please'), 'On it: Send everything.');
   assert.equal(ackFor(''), 'On it.');
+  assert.equal(ackFor('Build a Barracks near the east mine.', 'ro'), 'Am înțeles: Barracks.');
+  for (const o of ['Build two wind turbines by the north mine and then attack', 'Expand to our natural right away please'])
+    assert.ok(ackFor(o).split(' ').length <= 5, ackFor(o));
 });
 
 test('pcm helpers round-trip and resample', () => {
@@ -280,8 +284,7 @@ test('logged errors are scrubbed of keys', { skip }, async () => {
 });
 
 test('the speech policy: one acknowledgment per batch, none for autonomous work, warnings once per place', () => {
-  const ducks = [];
-  const p = new SpeechPolicy({ cooldownMs: 30000, duck: (d) => ducks.push(d) });
+  const p = new SpeechPolicy({ cooldownMs: 30000 });
   assert.equal(p.afterBatch({ key: 'b1', fromOrder: false, status: 'ok', results: [], summary: 'Opening.' }, 0), null);
   p.ackedBy('b2');
   assert.equal(p.afterBatch({ key: 'b2', fromOrder: true, status: 'ok', results: [], summary: 'Training.' }, 0), null);
@@ -297,12 +300,10 @@ test('the speech policy: one acknowledgment per batch, none for autonomous work,
   assert.equal(w('Lost 1 Guard at the enemy\'s main base.'), null, 'our own attack is no warning');
   assert.equal(p.warn([w('Lost 1 Guard at ~115 tiles southeast of your main base.')], 12000).text, 'Under attack near your main base.');
   assert.equal(p.warn([w('Under attack at your main base by 1 Knight.')], 40000).text, 'Under attack at your main base.');
-  p.talking({ player: true });
-  assert.deepEqual(ducks, [], 'the player talking ducks nothing');
-  p.talking({ model: true });
-  p.talking({ player: false });
-  p.talking({ model: false });
-  assert.deepEqual(ducks, [true, false]);
+  // warnings in the player's language (Romanian), the places too
+  const ro = new SpeechPolicy({ cooldownMs: 30000 });
+  assert.equal(ro.warn([w('Under attack at your main base by 6 Knights.')], 0, 'ro').text, 'Atac la baza noastră principală.');
+  assert.equal(ro.warn([w('Lost 1 Guard at ~20 tiles east of your natural.')], 1, 'ro').text, 'Atac lângă expansiunea noastră.');
 });
 
 test('the voice layer routes, the brain plans: an order lands; a stop during a slow brain commits nothing after it', { skip }, async () => {

@@ -22,8 +22,18 @@ like the lab (`npm run build:wasm`), against the computer, in real time (30 tick
   passed to `voiceConfig` or `voiceSessionConfig` as `sides`). A unit our side lacks is refused with a short spoken line
   ("Knights are theirs, not ours."), never guessed at. Questions ("how many Bots do we have?", "where's their army?",
   "how much energy?") the voice answers itself from the `details` tool, on by default (`answers`), and never sends to
-  the brain: the app runs `details(args, header, status)`, returns it as the tool's result and asks the voice to say it
-  (`respond`). The scripts `orders/aware-*.json` add three questions and an enemy-unit order.
+  the brain: the app runs `details(args, header, status, rules)`, returns it as the tool's result and asks the voice to
+  say it (`respond`). The scripts `orders/aware-*.json` add three questions and an enemy-unit order.
+- **Speech in, text out** (Stelian, Dec 16): the session writes text (`realtimeSession`'s `output_modalities:
+  ['text']`, no audio output; `audioOut: true` gives this runner its audio back for the old measures), the game shows
+  each reply as one line in a bubble, terse and enforced (`terse.js`), in the player's language (`lang.js`: English or
+  Romanian, no fixed transcription language). The app's own lines (`speak`) are shown, never sent to the model.
+- **One voice** (Stelian, Dec 16): the player hears one entity. The voice speaks as "I" and never mentions a commander,
+  a brain, a planner, a teammate or handing off; `dispatch_order` goes out silently with a short acknowledgment ("On
+  it.", "Building now."); the context lines of what was done start "Done:". Rules questions ("how many Wind turbines
+  can I build?", costs, requirements, what a unit is good against) are the `rules` topic of `details`, answered from the
+  game's own tables (`rules.js` `rulesBook`: per people, each unit, building and research with its cost, requirement,
+  limit, build time and description, which names no other unit), never routed. `orders/one-voice.json` asks four.
 - **Brain** (`brain.js`; `openai-brain.mjs`, `--brain openai:<model id>`): the text commander. A request carries the player's orders not yet carried out, in order, so a
   correction reads with what it corrects. It also carries the news since the last request and, once, the refusals to
   retry. The answer is the lab's JSON lines. `MockBrain` is the lab's phrase matcher and scripted play. `RelayBrain`
@@ -239,4 +249,5 @@ This needs a real Chrome with network speech recognition (Google's servers); it 
   mock brain on a game;
 - test/commander-voice-openai.test.js: the Realtime client and the server stubs against the fake;
 - test/commander-voice-gemini.test.js: the Gemini client against its fake;
-- test/commander-voice-live.test.js: the tracer, the OpenAI brain and the runaway guard against fake fetches.
+- test/commander-voice-live.test.js: the tracer, the OpenAI brain and the runaway guard against fake fetches;
+- test/commander-voice-one.test.js: one voice (no other entity named, no hand-off) and the rules topic.

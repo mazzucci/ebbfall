@@ -321,13 +321,20 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   /api/commander/voice/call` (the relay makes and meters the call); the announcer off and the page's audio session
   play-and-record (iOS) meanwhile; the game's sound at OPTIONS' "battle sound while talking" while the mic is open
   (audio.js `battle`, 15% by default, remembered: echo cancellation leaves enough of a loud battle on laptop speakers
-  for the voice to take it for words), a third of that while the voice speaks, all back when it closes; the mic's
-  applied settings logged once (`micSettingsOf`, never the device). As the prototype's runner: the
-  player's speech bumps the gate's epoch, its end asks the voice to answer; `stop`, `cancel_last` and the direct orders
+  for the voice to take it for words), nothing lower (the voice writes), all back when it closes; the mic's applied
+  settings logged once (`micSettingsOf`, never the device). Speech in, text out (Stelian, Dec 16): the session writes
+  text, never audio (the relay hangs up a session or a response priced as audio), and each reply is one line in a
+  bubble beside a small placeholder portrait under the bar (bubble.js, bubble.css: it fades after 5 s, a warning after
+  8 s; a tap on the portrait shows the last five lines). Terse, enforced (voice/terse.js): an acknowledgment 2 to 5
+  words, an answer one short sentence, narration of checking taken out, the model's text shown only for a turn the
+  player started; a warning ("Under attack at your main base.") bold, with a minimap ping at its place and a short
+  synthesized cue (audio.js `cue`). In the language the player last spoke (voice/lang.js: English or Romanian, the
+  game's names in English), the app's own lines too. As the prototype's runner: the player's speech bumps the gate's
+  epoch, its end asks the voice to answer; `stop`, `cancel_last` and the direct orders
   (train, hold, your turn) go through the gate; `dispatch_order` is a typed turn with `spoken: true` on the game's
   socket, whose answer lines go through the gate too (one batch per order, so "cancel that" takes them back); a call
   the voice made without a word gets the app's acknowledgment (`ackFor`); the stream's headlines go to it as silent
-  news, our losses and attacks said as warnings; the echo guard drops calls made by the game's own words. Refusals
+  news, our losses and attacks shown as warnings; the echo guard drops calls made by the game's own words. Refusals
   (409 busy, 429 a cap, 503 off, auth, not open) and the call's own end (a hang-up: the data channel closing; a lost
   link: the connection failing) each get a line under the bar. The mic is let go (its tracks stopped, the call
   closed) when tapped off, at the game's end, on sign-out or the commander turned off, and when the page is hidden.
@@ -1698,13 +1705,24 @@ src/client/           everything that touches the browser
                       toggle, in the main bundle: offered by the config's `voice`, the in-app browser notice, the tap's
                       audio unlock; loads voice-run.js on the first tap), voice-run.js (the voice in a game, its own
                       chunk: the WebRTC call through the relay, the gate, the tool calls, acknowledgments, news and
-                      warnings, the mic let go on every way out), commander.css, account.css
+                      warnings, the mic let go on every way out), bubble.js and bubble.css (the voice's replies: one
+                      line beside a placeholder portrait under the bar, fading; a warning bold; the last five lines on
+                      the portrait's tap), commander.css, account.css
                       (test/commander-client.test.js, test/commander-voice-client.test.js, test/e2e/commander.e2e.mjs,
                       test/e2e/commander-voice.e2e.mjs)
-  commander/voice/    the commander's voice (claude/commander-voice/README.md):
+  commander/voice/    the commander's voice (claude/commander-voice/README.md): speech in, text out (Stelian, Dec 16):
+                      the player talks, the replies are one line in a bubble (commander/bubble.js).
                       - session.js: the provider-neutral session.
                       - openai-realtime.js, gemini-live.js, mock.js: the providers.
-                      - voice-tools.js: the voice layer's tools and instructions.
+                      - voice-tools.js: the voice layer's tools and instructions (one voice: it speaks as "I", never of
+                        anyone else on our side; an order goes out silently with a short acknowledgment).
+                      - rules.js: the game's rules from the page's tables (costs, requirements, limits, build times,
+                        descriptions; per people), for the details tool's `rules` topic: rules questions never routed.
+                      - terse.js: the replies' rules enforced: acknowledgments 2 to 5 words, answers one short
+                        sentence, narration of checking or thinking taken out (English and Romanian), nothing
+                        unprompted but a warning.
+                      - lang.js: the player's language (English or Romanian, from what was heard), Romanian names
+                        read as the game's, and the app's own lines (acknowledgments, refusals, warnings) in either.
                       - brain.js: the text brain's interface and the mock brain.
                       - direct.js: the four orders the voice may carry out itself (the speed test).
                       - sides.js: both sides and their units for the voice's instructions, and the check that
@@ -1952,9 +1970,11 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       yet"; screenshots in target/commander-shots),
                       commander-voice.e2e.mjs (phone and desktop, the same server; the voice's call faked in the page:
                       RTCPeerConnection and getUserMedia replaced, POST voice/call answered by the test, never OpenAI:
-                      the mic toggled on and off, its constraints, a spoken and a direct order, the app's
-                      acknowledgment, ducking and the announcer off; busy, a cap, a hang-up and a lost link; the mic
-                      let go when tapped off, the game left, on sign-out and the page hidden; the in-app notice),
+                      the mic toggled on and off, its constraints, a spoken and a direct order, text responses only,
+                      the app's acknowledgment in the bubble, ducking and the announcer off; the bubble: a reply with
+                      its narration taken out, the history on the portrait's tap, the fade, a real attack's warning
+                      bold with its ping; busy, a cap, a hang-up and a lost link; the mic let go when tapped off, the
+                      game left, on sign-out and the page hidden; the in-app notice),
                       hudsizes.e2e.mjs (the desktop HUD's size table at 1280x720, 1920x1080 and 2560x1440: --u never
                       over 1.1, no HUD text under 12 px and three sizes in all, the minimap, the portraits, the hint
                       over the minimap and the camera's room past the foot over a three-row card; a landscape phone's
@@ -2114,7 +2134,14 @@ test/commander-choreo.test.js visible play's steps for each kind of order throug
 test/commander-voice-client.test.js the voice in the browser (voice-run.js, mic.js) over a fake session, mic and game:
                       the mic's constraints, speech bumping the gate, each tool call carried out, the app's
                       acknowledgment, the echo guard, the mic let go on every way out, refusals in the player's words,
-                      in-app browsers
+                      in-app browsers; a rules question answered from the page's tables; text out: narration
+                      dropped, answers cut, nothing unprompted, warnings bold at once, the player's language followed
+test/commander-voice-text.test.js speech in, text out: terse.js's caps and narration filter (English and Romanian),
+                      replyOf, the language's detection, names and lines, a Romanian enemy unit refused, the relay's
+                      text session (repriced, a response asking for audio hung up, the gap priced as text out)
+test/commander-voice-one.test.js one voice: the instructions, tool descriptions, their example lines and the app's
+                      scripted replies never name a commander, brain, planner or teammate nor ask or hand off; the
+                      rules topic's limits, costs and requirements from the tables, with no unit naming another
 test/commander-client.test.js the commander's client: the turn loop (when turns go, typed at once, lines applied,
                       results after done, errors, reconnects), the transport's framing, the driver chip, the sign-in's
                       checks and the relay's address, the camera's ease and choices; the loop with the mock relay on

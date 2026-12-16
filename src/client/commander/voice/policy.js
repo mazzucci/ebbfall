@@ -1,20 +1,22 @@
-// The speech policy: the app, not the prompt, decides when the commander's voice speaks.
+// The speech policy: the app, not the prompt, decides when the commander's voice speaks (its line in the bubble: speech
+// in, text out since Dec 16; terse.js trims what the model writes).
+import { linesFor } from './lang.js';
+
 // - No audio on autonomous decisions (the brain acting on news or its own clock).
 // - One acknowledgment per order batch: the voice model's own quick words when it dispatched count; otherwise one line
 //   once the batch lands, or a short reason when it failed.
 // - Warnings (attacks, losses) spoken once per place, then quiet for `cooldownMs`; several at once are one line.
-// - Ducking: the game's sound dips a little while the commander speaks (`ducked` and the `duck` callback); the open
-//   mic relies on the browser's echo cancellation and the provider's noise reduction, not on silencing the game.
+// - The game's sound: at OPTIONS' battle setting while the mic is open (audio.js `voiceAudio`); the voice writes, so
+//   nothing ducks under it. The open mic relies on that, the browser's echo cancellation and the provider's noise
+//   reduction.
 
 export class SpeechPolicy {
-  constructor({ cooldownMs = 30000, duck = () => {} } = {}) {
+  constructor({ cooldownMs = 30000 } = {}) {
     this.cooldownMs = cooldownMs;
-    this.duck = duck;
     this.warned = new Map();
     this.acked = new Set();
     this.playerTalking = false;
     this.modelTalking = false;
-    this.ducked = false;
     this.spoken = [];
   }
 
@@ -38,8 +40,9 @@ export class SpeechPolicy {
     return summary ? this.say(spoken(summary), now, 'ack') : null;
   }
 
-  /** Urgent headlines ({text, place?}): the warning to speak, or null (deduplicated by place, with a cooldown). */
-  warn(items, now) {
+  /** Urgent headlines ({text, place?}): the warning to show, in the player's language `lang`, or null (deduplicated by
+   *  place, with a cooldown). */
+  warn(items, now, lang = 'en') {
     const fresh = [];
     for (const it of items) {
       const place = it.place ?? it.text;
@@ -50,9 +53,13 @@ export class SpeechPolicy {
     }
     if (!fresh.length) return null;
     const places = [...new Set(fresh.map(f => f.place).filter(Boolean))];
-    const at = (p) => p.startsWith('near ') ? p : `at ${p}`;
-    return this.say(places.length > 1 ? `Attacks ${places.slice(0, 2).map(at).join(' and ')}.`
-      : places.length ? `Under attack ${at(places[0])}.` : fresh[0].text, now, 'warning');
+    const say = linesFor(lang), en = say === linesFor('en');
+    const line = places.length > 1 ? say.attacks(places[0], places[1]) : places.length ? say.attack(places[0])
+      : en ? fresh[0].text : say.attack('');
+    // ("Under attack at near your main base": a place that starts "near" takes no "at")
+    const s = this.say(line.replace(/ at near /g, ' near ').replace(/ la lângă /g, ' lângă ').replace(/ la \.$/, '.'), now, 'warning');
+    s.places = places; // (the places it names: the ping goes to the first, never one still cooling down)
+    return s;
   }
 
   say(text, now, why) {
@@ -61,12 +68,10 @@ export class SpeechPolicy {
     return s;
   }
 
-  /** Who is talking: the game's sound ducks while the commander is. */
+  /** Who is talking now (the player, or a response running). */
   talking({ player = this.playerTalking, model = this.modelTalking }) {
     this.playerTalking = player;
     this.modelTalking = model;
-    const d = model;
-    if (d !== this.ducked) { this.ducked = d; this.duck(d); }
   }
 }
 
@@ -101,12 +106,13 @@ export function warningOf(text) {
   return { text, place: m[1].replace(/^~\d+ tiles \w+ of /, 'near ') };
 }
 
-/** The acknowledgment for an order handed to the brain, said at once so speech fills the brain's wait: "On it: Barracks
- *  by the east mine." (the order's words, its leading "build a" dropped, at most 8 words, no tiles or numbers read). */
-export function ackFor(order) {
+/** The acknowledgment for an order handed to the brain, shown at once while the brain works: "On it: Barracks." (the
+ *  order's gist: its leading "build a" dropped, cut before its first place word, at most 3 words, no tiles; 2 to 5
+ *  words in all, terse.js's ACK_MAX). */
+export function ackFor(order, lang = 'en') {
   const ws = words(String(order ?? '').replace(/\[?\b\d+\s*,\s*\d+\b\]?/g, ' ')).toLowerCase()
     .replace(/^(please )?(build|make|construct|put up) (a |an |the )?/, '').split(' ').filter(Boolean);
-  if (!ws.length) return 'On it.';
-  const gist = ws.slice(0, 8).join(' ');
-  return `On it: ${gist.charAt(0).toUpperCase()}${gist.slice(1)}.`;
+  const at = ws.findIndex(w => /^(near|by|at|in|on|to|next|beside|behind|around|from|with|and|then|when|if|so)$/.test(w));
+  const gist = (at > 0 ? ws.slice(0, at) : ws).slice(0, 3).join(' ');
+  return linesFor(lang).routed(gist ? gist.charAt(0).toUpperCase() + gist.slice(1) : '');
 }

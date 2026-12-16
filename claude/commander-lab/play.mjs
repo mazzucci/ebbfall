@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { create, step } from './lab.mjs';
 import { LabGame, readFile } from './game.mjs';
 import { loadKey } from './keys.mjs';
-import { costOf, PRICES, respond, tokensOf } from './openai.mjs';
+import { costOf, estimateOf, MAX_OUTPUT, PRICES, respond, tokensOf } from './openai.mjs';
 import { Ledger } from './spend.mjs';
 import { Tracer } from './trace.mjs';
 
@@ -72,21 +72,27 @@ export async function play(dir, opts = {}) {
   const maxTurns = opts.turns ?? Infinity;
   while (calls < maxTurns) {
     if (existsSync(join(dir, 'result.json'))) break;
-    const lastCost = calls ? spent / calls : 0.01;
-    if (!ledger.allows(Math.max(0.02, 3 * lastCost))) { stopped = `spend guard: $${ledger.limit} reached (with the voice ledger)`; break; }
     const user = { role: 'user', content: userText(last) };
+    // the guard: this call's upper bound, from the whole conversation it sends
+    const estimate = estimateOf(model, { instructions, input: [...input, user] }, MAX_OUTPUT);
+    const guard = ledger.check(estimate);
+    if (!guard.ok) { stopped = guard.why; break; }
     const start = Date.now() / 1000;
     const r = await respond({ key, model, effort: opts.effort, instructions, input: [...input, user], fetchImpl,
       cacheKey: `ebbfall-lab-${tracer.gameId ?? 'game'}` });
     const end = Date.now() / 1000;
     const tokens = tokensOf(r.usage ?? {});
-    const cost = r.usage ? costOf(model, tokens) : 0;
-    if (cost) ledger.add(label, cost);
+    // no usage reported though the request went out (a timeout, a broken stream, a failed response): charge the
+    // estimate; an HTTP error response is refused before any generation and costs nothing
+    const estimated = !r.usage && !r.refused;
+    const cost = r.usage ? costOf(model, tokens) : estimated ? estimate : 0;
+    if (cost) ledger.add(label, cost, model);
     spent += cost;
     calls++;
     const latency = { first: round(r.firstLineMs), last: round(r.lastLineMs), total: round(r.totalMs) };
     const row = { turn, model, effort: opts.effort ?? 'default', status: r.status, latency, tokens,
-      cost: Math.round(cost * 1e6) / 1e6, reply: r.text ?? '', ...(r.error ? { error: r.error } : {}) };
+      cost: Math.round(cost * 1e6) / 1e6, ...(estimated ? { estimated: true } : {}), reply: r.text ?? '',
+      ...(r.error ? { error: r.error } : {}) };
     if (r.error || r.status !== 'completed') {
       fails++;
       appendFileSync(join(dir, 'calls.failed.jsonl'), JSON.stringify(row) + '\n');
@@ -111,7 +117,9 @@ export async function play(dir, opts = {}) {
   live?.lab?.free();
   tracer.endGame(result ?? { stopped: stopped ?? 'turn cap' }, { cost_usd: Math.round(spent * 1e6) / 1e6, calls });
   await tracer.flush();
-  const note = `== ${model}: ${calls} calls, $${spent.toFixed(4)} this run, $${ledger.total().toFixed(4)} counted of $${ledger.limit}`
+  let counted;
+  try { counted = `$${ledger.total().toFixed(4)}`; } catch { counted = 'the ledger unreadable'; }
+  const note = `== ${model}: ${calls} calls, $${spent.toFixed(4)} this run, ${counted} counted of $${ledger.limit}`
     + (stopped ? ` | stopped: ${stopped}` : '') + (tracer.failures ? ` | ${tracer.failures} trace sends failed` : '') + '\n';
   log(note);
   return { result, stopped, calls, spent };

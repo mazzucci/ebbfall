@@ -14,6 +14,8 @@ export const PRICES = {
 };
 export const LONG_CONTEXT = 272000;
 export const ENDPOINT = 'https://api.openai.com/v1/responses';
+/** The most a reply may take (reasoning included): it bounds one call's cost. */
+export const MAX_OUTPUT = 16000;
 
 /** A call's tokens from the Responses API's `usage`. */
 export function tokensOf(usage = {}) {
@@ -32,6 +34,17 @@ export function costOf(model, t) {
   const w12 = t.written12h, w30 = Math.max(0, t.written - w12);
   const plain = Math.max(0, t.input - t.cached - t.written);
   return (plain * p.input + t.cached * p.cached + w30 * 1.25 * p.input + w12 * 2.5 * p.input + t.output * p.output) / 1e6;
+}
+
+/** A call's cost before it is made, an upper bound: the request's size (about 3.5 characters a token, no cache discount)
+ *  at the model's input price, plus `maxOutput` tokens at its output price. The guard checks it, and a call that ends
+ *  with no usage reported (a timeout, a broken stream, a failed response) is charged it. */
+export function estimateOf(model, { instructions = '', input = [] }, maxOutput = MAX_OUTPUT) {
+  const p0 = PRICES[model];
+  if (!p0) throw Error(`No price for ${model}`);
+  const tokens = Math.ceil((instructions.length + JSON.stringify(input).length) / 3.5);
+  const p = tokens > LONG_CONTEXT ? p0.long : p0;
+  return (tokens * p.input + maxOutput * p.output) / 1e6;
 }
 
 /** The server-sent events of a streamed response body: each `data:` line's JSON. */
@@ -55,7 +68,7 @@ async function* events(body) {
 /** One streamed reply: `{text, usage, status, firstLineMs, lastLineMs, totalMs}` or `{error, status}` (redacted).
  *  `input` is the whole conversation so far (append-only, so the prompt cache holds); `instructions` the system prompt. */
 export async function respond({ key, model, effort, instructions, input, fetchImpl = fetch, timeoutMs = 180000,
-  maxOutput = 16000, cacheKey, now = () => performance.now() }) {
+  maxOutput = MAX_OUTPUT, cacheKey, now = () => performance.now() }) {
   const t0 = now();
   const body = { model, instructions, input, stream: true, store: false, max_output_tokens: maxOutput };
   if (effort) body.reasoning = { effort };
@@ -72,7 +85,8 @@ export async function respond({ key, model, effort, instructions, input, fetchIm
     try { text = await res.text(); } catch { /* none */ }
     let code = '';
     try { code = JSON.parse(text).error?.code ?? ''; } catch { /* not JSON */ }
-    return { error: redact(`HTTP ${res.status}${code ? ' ' + code : ''}: ${text.slice(0, 300)}`, key), status: res.status, code };
+    return { error: redact(`HTTP ${res.status}${code ? ' ' + code : ''}: ${text.slice(0, 300)}`, key), status: res.status, code,
+      refused: true };
   }
   let text = '', firstLineMs = null, lastLineMs = null, usage = null, status = 'incomplete', error = null;
   try {

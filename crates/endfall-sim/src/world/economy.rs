@@ -2,6 +2,7 @@
 //! themselves.
 
 use super::*;
+use crate::path::los;
 
 /// A gold mine "running low": fewer than this many gold left in it.
 pub const MINE_LOW: i32 = 1500;
@@ -267,9 +268,9 @@ impl World {
     /// kind's `UnitDef::mine_cap`: eight Villagers or five Bots), else try a less crowded mine nearby. Inside for its
     /// kind's `mine_time`, whoever it plays for (an AI's income multiplier shortened it too before Dec 2: `income_of`).
     fn gather_arrive(&mut self, uid: Id, n: &Node, phase: Phase, timer: f64, dt: f64) {
-        let (team, r) = (self.u(uid).team, self.u(uid).r);
+        let team = self.u(uid).team;
         let node = n.id;
-        if !self.approach_settled(uid, n.geo(), r + 6.0, SETTLE, dt) {
+        if !self.reach_work(uid, n.geo(), dt) {
             return;
         }
         let cap = self.u(uid).kind.def().mine_cap;
@@ -381,18 +382,63 @@ impl World {
         }
     }
 
+    /// A worker on its round coming to its mine or a drop-off (`target`): there once it touches it (`approach_settled`),
+    /// or once held up near it by a crowd (`crowded_at_work`), as near as the crowd there lets it (a move's
+    /// `crowded_out`). Else units holding along its side, or idle ones the round itself pushes against it (straight in,
+    /// never aside), freeze the round for good: before Dec 15, two starting workers stopped on their way left the other
+    /// two carrying gold that never came in.
+    fn reach_work(&mut self, uid: Id, target: Geo, dt: f64) -> bool {
+        let reach = self.u(uid).r + 6.0;
+        let there = self.approach_settled(uid, target, reach, SETTLE, dt)
+            || self.crowded_at_work(uid, target, reach, dt);
+        if there {
+            let u = self.um(uid);
+            u.path = None;
+            u.stuck = 0.0;
+            u.anchor = (u.x, u.y);
+        }
+        there
+    }
+
+    /// Whether a worker short of `reach` of its work is held up there by units, not by the ground: on its way (a route,
+    /// if only the last straight step), it has made no way for `WORK_PATIENCE` (`count_stuck`; not counted while it
+    /// waits for a route or has none) within two bodies of touching it, and the straight way from where it stands to a
+    /// point `reach` out from where it would touch is ground it may walk (`los`: a sliver of rock or a strip of deep
+    /// water between is a wall, not a crowd).
+    fn crowded_at_work(&mut self, uid: Id, target: Geo, reach: f64, dt: f64) -> bool {
+        if self.u(uid).path.is_none() {
+            return false;
+        }
+        self.count_stuck(uid, dt);
+        let u = self.u(uid);
+        let edge = target.edge_dist(u.x, u.y);
+        if u.stuck <= WORK_PATIENCE || edge > reach + 4.0 * u.r {
+            return false;
+        }
+        // (the point `reach` out from where it would touch, on its line in: a building's side is the aim point itself,
+        // a round target's lies its radius out from the center)
+        let (ax, ay) = target.aim_point(u.x, u.y);
+        let d = dist(u.x, u.y, ax, ay);
+        let out = d - edge + reach;
+        let to = Pt {
+            x: ax + (u.x - ax) / d * out,
+            y: ay + (u.y - ay) / d * out,
+        };
+        los(&self.map, self.foot(u.kind), Pt { x: u.x, y: u.y }, to)
+    }
+
     /// Carrying a load to the nearest drop-off (idle without one), then back to the mine. The load banks with the
     /// seat's income multiplier (`bonus_load`).
     fn gather_return(&mut self, uid: Id, node: Id, timer: f64, dt: f64) {
-        let (ux, uy, team, r) = {
+        let (ux, uy, team) = {
             let u = self.u(uid);
-            (u.x, u.y, u.team, u.r)
+            (u.x, u.y, u.team)
         };
         let Some(drop) = self.nearest_dropoff(team, ux, uy) else {
             self.set_idle(uid);
             return;
         };
-        if self.approach_settled(uid, drop, r + 6.0, SETTLE, dt) {
+        if self.reach_work(uid, drop, dt) {
             let income = self.income_of(team);
             let gain = self.bonus_load(team, self.u(uid).carry, income);
             let u = self.um(uid);

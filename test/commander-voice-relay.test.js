@@ -1,0 +1,235 @@
+// The voice commander's server side (site/commander/voice.js, realtime.js, routes.js voice/call, do.js), against the
+// voice prototype's local fake of OpenAI Realtime (claude/commander-voice/fake-openai.mjs; no network): the call made
+// with the server key and the voice's own session config, its sideband metering each response and transcription into
+// the call's reservation, a hang-up at the cap, at the game's end, at sign-out, on the kill switch and at the deadline,
+// the call joined again after an eviction, the guards on the route, and the transcripts traced (scrubbed, never audio).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import WebSocket from 'ws';
+import { startFakeOpenAI } from '../claude/commander-voice/fake-openai.mjs';
+import worker from '../site/worker.js';
+import { CommanderGame } from '../site/commander/do.js';
+import { CommanderPlayer } from '../site/commander/players.js';
+import { CommanderBudget } from '../site/commander/budget.js';
+import { memoryStorage, call } from '../site/commander/rpc.js';
+import { sign, playerKey } from '../site/commander/token.js';
+import { voiceSession, usageCost } from '../site/commander/realtime.js';
+import { TERMS_VERSION } from '../site/commander/terms.js';
+import { HEADER } from './fixtures/commander-header.js';
+
+const ORIGIN = 'https://ebbfall.com', GAME = '0123456789abcdef', SDP = 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=offer\r\n';
+const hello = () => JSON.stringify({ t: 'hello', proto: 1, build: 'b', game: GAME, people: 'kingdom', level: 1, map: 8, size: 128 });
+const turn = (n) => JSON.stringify({ t: 'turn', n, at: '0:00', lines: [], header: HEADER, why: 'start' });
+const wait = async (pred, ms = 3000) => { const t0 = Date.now(); while (!(await pred())) { if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise(r => setTimeout(r, 10)); } };
+const connect = (url, headers) => new Promise((resolve, reject) => {
+  const ws = new WebSocket(url, { headers });
+  ws.once('open', () => resolve(ws));
+  ws.once('error', reject);
+});
+
+/** A signed-in player, the budget and a game object on the fake, the game started. */
+async function setup(t, envOver = {}, fakeOpts = {}) {
+  const fake = await startFakeOpenAI({ respond: async (api) => { await api.speak('On it.', 400); }, ...fakeOpts });
+  t.after(() => fake.close());
+  const env = { COMMANDER_SECRET: 'secret', COMMANDER_ALLOW: 'all', COMMANDER_CALLS: 'on', COMMANDER_MONTHLY_USD: '5', OPENAI_API_KEY: 'sk-test',
+    COMMANDER_VOICE_GAME_USD: '0.5', COMMANDER_VOICE_DAY_USD: '2', COMMANDER_VOICE_MINUTES: '30', ...envOver };
+  const players = new Map(), budget = new CommanderBudget({ storage: memoryStorage() }, env);
+  const playerOf = (k) => { if (!players.has(k)) players.set(k, new CommanderPlayer({ storage: memoryStorage() })); return players.get(k); };
+  const key = await playerKey('secret', 'sub-1');
+  const player = playerOf(key);
+  await call(player, 'signin', { sub: 'sub-1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const att = { key, g: (await call(player, 'get')).gen, e: Math.floor(Date.now() / 1000) + 3600 };
+  const sent = [], ws = { send: (m) => sent.push(JSON.parse(m)), close() { ws.closed = true; }, deserializeAttachment: () => att };
+  const storage = memoryStorage(), state = { storage, getWebSockets: () => [ws] };
+  const games = new Map();
+  Object.assign(env, {
+    COMMANDER_PLAYER: { idFromName: k => k, get: playerOf },
+    COMMANDER_BUDGET: { idFromName: k => k, get: () => budget },
+    COMMANDER_GAME: { idFromName: k => k, get: (k) => games.get(k) },
+  });
+  const deps = { api: fake.http, host: fake.host, connect, fetch: (...a) => fetch(...a) };
+  const make = () => { const g = new CommanderGame(state, env); g.voiceDeps = deps; games.set(key, g); return g; };
+  const game = make();
+  await game.webSocketMessage(ws, hello());
+  await game.webSocketMessage(ws, turn(1));
+  const voice = (g = game) => g.fetch(new Request('https://do/voice', { method: 'POST', body: SDP,
+    headers: { 'X-Commander-Player': key, 'X-Commander-Sign-In': `${att.g}.${att.e}`, 'Content-Type': 'application/sdp' } }));
+  // the browser's end of the call: a socket on it, as the WebRTC data channel would be
+  const browser = async (callId) => connect(`${fake.host}/v1/realtime?call_id=${callId}`, { Authorization: 'Bearer browser' });
+  return { fake, env, budget, player, key, att, ws, sent, storage, state, game, make, voice, browser, games, deps };
+}
+
+test('a voice call: made with the server key and the voice\'s session, answered with the SDP and the call id; its replies metered', async t => {
+  const x = await setup(t);
+  const res = await x.voice();
+  assert.equal(res.status, 201);
+  assert.equal(res.headers.get('Content-Type'), 'application/sdp');
+  assert.match(await res.text(), /^v=0\r\n/);
+  const callId = res.headers.get('Location').split('/').pop();
+  assert.match(callId, /^rtc_\d+$/);
+  const [made] = x.fake.created;
+  assert.equal(made.auth, 'Bearer sk-test', 'the server key, never the browser\'s');
+  assert.match(made.contentType, /^multipart\/form-data/);
+  const session = JSON.parse(/name="session"\r\n\r\n([^\r]*)\r\n/.exec(made.body)[1]);
+  assert.deepEqual(session, voiceSession(), 'the voice\'s own session config');
+  assert.equal(session.model, 'gpt-realtime-2.1-mini');
+  assert.deepEqual(session.audio.input.turn_detection, { type: 'semantic_vad', eagerness: 'auto', create_response: false, interrupt_response: true });
+  assert.deepEqual(session.audio.input.noise_reduction, { type: 'far_field' });
+  assert.deepEqual(session.tools.map(tl => tl.name), ['stop', 'cancel_last', 'dispatch_order', 'train', 'hold', 'your_turn']);
+  const rec = await x.storage.get('voice');
+  assert.equal(rec.callId, callId);
+  assert.equal(rec.allowance, 0.5);
+  assert.equal((await call(x.budget, 'status')).reserved, 0.5, 'the call\'s allowance reserved in the month\'s budget');
+  // the browser asks for a reply; the sideband meters it
+  const b = await x.browser(callId);
+  t.after(() => b.close());
+  b.send(JSON.stringify({ type: 'response.create', response: {} }));
+  await wait(async () => (await x.storage.get('voice')).spent > 0);
+  const spent = (await x.storage.get('voice')).spent;
+  const expected = usageCost({ input_tokens: 380, output_tokens: 28, input_token_details: { text_tokens: 300, audio_tokens: 80, cached_tokens: 256 }, output_token_details: { text_tokens: 20, audio_tokens: 8 } });
+  assert.ok(Math.abs(spent - expected) < 1e-9, `${spent} vs ${expected}`);
+  // the game ends: the call hung up, the budget settled at the spend, the player's day grown by it
+  await x.game.webSocketMessage(x.ws, JSON.stringify({ t: 'end', result: 'won', at: '9:00' }));
+  assert.deepEqual(x.fake.hangups, [callId]);
+  assert.equal(await x.storage.get('voice'), undefined);
+  const st = await call(x.budget, 'status');
+  assert.equal(st.reserved, 0);
+  assert.ok(Math.abs(st.usd - spent) < 1e-12);
+  assert.ok(Math.abs((await call(x.player, 'voice', {})).usd - spent) < 1e-12);
+});
+
+test('a hang-up at the call\'s cap; the day\'s cap bounds the next call; no live game, no call', async t => {
+  const x = await setup(t, { COMMANDER_VOICE_GAME_USD: '0.0015', COMMANDER_VOICE_DAY_USD: '0.0025' }, { respond: async (api) => { await api.speak('A long answer.', 2000); } });
+  const res = await x.voice();
+  const callId = res.headers.get('Location').split('/').pop();
+  const b = await x.browser(callId);
+  t.after(() => b.close());
+  for (let i = 0; i < 6 && !x.fake.hangups.length; i++) {
+    b.send(JSON.stringify({ type: 'response.create', response: {} }));
+    await wait(async () => x.fake.hangups.length > 0 || (await x.storage.get('voice'))?.spent > i * 0.0003, 5000).catch(() => {});
+  }
+  await wait(() => x.fake.hangups.length > 0, 8000);
+  assert.deepEqual(x.fake.hangups, [callId], 'hung up at the cap');
+  await wait(async () => (await x.storage.get('voice')) === undefined);
+  // (the hang-up settles after it clears the record: the day's spend lands a moment later)
+  await wait(async () => (await call(x.player, 'voice', {})).usd >= 0.0015).catch(() => {});
+  const day = (await call(x.player, 'voice', {})).usd;
+  assert.ok(day >= 0.0015, `the day holds what the call spent (${day})`);
+  // what is left of the day is under a cent: refused
+  const again = await x.voice();
+  assert.equal(again.status, 429);
+  assert.equal((await again.json()).error, 'limit');
+  // no live game: refused
+  await x.game.webSocketMessage(x.ws, JSON.stringify({ t: 'end', result: 'left', at: '9:00' }));
+  const none = await x.voice();
+  assert.equal(none.status, 409);
+  assert.equal((await none.json()).error, 'nogame');
+});
+
+test('the call outlives an eviction: the record kept, the alarm joins the sideband again, metering goes on', async t => {
+  const x = await setup(t);
+  const res = await x.voice();
+  const callId = res.headers.get('Location').split('/').pop();
+  assert.ok(await x.storage.getAlarm() > Date.now(), 'an alarm while the call lives');
+  x.fake.drop(); // (the object evicted: its sideband gone, the call itself lives on at OpenAI)
+  await new Promise(r => setTimeout(r, 50));
+  const game2 = x.make(); // (a new instance, the same storage)
+  await game2.alarm();
+  const b = await x.browser(callId);
+  t.after(() => b.close());
+  b.send(JSON.stringify({ type: 'response.create', response: {} }));
+  await wait(async () => (await x.storage.get('voice')).spent > 0);
+  assert.ok(await x.storage.getAlarm() > Date.now(), 'still checked');
+  // a sideband that will not come back three times: the call ends
+  const game3 = x.make();
+  game3.voiceDeps = { ...x.deps, connect: async () => { throw new Error('gone'); } };
+  for (let i = 0; i < 3; i++) await game3.alarm();
+  assert.equal(await x.storage.get('voice'), undefined);
+  assert.ok(x.fake.hangups.includes(callId));
+});
+
+test('hang-ups: sign-out, the kill switch, the deadline, another model asked for by the browser', async t => {
+  for (const how of ['signout', 'off', 'deadline', 'model', 'notopen']) {
+    const x = await setup(t);
+    const res = await x.voice();
+    const callId = res.headers.get('Location').split('/').pop();
+    if (how === 'signout') await x.game.fetch(new Request('https://do/close', { method: 'POST' }));
+    if (how === 'off') { x.env.COMMANDER_OFF = '1'; await x.make().alarm(); }
+    if (how === 'notopen') { x.env.COMMANDER_ALLOW = 'owner'; await x.make().alarm(); }
+    if (how === 'deadline') { const g = x.make(); g.voiceDeps = { ...x.deps, now: () => Date.now() + 31 * 60000 }; await g.alarm(); }
+    if (how === 'model') {
+      const b = await x.browser(callId);
+      t.after(() => b.close());
+      b.send(JSON.stringify({ type: 'session.update', session: voiceSession('gpt-realtime-2.1') }));
+    }
+    await wait(() => x.fake.hangups.includes(callId)).catch(() => {});
+    assert.ok(x.fake.hangups.includes(callId), `${how}: hung up`);
+    await wait(async () => (await x.storage.get('voice')) === undefined);
+    await wait(async () => (await call(x.budget, 'status')).reserved === 0).catch(() => {});
+    assert.equal((await call(x.budget, 'status')).reserved, 0, `${how}: settled`);
+  }
+});
+
+test('the route: the socket\'s checks, then the call guards (calls off: refused clearly), the SDP, the game object', async t => {
+  const x = await setup(t);
+  const cookie = 'ebc=' + await sign('secret', x.key, x.att.g);
+  const post = (env, { origin = ORIGIN, type = 'application/sdp', c = cookie } = {}) => worker.fetch(new Request(`${ORIGIN}/api/commander/voice/call`, {
+    method: 'POST', body: SDP, headers: { Origin: origin, 'Content-Type': type, ...(c ? { Cookie: c } : {}) } }), env);
+  const ok = await post(x.env);
+  assert.equal(ok.status, 201, 'through the Worker to the game object');
+  assert.match(ok.headers.get('Location'), /^\/api\/commander\/voice\/call\/rtc_\d+$/);
+  assert.equal((await post(x.env, { c: null })).status, 401);
+  assert.equal((await post(x.env, { origin: 'https://evil.example.com' })).status, 401);
+  assert.equal((await post(x.env, { type: 'application/json' })).status, 415);
+  assert.equal((await post({ ...x.env, COMMANDER_ALLOW: 'owner', COMMANDER_OWNER: 'sub:someone-else' })).status, 403);
+  for (const over of [{ COMMANDER_CALLS: 'off' }, { COMMANDER_MONTHLY_USD: '0' }, { OPENAI_API_KEY: '' }]) {
+    const r = await post({ ...x.env, ...over });
+    assert.equal(r.status, 503, JSON.stringify(over));
+    assert.deepEqual(await r.json(), { error: 'off', message: "Voice needs the commander's model calls, which are switched off for now." });
+  }
+  // the live site's vars: calls off, so voice refused
+  const { readFileSync } = await import('node:fs');
+  const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
+  assert.match(toml, /^COMMANDER_CALLS = "off"$/m);
+});
+
+test('spoken orders enter the turn as typed text marked spoken; the call\'s transcripts are traced, scrubbed, never audio', async t => {
+  const x = await setup(t, {}, { hear: () => 'call me at 617 555 0142 and train five guards' });
+  const { Session } = await import('../site/commander/session.js');
+  const seen = [];
+  const brain = { mock: true, async *turn(a) { seen.push(a); yield { done: { content: null, usage: null, usd: 0 } }; } };
+  const s = new Session({ send: () => {}, ports: { brain, hello: async () => ({ ok: true }), reserve: async () => ({ ok: true }), settle: async () => {} } });
+  await s.receive(hello());
+  await s.receive(JSON.stringify({ t: 'turn', n: 1, at: '0:10', lines: [], header: HEADER, why: 'typed', typed: 'train five guards', spoken: true }));
+  await s.idle();
+  assert.deepEqual(seen[0].typed, ['train five guards']);
+  assert.match(seen[0].messages.at(-1).content, /player \(spoken\): "train five guards"/);
+  // tracing on: the call's span and what it heard, scrubbed
+  const rows = [];
+  const bt = async (url, init) => {
+    if (url.endsWith('/project')) return Response.json({ id: 'p' });
+    rows.push(...JSON.parse(init.body).events);
+    return Response.json({});
+  };
+  const { tracer } = await import('../site/commander/trace.js');
+  const { settings } = await import('../site/commander/config.js');
+  const g = x.make();
+  g.tracer = tracer(settings({ ...x.env, COMMANDER_TRACE: 'on', BRAINTRUST_API_KEY: 'bt', BRAINTRUST_PROJECT: 'p' }), { fetch: bt });
+  await x.storage.put('meta', { ...(await x.storage.get('meta')), trace: { root: 'root-span', last: null } });
+  const res = await x.voice(g);
+  const callId = res.headers.get('Location').split('/').pop();
+  const b = await x.browser(callId);
+  t.after(() => b.close());
+  b.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
+  b.send(JSON.stringify({ type: 'response.create', response: {} }));
+  await wait(async () => (await x.storage.get('voice')).spent > 0);
+  await new Promise(r => setTimeout(r, 50));
+  await g.tracer.flush();
+  const callRow = rows.find(r => r.span_attributes?.name === 'voice call');
+  assert.deepEqual(callRow.span_parents, ['root-span']);
+  const heard = rows.find(r => r.span_attributes?.name === 'voice heard');
+  assert.deepEqual(heard.input, { transcript: 'call me at [phone] and train five guards' });
+  assert.deepEqual(heard.span_parents, [callRow.span_id]);
+  assert.ok(rows.some(r => r.span_attributes?.name === 'voice reply' && r.metrics.estimated_cost > 0));
+  assert.doesNotMatch(JSON.stringify(rows), /audio\/pcm|UklGR|"delta"/, 'no audio in any row');
+});

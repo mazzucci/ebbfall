@@ -9,6 +9,8 @@
 //   POST signout    clears the cookie (and every copy of it: the player's generation moves on), ends a live game
 //   POST delete     deletes the player's row and counters, ends a live game and its conversation, clears the cookie
 //   GET  ws         the game's WebSocket (cookie required): to the player's game object (do.js)
+//   POST voice/call a voice call for the live game: the browser's SDP offer (application/sdp) in, OpenAI's answer SDP
+//                   and Location (the call id) out (do.js, voice.js); as the socket is checked, and the call guards
 // Off (the kill switch, or no COMMANDER_SECRET): everything but config answers 503 `off`; signing out and deleting still
 // work under the kill switch while the secret is set. No client id: sign-in answers 503. Nothing here logs.
 import { settings } from './config.js';
@@ -69,6 +71,7 @@ export async function commander(req, env, deps) {
       allow: s.allow, ...deps.extraConfig }); // (the mode only, never who the owner is)
   }
   if (path === 'ws') return socket(req, env, s, deps);
+  if (path === 'voice/call') return voiceCall(req, env, s, deps);
   // a sign-in's nonce: for Google's sign-in (`nonce`), back in its ID token, good once, for ten minutes, and only in
   // this browser (its `ebn` cookie)
   if (path === 'nonce' && method === 'GET') {
@@ -178,6 +181,25 @@ async function socket(req, env, s, deps) {
   headers.set('X-Commander-Player', a.key); // (the Worker's own: any the client sent is overwritten)
   headers.set('X-Commander-Sign-In', `${a.g}.${a.e}`);
   return deps.games(a.key).fetch(new Request(req.url, { headers }));
+}
+
+/**
+ * A voice call for the player's live game: checked as the game's socket is (on, this origin, signed in, the terms, the
+ * owner-only stage), then the call guards (model calls on, a cap above 0, OpenAI's key: the voice is always paid),
+ * then rate-limited with the sign-ins; the SDP offer then goes to the player's game object, which makes the call.
+ */
+async function voiceCall(req, env, s, deps) {
+  if (req.method !== 'POST') return error(404, 'not-found', 'Not found');
+  if (!(req.headers.get('Content-Type') || '').startsWith('application/sdp')) return error(415, 'bad-request', 'An SDP offer (application/sdp).');
+  const a = await socketAuth(req, env, s, deps);
+  if (a.code) return error(a.code === 'off' ? 503 : a.code === 'notopen' ? 403 : 401, a.code, a.message);
+  if (!s.voice.allowed) return error(503, 'off', "Voice needs the commander's model calls, which are switched off for now.");
+  if (!deps.games) return error(503, 'off', "Voice runs on the site's Worker only.");
+  if (await limited(req, env)) return error(429, 'busy', 'Too many calls: try again in a minute.');
+  const sdp = await readCapped(req, 32 * 1024).catch(() => null);
+  if (!sdp) return error(400, 'bad-request', 'An SDP offer, at most 32 KB.');
+  return deps.games(a.key).fetch(new Request('https://do/voice', { method: 'POST', body: sdp,
+    headers: { 'Content-Type': 'application/sdp', 'X-Commander-Player': a.key, 'X-Commander-Sign-In': `${a.g}.${a.e}` } }));
 }
 
 /** A refusal the client can read: the socket opened, the error said, the socket closed. */

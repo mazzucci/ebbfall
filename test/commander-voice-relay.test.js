@@ -187,6 +187,24 @@ test('the call outlives an eviction: the new instance joins the sideband at once
   assert.equal((await call(z.budget, 'status')).reserved, 0);
   const dayZ = (await call(z.player, 'voice', {})).usd;
   assert.ok(dayZ < 8 * gapRate('gpt-realtime-2.1-mini'), `the day grew once (${dayZ})`);
+  // no sideband here and no rejoin first, the gap charged all the same: an alarm-woken instance hanging up on the
+  // switch, and a sign-out on a new instance
+  for (const how of ['alarm', 'signout']) {
+    const w = await setup(t);
+    const rw = await w.voice();
+    const idw = rw.headers.get('Location').split('/').pop();
+    w.game.voiceCalls.sideband.closing = true;
+    w.fake.drop();
+    await w.storage.put('voice', { ...(await w.storage.get('voice')), alive: Date.now() - 10000 });
+    const gw = w.make();
+    if (how === 'alarm') { w.env.COMMANDER_VOICE = 'off'; await gw.alarm(); } else await gw.fetch(new Request('https://do/close', { method: 'POST' }));
+    await wait(() => w.fake.hangups.includes(idw));
+    await wait(async () => (await call(w.budget, 'status')).reserved === 0);
+    await wait(async () => (await call(w.player, 'voice', {})).usd > 0).catch(() => {});
+    const day = (await call(w.player, 'voice', {})).usd, rate = gapRate('gpt-realtime-2.1-mini');
+    assert.ok(day >= 10 * rate && day < 12 * rate, `${how}: the 10 s nobody metered charged (${day})`);
+    assert.ok(Math.abs((await call(w.budget, 'status')).usd - day) < 1e-9, `${how}: the month too`);
+  }
 });
 
 test('two starts at once on one game: one call, the other refused while it starts; a dead start\'s marker; a sign-out mid-start', { timeout: 60000 }, async t => {
@@ -229,6 +247,12 @@ test('another price asked for: model, transcription model, modalities, more outp
   assert.equal(repriced({ ...want, audio: { ...want.audio, input: { ...want.audio.input, transcription: { model: 'gpt-4o-transcribe' } } } }, want), true);
   assert.equal(repriced({ ...want, instructions: 'other', audio: { ...want.audio, input: { ...want.audio.input, noise_reduction: null } } }, want), false);
   assert.equal(repriced({ type: 'realtime' }, want), false, 'fields left out are not compared');
+  // a dated snapshot of the same model is the same price; anything else after it is not
+  assert.equal(repriced({ ...want, model: 'gpt-realtime-2.1-mini-2026-10-01' }, want), false);
+  assert.equal(repriced({ ...want, audio: { ...want.audio, input: { ...want.audio.input, transcription: { model: want.audio.input.transcription.model + '-2025-12-15' } } } }, want), false);
+  for (const m of ['gpt-realtime-2.1-mini-large', 'gpt-realtime-2.1-mini-2026-10', 'gpt-realtime-2.1-mini-2026-10-01-pro', 'gpt-realtime-2.1-mini2026-10-01', 'gpt-realtime-2.1']) {
+    assert.equal(repriced({ ...want, model: m }, want), true, m);
+  }
   assert.ok(gapRate('gpt-realtime-2.1') > gapRate('gpt-realtime-2.1-mini'));
 });
 
@@ -385,7 +409,7 @@ test('a sideband lost while the object lives reconnects once, then hangs up; a h
 test('a refused call or sideband: one line for the logs (status, OpenAI\'s code, type and message), never a key, a header or the SDP; the client a 502', { timeout: 60000 }, async t => {
   const logged = [];
   for (const m of ['log', 'info', 'warn', 'error', 'debug']) t.mock.method(console, m, (...a) => logged.push(a.join(' ')));
-  const refusal = (status) => Response.json({ error: { message: 'Incorrect API key provided: sk-proj-abc123456789xyz. Authorization: Bearer sk-test was refused for ada@example.com',
+  const refusal = (status) => Response.json({ error: { message: 'Incorrect API key provided: sk-proj-abc123456789xyz (sk-proj-****abcd). Authorization: Bearer sk-test from 203.0.113.9 and 2001:db8::7 was refused for ada@example.com',
     type: 'invalid_request_error', code: 'invalid_api_key', param: null } }, { status });
   // the call refused
   const x = await setup(t);
@@ -404,9 +428,23 @@ test('a refused call or sideband: one line for the logs (status, OpenAI\'s code,
   assert.match(logged[1], /^commander voice sideband failed: status=403 code=invalid_api_key type=invalid_request_error /);
   for (const line of logged) {
     assert.ok(line.length < 400 && !/[\r\n]/.test(line));
-    assert.doesNotMatch(line, /sk-|Authorization: Bearer sk|Bearer sk|v=0|IN IP4|ada@example\.com/, line);
+    assert.doesNotMatch(line, /sk-|\*\*\*|abcd|Authorization: Bearer sk|Bearer sk|v=0|IN IP4|ada@example\.com|203\.0\.113|2001:db8/, line);
   }
   assert.equal((await call(y.budget, 'status')).reserved, 0, 'nothing left reserved');
+});
+
+test('the paid switches: COMMANDER_CALLS and COMMANDER_VOICE on for exactly "on" (any case, trimmed), nothing else', async () => {
+  const { settings } = await import('../site/commander/config.js');
+  const base = { COMMANDER_SECRET: 's', OPENAI_API_KEY: 'sk', COMMANDER_MONTHLY_USD: '5' };
+  for (const v of ['on', 'ON', ' On ']) {
+    assert.equal(settings({ ...base, COMMANDER_CALLS: v }).mock, false, v);
+    assert.equal(settings({ ...base, COMMANDER_CALLS: 'on', COMMANDER_VOICE: v }).voice.allowed, true, v);
+  }
+  for (const v of ['disabled', '1', 'yes', 'true', 'enabled', 'onn', 'o n', '', undefined]) {
+    assert.equal(settings({ ...base, COMMANDER_CALLS: v }).mock, true, `calls ${v}`);
+    assert.equal(settings({ ...base, COMMANDER_CALLS: 'on', COMMANDER_VOICE: v }).voice.allowed, false, `voice ${v}`);
+    assert.equal(settings({ ...base, COMMANDER_CALLS: v, COMMANDER_VOICE: 'on' }).voice.allowed, false, `voice with calls ${v}`);
+  }
 });
 
 test('a voice model with no price is refused before anything is spent', { timeout: 60000 }, async t => {

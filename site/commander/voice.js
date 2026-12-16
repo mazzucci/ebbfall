@@ -206,6 +206,8 @@ export class VoiceCalls {
       await this.chain;
       return why;
     }
+    // (no sideband live here: what went unmetered since it was last alive charged, as a rejoin would)
+    this.chargeGap(rec);
     await this.storage.delete('voice');
     if (!(await this.tellOpenAI(rec.callId))) await this.storage.put('hangup', { callId: rec.callId, until: rec.deadline + 3600000 });
     await this.settle(rec, why);
@@ -248,6 +250,15 @@ export class VoiceCalls {
     rec.alive = this.now();
     await this.storage.put('voice', rec);
   }
+  /** The time since the record's sideband was last seen alive charged at GAP_RATE, within the allowance; marked alive
+   *  now (so a gap is charged once). */
+  chargeGap(rec) {
+    const now = this.now(), gap = Math.max(0, now - (rec.alive ?? rec.started)) / 1000;
+    let rate;
+    try { rate = gapRate(rec.model); } catch { rate = rec.allowance; } // (an unpriced model: the whole allowance)
+    rec.spent = Math.min(rec.allowance, rec.spent + gap * rate);
+    rec.alive = now;
+  }
   /** A new instance (a deploy, an eviction) with a live call and no sideband: joined again at once, the time since the
    *  sideband was last seen alive charged at GAP_RATE (what went unmetered is never free; a gap that spends the
    *  allowance hangs the call up). Under the start lock: never alongside a start. */
@@ -255,9 +266,7 @@ export class VoiceCalls {
     return this.locked(async () => {
       const rec = await this.record();
       if (!rec || this.sideband) return null;
-      const now = this.now(), gap = Math.max(0, now - (rec.alive ?? rec.started)) / 1000;
-      rec.spent = Math.min(rec.allowance, rec.spent + gap * gapRate(rec.model));
-      rec.alive = now;
+      this.chargeGap(rec);
       await this.storage.put('voice', rec);
       if (rec.spent >= rec.allowance) return this.end('cap');
       await this.join(rec);
@@ -272,24 +281,29 @@ export function gapRate(model) {
   const p = priceOf(model);
   return 3 * (10 * p.audioIn + 20 * p.audioOut) / 1e6 + TRANSCRIBE.perMinute / 60;
 }
+/** The same model, or its dated snapshot (OpenAI may echo `gpt-realtime-2.1-mini-2026-10-01` for the alias). */
+const sameModel = (got, want) => got === want || (typeof got === 'string' && typeof want === 'string'
+  && got.startsWith(want + '-') && /^\d{4}-\d{2}-\d{2}$/.test(got.slice(want.length + 1)));
 /** Whether a session.updated priced differently from the call's own session: another model, transcription model or
  *  output modalities, or a higher max_output_tokens (each response's spend). Fields the event leaves out are not
  *  compared. */
 export function repriced(got, want) {
   if (!got) return false;
-  if (got.model !== undefined && got.model !== want.model) return true;
+  if (got.model !== undefined && !sameModel(got.model, want.model)) return true;
   const tm = got.audio?.input?.transcription?.model;
-  if (tm !== undefined && tm !== want.audio?.input?.transcription?.model) return true;
+  if (tm !== undefined && !sameModel(tm, want.audio?.input?.transcription?.model)) return true;
   if (got.output_modalities !== undefined && JSON.stringify(got.output_modalities) !== JSON.stringify(want.output_modalities)) return true;
   const mo = got.max_output_tokens;
   if (mo !== undefined && !(typeof mo === 'number' && mo <= want.max_output_tokens)) return true;
   return false;
 }
 /** One line for Workers observability when OpenAI refuses a call or its sideband: the HTTP status, OpenAI's error code
- *  and type, its message cut to 200 characters with anything key-like taken out. Never a header, the key, the SDP or
+ *  and type, its message cut to 200 characters with anything key-like (masked keys too), any IP address, email or phone taken out. Never a header, the key, the SDP or
  *  anything the player said (none of them is in the error). */
 export function diagnose(what, e) {
-  const clean = (t) => scrub(String(t ?? '')).replace(/Bearer\s+\S+/gi, 'Bearer [key]').replace(/\b(sk|rk|ek)-[\w-]{6,}/g, '[key]')
+  const clean = (t) => scrub(String(t ?? '')).replace(/Bearer\s+\S+/gi, 'Bearer [key]')
+    .replace(/\b(sk|rk|ek)-[\w*.-]{3,}/g, '[key]').replace(/\*{3,}\w*/g, '[key]') // (keys, masked ones too: sk-proj-****abcd)
+    .replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '[ip]').replace(/\b[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7}\b/gi, '[ip]') // (IPv4, IPv6)
     .replace(/[\r\n]+/g, ' ').slice(0, 200);
   const status = Number.isInteger(e?.status) ? e.status : 'none';
   console.error(`commander voice ${what} failed: status=${status} code=${clean(e?.code ?? '-')} type=${clean(e?.type ?? '-')} message=${clean(e?.detail ?? e?.message ?? '')}`);

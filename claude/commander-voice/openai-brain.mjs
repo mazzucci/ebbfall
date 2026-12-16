@@ -21,7 +21,9 @@ an order (their words, transcribed from speech: expect spoken numbers and small 
 game-seconds. Answer with "lines" (the JSON lines below, one object each; empty when nothing should change) and "say"
 (one short sentence the player hears only when you could not do what they asked or they asked a question; else "").
 Several orders arrive in order: a later one may correct an earlier one ("no, the other mine"). Use item ids from the
-"next id" up, never one in use.`;
+"next id" up, never one in use. Place words from the news ("your expansion", "~20 tiles NE of your main base") are not
+mine roles: a mine field takes "your main", "your natural", "their main", "their natural" or a mine id; a point takes a
+tile [tx, ty] or one of those roles.`;
 
 export function brainInstructions(rules) {
   const kept = rules.split(/^(?=## )/m).filter(s => !/^## Lab play\b/.test(s)).map(s => s.trimEnd());

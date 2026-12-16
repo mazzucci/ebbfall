@@ -103,7 +103,15 @@ pub struct Commander {
     pub bids: Vec<Bid>,
     /// The seat's gold mined so far, each second over the last minute: (tick, total). Hashed: produce reads its income.
     pub mined: Vec<(u32, i64)>,
+    /// Units pulled back from a wave (by the player's order or a later item), and when: out of every wave's pool for
+    /// `PULLED_COOLDOWN`. Hashed.
+    pub pulled: Vec<(Id, u32)>,
+    /// Idle units at home sent at enemies by them (home.rs `reflex`): (unit, its spot). Hashed.
+    pub reflex: Vec<(Id, (f64, f64))>,
 }
+
+/// Units pulled back from a wave stay out of every wave's pool this long (ticks, 60 s).
+pub const PULLED_COOLDOWN: u32 = 60 * crate::TICK_RATE;
 
 /// The enemy army a seat has seen: its count each second over the last `ARMY_WINDOW` (only seconds with some in sight),
 /// the last such count however old, and the largest ever.
@@ -150,6 +158,35 @@ impl Known {
 }
 
 impl Commander {
+    /// The player's order `cmd` at `tick`: the units it names that a wave has out are pulled back from it.
+    pub fn note_pulled(&mut self, cmd: &Command, tick: u32) {
+        let ids: Vec<Id> = match cmd {
+            Command::Move { unit, .. }
+            | Command::AttackMove { unit, .. }
+            | Command::Attack { unit, .. }
+            | Command::Stop { unit }
+            | Command::Hold { unit }
+            | Command::Gather { unit, .. }
+            | Command::Build { unit, .. }
+            | Command::Repair { unit, .. } => vec![*unit],
+            Command::Formation { units, .. }
+            | Command::Cast { units, .. }
+            | Command::GroupAttackMove { units, .. } => units.clone(),
+            _ => Vec::new(),
+        };
+        for id in ids {
+            let in_wave = self.items.iter().any(|r| {
+                !r.state.ended()
+                    && matches!(r.item.body, Body::Wave { .. })
+                    && r.members.contains(&id)
+            });
+            if in_wave {
+                self.pulled.retain(|p| p.0 != id);
+                self.pulled.push((id, tick));
+            }
+        }
+    }
+
     /// The gold the seat mines in `ticks` at its rate over the last minute (0 with under a second of samples).
     pub fn income(&self, ticks: u32) -> i64 {
         match (self.mined.first(), self.mined.last()) {
@@ -165,6 +202,7 @@ impl Commander {
         self.player_drives = true;
         self.pending = None;
         self.sent.clear(); // (the player places units as they like: none marched home on the hand-back)
+        self.reflex.clear();
         for run in &mut self.items {
             if run.state == State::Active && !matches!(run.item.body, Body::Rules { .. }) {
                 runner::end(

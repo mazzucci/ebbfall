@@ -286,6 +286,7 @@ fn an_attack_item_kills_its_target_or_clears_its_area() {
         Body::Attack {
             group: Group::Units(units.clone()),
             target: Target::Unit(foe),
+            r: None,
         },
     );
     ticks(&mut w, ACT);
@@ -312,6 +313,7 @@ fn an_attack_item_kills_its_target_or_clears_its_area() {
                 count: 0,
             },
             target: Target::Area(to.0, to.1),
+            r: None,
         },
     );
     assert!(run_until(&mut w, 40, |w| done(w, 2)), "{:?}", state(&w, 2));
@@ -431,6 +433,7 @@ fn the_rules_send_hurt_units_home_from_a_fight_and_keep_repairers_at_work() {
         Body::Attack {
             group: Group::Units(units.clone()),
             target: Target::Area(away.0, away.1),
+            r: None,
         },
     );
     let hurt = units[0];
@@ -1128,6 +1131,7 @@ fn an_attack_on_a_unit_is_done_only_for_a_death_the_seat_saw() {
             Body::Attack {
                 group: Group::Units(units.clone()),
                 target: Target::Unit(foe),
+                r: None,
             },
         );
         if unseen {
@@ -2013,6 +2017,7 @@ fn a_target_that_falls_in_sight_while_the_order_is_on_its_way_is_done() {
         Body::Attack {
             group: Group::Units(units),
             target: Target::Unit(foe),
+            r: None,
         },
     );
     while announced(&mut w).is_empty() {

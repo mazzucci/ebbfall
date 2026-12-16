@@ -84,8 +84,11 @@ impl World {
         let saver = items
             .iter()
             .find(|r| {
+                // (a train batch under way, a unit bought already: at once, each unit as soon as its gold is there)
                 let waited = if r.item.background {
                     BACKGROUND_FLOOR
+                } else if matches!(r.item.body, Body::Train { .. }) && r.count > 0 {
+                    0
                 } else {
                     SAVING_TICKS
                 };

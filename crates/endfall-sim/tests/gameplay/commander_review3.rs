@@ -71,6 +71,7 @@ fn a_defense_short_of_its_min_keeps_its_gathered_units_and_the_walk_home_leaves_
         Body::Attack {
             group: Group::Units(ours.clone()),
             target: Target::Area(gather.0, gather.1),
+            r: None,
         },
     );
     assert!(run_until(&mut w, 40, |w| done(w, 1)));
@@ -301,6 +302,7 @@ fn taking_control_forgets_the_units_sent_out_and_a_hand_back_leaves_them_where_t
         Body::Attack {
             group: Group::Units(fighters.clone()),
             target: Target::Area(far.0, far.1),
+            r: None,
         },
     );
     assert!(run_until(&mut w, 40, |w| done(w, 1)));

@@ -114,6 +114,7 @@ impl World {
         }
         c.items = items;
         if c.pending.is_none() {
+            self.reflex(seat, c);
             self.send_home(seat, c);
         }
         self.settle_bids(seat, c);
@@ -171,6 +172,9 @@ impl World {
                     items[i].saving.get_or_insert(self.tick);
                 }
                 State::Waiting(Why::Hands) | State::Active => {}
+                // (a train batch under way, its buildings full: its wait goes on, the next unit is bought at once)
+                State::Waiting(Why::Busy)
+                    if matches!(items[i].item.body, Body::Train { .. }) && items[i].count > 0 => {}
                 _ => items[i].saving = None,
             }
             self.settle(c, &mut items[i], state);

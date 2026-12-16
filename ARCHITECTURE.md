@@ -56,6 +56,9 @@ npm run commander-server # the commander's relay and sign-in on this machine (po
                          # tools/commander-server.mjs also takes --port, --daily N, --monthly-usd N, --off, and
                          # --real-model: calls on with OPENAI_API_KEY or ANTHROPIC_API_KEY from the environment);
                          # npm run dev proxies /api/commander to it
+node tools/staging-signin.mjs [--sub S] # an agent's commander sign-in on https://staging.ebbfall.com/ (Access's service
+                         # token from ~/.config/ebbfall/staging.env): a Playwright storage state file ("Staging")
+node site/bundle-check.mjs # the fake sign-in in the staging Worker's bundle only, never the site's (CI's build job)
 node tools/e2e-times.mjs <run id>... # refresh test/e2e/times.json from green ci.yml runs' e2e logs (each test's median); plan [n]: the shards
 node tools/devices/smoke.mjs # the device smoke (tools/devices/README.md): local Playwright, the iOS Simulator, an
                              # Android emulator or BrowserStack's real devices
@@ -558,6 +561,14 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   come (the object may sleep before the next turn), the turn as the model reads it
   (render.js: the lab's own rendering of the stream, header and plan, so the model reads what it was tuned on; the
   first turn names the people, the computer's level and the map; typed orders as `player: "..."` lines).
+- **log.js**: the commander's diagnostic lines for Workers observability (`[observability]` on in wrangler.toml, every
+  invocation sampled; `wrangler tail` or the dashboard), one line each, `commander <event> k=v ...`: `game object up`
+  (each new instance: the first, after a sleep, an eviction, a reset or a deploy, with the sockets it inherits),
+  `socket closed` (the code, the reason, the side: `client`, or the server's `server:replaced` by another tab,
+  `server:signout`, `server:refused`; the game's age in seconds and its turns; also a `commander socket closed` row
+  under the game's Braintrust span), `socket error`, `exception` (where, the error's name and message) and `proto` (a
+  client frame refused). The player at most as `p`, the player key's first 8 hex digits; free text scrubbed (emails,
+  phones, IP addresses, anything key-like) and cut short.
 - **do.js** `CommanderGame`: one Durable Object per player's live game (named by the player's key; a new game id starts
   afresh, the same one carries on after a reconnect; a second socket closes the first with `busy`), its socket through
   the WebSocket Hibernation API (the player's key and its sign-in in the socket's attachment, never in storage), one
@@ -715,7 +726,8 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   test/site-commander.test.js): (a) speech is kept as text, never audio (the record's shape); (b) nothing links a game
   to an account (no game id in the player's row or counters); (c) from Google only name, email and sub are kept; (d)
   the commander logs nothing about a player on any path, so no IP is kept beyond Cloudflare's own, and none is stored
-  (its one log line is a voice call OpenAI refused: the status, OpenAI's code, type and message, below); (e) the scrub
+  (its diagnostic lines, log.js, and a voice call OpenAI refused, below, carry no address, name, email, Google id, key
+  or player words); (e) the scrub
   runs before anything holds the text: what the player typed (at once, so the model, the history, storage and the
   trace see it scrubbed), the turn's text, the client's reasons and the model's own replies.
 - Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`, `OPENAI_API_KEY`,
@@ -729,6 +741,41 @@ the terms changed: `auth`) and the owner-only stage applied (`notopen`); either 
   `COMMANDER_VOICE_DAY_USD`, `COMMANDER_VOICE_MINUTES`, `COMMANDER_MONTHLY_USD`, `COMMANDER_TRACE`,
   `BRAINTRUST_PROJECT`,
   `COMMANDER_OFF`. Nothing logs personal data, a key or a Google id.
+
+#### Staging (site/staging.js, staging.ebbfall.com)
+
+A second Worker, `ebbfall-staging` at https://staging.ebbfall.com/ (site/wrangler.staging.toml: a custom domain on the
+ebbfall.com zone, `workers_dev` and preview URLs off), for testing the commander on Cloudflare's runtime (its Durable
+Objects, its sockets, real model calls) before the live site, by the owner and by agents. Linked from nowhere. It is the
+site's Worker and the same built game: its entry, site/staging.js, imports worker.js and adds three things. (1)
+Cloudflare Access: an Access application covers the hostname (the owner's email, and a service token for agents), and
+the Worker checks Access's token again on every request, files included (`run_worker_first = true`; the files come from
+the assets binding with the site's headers, cache.js), the socket's upgrade too: `Cf-Access-Jwt-Assertion`, an RS256 JWT
+verified against the team's keys (`https://<team>/cdn-cgi/access/certs`, cached by their max-age), `aud` holding
+`ACCESS_AUD`, `iss` the team, `exp` and `nbf` (site/access.js); without a valid one, or with `ACCESS_TEAM_DOMAIN` or
+`ACCESS_AUD` unset, 403. (2) The fake sign-in (site/fake-signin.js, the local server's too): the commander's sign-in
+takes a `fake:{...}` credential beside Google's (Google's works too, with the live site's client id, staging's origin
+added in Google's console). worker.js never imports it: test/site-staging.test.js walks worker.js's imports, and CI's
+build job runs `node site/bundle-check.mjs`, which builds both bundles with `wrangler deploy --dry-run` and fails if the
+site's holds `FAKE_SIGNIN_MARKER` or the staging one does not. (3) The live site's feedback, training uploads and game
+counts answer not found (no bindings). Its own Durable Objects (players, budget, games), its own rate-limit namespace
+(1901), no D1 (the account registry does nothing without its binding), and its own vars: `COMMANDER_MONTHLY_USD` 10,
+calls on, allow all, listed, the voice on, tracing off, `BRAINTRUST_PROJECT` `ebbfall-commander-staging`; every other
+var as the live site's (the test holds them equal: a var added to wrangler.toml goes into wrangler.staging.toml too).
+Secrets, set in the Cloudflare dashboard on ebbfall-staging (never vars; they stay across deploys): `COMMANDER_SECRET`
+(random, its own, set by the PM; without it the commander is off there) and `OPENAI_API_KEY` (set by the owner).
+Deployed only by hand, from main: Actions, Staging, Run workflow (.github/workflows/staging.yml: the build job's build,
+then `wrangler deploy --config wrangler.staging.toml`, with CI's Cloudflare secrets; the first run creates the Worker,
+its objects and its custom domain). An agent signs in with `node tools/staging-signin.mjs [--sub S]`: the service token
+from ~/.config/ebbfall/staging.env (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`, written by a rotation job) as
+Access's `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers, the fake sign-in, and the session written to a
+Playwright storage state file (~/.cache/ebbfall/staging-state.json, 0600), whose path it prints, never a cookie or the
+token. A headless game: the script's `stagingContext(browser)`, then OPTIONS, COMMANDER ON, as
+test/e2e/commander.e2e.mjs. The token must reach the commander's WebSocket upgrade too, and the Access organization has
+strict service token authentication (Access sets no `CF_Authorization` cookie for a service token), while Playwright's
+`route` never sees a WebSocket: so the context sends the two headers as `extraHTTPHeaders` and lets nothing leave for
+another host (every other request aborted before it is sent, every other WebSocket closed unopened, service workers
+blocked). test/e2e/staging-context.e2e.mjs holds it to that against two local servers.
 
 ### The gameplay tests' rules in detail
 
@@ -777,7 +824,9 @@ Worker (the game's page at /, the docs, the other pages; site/wrangler.toml): a 
 room's and a challenge's card addresses (/r/CODE, /vs/CODE), the docs' feedback form's sending (it offers the address
 to write to instead), the CSP's reports and the docs' videos (/docs/media/*.mp4, the Worker's for their byte ranges,
 which the assets do not serve and Safari needs: their posters stay). The deploy's build step (site/build.mjs) writes dist/_headers and, from the repo
-variable CF_ANALYTICS_TOKEN, the analytics beacon into every page. The **Devices** workflow (`devices.yml`, by hand and weekly) checks an
+variable CF_ANALYTICS_TOKEN, the analytics beacon into every page. The build job ends with `node site/bundle-check.mjs`
+(the fake sign-in in the staging Worker's bundle only). The **Staging** workflow (`staging.yml`, by hand, from main
+only) builds the game and deploys the staging Worker to https://staging.ebbfall.com/ (Commander, "Staging"). The **Devices** workflow (`devices.yml`, by hand and weekly) checks an
 iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices").
 
 
@@ -1952,6 +2001,9 @@ test/commander-relay.test.js the commander's relay (site/commander/): one turn i
                       games, the cap and the kill switch, the model's call on a fake API (streamed lines, the request's
                       cache and effort, the history append-only, thinking blocks kept, the cost), the game object waking
                       from storage, prompt.js and the terms version in step
+test/commander-drop-logs.test.js the commander's diagnostic lines (site/commander/log.js): a new instance, every
+                      socket close with its side, code, reason, age and turns (after a sleep too) and its trace row, a
+                      socket error, a handler's and the session's exceptions; nothing personal in any of them
 test/commander-voice-relay.test.js the voice commander's server side against the voice prototype's fake OpenAI
                       Realtime (no network): the call made with the server key and the voice's session, its replies
                       and transcriptions metered, hang-ups at the cap, the game's end, sign-out, the kill switch, the

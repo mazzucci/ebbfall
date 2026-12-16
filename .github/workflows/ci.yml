@@ -83,6 +83,11 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+      # (last: wrangler's build step writes dist/_headers, after both uploads took dist/ as tested)
+      - name: The fake sign-in is in the staging Worker's bundle only, never the site's (wrangler deploy --dry-run)
+        run: node site/bundle-check.mjs
+        env:
+          WRANGLER: wrangler@4.156.0 # (the deploy's)
 
   # The browser tests in Chromium, on the build job's dist/, split by test over ten jobs (ENDFALL_SHARD, the e2e
   # harness: balanced by each test's measured time, test/e2e/times.json), as one file holds most of the time. WebKit and

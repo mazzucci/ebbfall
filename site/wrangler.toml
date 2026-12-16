@@ -18,6 +18,11 @@ routes = [
 workers_dev = false # (one address: the game's storage and service worker belong to its origin)
 preview_urls = false
 
+# Workers Logs: every invocation's console lines and outcome (the commander's diagnostic lines: site/commander/log.js)
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 [limits]
 # CPU per invocation, Durable Objects included: each commander socket message is one, and a turn (the session restored,
 # the header rendered, the model's reply parsed, history and traces stored) passed 50 ms within a couple of turns, so the

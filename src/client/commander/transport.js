@@ -24,6 +24,8 @@ export const ERRORS = {
 export const FINAL = new Set(['auth', 'limit', 'cap', 'off', 'notopen', 'terms', 'maxtime']);
 /** Whether a close code is the relay's own refusal (site/commander/session.js: 4000 + the refusal). */
 export const refused = (code) => Number.isInteger(code) && code >= 4000 && code < 4100;
+/** The refusal a relay's close code names (4000 + n: site/commander/session.js CLOSE). */
+export const CLOSE_CODES = { 4001: 'auth', 4002: 'limit', 4003: 'cap', 4004: 'off', 4005: 'busy', 4006: 'proto', 4007: 'notopen', 4008: 'terms', 4009: 'maxtime' };
 
 const whole = (v) => Number.isInteger(v) && v >= 0;
 
@@ -33,9 +35,15 @@ export function parseFrame(text) {
   try { m = JSON.parse(text); } catch { return null; }
   if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
   switch (m.t) {
-    case 'ready': return { t: 'ready', mock: m.mock === true, today: m.today && typeof m.today === 'object' ? m.today : null };
-    case 'line': return whole(m.n) && m.line !== undefined && m.line !== null ? { t: 'line', n: m.n, line: m.line } : null;
-    case 'done': return whole(m.n) ? { t: 'done', n: m.n, ...(m.usage ? { usage: m.usage } : {}) } : null;
+    // (`turn`, `seq`, `resumed`: the relay's last turn, its last frame number and whether it resumed this game)
+    case 'ready': return { t: 'ready', mock: m.mock === true, today: m.today && typeof m.today === 'object' ? m.today : null,
+      ...(whole(m.turn) ? { turn: m.turn } : {}), ...(whole(m.seq) ? { seq: m.seq } : {}), ...(typeof m.resumed === 'boolean' ? { resumed: m.resumed } : {}) };
+    // (`s`: the frame's number, for a resumed link to skip what it had)
+    case 'line': return whole(m.n) && m.line !== undefined && m.line !== null ? { t: 'line', n: m.n, line: m.line, ...(whole(m.s) ? { s: m.s } : {}) } : null;
+    case 'done': return whole(m.n) ? { t: 'done', n: m.n, ...(m.usage ? { usage: m.usage } : {}), ...(whole(m.s) ? { s: m.s } : {}) } : null;
+    case 'pong': return { t: 'pong' };
+    // (frames `from`..`to` gone for good on a resume: the relay keeps only its last few)
+    case 'gap': return whole(m.from) && whole(m.to) && m.to >= m.from ? { t: 'gap', from: m.from, to: m.to } : null;
     case 'error': return typeof m.code === 'string' ? { t: 'error', code: m.code, message: typeof m.message === 'string' ? m.message : '' } : null;
     default: return null;
   }

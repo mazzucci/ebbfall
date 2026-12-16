@@ -285,10 +285,28 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   `commanderStream` gives them, `{tick, rank, line, groups?}`, with `commanderHeader`) at the start, on each `!!` wake,
   every 60 game-seconds without one, at once on a typed order (`typed`), and on a hand-back; none while the tab is
   hidden (kept for the next). Each relay `line` is applied as it comes (adapter.js with the header of the turn it
-  answers and the plan now, then `planEdit`); after a turn's `done` its `results` (`{line, ok, reason?}` per line). A
-  socket that drops reconnects twice (the same game id; a `wake` turn on the next visible frame) and then gives up;
-  `auth`, `limit`, `cap` and `off`, any refusal at hello and a socket the relay closed with its own code (4000-4099:
-  another tab took the game over) stop it; a `busy` turn or a later `proto` is survived. Turns stay within the relay's
+  answers and the plan now, then `planEdit`); after a turn's `done` its `results` (`{line, ok, reason?}` per line).
+  The link: a socket that drops (a phone in the background, a blip, a deploy, an idle link cut on the way) is opened
+  again for as long as the game lasts, the same game id resumed (never counted again), backing off 0.5, 1, 2, 4, 8, then
+  10 s, and at once when the page is back in view or online (a start that never answers hands the seat back after 3
+  tries); a ping every `pingS` (the config's, 20 s; the game object answers it without waking), and nothing heard for
+  2.5 of them drops the link to open it again. Every edit lands once: the relay numbers its lines and dones (`s`) and,
+  on a hello that says the last it had (`seen`), sends again what came after; this side skips any it had; `ready.turn`
+  (the relay's last turn) says which unanswered turns go again (the relay answers a repeated number `done`). Orders
+  typed while the link is being made or made again wait (at most 5) and go once, in order. `auth`, `limit`, `cap`,
+  `off`, `notopen`, `terms` and `maxtime`, any refusal at hello and a socket the relay closed with its own code
+  (4000-4099: another tab took the game over) stop it; `abandoned` (4100) reconnects; a `busy` turn or a later `proto`
+  is survived. The dot on the chip (net.js): green when connected, amber "Connecting…", "Reconnecting…" or "Paused",
+  red with each refusal's own reason ("Daily limit reached", "Commander unavailable", "Signed out", "New terms to
+  accept", "Not open yet", "In another tab", "Game time is up"), never "not connected"; a tap shows the state, the
+  relay's words, the last connected time and RETRY or PLAY HERE where they help. An abandoned game stops costing
+  (guard.js, the config's `hiddenS`, `idleS`, `idleGraceS`): a tab hidden that long, or no tap, click, key or word for
+  `idleS` while the commander drives (then "Still there?" for `idleGraceS`), pauses the game and sets the link aside
+  (closed as "parked", nothing sent) until the game runs again, the same game. Leaving the page (`pagehide`, never
+  unload) closes the link as "leaving" and sends a bye (`POST /api/commander/bye {game}`, a beacon); back from the
+  back-forward cache it resumes; a refresh's hello carries `prev` (this tab's last live game) so the relay counts it as
+  the same play. (The relay's half of `terms`, `maxtime`, `abandoned`, `prev`, the bye and the config's timings comes
+  with the relay's own change; until then the client sends them and reads them when they come, and uses its defaults.) Turns stay within the relay's
   limits (400 lines, 1000 characters a line, 64 results with every refusal kept). The model may not turn the plan on
   or off, nor take control back (`drive {1}`) but in answer to a typed order ("your turn"): refused in its results.
 - Visible play (play.js): each `commander` event, while the commander drives: a drawn cursor (plain DOM over the
@@ -1548,7 +1566,9 @@ src/client/           everything that touches the browser
                       pure), transport.js (the relay's frames and the WebSocket), mock.js (the in-page mock relay,
                       `?commanderMock=1`), play.js (visible play: cursor, selection box, ripple, ghost), camera.js (the
                       ease and when to move, pure), driver.js (the chip's state, when a selection takes control),
-                      api.js (the account calls, where the relay is, the sign-in's checks), account.js and signin.js
+                      api.js (the account calls, where the relay is, the sign-in's checks), net.js (the connection dot's
+                      states and each refusal's words, pure), guard.js (a hidden tab's and an absent player's limits,
+                      pure), account.js and signin.js
                       (OPTIONS: the toggle, the account's rows, the sign-in sheet; the menu's graph), commander.css,
                       account.css (test/commander-client.test.js, test/e2e/commander.e2e.mjs)
   commander/voice/    the commander's voice (claude/commander-voice/README.md):
@@ -1790,6 +1810,10 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       `tall` or not, fitting with PLAY OFFLINE's answer),
                       lieutenant.e2e.mjs (phone and desktop duty controls, crew and supply growth, and screenshots
                       in target/codex/shots; online.e2e.mjs checks that both online clients hide the controls),
+                      commander-connection.e2e.mjs (phone and desktop, the same server, its sockets cut by the harness as
+                      a network drop: a pause through a long drop resumed as the same game, uncounted; a drop mid-game
+                      "Reconnecting…" and an order typed meanwhile landing once; the dot red with each refusal's words;
+                      "Still there?" answered and unanswered, a hidden tab set aside, both picked up as the same game),
                       commander.e2e.mjs (phone and desktop, against the relay's own tools/commander-server.mjs with its
                       fake sign-in, proxied by the harness (`site.commander`: /api/commander and its socket):
                       OPTIONS's toggle, the sign-in's required box, the Lieutenant hidden, the updates choice, sign out
@@ -1949,6 +1973,7 @@ test/commander-play.test.js the commander lab's model play without live calls: k
                       leaked, the streamed reply parsed, cost, the shared spend guard, tracing that never breaks a game,
                       a short game against a fake model
 test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuilt game telling what the live one did
+test/commander-net.test.js the connection dot's states and each refusal's words; the guards' timing and config
 test/commander-client.test.js the commander's client: the turn loop (when turns go, typed at once, lines applied,
                       results after done, errors, reconnects), the transport's framing, the driver chip, the sign-in's
                       checks and the relay's address, the camera's ease and choices; the loop with the mock relay on

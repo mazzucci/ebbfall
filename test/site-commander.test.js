@@ -279,7 +279,7 @@ test('the Node server: a fake sign-in, then the mock answering a game over the W
   const c = await open({ Origin: origin, Cookie: cookie });
   c.ws.send(JSON.stringify({ t: 'hello', proto: 1, build: 'test', game: GAME_ID, people: 'kingdom', level: 'easy', map: 8, size: 128 }));
   await until(c, g => g.some(m => m.t === 'ready'));
-  assert.deepEqual(c.got.find(m => m.t === 'ready'), { t: 'ready', mock: true, today: { games: 1, limit: 5 }, turn: 0 });
+  assert.deepEqual(c.got.find(m => m.t === 'ready'), { t: 'ready', mock: true, today: { games: 1, limit: 5 }, turn: 0, seq: 0, resumed: false });
   c.ws.send(JSON.stringify({ t: 'turn', n: 0, at: '0:00', lines: [], header: HEADER, why: 'start' }));
   await until(c, g => g.some(m => m.t === 'done'));
   const lines = c.got.filter(m => m.t === 'line');

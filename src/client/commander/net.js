@@ -14,6 +14,7 @@ export function refusal(code, message = '') {
     case 'terms': return { short: 'New terms to accept', detail: said || 'The terms changed: turn the commander on in OPTIONS to read and accept them.', retry: null };
     case 'notopen': return { short: 'Not open yet', detail: said || "The commander isn't open yet.", retry: null };
     case 'busy': return { short: 'In another tab', detail: said || 'The commander is playing in another tab.', retry: 'here' };
+    case 'gamelimit': return { short: "Game's turns used", detail: said || 'This game has had all its commander turns.', retry: null };
     case 'maxtime': return { short: 'Game time is up', detail: said || "The commander's time for this game is up. Start a new game to play with it again.", retry: null };
     case 'closed': return { short: "Can't reach the commander", detail: 'The commander could not be reached. Check your connection.', retry: 'reconnect' };
     default: return { short: 'Commander unavailable', detail: said || 'The commander had a problem.', retry: 'reconnect' };

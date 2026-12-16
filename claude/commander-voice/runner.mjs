@@ -23,6 +23,8 @@ import { voiceConfig } from '../../src/client/commander/voice/voice-tools.js';
 import { heard as plain } from '../../src/client/commander/voice/mock.js';
 import { loadEngine } from '../bots/game.mjs';
 import { details } from '../../src/client/commander/voice/details.js';
+import { rulesBook } from '../../src/client/commander/voice/rules.js';
+import { UNITS, BUILDINGS, UPGRADES, FACTIONS } from '../../src/engine/constants.js';
 import { sidesFor } from '../../src/client/commander/voice/sides.js';
 import { redact } from '../commander-lab/keys.mjs';
 
@@ -451,7 +453,7 @@ export class VoiceRun {
   answer({ id, name, args, u }) {
     if (u && u.toolAt === null) { u.toolAt = this.now(); u.firstTool = 'details'; }
     const h = this.lab.fresh();
-    const r = details(args ?? {}, h, this.status());
+    const r = details(args ?? {}, h, this.status(), this.book ??= rulesBook({ units: UNITS, buildings: BUILDINGS, upgrades: UPGRADES, factions: FACTIONS }));
     const snapshot = { workers: h.workers, gold: h.gold, money: h.money, army: h.army, enemyAt: h.enemy.army?.at ?? null,
       enemyCount: h.enemy.army?.count ?? null };
     this.log('answer', { id, utterance: u?.id ?? null, said: u?.text ?? null, topic: args?.topic, answer: r.answer ?? r.error, snapshot });
@@ -530,7 +532,7 @@ export class VoiceRun {
     };
     const open = req.orders.find(o => o.turn && o.turn === this.voiceTurn);
     if (open) open.turn.after.push(decide); else decide();
-    if (r.items.length || res.says?.length) this.session.sendContext(`Commander: ${(res.says ?? []).join(' ') || r.results.join('; ')}`);
+    if (r.items.length || res.says?.length) this.session.sendContext(`Done: ${(res.says ?? []).join(' ') || r.results.join('; ')}`);
   }
 
   /** The runaway guard or the run's cap: stop at once. */

@@ -7,7 +7,8 @@
 // spoken as warnings. Loaded on the mic's first tap (commander/mic.js), never before. The mic is always let go when it
 // stops, whatever stopped it.
 import { OpenAIRealtimeSession, CommandGate, voiceConfig, readVoiceCall, details, DIRECT_MAX, directLines,
-  SpeechPolicy, isEcho, ackFor, warningOf, createTrimmer, HeadlinePump } from './voice/client.js';
+  SpeechPolicy, isEcho, ackFor, warningOf, createTrimmer, HeadlinePump, rulesBook } from './voice/client.js';
+
 
 /** getUserMedia's audio: the browser's echo cancellation, noise suppression and gain control, all on (an open mic over
  *  the game's own sound). */
@@ -205,7 +206,7 @@ export class VoiceRun {
       this.turn?.tools.push({ name, error: null });
       let r;
       // (the game now, not the header last sent: a turn goes out on a wake or once a minute)
-      try { r = details(args ?? {}, (d.game.fresh ?? d.game.header)(), d.game.status()); } catch { r = { error: 'not known right now' }; }
+      try { r = details(args ?? {}, (d.game.fresh ?? d.game.header)(), d.game.status(), this.rules()); } catch { r = { error: 'not known right now' }; }
       s.sendToolResult(id, name, r);
       // (the session never answers a tool result by itself: asked to, with the answer it now has)
       this.cause = 'answer'; s.respond({ audio: true });
@@ -232,10 +233,14 @@ export class VoiceRun {
       result = { status: r.status, results: r.results };
     } else {
       const sent = d.loop.typed(c.order, { spoken: true });
-      result = sent ? { status: 'dispatched' } : { status: 'refused', why: 'the commander is not connected' };
+      result = sent ? { status: 'dispatched' } : { status: 'refused', why: 'not connected right now' };
     }
     s.sendToolResult(id, name, result);
   }
+
+  /** The rules the details tool answers from: the page's tables (`d.tables()`, the engine's UNITS, BUILDINGS, UPGRADES
+   *  and FACTIONS), made into the rules book once. */
+  rules() { return this.book ??= this.d.tables ? rulesBook(this.d.tables()) : null; }
 
   nextDirectId() { this.directId = this.directId >= 65000 ? DIRECT_FIRST : this.directId + 1; return this.directId; }
 

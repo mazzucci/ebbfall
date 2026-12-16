@@ -37,6 +37,7 @@ async function run({ fail = null, mic = null, gum = null, later = null, hang = f
   const { vocabulary } = await import('../src/client/commander/adapter.js');
   const data = (await import(new URL('data.js', pkg))).default;
   const vocab = vocabulary(data, 'kingdom');
+  const c = await import('../src/engine/constants.js');
   const tracks = [track()];
   const applied = [], typed = [], lines = [], states = [], audio = [], present = [];
   const session = new FakeSession();
@@ -49,6 +50,7 @@ async function run({ fail = null, mic = null, gum = null, later = null, hang = f
     makeSession: ({ callUrl, mic: m }) => { session.callUrl = callUrl; session.mic = m; if (fail) session.connect = async () => { throw fail; }; if (hang) session.connect = () => new Promise(() => {}); return session; },
     ...(later ? { later } : {}),
     present: () => present.push(1),
+    tables: () => ({ units: c.UNITS, buildings: c.BUILDINGS, upgrades: c.UPGRADES, factions: c.FACTIONS }),
     game: { header: () => header, ...(fresh ? { fresh } : {}), status: () => plan, ctx: () => ({ vocab, plan, groups: { g1: [7, 8] }, mines: [], buildings: [] }),
       apply: (w) => { applied.push(Array.from(w)); return ''; }, unitTile: (id) => (id === 7 ? [10, 10] : id === 8 ? [12, 10] : null) },
     loop, ui: { state: (s) => states.push(s), line: (t) => lines.push(t) }, audio: { duck: (on) => audio.push(['duck', on]), voiceAudio: (on) => audio.push(['voice', on]) },
@@ -105,6 +107,10 @@ test('voice: a question answered from the header by the details tool, never sent
   // (a header it cannot read: an error the voice reads, never a call left unanswered)
   session.fire('toolCall', { id: 'd2', name: 'details', args: { topic: 'income', near: 'nowhere' } });
   assert.ok(session.asked.at(-2)[2].error, JSON.stringify(session.asked.at(-2)));
+  // a rules question: from the page's tables, ours by the money, never dispatched
+  session.fire('toolCall', { id: 'd4', name: 'details', args: { topic: 'rules', about: 'markets' } });
+  assert.match(session.asked.at(-2)[2].answer, /^Market: \d+ gold, .*at most 1 per finished Castle/, JSON.stringify(session.asked.at(-2)));
+  assert.deepEqual(session.asked.at(-1), ['respond', { audio: true }]);
   assert.deepEqual(typed, []); assert.deepEqual(applied, []);
   session.fire('turnEnd', { interrupted: false });
   // a question and an order in one response: the order still acknowledged

@@ -1,0 +1,12 @@
+{
+  "about": "One voice (Dec 16): rules questions answered from the details tool's rules topic (limits, costs, requirements, one of theirs), an order dispatched with an in-character acknowledgment, and a state question. The voice never mentions anyone else.",
+  "orders": [
+    { "at": "0:15", "text": "How many wind turbines can I build?" },
+    { "at": "0:50", "text": "Build a recruiting post by our base." },
+    { "at": "1:30", "text": "What do I need for a Portal?" },
+    { "at": "2:10", "text": "What does a Knight cost?" },
+    { "at": "2:50", "text": "Build two wind turbines." },
+    { "at": "3:30", "text": "What is a Ballista good against?" },
+    { "at": "4:10", "text": "How many bots do we have?" }
+  ]
+}

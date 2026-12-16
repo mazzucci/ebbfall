@@ -8,6 +8,7 @@ export { CommandGate } from './gate.js';
 export { VOICE_TOOLS, VOICE_INSTRUCTIONS, voiceConfig, readVoiceCall, DETAILS_TOOL, ANSWER_INSTRUCTIONS } from './voice-tools.js';
 export { details } from './details.js';
 export { sideCheck, sidesFor, sidesText } from './sides.js';
+export { rulesBook, rulesAnswer } from './rules.js';
 export { DIRECT_TOOLS, DIRECT_MAX, directLines, readDirect } from './direct.js';
 export { SpeechPolicy, warningOf, isEcho, spoken, ackFor } from './policy.js';
 export { createTrimmer, HeadlinePump, formatBatch, pulseLine } from './headlines.js';

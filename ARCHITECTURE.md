@@ -1686,7 +1686,10 @@ src/client/           everything that touches the browser
   commander/voice/    the commander's voice (claude/commander-voice/README.md):
                       - session.js: the provider-neutral session.
                       - openai-realtime.js, gemini-live.js, mock.js: the providers.
-                      - voice-tools.js: the voice layer's tools and instructions.
+                      - voice-tools.js: the voice layer's tools and instructions (one voice: it speaks as "I", never of
+                        anyone else on our side; an order goes out silently with a short acknowledgment).
+                      - rules.js: the game's rules from the page's tables (costs, requirements, limits, build times,
+                        descriptions; per people), for the details tool's `rules` topic: rules questions never routed.
                       - brain.js: the text brain's interface and the mock brain.
                       - direct.js: the four orders the voice may carry out itself (the speed test).
                       - sides.js: both sides and their units for the voice's instructions, and the check that
@@ -2094,7 +2097,10 @@ test/commander-net.test.js the connection dot's states and each refusal's words;
 test/commander-voice-client.test.js the voice in the browser (voice-run.js, mic.js) over a fake session, mic and game:
                       the mic's constraints, speech bumping the gate, each tool call carried out, the app's
                       acknowledgment, the echo guard, the mic let go on every way out, refusals in the player's words,
-                      in-app browsers
+                      in-app browsers; a rules question answered from the page's tables
+test/commander-voice-one.test.js one voice: the instructions, tool descriptions, their example lines and the app's
+                      scripted replies never name a commander, brain, planner or teammate nor ask or hand off; the
+                      rules topic's limits, costs and requirements from the tables, with no unit naming another
 test/commander-client.test.js the commander's client: the turn loop (when turns go, typed at once, lines applied,
                       results after done, errors, reconnects), the transport's framing, the driver chip, the sign-in's
                       checks and the relay's address, the camera's ease and choices; the loop with the mock relay on

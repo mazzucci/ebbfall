@@ -37,7 +37,7 @@ export const DIRECT_INSTRUCTIONS = `
 
 ## Orders you carry out yourself
 
-Four kinds of order you do yourself, without the commander: "stop" or "hold on" (call stop), "hold" or "hold position"
+Four kinds of order you carry out at once, with their own tools: "stop" or "hold on" (call stop), "hold" or "hold position"
 (call hold), "train N <unit>" up to 20 (call train with the unit and the number) and "your turn" or "carry on" (call your_turn). Say two or three words with
 it ("Five Guards.", "Holding.", "Carrying on."). Anything else, or anything with more to it ("train five knights and
 attack"), goes to dispatch_order.`;
@@ -66,7 +66,7 @@ export function directLines(order, ctx) {
     const bad = sideCheck(order.unit, ctx.sides);
     if (bad) return bad;
     // (appended last, like any other order: a direct train jumps no queue)
-    if (order.n > DIRECT_MAX) return { error: `train: more than ${DIRECT_MAX} goes to the commander`, toBrain: true };
+    if (order.n > DIRECT_MAX) return { error: `train: more than ${DIRECT_MAX}: use dispatch_order`, toBrain: true };
     return { lines: [JSON.stringify({ id: ctx.nextId(), train: order.unit, n: order.n })],
       words: `Training ${order.n} ${order.n > 1 && !/s$/i.test(order.unit) ? order.unit + 's' : order.unit}.` };
   }

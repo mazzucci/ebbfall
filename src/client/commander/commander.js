@@ -370,6 +370,8 @@ export function initCommander() {
     runDeps: () => ({ callUrl: relayBase() + '/api/commander/voice/call', getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
       supported: () => !!navigator.mediaDevices?.getUserMedia && typeof RTCPeerConnection === 'function',
       game: voiceGame, loop, audio: { duck, voiceAudio },
+      // (the game's rules for the voice's answers: the page's own tables)
+      tables: () => ({ units: engine.UNITS, buildings: engine.BUILDINGS, upgrades: engine.UPGRADES, factions: engine.FACTIONS }),
       present: () => guard?.input(Date.now()) }), // (the player talking: there, as a tap or a key says)
   });
   // (the page hidden or left: the mic let go, the call ended; the player taps it on again)

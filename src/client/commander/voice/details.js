@@ -2,7 +2,9 @@
 // answer is a few short sentences built from the commander header (`commanderHeader()`) and the plan status
 // (`planStatus()`), so it sees only what the header sees: the seat's own sight and memory. Pure.
 
-export const TOPICS = ['workers', 'army', 'enemy', 'sites', 'buildings', 'income', 'plan', 'mines'];
+import { rulesAnswer } from './rules.js';
+
+export const TOPICS = ['workers', 'army', 'enemy', 'sites', 'buildings', 'income', 'plan', 'mines', 'rules'];
 
 const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 const d2 = (a, b) => (a.tx - b.tx) ** 2 + (a.ty - b.ty) ** 2;
@@ -103,7 +105,7 @@ const answers = {
       + (h.research?.length ? ` Research: ${h.research.join(', ')}.` : '');
   },
   plan(_h, s) {
-    if (!s?.on) return 'The commander is off.';
+    if (!s?.on) return 'Nothing planned: I am off for this game.';
     const items = s.items.slice(0, 12).map(it => `${it.id} ${it.what}: ${it.state}${it.reason ? ', ' + it.reason : ''}`);
     const who = s.driver === 'player' ? 'The player drives; your items wait.' : 'You drive.';
     return `${s.paused ? 'Plan paused. ' : ''}${who} ${items.length ? `${s.items.length} items: ${items.join('; ')}` : 'The plan is empty'}`
@@ -117,10 +119,13 @@ const answers = {
   },
 };
 
-/** The details tool: `{topic, near?, kind?}` against the header and plan status, as `{answer}` or `{error}`. */
-export function details(args, header, status) {
+/** The details tool: `{topic, near?, kind?, about?}` against the header and plan status, as `{answer}` or `{error}`.
+ *  `rules`: the rules book (rules.js `rulesBook`, from the page's tables) for the `rules` topic. */
+export function details(args, header, status, rules = null) {
   const topic = String(args?.topic ?? '').toLowerCase();
   if (!TOPICS.includes(topic)) return { error: `topic: one of ${TOPICS.join(', ')}` };
+  // (the game's rules: from its tables, with or without a game; our people by the header's money)
+  if (topic === 'rules') return rulesAnswer(rules, { about: typeof args.about === 'string' ? args.about : '', money: header?.money ?? null });
   if (!header) return { error: 'no game yet' };
   const near = placeOf(header, args.near);
   if (near === undefined) {

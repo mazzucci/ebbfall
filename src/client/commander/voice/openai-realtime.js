@@ -201,14 +201,14 @@ export class OpenAIRealtimeSession extends VoiceSession {
         if (r.usage) { this.stats.reported++; this.emit('usage', r.usage); }
         this.response = null;
         this.turnEnded(r.status === 'cancelled');
-        // a response asked for while this one ran goes now (only one runs at a time)
-        if (this.queued) { const q = this.queued; this.queued = null; this.send(q); }
+        this.pump();
         break;
       }
       case 'output_audio_buffer.started': this.emit('playback', { playing: true }); break;
       case 'output_audio_buffer.stopped': case 'output_audio_buffer.cleared': this.emit('playback', { playing: false }); break;
       case 'error':
         this.creating = false;
+        this.pump();
         // (a cancel racing the server's own cut-off at a barge-in: nothing to cancel, nothing wrong)
         if (m.error?.code === 'response_cancel_not_active') break;
         this.emit('error', { message: m.error?.message ?? 'error', code: m.error?.code });
@@ -216,6 +216,18 @@ export class OpenAIRealtimeSession extends VoiceSession {
       default: break;
     }
   }
+
+  /** A response asked for while another ran or was being created goes once neither is (one at a time). */
+  pump() {
+    if (!this.queued || this.response || this.creating) return;
+    const q = this.queued;
+    this.queued = null;
+    this.creating = true;
+    this.send(q);
+  }
+
+  /** A response is running or being created. */
+  get responding() { return !!(this.response || this.creating); }
 
   sendAudio(pcm) {
     if (this.o.transport === 'webrtc') return; // (the mic is a media track)

@@ -137,7 +137,14 @@ export class VoiceRun {
     // the voice hears only urgent news, and never over speech (a response under way can't take another)
     this.voicePump = new HeadlinePump({ gapMs: 0, pulse: null, trim: (t) => t,
       // (a cause already waiting, a warning or the player's words, keeps its turn: news asks for text only)
-      send: (text) => { this.cause ??= 'news'; this.session.sendContext(text, { respond: true }); this.log('voiceContext', { text, respond: true }); } });
+      // (silent by default: the brain acts on news, and a text-only response competed with the player's turn in live
+      // games; newsResponse: true asks for one, as the research page had it)
+      send: (text) => {
+        const respond = !!this.o.newsResponse;
+        if (respond) this.cause ??= 'news';
+        this.session.sendContext(text, { respond });
+        this.log('voiceContext', { text, respond });
+      } });
     if (o.spend?.over) throw Error(`runaway guard: $${o.spend.everything} of $${o.spend.guard} spent on the commander`);
     const opts = o.provider === 'mock' ? { speak: o.speak ?? null, ...o.providerOpts } : { ...o.providerOpts };
     this.session = createVoiceSession(o.provider, opts);
@@ -245,7 +252,7 @@ export class VoiceRun {
     this.hearing = false;
     this.policy.talking({ player: false });
     // the player's words first: a response still running (news, a warning) is cut off, and this one follows it
-    if (this.session.busy) { this.log('preempt', {}); this.session.interrupt(); }
+    if (this.session.busy || this.session.responding) { this.log('preempt', {}); this.session.interrupt(); }
     this.cause = 'utterance';
     this.session.respond({ audio: true });
     this.log('respond', { epoch: this.gate.epoch });
@@ -327,7 +334,8 @@ export class VoiceRun {
       return;
     }
     for (const o of req.orders) {
-      if (r.items.length) this.applied.set(o.id, (this.applied.get(o.id) ?? 0) + 1);
+      // (a retry fixes the refused lines of the same order: not a duplicate)
+      if (r.items.length && !req.retried) this.applied.set(o.id, (this.applied.get(o.id) ?? 0) + 1);
       const u = o.utterance && this.utterances.get(o.utterance);
       if (u) {
         if (u.acceptedAt === null && r.results.some(x => / ok$/.test(x))) u.acceptedAt = this.now();

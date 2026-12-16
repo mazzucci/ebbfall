@@ -39,7 +39,8 @@ like the lab (`npm run build:wasm`), against the computer, in real time (30 tick
 OpenAI session control: `semantic_vad` by default (`--vad server --silence-ms 350` is the alternative to measure),
 with `create_response: false` and `interrupt_response: true`, so the game
 decides when the model runs (`respond`). Silent context is a `conversation.item.create` with no response. Urgent news
-asks for a `response.create` with text-only output. The app's lines use `speak` (audio, no tools). Only one response
+is a silent item too: the brain acts on news, and in live games a text-only response to it competed with the
+player's turn (`--news-response` asks for one, as the research page had it). The app's lines use `speak` (audio, no tools). Only one response
 runs at a time: a second waits for the first's `response.done`. When the player finishes speaking during a response,
 that response is cut off first.
 

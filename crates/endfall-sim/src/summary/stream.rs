@@ -145,8 +145,14 @@ impl Fight {
 
     /// The news as one line: its rank (`!!` for a building lost, `FIGHT_LOST` units lost, or an enemy side seen worth
     /// `FIGHT_WORTH`; else `!`), the text, the attackers' ids; then cleared.
-    fn rank(&self) -> u8 {
-        let units: u32 = self.lost.iter().flat_map(|f| f.units.iter()).sum();
+    /// `window`: its own units lost over the last `FIGHT_GAP`, told or not.
+    fn rank(&self, window: u32) -> u8 {
+        let units: u32 = self
+            .lost
+            .iter()
+            .flat_map(|f| f.units.iter())
+            .sum::<u32>()
+            .max(window);
         let bldgs: u32 = self.lost.iter().flat_map(|f| f.bldgs.iter()).sum();
         if bldgs > 0 || units >= FIGHT_LOST || self.foes_worth >= FIGHT_WORTH {
             2
@@ -155,8 +161,8 @@ impl Fight {
         }
     }
 
-    fn line(&mut self) -> (u8, String, Vec<Id>) {
-        let rank = self.rank();
+    fn line(&mut self, window: u32) -> (u8, String, Vec<Id>) {
+        let rank = self.rank(window);
         self.foes_worth = 0;
         let mut parts = Vec::new();
         if !self.lost.is_empty() {
@@ -221,9 +227,14 @@ pub(super) struct Stream {
     starved_told: Vec<(u16, u32)>,
     /// Groups told as faced by a large enemy group: (label, when).
     near_told: Vec<(String, u32)>,
-    /// The last line that woke the model, and the fight's last such line.
+    /// The last line that woke the model (and whether a fight's), and the fight's last such line.
     last_wake: Option<u32>,
+    last_wake_fight: bool,
     fight_woke: Option<u32>,
+    /// Wakes held within the merge window (`push_foes`), told when it ends.
+    held: Vec<Line>,
+    /// Its own units lost over the last `FIGHT_GAP` (ticks): the fight's losses counted over its window.
+    lost_at: Vec<u32>,
     /// Since when production has stalled, and whether that was told.
     stalled: Option<(u32, bool)>,
     /// The mines' roles and walks (mines.rs), worked out at the first header.
@@ -325,7 +336,10 @@ impl Stream {
             starved_told: Vec::new(),
             near_told: Vec::new(),
             last_wake: None,
+            last_wake_fight: false,
             fight_woke: None,
+            held: Vec::new(),
+            lost_at: Vec::new(),
             stalled: None,
         }
     }
@@ -337,27 +351,61 @@ impl Stream {
     }
 
     fn push(&mut self, tick: u32, rank: u8, text: String, groups: Named) {
-        self.push_foes(tick, rank, text, groups, Vec::new());
+        self.push_foes(tick, rank, text, groups, Vec::new(), false);
     }
 
-    fn push_foes(&mut self, tick: u32, rank: u8, text: String, groups: Named, foes: Vec<Id>) {
-        // (a `!!` close after the last wake joins it as `!`; the hand-back and the end always wake)
-        let mut rank = rank;
-        if rank == 2 {
-            let always = text == HAND_BACK || self.ended;
-            if !always && self.last_wake.is_some_and(|t| tick < t + WAKE_MERGE) {
-                rank = 1;
-            } else {
-                self.last_wake = Some(tick);
-            }
-        }
-        self.lines.push(Line {
+    /// A line told. A `!!` within `WAKE_MERGE` of the last wake is held, to be told with the next one (or when the
+    /// window ends: `release`), never dropped: unless it is a fight's after a wake that was not a fight's (an attack is
+    /// never held behind other news), the hand-back or the end, which wake at once and bring what was held with them.
+    fn push_foes(
+        &mut self,
+        tick: u32,
+        rank: u8,
+        text: String,
+        groups: Named,
+        foes: Vec<Id>,
+        fight: bool,
+    ) {
+        let line = Line {
             tick,
             rank,
             text,
             groups,
             foes,
-        });
+        };
+        if rank == 2 {
+            let always = line.text == HAND_BACK || self.ended;
+            let within = self.last_wake.is_some_and(|t| tick < t + WAKE_MERGE);
+            if within && !always && (!fight || self.last_wake_fight) {
+                self.held.push(line);
+                return;
+            }
+            self.wake_at(tick, fight);
+        }
+        self.add(line);
+    }
+
+    /// A wake told at `tick`: what was held goes with it.
+    fn wake_at(&mut self, tick: u32, fight: bool) {
+        self.last_wake = Some(tick);
+        self.last_wake_fight = fight;
+        if fight {
+            self.fight_woke = Some(tick);
+        }
+        for l in std::mem::take(&mut self.held) {
+            self.add(l);
+        }
+    }
+
+    /// The wakes held, told once the merge window has ended: one wake.
+    fn release(&mut self, tick: u32) {
+        if !self.held.is_empty() && self.last_wake.is_none_or(|t| tick >= t + WAKE_MERGE) {
+            self.wake_at(tick, false);
+        }
+    }
+
+    fn add(&mut self, line: Line) {
+        self.lines.push(line);
         if self.lines.len() > LINES_MAX {
             self.lines.remove(0);
         }
@@ -412,6 +460,9 @@ impl Stream {
         // the fight: losses and attacks
         for d in deaths.iter().filter(|d| d.team == me) {
             fell(&mut self.fight.lost, place(d.x, d.y), d.thing);
+            if matches!(d.thing, Thing::Unit(_)) {
+                self.lost_at.push(tick);
+            }
             fought = true;
             // (the enemy seen about it: the fight's enemy side at once)
             let mut about = 0;
@@ -445,15 +496,14 @@ impl Stream {
         }
         let mut fight_line = None;
         // (a fight grown to a wake goes at once, unless one was told within `FIGHT_GAP`)
-        let grown = self.fight.rank() == 2 && self.fight_woke.is_none_or(|t| tick >= t + FIGHT_GAP);
+        self.lost_at.retain(|&t| tick < t + FIGHT_GAP);
+        let window = self.lost_at.len() as u32;
+        let grown =
+            self.fight.rank(window) == 2 && self.fight_woke.is_none_or(|t| tick >= t + FIGHT_GAP);
         if self.fight.pending()
             && ((fought && (quiet || grown)) || tick >= self.fight.told + FIGHT_GAP)
         {
-            let line = self.fight.line();
-            if line.0 == 2 {
-                self.fight_woke = Some(tick);
-            }
-            fight_line = Some(line);
+            fight_line = Some(self.fight.line(self.lost_at.len() as u32));
             self.fight.told = tick;
         }
         // buildings finished, research done
@@ -636,8 +686,9 @@ impl Stream {
             }
         }
         if let Some((rank, text, foes)) = fight_line {
-            self.push_foes(tick, rank, text, Vec::new(), foes);
+            self.push_foes(tick, rank, text, Vec::new(), foes, true);
         }
+        self.release(tick);
         for (rank, text, groups) in grouped {
             self.push(tick, rank, text, groups);
         }

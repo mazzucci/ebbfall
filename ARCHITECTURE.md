@@ -596,6 +596,9 @@ claude/commander-lab/lab.mjs  the commander's offline lab (README.md there): a m
                       draft system prompt it tunes. Each game directory (target/commander-lab/) holds game.json (setup
                       and the wire edits by turn: rebuilt exactly, hashes checked), turns.jsonl (with each turn's
                       order-to-action timing from the runner's announcement events) and result.json.
+                      `play` (play.mjs) has an OpenAI model play a game (openai.mjs: streamed Responses API, prices;
+                      keys.mjs: keys from ~/.config/ebbfall only; spend.mjs: the shared $45 guard; trace.mjs: Braintrust
+                      spans, fire and forget).
 replay.html           the unlisted /replay page for local agent sparring logs. Under src/client/replay/, log.js reads
                       the JSONL and playback.js applies the seed, opening plan, the AI openings the header names
                       (`openings`, optional: each seat's as recorded, forced through `setAiOpening`; older logs draw
@@ -1532,6 +1535,9 @@ test/plan.test.js     a plan link's code (src/client/plan.js): round-trips, stri
                       the link takes (WASM), plans and deltas refused in lockstep; the embed channel's checks
                       (src/client/embed.js): every message shape, the player's line, allowed origins only
 test/commander-adapter.test.js the commander's JSON adapter: every op, item and `when`, refusals, the sim decoding all
+test/commander-play.test.js the commander lab's model play without live calls: keys only from their files and never
+                      leaked, the streamed reply parsed, cost, the shared spend guard, tracing that never breaks a game,
+                      a short game against a fake model
 test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuilt game telling what the live one did
 test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (teams as they
                       first appear, the side modulo starts x players), hostile, malformed and other versions refused (a

@@ -868,9 +868,16 @@ calls on, allow all, listed, the voice on, tracing off, `BRAINTRUST_PROJECT` `eb
 var as the live site's (the test holds them equal: a var added to wrangler.toml goes into wrangler.staging.toml too).
 Secrets, set in the Cloudflare dashboard on ebbfall-staging (never vars; they stay across deploys): `COMMANDER_SECRET`
 (random, its own, set by the PM; without it the commander is off there) and `OPENAI_API_KEY` (set by the owner).
-Deployed only by hand, from main: Actions, Staging, Run workflow (.github/workflows/staging.yml: the build job's build,
-then `wrangler deploy --config wrangler.staging.toml`, with CI's Cloudflare secrets; the first run creates the Worker,
-its objects and its custom domain). An agent signs in with `node tools/staging-signin.mjs [--sub S]`: the service token
+Deployed only by hand: Actions, Staging, Run workflow, or `gh workflow run staging.yml -f ref=<branch>` (.github/workflows/staging.yml).
+The workflow runs from main; its `ref` input (main by default) picks the code: any branch, tag or commit, so a draft can
+be seen before it merges. Staging is one slot (each deploy replaces the last), and `/api/commander/config` names what is
+deployed (`staging`: the ref and its short SHA). Two jobs keep a branch's code away from the Cloudflare token: the build
+job builds the ref with no secret (the build, `site/build.mjs`, the staging tests and the bundle check) and uploads the
+tree; the deploy job, on a fresh runner, lays main's wrangler.staging.toml (its [build] dropped) over that tree and runs
+`wrangler deploy` with CI's Cloudflare secrets and `--var STAGING_REF`. So a branch's new vars or Durable Object classes
+reach staging only once on main (its code needs defaults till then); staging's objects and secrets are shared by
+whatever is deployed, so a branch that changes stored formats says so in its PR, and whoever deploys a branch names it
+in the PR. (The first run, from main, created the Worker, its objects and its custom domain.) An agent signs in with `node tools/staging-signin.mjs [--sub S]`: the service token
 from ~/.config/ebbfall/staging.env (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`, written by a rotation job) as
 Access's `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers, the fake sign-in, and the session written to a
 Playwright storage state file (~/.cache/ebbfall/staging-state.json, 0600), whose path it prints, never a cookie or the
@@ -929,8 +936,8 @@ room's and a challenge's card addresses (/r/CODE, /vs/CODE), the docs' feedback 
 to write to instead), the CSP's reports and the docs' videos (/docs/media/*.mp4, the Worker's for their byte ranges,
 which the assets do not serve and Safari needs: their posters stay). The deploy's build step (site/build.mjs) writes dist/_headers and, from the repo
 variable CF_ANALYTICS_TOKEN, the analytics beacon into every page. The build job ends with `node site/bundle-check.mjs`
-(the fake sign-in in the staging Worker's bundle only). The **Staging** workflow (`staging.yml`, by hand, from main
-only) builds the game and deploys the staging Worker to https://staging.ebbfall.com/ (Commander, "Staging"). The **Devices** workflow (`devices.yml`, by hand and weekly) checks an
+(the fake sign-in in the staging Worker's bundle only). The **Staging** workflow (`staging.yml`, by hand, from main,
+any ref as input) builds that ref's game and deploys the staging Worker to https://staging.ebbfall.com/ (Commander, "Staging"). The **Devices** workflow (`devices.yml`, by hand and weekly) checks an
 iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices").
 
 

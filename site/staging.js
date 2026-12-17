@@ -24,10 +24,15 @@ const closed = (path) => path === '/m' || path === FEEDBACK_PATH || path.startsW
 /** What the site's Worker answers before any file. */
 const workerFirst = (path) => path.startsWith(COMMANDER_PATH) || path.startsWith(MEDIA_PATH) || path === CSP_REPORT;
 
-/** The site's commander objects, with a sign-in that takes the fake credential too (Google's for any other). */
+/**
+ * The site's commander objects, with a sign-in that takes the fake credential too (Google's for any other), and the
+ * config naming what is deployed here (`staging`: the branch or commit and its short SHA, STAGING_REF from the Staging
+ * workflow's deploy; none when deployed by hand).
+ */
 function stagingDeps(env) {
   const deps = workerDeps(env);
-  return { ...deps, verify: (token) => (isFake(token) ? fakeVerify(token) : deps.verify(token)) };
+  const ref = typeof env.STAGING_REF === 'string' && env.STAGING_REF ? { staging: env.STAGING_REF } : {};
+  return { ...deps, verify: (token) => (isFake(token) ? fakeVerify(token) : deps.verify(token)), extraConfig: { ...(deps.extraConfig || {}), ...ref } };
 }
 
 /** A file from the assets, with the headers _headers gives it on the live site (SECURITY, and its Cache-Control). */

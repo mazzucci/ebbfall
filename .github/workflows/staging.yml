@@ -15,7 +15,10 @@
 #           in its PR (staging's objects and secrets are shared by whatever is deployed there).
 # The first run created the Worker, its objects and its custom domain; its secrets (COMMANDER_SECRET, OPENAI_API_KEY)
 # are set in the dashboard and stay across deploys. Uses the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets
-# of CI's deploy, in the deploy job's deploy step only.
+# of CI's deploy, in the deploy job's deploy step only; wrangler is installed and run outside the tree (no branch npm
+# config, .env or node_modules reaches it), and a pull request's ref (a fork's code) is refused. Not a boundary on its
+# own: a branch's edited copy of any workflow runs with the repository's secrets too, so the token belongs in a GitHub
+# Environment restricted to main (owner's setting) before anyone outside is let push.
 name: Staging
 
 on:
@@ -47,6 +50,7 @@ jobs:
         run: |
           printf '%s' "$REF" | grep -Eq '^[A-Za-z0-9._/-]{1,100}$' || { echo "::error::A ref is letters, digits and . _ / - only"; exit 1; }
           case "$REF" in -*|*..*) echo "::error::Not a ref: $REF"; exit 1;; esac
+          case "$REF" in refs/pull/*|pull/*) echo "::error::A pull request's ref is not deployed (a fork's code): push a branch here"; exit 1;; esac
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
@@ -114,19 +118,32 @@ jobs:
         with:
           name: staging-tree
           path: ${{ runner.temp }}
-      - name: Unpack the ref's tree, and main's staging config over it (its [build] dropped)
+      - name: Unpack the ref's tree, clean of what could run code or redirect a tool, and main's staging config over it
         run: |
-          mkdir tree && tar xzf "$RUNNER_TEMP/tree.tgz" -C tree
-          awk '/^\[build\]/{skip=1; next} /^\[/{skip=0} !skip' trusted/site/wrangler.staging.toml > tree/site/wrangler.staging.deploy.toml
-          grep -q '^name = "ebbfall-staging"$' tree/site/wrangler.staging.deploy.toml
-          ! grep -q '^\[build\]' tree/site/wrangler.staging.deploy.toml
+          mkdir tree && tar xzf "$RUNNER_TEMP/tree.tgz" -C tree --no-same-owner --no-same-permissions
+          if [ -n "$(find tree -type l -print -quit)" ]; then echo "::error::The tree holds a symlink"; find tree -type l; exit 1; fi
+          # (npm and wrangler read these from a project's folders: a registry, node options, an API base, a config)
+          find tree \( -name node_modules -o -name .npmrc -o -name '.env' -o -name '.env.*' -o -name .dev.vars -o -name .wrangler -o -name .yarnrc -o -name .yarnrc.yml \) -prune -exec rm -rf {} +
+          # main's staging config, its [build] dropped (built already); nothing else may build or run a command
+          awk '/^\[build\]/{skip=1; next} /^\[/{skip=0} !skip' trusted/site/wrangler.staging.toml > "$RUNNER_TEMP/deploy.toml"
+          grep -q '^name = "ebbfall-staging"$' "$RUNNER_TEMP/deploy.toml"
+          if grep -Eq '^[^#]*\b(build|command)\b' "$RUNNER_TEMP/deploy.toml"; then echo "::error::The deploy config still builds"; exit 1; fi
+          cp "$RUNNER_TEMP/deploy.toml" tree/site/wrangler.staging.deploy.toml
+      - name: Wrangler, installed outside the tree (its own folder, no project's npm config)
+        working-directory: ${{ runner.temp }}
+        env:
+          npm_config_userconfig: /dev/null
+          npm_config_globalconfig: /dev/null
+        run: |
+          mkdir wrangler && cd wrangler && echo '{"private":true}' > package.json
+          npm install --no-audit --no-fund --registry=https://registry.npmjs.org/ "$WRANGLER"
       - name: Deploy the staging Worker
-        working-directory: tree/site
+        working-directory: ${{ runner.temp }}/wrangler
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           LABEL: ${{ needs.build.outputs.label }}
         run: |
           printf '%s' "$LABEL" | grep -Eq '^[A-Za-z0-9._/-]{1,100}@[0-9a-f]{7}$'
-          npx --yes "$WRANGLER" deploy --config wrangler.staging.deploy.toml --var "STAGING_REF:$LABEL"
+          env -u CLOUDFLARE_API_BASE_URL -u NODE_OPTIONS ./node_modules/.bin/wrangler deploy --config "$GITHUB_WORKSPACE/tree/site/wrangler.staging.deploy.toml" --var "STAGING_REF:$LABEL"
           echo "Deployed $LABEL to https://staging.ebbfall.com/" >> "$GITHUB_STEP_SUMMARY"

@@ -863,7 +863,7 @@ added in Google's console). worker.js never imports it: test/site-staging.test.j
 build job runs `node site/bundle-check.mjs`, which builds both bundles with `wrangler deploy --dry-run` and fails if the
 site's holds `FAKE_SIGNIN_MARKER` or the staging one does not. (3) The live site's feedback, training uploads and game
 counts answer not found (no bindings). Its own Durable Objects (players, budget, games), its own rate-limit namespace
-(1901), no D1 (the account registry does nothing without its binding), and its own vars: `COMMANDER_MONTHLY_USD` 10,
+(1901), its own account registry (D1 `commander-accounts-staging`, bound as `COMMANDER_ACCOUNTS`: staging's sign-ups, never the live site's), and its own vars: `COMMANDER_MONTHLY_USD` 10,
 calls on, allow all, listed, the voice on, tracing on (with its own `BRAINTRUST_API_KEY` secret), `BRAINTRUST_PROJECT` `ebbfall-commander-staging`; every other
 var as the live site's (the test holds them equal: a var added to wrangler.toml goes into wrangler.staging.toml too).
 Secrets, set in the Cloudflare dashboard on ebbfall-staging (never vars; they stay across deploys): `COMMANDER_SECRET`

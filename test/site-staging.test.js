@@ -53,7 +53,7 @@ test('the live site never reaches staging: wrangler.toml names neither its entry
   }
 });
 
-test('wrangler.staging.toml: ebbfall-staging at staging.ebbfall.com only, every request through the Worker, the commander\'s objects of its own, no D1', async () => {
+test('wrangler.staging.toml: ebbfall-staging at staging.ebbfall.com only, every request through the Worker, the commander\'s objects and registry of its own', async () => {
   assert.match(STAGING, /^name = "ebbfall-staging"$/m);
   assert.match(STAGING, /^main = "staging\.js"$/m);
   assert.match(STAGING, /^workers_dev = false$/m);
@@ -63,7 +63,13 @@ test('wrangler.staging.toml: ebbfall-staging at staging.ebbfall.com only, every 
   assert.doesNotMatch(STAGING, /zone_name|ebbfall\.com\/\*/, 'no route over the live site');
   assert.match(STAGING, /^run_worker_first = true$/m, 'every request, files too, checked for Access');
   assert.match(STAGING, /^directory = "\.\.\/dist"$/m);
-  for (const t of ['d1_databases', 'kv_namespaces', 'send_email', 'analytics_engine_datasets']) assert.doesNotMatch(STAGING, new RegExp(`\\[\\[${t}\\]\\]`), t);
+  for (const t of ['kv_namespaces', 'send_email', 'analytics_engine_datasets']) assert.doesNotMatch(STAGING, new RegExp(`\\[\\[${t}\\]\\]`), t);
+  // one D1, the registry's, in a database of its own (never the live site's commander-accounts)
+  assert.equal([...STAGING.matchAll(/^\[\[d1_databases\]\]$/gm)].length, 1);
+  assert.match(STAGING, /\[\[d1_databases\]\]\nbinding = "COMMANDER_ACCOUNTS"\ndatabase_name = "commander-accounts-staging"\ndatabase_id = "9bfcfcb2-47f5-412b-8207-79f22cb747c9"/);
+  const SITE_TOML = read('../site/wrangler.toml');
+  const prodId = /database_id = "([^"]+)"/.exec(SITE_TOML)?.[1];
+  assert.ok(prodId && !STAGING.includes(prodId), 'staging never binds the live registry');
   // the Durable Objects: the classes bound are the entry's exports, and one migration makes them
   const named = [...STAGING.matchAll(/^class_name = "(\w+)"/gm)].map(m => m[1]);
   assert.deepEqual(named, ['CommanderPlayer', 'CommanderBudget', 'CommanderGame']);

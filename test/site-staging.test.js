@@ -78,7 +78,7 @@ test('wrangler.staging.toml: ebbfall-staging at staging.ebbfall.com only, every 
 test('staging\'s vars: the approved ones, Access\'s application, no secret, and every other as the live site\'s', () => {
   const s = vars(STAGING), p = vars(PROD);
   for (const k of SECRETS) assert.doesNotMatch(STAGING, new RegExp(`^\\s*"?${k}"?\\s*=`, 'm'), `${k}: a secret, never a var`);
-  const APPROVED = { COMMANDER_MONTHLY_USD: '10', COMMANDER_CALLS: 'on', COMMANDER_ALLOW: 'all', COMMANDER_LISTED: 'on', COMMANDER_VOICE: 'on', COMMANDER_TRACE: 'off', BRAINTRUST_PROJECT: 'ebbfall-commander-staging' };
+  const APPROVED = { COMMANDER_MONTHLY_USD: '10', COMMANDER_CALLS: 'on', COMMANDER_ALLOW: 'all', COMMANDER_LISTED: 'on', COMMANDER_VOICE: 'on', COMMANDER_TRACE: 'on', BRAINTRUST_PROJECT: 'ebbfall-commander-staging' };
   for (const [k, v] of Object.entries(APPROVED)) assert.equal(s[k], v, k);
   // the Access application on staging.ebbfall.com (its team's keys and issuer, its AUD tag)
   assert.equal(s.ACCESS_TEAM_DOMAIN, 'twilight-feather-2de9.cloudflareaccess.com');

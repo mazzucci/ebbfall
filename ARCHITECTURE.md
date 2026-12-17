@@ -864,7 +864,7 @@ build job runs `node site/bundle-check.mjs`, which builds both bundles with `wra
 site's holds `FAKE_SIGNIN_MARKER` or the staging one does not. (3) The live site's feedback, training uploads and game
 counts answer not found (no bindings). Its own Durable Objects (players, budget, games), its own rate-limit namespace
 (1901), no D1 (the account registry does nothing without its binding), and its own vars: `COMMANDER_MONTHLY_USD` 10,
-calls on, allow all, listed, the voice on, tracing off, `BRAINTRUST_PROJECT` `ebbfall-commander-staging`; every other
+calls on, allow all, listed, the voice on, tracing on (with its own `BRAINTRUST_API_KEY` secret), `BRAINTRUST_PROJECT` `ebbfall-commander-staging`; every other
 var as the live site's (the test holds them equal: a var added to wrangler.toml goes into wrangler.staging.toml too).
 Secrets, set in the Cloudflare dashboard on ebbfall-staging (never vars; they stay across deploys): `COMMANDER_SECRET`
 (random, its own, set by the PM; without it the commander is off there) and `OPENAI_API_KEY` (set by the owner).

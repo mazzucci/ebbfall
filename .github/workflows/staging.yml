@@ -133,10 +133,9 @@ jobs:
           cp "$RUNNER_TEMP/deploy.toml" tree/site/wrangler.staging.deploy.toml
       - name: Wrangler, installed outside the tree (its own folder, no project's npm config)
         working-directory: ${{ runner.temp }}
-        env:
-          npm_config_userconfig: /dev/null
-          npm_config_globalconfig: /dev/null
         run: |
+          : > "$RUNNER_TEMP/npm-user.rc" && : > "$RUNNER_TEMP/npm-global.rc" # (empty, and two files: npm refuses one for both)
+          export npm_config_userconfig="$RUNNER_TEMP/npm-user.rc" npm_config_globalconfig="$RUNNER_TEMP/npm-global.rc"
           mkdir wrangler && cd wrangler && echo '{"private":true}' > package.json
           npm install --no-audit --no-fund --registry=https://registry.npmjs.org/ "$WRANGLER"
       - name: Deploy the staging Worker

@@ -6,7 +6,7 @@
 // config's `voice` flag is set on the server's own answer until the relay sends it. Checked: the toggle (off by
 // default, live and muted states, the voice code loaded only then), the mic's constraints, a spoken order and a direct
 // one, text responses only (speech in, text out), the app's acknowledgment in the bubble, ducking while the player
-// talks and the announcer off; the bubble: a reply with its narration taken out, the history on the portrait's tap,
+// talks and the announcer off; the bubble: a reply with its narration taken out, the history on the head's tap,
 // the fade, and a real attack's warning, bold, with its minimap ping; busy, a cap, a hang-up and a lost link each told; the
 // mic let go on every way out (tapped off, the game left, sign-out, the page hidden, the game paused, the link dropped),
 // the game's sound at OPTIONS' "battle sound while talking" while the mic is open (15% by default, remembered),
@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { test, start, stop, newGame, anyHere, site, DESKTOP, PHONE } from './harness.mjs';
+import { fakeMedia, voiceRelay, framesOf, commanderGame, live, off, released } from './commander-fakes.mjs';
 import { startCommanderServer } from '../../tools/commander-server.mjs';
 
 let relay;
@@ -28,93 +29,6 @@ before(async () => {
 });
 after(async () => { site.commander = null; await relay?.close(); await stop(); });
 const shots = new URL('../../target/commander-shots/', import.meta.url);
-
-/** The page's fakes: a peer connection whose data channel plays the Realtime events the test sends (`__voice.server`),
- *  can be hung up by the far side (`hangup`) or lose its link (`lose`); and a mic that is a real local track. */
-function fakeMedia() {
-  const V = window.__voice = { pcs: [], tracks: [], constraints: [], micError: null };
-  navigator.mediaDevices.getUserMedia = async (c) => {
-    V.constraints.push(c);
-    if (V.micError) throw Object.assign(new Error('mic refused'), { name: V.micError });
-    const ctx = new AudioContext(), dst = ctx.createMediaStreamDestination(), osc = ctx.createOscillator();
-    osc.connect(dst); osc.start();
-    for (const t of dst.stream.getTracks()) V.tracks.push(t);
-    return dst.stream;
-  };
-  class FakeChannel {
-    constructor() { this.readyState = 'connecting'; this.sent = []; }
-    send(m) { const e = JSON.parse(m); this.sent.push(e); if (e.type === 'session.update') setTimeout(() => this.emit({ type: 'session.updated' }), 0); }
-    emit(ev) { if (this.readyState === 'open') this.onmessage?.({ data: JSON.stringify(ev) }); }
-    close() { if (this.readyState === 'closed') return; this.readyState = 'closed'; this.onclose?.(); }
-  }
-  class FakePeer extends EventTarget {
-    constructor() { super(); this.connectionState = 'new'; this.tracks = []; V.pcs.push(this); }
-    addTrack(t) { this.tracks.push(t); }
-    createDataChannel() { return (this.dc = new FakeChannel()); }
-    async createOffer() { return { type: 'offer', sdp: 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=fake\r\n' }; }
-    async setLocalDescription() {}
-    async setRemoteDescription(d) {
-      this.remote = d; this.connectionState = 'connected';
-      setTimeout(() => { this.dc.readyState = 'open'; this.dc.onopen?.(); this.dc.emit({ type: 'session.created' }); }, 0);
-    }
-    close() { this.connectionState = 'closed'; this.dc?.close(); }
-  }
-  window.RTCPeerConnection = FakePeer;
-  V.peer = () => V.pcs.at(-1);
-  V.server = (ev) => V.peer().dc.emit(ev);
-  V.hangup = () => V.peer().dc.close();
-  V.lose = () => { const p = V.peer(); p.connectionState = 'failed'; p.dispatchEvent(new Event('connectionstatechange')); };
-  V.micReleased = () => V.tracks.length > 0 && V.tracks.every(t => t.readyState === 'ended');
-  // the screen's wake lock: a sentinel per request, `V.locked()` while one is held
-  V.locks = [];
-  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
-    const s = new EventTarget(); s.released = false; s.release = async () => { s.released = true; }; V.locks.push(s); return s;
-  } } });
-  V.locked = () => V.locks.some(s => !s.released);
-}
-
-/** The relay's config with voice offered (until the relay's own config says it), and the voice's call answered by
- *  `answer()`: {status, body} (an SDP answer by default). Returns what reached the call endpoint. */
-async function voiceRelay(page, answer = () => ({ status: 201, body: 'v=0\r\no=- 2 2 IN IP4 127.0.0.1\r\ns=answer\r\n', sdp: true })) {
-  const calls = [];
-  await page.route(/\/api\/commander\/config$/, async (r) => {
-    const res = await r.fetch();
-    return r.fulfill({ response: res, json: { ...(await res.json()), voice: true } });
-  });
-  await page.route(/\/api\/commander\/voice\/call$/, async (r) => {
-    calls.push({ type: r.request().headers()['content-type'], sdp: r.request().postData() });
-    const a = answer();
-    return r.fulfill(a.sdp ? { status: a.status, contentType: 'application/sdp', headers: { Location: '/v1/realtime/calls/rtc_test' }, body: a.body }
-      : { status: a.status, contentType: 'application/json', body: JSON.stringify(a.body) });
-  });
-  return calls;
-}
-
-/** What the client sent on the game's socket (its frames, parsed). */
-function framesOf(page) {
-  const frames = [];
-  page.on('websocket', (ws) => { if (ws.url().endsWith('/api/commander/ws')) ws.on('framesent', (f) => { try { frames.push(JSON.parse(String(f.payload))); } catch { /* not JSON */ } }); });
-  return frames;
-}
-
-/** A game with the commander on, signed in through the sheet, relay ready. */
-async function commanderGame(device, { answer, userAgent } = {}) {
-  const d = await newGame(userAgent ? { ...device, userAgent } : device, 0, 17, { ai: false, race: device === PHONE ? 'vael' : 'humans', nativeView: true, init: [fakeMedia] });
-  const page = d.page, press = (loc) => (d.touch ? loc.tap() : loc.click());
-  const frames = framesOf(page), calls = await voiceRelay(page, answer);
-  await press(page.locator('#btnPause')); await press(page.locator('#btnPauseOptions'));
-  await press(page.locator('[data-k="commander:on"]'));
-  await page.locator('#cmdFakeGoogle').waitFor({ state: 'attached' });
-  await press(page.locator('#cmdAdult'));
-  await press(page.locator('#cmdFakeGoogle'));
-  await page.locator('[data-setting="commander"]').getByText('Signed in as Local player').waitFor();
-  await press(page.locator('#btnOptionsClose')); await press(page.locator('#btnResume'));
-  await page.waitForFunction(() => endfall.commander().ready);
-  return { d, page, press, frames, calls, voice: () => d.eval(() => endfall.commander().voice) };
-}
-const live = (page) => page.waitForFunction(() => endfall.commander().voice?.state === 'live');
-const off = (page) => page.waitForFunction(() => endfall.commander().voice?.state === 'off');
-const released = (page) => page.waitForFunction(() => window.__voice.micReleased() && window.__voice.peer().connectionState === 'closed');
 
 for (const [size, device, unit] of [['phone', PHONE, 'sellswords'], ['desktop', DESKTOP, 'archers']]) {
   const capture = async (page, name) => { await mkdir(shots, { recursive: true }); await page.screenshot({ path: fileURLToPath(new URL(`${size}-${name}.png`, shots)) }); };
@@ -218,10 +132,10 @@ for (const [size, device, unit] of [['phone', PHONE, 'sellswords'], ['desktop', 
       await page.locator('#cmdHistory').waitFor();
       assert.deepEqual(await page.locator('#cmdHistory li').allInnerTexts(), ['Five per finished Data center.', 'On it: Barracks.']);
       assert.equal(await page.locator('#cmdPortrait').getAttribute('aria-expanded'), 'true');
-      // (beside the chip's right edge, the history under it: never pushed across the map)
-      const chip = await page.locator('#cmdChip').boundingBox(), por = await page.locator('#cmdPortrait').boundingBox(), hist = await page.locator('#cmdHistory').boundingBox();
-      assert.ok(Math.abs(por.x + por.width - (chip.x + chip.width)) < 12, `portrait ${JSON.stringify(por)} under the chip ${JSON.stringify(chip)}`);
-      assert.ok(hist.y >= por.y + por.height - 2, `history ${JSON.stringify(hist)} under the portrait ${JSON.stringify(por)}`);
+      // (the head at the bottom right, over the battlefield's corner; the history above it: never pushed across the map)
+      const por = await page.locator('#cmdPortrait').boundingBox(), hist = await page.locator('#cmdHistory').boundingBox(), vw2 = await page.evaluate(() => innerWidth);
+      assert.ok(vw2 - (por.x + por.width) < 40, `the head ${JSON.stringify(por)} at the right of ${vw2}`);
+      assert.ok(hist.y + hist.height <= por.y + 2, `history ${JSON.stringify(hist)} above the head ${JSON.stringify(por)}`);
       await capture(page, 'bubble-history');
       await press(page.locator('#cmdPortrait'));
       await page.locator('#cmdHistory').waitFor({ state: 'hidden' });

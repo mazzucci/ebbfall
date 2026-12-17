@@ -245,6 +245,9 @@ test('the staging entry with Access: the files with the site\'s headers, the Wor
   assert.equal(config.enabled, true);
   assert.equal(config.listed, true);
   assert.equal(config.fakeGoogle, undefined, 'the page offers Google\'s button: the fake sign-in is for agents\' requests');
+  assert.equal(config.staging, undefined, 'no deployed ref named when the deploy gave none');
+  const named = await (await ask(staging, { ...env, STAGING_REF: 'commander-characters@1a2b3c4' }, '/api/commander/config')).json();
+  assert.equal(named.staging, 'commander-characters@1a2b3c4', 'the Staging workflow\'s deploy names its ref');
 }));
 
 test('the commander\'s sign-in on staging takes the fake credential (and Google\'s); the live site\'s Worker refuses it', () => withCerts(async () => {

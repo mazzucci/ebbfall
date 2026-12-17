@@ -1,14 +1,30 @@
 # The staging Worker, ebbfall-staging at https://staging.ebbfall.com/ (site/wrangler.staging.toml, site/staging.js;
-# ARCHITECTURE.md "Staging"): only by hand (Actions, Staging, Run workflow), never on a push, and only from main (a
-# branch's run is skipped: no branch deploys with a workflow of its own editing). The game is
-# built as CI's build job builds it (no relay address: no online play there), then deployed with the staging config.
-# The first run creates the Worker, its Durable Objects and its custom domain; its secrets (COMMANDER_SECRET,
-# OPENAI_API_KEY) are set in the dashboard afterwards, and stay across deploys. Uses the CLOUDFLARE_API_TOKEN and
-# CLOUDFLARE_ACCOUNT_ID secrets of CI's deploy.
+# ARCHITECTURE.md "Staging"): only by hand (Actions, Staging, Run workflow, or `gh workflow run staging.yml -f
+# ref=<branch>`), never on a push. The workflow itself always runs from main (a run started on another branch is
+# skipped: no branch deploys with a workflow of its own editing); its `ref` input picks the code deployed: a branch,
+# tag or commit, main by default. Staging is one slot: each deploy replaces the last, and its config names what is
+# deployed (`staging` in /api/commander/config: the ref and its short SHA).
+#
+# Two jobs, so a branch's code never runs where the Cloudflare token is:
+#   build:  checks out the ref and builds it as CI's build job does (no relay address: no online play there), runs the
+#           staging tests and the bundle check, with no secret at all; uploads the tree (no node_modules, no .git).
+#   deploy: a fresh runner with main's checkout: main's wrangler.staging.toml (its name, its hostname, its objects, its
+#           vars) with its [build] step dropped (already built), over the uploaded tree; wrangler bundles the ref's
+#           staging.js (bundling runs none of its code) and deploys it. So a branch's vars or Durable Object classes
+#           not yet on main are not deployed: such code needs defaults, and a branch that changes stored formats says so
+#           in its PR (staging's objects and secrets are shared by whatever is deployed there).
+# The first run created the Worker, its objects and its custom domain; its secrets (COMMANDER_SECRET, OPENAI_API_KEY)
+# are set in the dashboard and stay across deploys. Uses the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets
+# of CI's deploy, in the deploy job's deploy step only.
 name: Staging
 
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to deploy to staging
+        required: true
+        default: main
 
 permissions:
   contents: read
@@ -18,20 +34,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      WRANGLER: wrangler@4.156.0 # (ci.yml's)
+    outputs:
+      label: ${{ steps.label.outputs.label }}
     steps:
-      - name: Cloudflare secrets
-        run: test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::No CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret"; exit 1; }
+      - name: The ref
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          printf '%s' "$REF" | grep -Eq '^[A-Za-z0-9._/-]{1,100}$' || { echo "::error::A ref is letters, digits and . _ / - only"; exit 1; }
+          case "$REF" in -*|*..*) echo "::error::Not a ref: $REF"; exit 1;; esac
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 0 # (the history: vite.config.js names the last commit that changed what ships, the build stamp)
+          persist-credentials: false
+      - name: The deployed ref's label
+        id: label
+        env:
+          REF: ${{ inputs.ref }}
+        run: echo "label=$REF@$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -50,8 +75,58 @@ jobs:
       - run: npm ci
       - run: npm run build:wasm
       - run: npm run build
+      - name: The site Worker's build step (dist/_headers, the prompt), as wrangler's [build] would run it
+        working-directory: site
+        run: node build.mjs
       - name: The staging Worker's tests
         run: node --test --test-timeout=120000 --test-force-exit test/site-staging.test.js
-      - name: Deploy the staging Worker (its build step, site/build.mjs, writes dist/_headers first)
-        working-directory: site
-        run: npx --yes "$WRANGLER" deploy --config wrangler.staging.toml
+      - name: The fake sign-in never in the live site's bundle
+        run: node site/bundle-check.mjs
+      - name: Pack the tree
+        run: tar czf "$RUNNER_TEMP/tree.tgz" --exclude=./node_modules --exclude=./.git --exclude=./target --exclude=./.tools .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: staging-tree
+          path: ${{ runner.temp }}/tree.tgz
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WRANGLER: wrangler@4.156.0 # (ci.yml's)
+    steps:
+      - name: Cloudflare secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::No CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret"; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: trusted
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: trusted/.nvmrc
+      - uses: actions/download-artifact@v8
+        with:
+          name: staging-tree
+          path: ${{ runner.temp }}
+      - name: Unpack the ref's tree, and main's staging config over it (its [build] dropped)
+        run: |
+          mkdir tree && tar xzf "$RUNNER_TEMP/tree.tgz" -C tree
+          awk '/^\[build\]/{skip=1; next} /^\[/{skip=0} !skip' trusted/site/wrangler.staging.toml > tree/site/wrangler.staging.deploy.toml
+          grep -q '^name = "ebbfall-staging"$' tree/site/wrangler.staging.deploy.toml
+          ! grep -q '^\[build\]' tree/site/wrangler.staging.deploy.toml
+      - name: Deploy the staging Worker
+        working-directory: tree/site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          LABEL: ${{ needs.build.outputs.label }}
+        run: |
+          printf '%s' "$LABEL" | grep -Eq '^[A-Za-z0-9._/-]{1,100}@[0-9a-f]{7}$'
+          npx --yes "$WRANGLER" deploy --config wrangler.staging.deploy.toml --var "STAGING_REF:$LABEL"
+          echo "Deployed $LABEL to https://staging.ebbfall.com/" >> "$GITHUB_STEP_SUMMARY"

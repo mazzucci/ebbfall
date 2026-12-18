@@ -101,6 +101,80 @@ test('the cookie: signed, tamper-proof, expiring', async () => {
   assert.equal(await verify('secret', p), null);
 });
 
+test('the session key: v2 cookies under COMMANDER_SESSION_KEY, v1 under COMMANDER_SECRET without one, v1 kept to its expiry', async () => {
+  const k = await playerKey('secret', 'sub-1'), day = 86400 * 1000, now = Date.now();
+  const before = { session: '', legacy: 'secret' }, after = { session: 'session key', legacy: 'secret' };
+  const ended = { ...after, v1Until: Math.floor(now / 1000) + 7 * 86400 };
+  // no session key: the cookie as before (v1, COMMANDER_SECRET's), and a string means just that
+  const v1 = await sign(before, k, 3, now);
+  assert.equal(v1.split('.').length, 2);
+  assert.equal(v1, await sign('secret', k, 3, now));
+  assert.equal((await verify(before, v1, now)).v, 1);
+  // the key set: new cookies are v2, signed by it; the v1 one still signs in until its own 30 days are up
+  const v2 = await sign(after, k, 3, now);
+  assert.match(v2, /^v2\.[\w-]+\.[\w-]+$/);
+  assert.deepEqual(await verify(after, v2, now), { k, g: 3, e: Math.floor(now / 1000) + 30 * 86400, v: 2 });
+  assert.equal((await verify(after, v1, now + 29 * day)).v, 1, 'a v1 cookie is good to the end of its 30 days');
+  assert.equal(await verify(after, v1, now + 30 * day + 1000), null, 'and no longer');
+  // a v2 cookie is the session key's alone: not COMMANDER_SECRET's, not a rotated key's, not without the key
+  assert.equal(await verify(before, v2, now), null);
+  assert.equal(await verify({ session: 'rotated', legacy: 'secret' }, v2, now), null);
+  assert.equal(await verify({ session: 'secret', legacy: 'secret' }, v1.replace(/^/, 'v2.'), now), null, 'a v1 cookie relabelled v2');
+  assert.equal(await verify(after, v2.slice(3), now), null, 'a v2 cookie with its label cut');
+  const [, p2, m2] = v2.split('.');
+  assert.equal(await verify(after, `v2.${b64url(JSON.stringify({ k, g: 4, e: 9e9 }))}.${m2}`, now), null);
+  assert.equal(await verify(after, `v3.${p2}.${m2}`, now), null);
+  // a v1 cookie that claims to outlast any cookie signed now (made with COMMANDER_SECRET after the key was set) is refused
+  const far = (await sign(before, k, 3, now + 60 * day));
+  assert.ok(await verify(before, far, now), 'without a session key, as before');
+  assert.equal(await verify(after, far, now), null);
+  // COMMANDER_V1_UNTIL ends v1 beside the key: good before it, refused after, a v2 cookie untouched; no end without a key
+  assert.ok(await verify(ended, v1, now + 6 * day));
+  assert.equal(await verify(ended, v1, now + 8 * day), null);
+  assert.ok(await verify(ended, v2, now + 8 * day));
+  assert.ok(await verify({ ...before, v1Until: ended.v1Until }, v1, now + 8 * day), 'without a session key the cut-off means nothing');
+});
+
+test('the session key through the Worker: setting it signs nobody out, and rotating it keeps every account', async t => {
+  const key = await workerKey, realFetch = globalThis.fetch;
+  globalThis.fetch = jwks([key]);
+  t.after(() => { globalThis.fetch = realFetch; });
+  const env = environment();
+  const signin = async () => api(env, 'signin', { method: 'POST', body: { credential: await signinToken(env, key), adult: true, terms: TERMS_VERSION } });
+  const res = await signin();
+  const old = 'ebc=' + cookieOf(res);
+  assert.equal(old.split('.').length, 2, 'without COMMANDER_SESSION_KEY: a v1 cookie, as before');
+  const legacyNonce = (await (await api(env, 'nonce')).json()).nonce;
+  assert.equal(legacyNonce.split('.').length, 3, 'and a v1 nonce');
+  // the PM sets the key: the v1 cookie still signs in, a new sign-in gets a v2 cookie, the same account
+  env.COMMANDER_SESSION_KEY = 'short';
+  assert.equal(cookieOf(await signin()).split('.').length, 2, 'a key under 32 characters counts as unset');
+  env.COMMANDER_SESSION_KEY = 'the session key, 32 characters or more';
+  assert.equal((await api(env, 'me', { cookie: old })).status, 200, 'the v1 cookie still signs in');
+  const nonce = (await (await api(env, 'nonce')).json()).nonce;
+  assert.match(nonce, /^v2\./, 'nonces are v2');
+  const res2 = await signin();
+  assert.equal(res2.status, 200);
+  const fresh = 'ebc=' + cookieOf(res2);
+  assert.match(fresh, /^ebc=v2\./);
+  assert.equal(env.players.size, 1, 'the same account (its object named by COMMANDER_SECRET)');
+  assert.equal((await api(env, 'me', { cookie: fresh })).status, 200);
+  // rotating the key: v2 cookies signed with the old one sign in no more; signing in again finds the same account
+  env.COMMANDER_SESSION_KEY = 'a rotated key, 32 characters or more';
+  assert.equal((await api(env, 'me', { cookie: fresh })).status, 401);
+  assert.equal((await signin()).status, 200);
+  assert.equal(env.players.size, 1);
+  // COMMANDER_V1_UNTIL past: the old v1 cookie and v1 nonces refused; signing in again still finds the account
+  env.COMMANDER_V1_UNTIL = '2026-01-01T00:00:00Z';
+  assert.equal((await api(env, 'me', { cookie: old })).status, 401);
+  assert.equal((await signin()).status, 200);
+  assert.equal(env.players.size, 1);
+  delete env.COMMANDER_V1_UNTIL;
+  // the key unset again (a rollback): v2 cookies refused, v1 ones as before
+  delete env.COMMANDER_SESSION_KEY;
+  assert.equal((await api(env, 'me', { cookie: fresh })).status, 401);
+});
+
 /** The Worker's environment with its commander objects in memory, Google's keys from `get`. */
 function environment(over = {}) {
   const players = new Map(), budget = new CommanderBudget({ storage: memoryStorage() }, null);
@@ -391,6 +465,19 @@ test('review 7: nonces are made here, bound to the browser that asked, expire, a
   const { id, exp } = await checkNonce('s', n, binding);
   assert.equal(await p.useNonce({ id, exp }), true);
   assert.equal(await p.useNonce({ id, exp }), false);
+  // with COMMANDER_SESSION_KEY: v2 nonces, its own; a v1 nonce (made before the key was set) good for its ten minutes
+  const keys = { session: 'k2', legacy: 's' };
+  const { nonce: n2, binding: b2 } = await makeNonce(keys);
+  assert.match(n2, /^v2\./);
+  assert.ok(await checkNonce(keys, n2, b2));
+  assert.equal(await checkNonce('s', n2, b2), null, 'not COMMANDER_SECRET\'s');
+  assert.equal(await checkNonce({ session: 'other', legacy: 's' }, n2, b2), null);
+  assert.equal(await checkNonce(keys, n2.slice(3), b2), null, 'its label cut');
+  assert.ok(await checkNonce(keys, n, binding), 'a v1 nonce while it lasts');
+  assert.equal(await checkNonce(keys, n, binding, Date.now() + 601 * 1000), null);
+  const late = await makeNonce('s', Date.now() + 3600 * 1000);
+  assert.equal(await checkNonce(keys, late.nonce, late.binding), null, 'a v1 nonce that outlasts a fresh one');
+  assert.equal(await checkNonce({ ...keys, v1Until: Math.floor(Date.now() / 1000) - 1 }, n, binding), null, 'past COMMANDER_V1_UNTIL');
 });
 
 test('review 13: Google\'s keys: one fetch for concurrent misses, a back-off after a failure, stale keys never past a day', async () => {

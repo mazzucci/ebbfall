@@ -6,18 +6,18 @@
 // One span per game (a `task` row: the random game id, mode "live", the setup, the provider and model), and one child
 // span per brain turn (an `llm` row: the turn's text and the player's words in, the reply's lines out, its tokens, cost,
 // latency and model), the lines' results (refusals included) merged into it when the client reports them. Every string
-// of its input and output goes through the scrubber first; no name, email, Google id or player key is ever in a row. Fire and forget: each call
+// of its input and output goes through scrub.js `redact` first (credentials, IP addresses, emails, phone numbers); no name, email, Google id or player key is ever in a row. Fire and forget: each call
 // request has a 2-second timeout (a first row also looks the project up: two) and its failure is dropped; rows go one
 // after another; nothing waits on them but the object's idle time, after the client has its answer (`flush`).
-import { scrub } from './scrub.js';
+import { redact } from './scrub.js';
 
 export const BRAINTRUST_API = 'https://api.braintrust.dev/v1';
 const TIMEOUT_MS = 2000;
 const projects = new Map(); // name -> Promise<id> (per isolate)
 
-/** `v` with every string scrubbed (emails, phone numbers), arrays and objects walked. */
+/** `v` with every string redacted (credentials, IP addresses, emails, phone numbers), arrays and objects walked. */
 export function scrubDeep(v) {
-  if (typeof v === 'string') return scrub(v);
+  if (typeof v === 'string') return redact(v);
   if (Array.isArray(v)) return v.map(scrubDeep);
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubDeep(x)]));
   return v;
@@ -47,7 +47,7 @@ export function tracer(s, { fetch: get = (...a) => fetch(...a), now = () => Date
     const p = queue = queue.then(async () => {
       const id = await project();
       if (!id) return;
-      // (the free text scrubbed: input and output; ids and figures as they are)
+      // (the free text redacted: input and output; ids and figures as they are)
       await post(`/project_logs/${encodeURIComponent(id)}/insert`, { events: events.map(e => ({ ...e, ...('input' in e ? { input: scrubDeep(e.input) } : {}), ...('output' in e ? { output: scrubDeep(e.output) } : {}) })) });
     }).catch(() => { /* dropped: tracing never breaks a game */ }).finally(() => pending.delete(p));
     pending.add(p);

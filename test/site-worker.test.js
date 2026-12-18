@@ -283,16 +283,50 @@ test("a tripped Workers limit (1103) takes a room's card address and the CSP's r
   for (const path of ['/', '/?room=WGNJKL', '/docs/', '/docs/kingdom/', '/sw.js', '/assets/index-Bx1y2z3w.js']) assert.equal((await site(path, { blocked: true })).via, 'assets', path);
 });
 
-test('a CSP report: logged (2 KB at most) and answered 204, never stored or served; anything but a POST is not found', async () => {
+test('a CSP report: its directive, blocked origin or keyword and page path logged, nothing else; answered 204, never stored or served; anything but a POST is not found', async () => {
   const logged = [], log = console.log;
   console.log = (...a) => logged.push(a.join(' '));
+  const post = (body, type = 'application/csp-report') => worker.fetch(new Request(ORIGIN + CSP_REPORT, { method: 'POST', headers: { 'Content-Type': type }, body }));
+  // (what must never reach the log: a query, a fragment, a blocked URL's path, the sample, the source file, the user agent)
+  const PRIVATE = ['secret-token', 'ada@example.com', 'frag', '/track/me', 'alert(1)', 'injected.js', 'Mozilla', 'referrer.example'];
   try {
-    const body = JSON.stringify({ 'csp-report': { 'violated-directive': 'script-src', 'blocked-uri': 'eval', pad: 'x'.repeat(5000) } });
-    const res = await worker.fetch(new Request(ORIGIN + CSP_REPORT, { method: 'POST', headers: { 'Content-Type': 'application/csp-report' }, body }));
+    // report-uri's shape
+    const res = await post(JSON.stringify({ 'csp-report': { 'document-uri': 'https://ebbfall.com/docs/kingdom/?t=secret-token#frag', referrer: 'https://referrer.example/',
+      'violated-directive': 'script-src-elem', 'effective-directive': 'script-src-elem', 'original-policy': "default-src 'self'",
+      'blocked-uri': 'https://evil.example.com/track/me?email=ada@example.com', 'source-file': 'https://ebbfall.com/injected.js', 'script-sample': 'alert(1)',
+      'line-number': 3, pad: 'x'.repeat(5000) } }));
     assert.equal(res.status, 204);
     assert.equal(res.headers.get(CSP_HEADER), SECURITY[CSP_HEADER], 'the security headers too');
-    assert.equal(logged.length, 1);
-    assert.ok(logged[0].startsWith('csp-report {"csp-report":{"violated-directive":"script-src"') && logged[0].length <= 'csp-report '.length + 2048, logged[0].slice(0, 80));
+    assert.deepEqual(logged, ['csp-report directive=script-src-elem blocked=https://evil.example.com page=/docs/kingdom/']);
+    // an old browser's violated-directive with its sources, and a keyword
+    logged.length = 0;
+    await post(JSON.stringify({ 'csp-report': { 'document-uri': 'https://ebbfall.com/?room=ABC#x', 'violated-directive': "script-src 'self' https://x.example", 'blocked-uri': 'eval' } }));
+    assert.deepEqual(logged, ['csp-report directive=script-src blocked=eval page=/']);
+    // the Reporting API's shape: an array, each report's body in camelCase, several at once
+    logged.length = 0;
+    await post(JSON.stringify([
+      { type: 'csp-violation', age: 10, url: 'https://ebbfall.com/play?secret-token', user_agent: 'Mozilla/5.0',
+        body: { documentURL: 'https://ebbfall.com/play?secret-token#frag', effectiveDirective: 'style-src-attr', blockedURL: 'inline', sample: 'alert(1)', disposition: 'enforce' } },
+      { type: 'csp-violation', url: 'https://ebbfall.com/docs/', body: { documentURL: 'https://ebbfall.com/docs/', effectiveDirective: 'img-src', blockedURL: 'data:image/png;base64,AAAA' } },
+      { type: 'csp-violation', url: 'https://ebbfall.com/', body: { effectiveDirective: 'connect-src', blockedURL: 'wss://relay.example.net:8443/track/me' } },
+      { type: 'deprecation', url: 'https://ebbfall.com/', body: { id: 'x', message: 'injected.js' } },
+    ]), 'application/reports+json');
+    assert.deepEqual(logged, ['csp-report directive=style-src-attr blocked=inline page=/play',
+      'csp-report directive=img-src blocked=data page=/docs/', 'csp-report directive=connect-src blocked=wss://relay.example.net:8443 page=/']);
+    // nonsense: one line saying so, none of it
+    logged.length = 0;
+    await post('not json secret-token');
+    await post(JSON.stringify({ hello: 'ada@example.com' }));
+    await post(JSON.stringify({ 'csp-report': { 'violated-directive': 'x"y z\n', 'blocked-uri': 'chrome-extension://abcdef/injected.js', 'document-uri': 'nope' } }));
+    assert.deepEqual(logged, ['csp-report unreadable', 'csp-report unreadable', 'csp-report directive=- blocked=chrome-extension page=-']);
+    // a room's or a challenge's code, and a data: document's content, never logged
+    logged.length = 0;
+    await post(JSON.stringify([{ type: 'csp-violation', body: { documentURL: 'https://ebbfall.com/r/WGNJKL', effectiveDirective: 'img-src', blockedURL: 'inline' } },
+      { type: 'csp-violation', body: { documentURL: 'https://ebbfall.com/vs/ABCD-1234/x', effectiveDirective: 'img-src', blockedURL: 'inline' } },
+      { type: 'csp-violation', body: { documentURL: 'data:text/html,<p>secret-token</p>', effectiveDirective: 'img-src', blockedURL: 'inline' } }]));
+    assert.deepEqual(logged, ['csp-report directive=img-src blocked=inline page=/r/-', 'csp-report directive=img-src blocked=inline page=/vs/-/x',
+      'csp-report directive=img-src blocked=inline page=-']);
+    for (const p of PRIVATE) assert.ok(!logged.join('\n').includes(p), p);
   } finally { console.log = log; }
   assert.equal((await worker.fetch(new Request(ORIGIN + CSP_REPORT))).status, 404, 'a GET');
 });

@@ -7,3 +7,12 @@ target/
 .tools/
 src/engine/pkg/
 .wrangler/
+# Local secrets and sign-in state, never committed (the December security review, F-06): environment files, wrangler's
+# dev secrets, staging's env and state files, Playwright's saved sign-ins, private keys, service-account files.
+.env*
+.dev.vars*
+staging*.env
+*-state.json
+playwright/.auth/
+*.pem
+credentials.json

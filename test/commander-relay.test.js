@@ -541,8 +541,8 @@ test('no model call while either guard is closed: calls off, a cap of 0, or no k
   assert.equal(settings({ COMMANDER_SECRET: 's', COMMANDER_CALLS: v('COMMANDER_CALLS'), COMMANDER_MONTHLY_USD: v('COMMANDER_MONTHLY_USD') }).mock, true, 'no key: the mock');
 });
 
-test('the secrets are never vars: no deploy defines COMMANDER_SECRET, OPENAI_API_KEY, BRAINTRUST_API_KEY, ANTHROPIC_API_KEY or COMMANDER_OWNER', () => {
-  const SECRETS = ['COMMANDER_SECRET', 'OPENAI_API_KEY', 'BRAINTRUST_API_KEY', 'ANTHROPIC_API_KEY', 'COMMANDER_OWNER'];
+test('the secrets are never vars: no deploy defines COMMANDER_SECRET, COMMANDER_SESSION_KEY, OPENAI_API_KEY, BRAINTRUST_API_KEY, ANTHROPIC_API_KEY or COMMANDER_OWNER', () => {
+  const SECRETS = ['COMMANDER_SECRET', 'COMMANDER_SESSION_KEY', 'OPENAI_API_KEY', 'BRAINTRUST_API_KEY', 'ANTHROPIC_API_KEY', 'COMMANDER_OWNER'];
   const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
   for (const k of SECRETS) assert.doesNotMatch(toml, new RegExp(`^\\s*"?${k}"?\\s*=`, 'm'), `wrangler.toml defines ${k}: a var would shadow the secret`);
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');

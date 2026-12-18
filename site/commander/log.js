@@ -1,15 +1,13 @@
 // The commander's diagnostic lines for Workers observability (`wrangler tail`, the dashboard): one line each,
 // `commander <event> k=v ...`. Never the player's words, a name, an email, a Google id, an address, a key or a token:
 // the player at most as `p`, the first 8 hex digits of the player key (itself an HMAC of the Google id); free text (an
-// error's message, a close reason) scrubbed (emails, phone numbers, IP addresses, anything key-like) and cut short.
-import { scrub } from './scrub.js';
+// error's message, a close reason) redacted (scrub.js `redact`, the traces' policy too: credentials, IP addresses, emails,
+// phone numbers) and cut short.
+import { redact } from './scrub.js';
 
-/** Free text fit for a log line: scrubbed, printable, at most `n` characters. */
+/** Free text fit for a log line: redacted, printable, at most `n` characters. */
 export function clean(t, n = 160) {
-  // (addresses and keys first: the scrubber would read an address's digits as a phone number)
-  const masked = String(t ?? '').replace(/Bearer\s+\S+/gi, 'Bearer [key]').replace(/\b(sk|rk|ek)-[\w*.-]{3,}/g, '[key]')
-    .replace(/\*{3,}\w*/g, '[key]').replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '[ip]').replace(/\b[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7}\b/gi, '[ip]');
-  return scrub(masked).replace(/[^\x20-\x7e]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+  return redact(String(t ?? '')).replace(/[^\x20-\x7e]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 }
 
 /** The player as a log may name them: the player key's first 8 hex digits, or '-' (checked here, so logged as it is). */

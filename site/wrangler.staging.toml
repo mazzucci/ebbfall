@@ -62,7 +62,8 @@ simple = { limit = 20, period = 60 }
 # No D1 (the account registry does nothing without its binding), no KV, no mail, no game counts.
 #
 # Secrets, set in the Cloudflare dashboard on ebbfall-staging (never here: a var would shadow the secret; the test
-# fails if one appears): COMMANDER_SECRET (random, its own, not the live site's) and OPENAI_API_KEY.
+# fails if one appears): COMMANDER_SECRET (random, its own, not the live site's), COMMANDER_SESSION_KEY (optional, its
+# own) and OPENAI_API_KEY.
 [vars]
 # Cloudflare Access (site/access.js): the team's domain (its keys at https://<team>/cdn-cgi/access/certs, its tokens'
 # issuer https://<team>) and the staging application's AUD tag (Zero Trust, Access, Applications: staging.ebbfall.com,

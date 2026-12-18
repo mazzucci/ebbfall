@@ -662,8 +662,8 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   `socket closed` (the code, the reason, the side: `client`, or the server's `server:replaced` by another tab,
   `server:signout`, `server:refused`; the game's age in seconds and its turns; also a `commander socket closed` row
   under the game's Braintrust span), `socket error`, `exception` (where, the error's name and message) and `proto` (a
-  client frame refused). The player at most as `p`, the player key's first 8 hex digits; free text scrubbed (emails,
-  phones, IP addresses, anything key-like) and cut short.
+  client frame refused). The player at most as `p`, the player key's first 8 hex digits; free text redacted (scrub.js
+  `redact`, the traces' policy: credentials, IP addresses, emails, phones) and cut short.
 - **do.js** `CommanderGame`: one Durable Object per player's live game (named by the player's key; a new game id starts
   afresh, the same one carries on after a reconnect; a second socket closes the first with `busy`), its socket through
   the WebSocket Hibernation API (the player's key and its sign-in in the socket's attachment, never in storage), one
@@ -729,8 +729,17 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   max-age; one fetch at a time for the isolate; an unknown key id fetches again at most once a minute; after a failed
   fetch, 30 s before the next; keys serve stale while Google's cannot be fetched, never past a day), `aud` the client
   id, `iss` Google's, `exp` and `iat` within a minute's skew, `email_verified` true, the `nonce` (checked and used once
-  by the sign-in, never kept). Only `sub`, `email` and `name` are kept. **token.js**: the player key and the signed cookie. `COMMANDER_SECRET` must never
-  rotate: every player's object is named by a key derived from it. **routes.js**: the endpoints (the Worker's objects
+  by the sign-in, never kept). Only `sub`, `email` and `name` are kept. **token.js**: the player key, the signed cookie
+  and the sign-in nonce, under two keys. `COMMANDER_SECRET` names the players' objects and must never rotate: every
+  player's object is named by a key derived from it. `COMMANDER_SESSION_KEY` signs the cookie (`ebc=v2.<payload>.<mac>`)
+  and the nonce (`v2.<id>.<exp>.<mac>`) and can be rotated (everyone signs in again, every account kept). While it is
+  unset the Worker signs v1 cookies and nonces (no `v2.` label) with `COMMANDER_SECRET`, as before it existed; once it
+  is set new ones are v2, and a v1 one is still accepted, checked with `COMMANDER_SECRET`, to its own expiry (30 days a
+  cookie, `COOKIE_DAYS`; ten minutes a nonce; never one claiming a later expiry than a fresh one's), so setting the key
+  signs nobody out. `COMMANDER_V1_UNTIL` (a date or epoch seconds; set it 30 days after the key, when no genuine v1
+  cookie is left) ends v1 beside the key: past it, no v1 cookie or nonce is accepted, so whoever might hold
+  `COMMANDER_SECRET` can no longer mint them; token.js's v1 branch can then go. A session key under 32 characters
+  counts as unset. **routes.js**: the endpoints (the Worker's objects
   by `workerDeps`; the routes a Map, so a path naming an inherited property routes nowhere; a POST's and a socket's
   Origin must be this site's, scheme, host and port); `COMMANDER_LIMIT` (20 a minute an address) on sign-ins and
   their nonces.
@@ -774,7 +783,8 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   /v1/project_logs/{id}/insert`): no SDK, plain fetch from the game object. One span per game (`task`: the random game
   id, mode `live`, the setup, provider and model) and one child span per brain turn (`llm`: the turn's text and the
   player's words in, the reply's lines out, tokens, cost, start and end, model), the client's results for its lines
-  (refusals included) merged in later (`_is_merge`). Input and output scrubbed; no name, email, Google id or player key
+  (refusals included) merged in later (`_is_merge`). Every string of input and output redacted (scrub.js `redact`:
+  credentials, JWTs, IP addresses, emails, phones; names in free text stay, as the terms say); no name, email, Google id or player key
   in any row. Fire and forget: a 2-second timeout each, failures dropped; the object waits for them only after the
   client has its answer. The Node server does not trace.
 - **The voice** (voice.js, realtime.js; `POST /api/commander/voice/call`): a live game's voice call, OpenAI Realtime over
@@ -818,7 +828,11 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   call's instructions naming both): generated from the data tables by `node site/commander/peoples-build.mjs` and kept
   in the repo, since the Worker's deploy has no data tables; a test fails when it falls out of step.
 - **mock.js**: the scripted mock, shared with the lab (claude/commander-lab/mock.mjs looks typed buildings up in the
-  data tables; the relay by the header's names). **scrub.js**: email addresses and phone numbers out of text, and a
+  data tables; the relay by the header's names). **scrub.js**: the one redaction policy: `scrub`, email addresses
+  and phone numbers out of what the game itself keeps and sends the model; `redact`, that and credentials (bearer and
+  basic tokens and any Authorization value, a URL's user and password, sk-/rk-/ek-/pk-/bt- keys and other providers'
+  key shapes, masked keys, JWTs, `password=`-style assignments quoted or not, long opaque tokens) and IPv4 and IPv6 addresses out of what leaves the Worker (the traces, log.js's lines,
+  the voice's error lines; test/commander-redact.test.js through the trace serializer itself); and a
   game record's shape, built field by field (text only: speech as its transcript, never audio; no name, email, Google
   id or player key); nothing is recorded yet (the PRD's "Not now").
 - **The terms' facts** (the account and commander terms, 2026-12-16), each with a test (test/commander-relay.test.js,
@@ -829,8 +843,11 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   or player words); (e) the scrub
   runs before anything holds the text: what the player typed (at once, so the model, the history, storage and the
   trace see it scrubbed), the turn's text, the client's reasons and the model's own replies.
-- Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`, `OPENAI_API_KEY`,
-  `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`, `COMMANDER_OWNER`. No var may share their names (it would shadow the secret): a test fails
+- Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`,
+  `COMMANDER_SESSION_KEY` (the cookies' and nonces' signing key, random, 32 characters or more; optional: unset, they
+  are signed with `COMMANDER_SECRET`; token.js above), `COMMANDER_V1_UNTIL` (optional, not secret but set beside the
+  key in the dashboard as a secret, so a deploy keeps it: the end of v1 cookies; token.js above), `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`,
+  `COMMANDER_OWNER`. No var may share their names (it would shadow the secret): a test fails
   if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
   id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16-3`, also in wrangler.staging.toml,
   which the terms page /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the
@@ -867,7 +884,8 @@ counts answer not found (no bindings). Its own Durable Objects (players, budget,
 calls on, allow all, listed, the voice on, tracing on (with its own `BRAINTRUST_API_KEY` secret), `BRAINTRUST_PROJECT` `ebbfall-commander-staging`; every other
 var as the live site's (the test holds them equal: a var added to wrangler.toml goes into wrangler.staging.toml too).
 Secrets, set in the Cloudflare dashboard on ebbfall-staging (never vars; they stay across deploys): `COMMANDER_SECRET`
-(random, its own, set by the PM; without it the commander is off there) and `OPENAI_API_KEY` (set by the owner).
+(random, its own, set by the PM; without it the commander is off there), `COMMANDER_SESSION_KEY` (optional, its own,
+as the live site's) and `OPENAI_API_KEY` (set by the owner).
 Deployed only by hand: Actions, Staging, Run workflow, or `gh workflow run staging.yml -f ref=<branch>` (.github/workflows/staging.yml).
 The workflow runs from main; its `ref` input (main by default) picks the code: any branch, tag or commit, so a draft can
 be seen before it merges. Staging is one slot (each deploy replaces the last), and `/api/commander/config` names what is
@@ -939,6 +957,15 @@ variable CF_ANALYTICS_TOKEN, the analytics beacon into every page. The build job
 (the fake sign-in in the staging Worker's bundle only). The **Staging** workflow (`staging.yml`, by hand, from main,
 any ref as input) builds that ref's game and deploys the staging Worker to https://staging.ebbfall.com/ (Commander, "Staging"). The **Devices** workflow (`devices.yml`, by hand and weekly) checks an
 iPad, an iPhone and a Pixel (Notion: Multiplayer design, "Browsers and devices").
+
+The workflows' supply chain: every action is pinned by its full commit SHA, its version in the line's comment
+(`uses: actions/checkout@<sha> # v7.0.1`), and Dependabot (`.github/dependabot.yml`) proposes their updates weekly.
+The Cloudflare secrets reach only the steps that call Cloudflare (wrangler's deploys and site/dns.mjs), never a job's
+whole environment: `relay` and `deploy` know only whether they are set (`CF_TOKEN_SET`, `CF_SET`: true or false), their
+checkouts keep no git credentials, and wrangler (pinned, from npx) installs with `--ignore-scripts` (its packages'
+install scripts, esbuild's and workerd's, only swap a launcher for the native binary: the bundle is the same byte for
+byte). The `audit` job runs `npm audit --audit-level=high` and `cargo audit` (cargo-audit pinned, `--locked`) on every
+pull request and on main; like `arm` and `engines` it holds neither a merge nor a deploy and is read by hand.
 
 
 ## Tests that guard gameplay
@@ -2178,8 +2205,12 @@ test/commander-voice-relay.test.js the voice commander's server side against the
                       route's guards, spoken orders, the transcripts traced scrubbed
 test/site-commander.test.js the commander's endpoints through the Worker: Google ID tokens (a key made in the test as the
                       JWKS: signature, aud, iss, exp, iat, the key cache), the cookie set, read and cleared, sign-out
-                      outdoing old cookies, delete removing the row, off and unconfigured; the scrubber; the Node server
-                      with a fake sign-in and the mock over a real WebSocket
+                      outdoing old cookies, delete removing the row, off and unconfigured; the session key (v1 and v2
+                      cookies and nonces, setting it signing nobody out, rotating it keeping every account); the
+                      scrubber; the Node server with a fake sign-in and the mock over a real WebSocket
+test/commander-redact.test.js the one redaction policy (scrub.js `redact`): synthetic emails, phones, IPv4 and IPv6,
+                      bearer and basic tokens, sk-/bt-/provider keys and JWTs through the trace serializer (every kind
+                      of row), log.js's cleaner and the voice's error lines, none left; names and game talk kept
 test/commander-registry.test.js the account registry (site/commander/registry.js) on node:sqlite as D1: the row at
                       sign-in, the last sign-in moved, updates and terms written, deleted with the data; a failed write
                       fails the request; /me makes a missing row once; no route reads the binding
@@ -2226,7 +2257,8 @@ site/                 the site, https://ebbfall.com/ (Notion: Multiplayer design
                       the challenge's card ("Can you beat this?") then on to /?vs=CODE; the docs' feedback form, POST
                       /api/feedback: feedback.js; www and http to
                       https://ebbfall.com/; a page load that is not a file goes to /, a missing file is a 404; the
-                      CSP's reports, POST /csp-report, at most 8 KB, logged short and answered 204), preview.js (pure: a room's card
+                      CSP's reports, POST /csp-report, at most 8 KB, answered 204 and logged as their directive, the blocked origin or
+                      keyword and the page's path alone, csp-report.js, report-uri's shape and the Reporting API's), preview.js (pure: a room's card
                       and its page, `roomPage(code)`, CODE read as the relay's (src/net/roomcode.js, which also gives
                       SHARE LINK's address: `shareLink`); a challenge's, `challengePage(code)`, CODE exactly what
                       src/client/challenge.js makes (whose `link` gives the address on the site); both pages one

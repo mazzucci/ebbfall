@@ -17,6 +17,9 @@ const on = (v) => v !== undefined && v !== null && !['', '0', 'false', 'no', 'of
 const paid = (v) => String(v ?? '').trim().toLowerCase() === 'on';
 const number = (v, dflt) => { const n = Number(v); return v === undefined || v === '' || !Number.isFinite(n) || n < 0 ? dflt : n; };
 
+// (a moment as epoch seconds, from epoch seconds or a date Date.parse reads; 0: none)
+const until = (v) => { const t = /^\d+$/.test(String(v ?? '').trim()) ? Number(v) : Date.parse(v ?? '') / 1000; return Number.isFinite(t) && t > 0 ? t : 0; };
+
 export function settings(env = {}) {
   const secret = env.COMMANDER_SECRET || '';
   const off = on(env.COMMANDER_OFF);
@@ -27,7 +30,11 @@ export function settings(env = {}) {
   // guards closed on the live site until Stelian opens them: COMMANDER_CALLS unset, COMMANDER_MONTHLY_USD 0)
   const calls = paid(env.COMMANDER_CALLS) && !!apiKey && monthlyUsd > 0;
   return {
-    secret, clientId: env.COMMANDER_CLIENT_ID || '',
+    // COMMANDER_SECRET names the players' objects (and checks v1 cookies and nonces); COMMANDER_SESSION_KEY, once set
+    // (32 characters at least: a shorter one counts as unset), signs the cookies and nonces; COMMANDER_V1_UNTIL (a date,
+    // or epoch seconds) ends v1 cookies and nonces beside it (token.js)
+    secret, sessionKey: String(env.COMMANDER_SESSION_KEY ?? '').length >= 32 ? String(env.COMMANDER_SESSION_KEY) : '',
+    v1Until: until(env.COMMANDER_V1_UNTIL), clientId: env.COMMANDER_CLIENT_ID || '',
     termsVersion: env.COMMANDER_TERMS_VERSION || TERMS_VERSION, termsUrl: TERMS_URL, privacyUrl: PRIVACY_URL,
     daily: Math.floor(number(env.COMMANDER_DAILY_GAMES, 5)),
     monthlyUsd,

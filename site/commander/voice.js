@@ -29,7 +29,7 @@
 import { call } from './rpc.js';
 import { API, WS_HOST, TRANSCRIBE, priceOf, createCall, hangup, usageCost, voiceSession, sidesOf, workerConnect } from './realtime.js';
 import { Sideband } from '../../src/client/commander/voice/server.js';
-import { scrub } from './scrub.js';
+import { redact } from './scrub.js';
 
 export const TICK_MS = 30000;
 const START_MS = 60000; // (a start marker older than this: an instance that died mid-start)
@@ -155,7 +155,7 @@ export class VoiceCalls {
 
   traced(rec, kind, text, usd, usage) {
     if (this.trace && rec.root && rec.span) {
-      this.trace.voiceEvent(rec.root, rec.span, { game: rec.game, kind, text: scrub(String(text).slice(0, 2000)), usd, usage, at: this.now() });
+      this.trace.voiceEvent(rec.root, rec.span, { game: rec.game, kind, text: redact(String(text).slice(0, 4000)).slice(0, 2000), usd, usage, at: this.now() });
     }
   }
 
@@ -310,12 +310,9 @@ export function audioOut(response, want) {
  *  and type, its message cut to 200 characters with anything key-like (masked keys too), any IP address, email or phone taken out. Never a header, the key, the SDP or
  *  anything the player said (none of them is in the error). */
 export function diagnose(what, e) {
-  // (keys, masked ones too: sk-proj-****abcd; IPv4, IPv6; then emails and phones: the scrubber would read an
-  // address's or a key's digits as a phone number)
-  const clean = (t) => scrub(String(t ?? '').replace(/Bearer\s+\S+/gi, 'Bearer [key]')
-    .replace(/\b(sk|rk|ek)-[\w*.-]{3,}/g, '[key]').replace(/\*{3,}\w*/g, '[key]')
-    .replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '[ip]').replace(/\b[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7}\b/gi, '[ip]'))
-    .replace(/[\r\n]+/g, ' ').slice(0, 200);
+  // (scrub.js `redact`, the traces' and the logs' policy: keys, masked ones too, sk-proj-****abcd; IPv4, IPv6; emails
+  // and phones)
+  const clean = (t) => redact(String(t ?? '')).replace(/[\r\n]+/g, ' ').slice(0, 200);
   const status = Number.isInteger(e?.status) ? e.status : 'none';
   console.error(`commander voice ${what} failed: status=${status} code=${clean(e?.code ?? '-')} type=${clean(e?.type ?? '-')} message=${clean(e?.detail ?? e?.message ?? '')}`);
 }

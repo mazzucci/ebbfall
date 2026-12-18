@@ -29,6 +29,13 @@ run_worker_first = true
 [build]
 command = "node build.mjs" # (dist/_headers and the prompt, as for the site; no CF_ANALYTICS_TOKEN here, so no beacon)
 
+# The commander's account registry (site/commander/registry.js; wrangler.toml's binding name), in a database of its own:
+# staging's sign-ups, never the live site's.
+[[d1_databases]]
+binding = "COMMANDER_ACCOUNTS"
+database_name = "commander-accounts-staging"
+database_id = "9bfcfcb2-47f5-412b-8207-79f22cb747c9"
+
 # The commander's objects (wrangler.toml's classes, in this Worker's own namespaces).
 [[durable_objects.bindings]]
 name = "COMMANDER_PLAYER"
@@ -68,7 +75,7 @@ COMMANDER_LISTED = "on"
 COMMANDER_CALLS = "on"
 COMMANDER_MONTHLY_USD = "10" # this Worker's own month's cap
 COMMANDER_VOICE = "on"
-COMMANDER_TRACE = "off" # (no Braintrust key here)
+COMMANDER_TRACE = "on" # (into BRAINTRUST_PROJECT below; the BRAINTRUST_API_KEY secret is set on ebbfall-staging: without it, no traces)
 BRAINTRUST_PROJECT = "ebbfall-commander-staging"
 COMMANDER_CLIENT_ID = "1066214711566-3jqkv4ho9m0k3le2ibgk5pmh3cf5vbvf.apps.googleusercontent.com" # (the live site's: staging's origin added in Google's console)
 COMMANDER_TERMS_VERSION = "2026-12-16-3"

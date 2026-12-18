@@ -10,7 +10,9 @@
 // Worker without COMMANDER_SESSION_KEY signs, so a deploy without it works as before. Once the key is set, new cookies
 // and nonces are v2, and a v1 one is still accepted, checked with COMMANDER_SECRET, until its own expiry (30 days for a
 // cookie, ten minutes for a nonce; a v1 cookie claiming a later expiry than a fresh one's is refused): the key's arrival
-// signs nobody out. (So 30 days after it is set, no genuine v1 cookie is left: the v1 branch can then be dropped.)
+// signs nobody out. COMMANDER_V1_UNTIL (a date) ends that: past it, beside a session key, no v1 cookie or nonce is
+// accepted (whoever holds COMMANDER_SECRET could otherwise mint fresh v1 ones). Set it 30 days after the key, when no
+// genuine v1 cookie is left; the v1 branch can then be dropped from the code.
 export const COOKIE = 'ebc';
 export const COOKIE_DAYS = 30;
 const PATH = '/api/commander';
@@ -35,11 +37,15 @@ export async function playerKey(secret, sub) { return hex(await hmac(secret, 'su
 
 /**
  * The signing keys from settings (config.js): `session` (COMMANDER_SESSION_KEY, '' while unset) signs v2 cookies and
- * nonces, `legacy` (COMMANDER_SECRET) signs v1 ones while there is no session key and checks them always. A string
- * stands for COMMANDER_SECRET alone (no session key: v1 only).
+ * nonces, `legacy` (COMMANDER_SECRET) signs v1 ones while there is no session key and checks them until `v1Until`
+ * (COMMANDER_V1_UNTIL, epoch seconds; 0: no end) once there is one. A string stands for COMMANDER_SECRET alone (no
+ * session key: v1 only).
  */
-export const signingKeys = (s) => ({ session: s.sessionKey || '', legacy: s.secret || '' });
-const keysOf = (keys) => (typeof keys === 'string' ? { session: '', legacy: keys } : { session: keys?.session || '', legacy: keys?.legacy || '' });
+export const signingKeys = (s) => ({ session: s.sessionKey || '', legacy: s.secret || '', v1Until: s.v1Until || 0 });
+const keysOf = (keys) => (typeof keys === 'string' ? { session: '', legacy: keys, v1Until: 0 }
+  : { session: keys?.session || '', legacy: keys?.legacy || '', v1Until: keys?.v1Until || 0 });
+/** Whether a v1 cookie or nonce may still be checked: always without a session key; beside one, until v1Until. */
+const v1Open = ({ session, legacy, v1Until }, now) => !!legacy && !(session && v1Until && now / 1000 > v1Until);
 const V2 = 'v2';
 
 /** Constant-time equality of two strings. */
@@ -62,7 +68,7 @@ export async function sign(keys, k, g, now = Date.now()) {
 /** `{k, g, e, v}` (key, generation, expiry in s, version) from a cookie value, or null (unsigned, tampered, expired, or
  *  of a version no key here checks). */
 export async function verify(keys, value, now = Date.now()) {
-  const { session, legacy } = keysOf(keys);
+  const ks = keysOf(keys), { session, legacy } = ks;
   if (typeof value !== 'string' || value.length > 512) return null;
   const parts = value.split('.');
   let payload, mac, v;
@@ -72,7 +78,7 @@ export async function verify(keys, value, now = Date.now()) {
     v = 2;
   } else if (parts.length === 2) {
     [payload, mac] = parts;
-    if (!legacy || !payload || !mac || !same(mac, b64url(await hmac(legacy, 'ebc:' + payload)))) return null;
+    if (!v1Open(ks, now) || !payload || !mac || !same(mac, b64url(await hmac(legacy, 'ebc:' + payload)))) return null;
     v = 1;
   } else return null;
   try {
@@ -105,13 +111,13 @@ export async function makeNonce(keys, now = Date.now()) {
 /** `{id, exp}` from a nonce made here (v2 under the session key, or v1 under COMMANDER_SECRET, as cookies), not expired,
  *  and bound to `binding` (the browser's `ebn` cookie), or null. */
 export async function checkNonce(keys, value, binding, now = Date.now()) {
-  const { session, legacy } = keysOf(keys);
+  const ks = keysOf(keys), { session, legacy } = ks;
   if (typeof value !== 'string' || value.length > 200 || typeof binding !== 'string' || !binding || binding.length > 100) return null;
   const parts = value.split('.'), v2 = parts.length === 4 && parts[0] === V2;
   if (!v2 && parts.length !== 3) return null;
   const [id, exp, mac] = v2 ? parts.slice(1) : parts;
   if (!id || !exp || !mac || !/^\d+$/.test(exp)) return null;
-  const key = v2 ? session : legacy;
+  const key = v2 ? session : v1Open(ks, now) ? legacy : '';
   if (!key || !same(mac, b64url(await hmac(key, (v2 ? `nonce:${V2}.` : 'nonce:') + id + '.' + exp)))) return null;
   if (!v2 && session && !(Number(exp) <= now / 1000 + NONCE_S)) return null; // (as a v1 cookie's: no longer than a fresh one)
   if (!same(id, await sha(binding))) return null;

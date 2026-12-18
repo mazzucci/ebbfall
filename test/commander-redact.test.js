@@ -37,6 +37,16 @@ const SECRETS = [
   ['AKIAIOSFODNN7EXAMPLE', ['IOSFODNN7']],
   [JWT, ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', 'SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c', 'eyJzdWIi']],
   ['Zx9Qp2Lm7Rt4Vb8Nc1Kd5Hs3Jf6Gw0Ya', ['Zx9Qp2Lm7Rt4']],
+  ['https://bob:s3cr3t!@10.0.0.1/', ['s3cr3t', 'bob:']],
+  ['https://user:p!ss@host.example/x', ['p!ss']],
+  ['Authorization: Basic YTpi', ['YTpi']],
+  ['authorization: basic dXNlcjpwYXNzd29yZA==', ['dXNlcjpwYXNzd29yZA']],
+  ['{"api_key": "abcd1234efgh"}', ['abcd1234efgh']],
+  ['{"apiKey":"hunter3"}', ['hunter3']],
+  ['refresh_token=rT0k3n99 secret_key=sK99zz private_key=pK77yy', ['rT0k3n99', 'sK99zz', 'pK77yy']],
+  ['password: "correct horse battery"', ['correct', 'horse battery']],
+  ['ip:2001:db8::1 remote:fe80::1 ip.2001:db8::2', ['db8::1', 'fe80', 'db8::2']],
+  ['ek_68a1b2c3d4e5f6', ['68a1b2c3d4e5f6']],
 ];
 /** What stays: a name (the terms cover names in free text) and game talk. */
 const KEPT = ['Ada Lovelace', 'build a barracks at 40,60', 'attack at 3:42', 'regroup at 3:42:10', 'train 12 knights',
@@ -65,6 +75,11 @@ test('redact: each synthetic secret out on its own and all together; names and g
   for (const keep of KEPT) assert.equal(redact(keep), keep);
   assert.equal(redact('from 2001:db8::1 and 10.0.0.1 with Bearer x.y'), 'from [ip] and [ip] with Bearer [key]');
   assert.equal(redact('hash a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6 ok'), 'hash a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6 ok', 'a hex id is no opaque key');
+  // what is no credential and stays: words that start like a prefix, the bearer of news, versions, a provider's request
+  // and call ids, a model's id
+  for (const keep of ['the bt-tower and pk-fire', 'the bearer of bad news', 'wrangler v1.64.1.2', 'req_9aB7cD5eF3gH1iJ0kL2mN4oP6qR8sT',
+    'call_9aB7cD5eF3gH1iJ0kL2mN4oP6qR8sTu', 'gpt-6.3-astra-preview-9aB7cD5eF3gH1iJ0kL2mN4oP6q'])
+    assert.equal(redact(keep), keep);
   // the game's own scrub is unchanged: emails and phones only
   assert.equal(scrub('pay sk-proj-AbC123'), 'pay sk-proj-AbC123');
 });

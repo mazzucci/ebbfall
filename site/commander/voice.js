@@ -155,7 +155,7 @@ export class VoiceCalls {
 
   traced(rec, kind, text, usd, usage) {
     if (this.trace && rec.root && rec.span) {
-      this.trace.voiceEvent(rec.root, rec.span, { game: rec.game, kind, text: redact(String(text).slice(0, 2000)), usd, usage, at: this.now() });
+      this.trace.voiceEvent(rec.root, rec.span, { game: rec.game, kind, text: redact(String(text).slice(0, 4000)).slice(0, 2000), usd, usage, at: this.now() });
     }
   }
 

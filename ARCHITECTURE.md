@@ -736,7 +736,10 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   unset the Worker signs v1 cookies and nonces (no `v2.` label) with `COMMANDER_SECRET`, as before it existed; once it
   is set new ones are v2, and a v1 one is still accepted, checked with `COMMANDER_SECRET`, to its own expiry (30 days a
   cookie, `COOKIE_DAYS`; ten minutes a nonce; never one claiming a later expiry than a fresh one's), so setting the key
-  signs nobody out. Thirty days after it is set no genuine v1 cookie is left, and token.js's v1 branch can go. **routes.js**: the endpoints (the Worker's objects
+  signs nobody out. `COMMANDER_V1_UNTIL` (a date or epoch seconds; set it 30 days after the key, when no genuine v1
+  cookie is left) ends v1 beside the key: past it, no v1 cookie or nonce is accepted, so whoever might hold
+  `COMMANDER_SECRET` can no longer mint them; token.js's v1 branch can then go. A session key under 32 characters
+  counts as unset. **routes.js**: the endpoints (the Worker's objects
   by `workerDeps`; the routes a Map, so a path naming an inherited property routes nowhere; a POST's and a socket's
   Origin must be this site's, scheme, host and port); `COMMANDER_LIMIT` (20 a minute an address) on sign-ins and
   their nonces.
@@ -827,8 +830,8 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
 - **mock.js**: the scripted mock, shared with the lab (claude/commander-lab/mock.mjs looks typed buildings up in the
   data tables; the relay by the header's names). **scrub.js**: the one redaction policy: `scrub`, email addresses
   and phone numbers out of what the game itself keeps and sends the model; `redact`, that and credentials (bearer and
-  basic tokens, sk-/rk-/ek-/pk-/bt- keys and other providers' key shapes, masked keys, JWTs, `password=`-style
-  assignments, long opaque tokens) and IPv4 and IPv6 addresses out of what leaves the Worker (the traces, log.js's lines,
+  basic tokens and any Authorization value, a URL's user and password, sk-/rk-/ek-/pk-/bt- keys and other providers'
+  key shapes, masked keys, JWTs, `password=`-style assignments quoted or not, long opaque tokens) and IPv4 and IPv6 addresses out of what leaves the Worker (the traces, log.js's lines,
   the voice's error lines; test/commander-redact.test.js through the trace serializer itself); and a
   game record's shape, built field by field (text only: speech as its transcript, never audio; no name, email, Google
   id or player key); nothing is recorded yet (the PRD's "Not now").
@@ -841,8 +844,9 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   runs before anything holds the text: what the player typed (at once, so the model, the history, storage and the
   trace see it scrubbed), the turn's text, the client's reasons and the model's own replies.
 - Secrets, set in the Cloudflare dashboard on ebbfall-site (no deploy sets them): `COMMANDER_SECRET`,
-  `COMMANDER_SESSION_KEY` (the cookies' and nonces' signing key, random, 32 bytes or more; optional: unset, they are
-  signed with `COMMANDER_SECRET`; token.js above), `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`,
+  `COMMANDER_SESSION_KEY` (the cookies' and nonces' signing key, random, 32 characters or more; optional: unset, they
+  are signed with `COMMANDER_SECRET`; token.js above), `COMMANDER_V1_UNTIL` (optional, not secret but set beside the
+  key in the dashboard as a secret, so a deploy keeps it: the end of v1 cookies; token.js above), `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `BRAINTRUST_API_KEY`,
   `COMMANDER_OWNER`. No var may share their names (it would shadow the secret): a test fails
   if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
   id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16-3`, also in wrangler.staging.toml,

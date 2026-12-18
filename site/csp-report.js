@@ -28,12 +28,14 @@ function blocked(v) {
   } catch { return 'other'; }
 }
 
-/** The page's path, without its query or fragment (and printable, short). */
+/** The page's path, without its query or fragment (and printable, short); a room's or a challenge's code left out
+ *  (/r/-, /vs/-); '-' for a page not on http(s) (a data: document's URL is its content). */
 function page(v) {
   if (typeof v !== 'string' || !v) return '-';
   try {
-    const path = new URL(v).pathname;
-    return path.replace(/[^\w\-./~%]/g, '?').slice(0, 200) || '/';
+    const u = new URL(v);
+    if (!/^https?:$/.test(u.protocol)) return '-';
+    return u.pathname.replace(/^\/(r|vs)\/[^/]+/, '/$1/-').replace(/[^\w\-./~%]/g, '?').slice(0, 200) || '/';
   } catch { return '-'; }
 }
 

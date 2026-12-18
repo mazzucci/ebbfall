@@ -104,6 +104,7 @@ test('the cookie: signed, tamper-proof, expiring', async () => {
 test('the session key: v2 cookies under COMMANDER_SESSION_KEY, v1 under COMMANDER_SECRET without one, v1 kept to its expiry', async () => {
   const k = await playerKey('secret', 'sub-1'), day = 86400 * 1000, now = Date.now();
   const before = { session: '', legacy: 'secret' }, after = { session: 'session key', legacy: 'secret' };
+  const ended = { ...after, v1Until: Math.floor(now / 1000) + 7 * 86400 };
   // no session key: the cookie as before (v1, COMMANDER_SECRET's), and a string means just that
   const v1 = await sign(before, k, 3, now);
   assert.equal(v1.split('.').length, 2);
@@ -127,6 +128,11 @@ test('the session key: v2 cookies under COMMANDER_SESSION_KEY, v1 under COMMANDE
   const far = (await sign(before, k, 3, now + 60 * day));
   assert.ok(await verify(before, far, now), 'without a session key, as before');
   assert.equal(await verify(after, far, now), null);
+  // COMMANDER_V1_UNTIL ends v1 beside the key: good before it, refused after, a v2 cookie untouched; no end without a key
+  assert.ok(await verify(ended, v1, now + 6 * day));
+  assert.equal(await verify(ended, v1, now + 8 * day), null);
+  assert.ok(await verify(ended, v2, now + 8 * day));
+  assert.ok(await verify({ ...before, v1Until: ended.v1Until }, v1, now + 8 * day), 'without a session key the cut-off means nothing');
 });
 
 test('the session key through the Worker: setting it signs nobody out, and rotating it keeps every account', async t => {
@@ -141,7 +147,9 @@ test('the session key through the Worker: setting it signs nobody out, and rotat
   const legacyNonce = (await (await api(env, 'nonce')).json()).nonce;
   assert.equal(legacyNonce.split('.').length, 3, 'and a v1 nonce');
   // the PM sets the key: the v1 cookie still signs in, a new sign-in gets a v2 cookie, the same account
-  env.COMMANDER_SESSION_KEY = 'the session key';
+  env.COMMANDER_SESSION_KEY = 'short';
+  assert.equal(cookieOf(await signin()).split('.').length, 2, 'a key under 32 characters counts as unset');
+  env.COMMANDER_SESSION_KEY = 'the session key, 32 characters or more';
   assert.equal((await api(env, 'me', { cookie: old })).status, 200, 'the v1 cookie still signs in');
   const nonce = (await (await api(env, 'nonce')).json()).nonce;
   assert.match(nonce, /^v2\./, 'nonces are v2');
@@ -152,10 +160,16 @@ test('the session key through the Worker: setting it signs nobody out, and rotat
   assert.equal(env.players.size, 1, 'the same account (its object named by COMMANDER_SECRET)');
   assert.equal((await api(env, 'me', { cookie: fresh })).status, 200);
   // rotating the key: v2 cookies signed with the old one sign in no more; signing in again finds the same account
-  env.COMMANDER_SESSION_KEY = 'a rotated key';
+  env.COMMANDER_SESSION_KEY = 'a rotated key, 32 characters or more';
   assert.equal((await api(env, 'me', { cookie: fresh })).status, 401);
   assert.equal((await signin()).status, 200);
   assert.equal(env.players.size, 1);
+  // COMMANDER_V1_UNTIL past: the old v1 cookie and v1 nonces refused; signing in again still finds the account
+  env.COMMANDER_V1_UNTIL = '2026-01-01T00:00:00Z';
+  assert.equal((await api(env, 'me', { cookie: old })).status, 401);
+  assert.equal((await signin()).status, 200);
+  assert.equal(env.players.size, 1);
+  delete env.COMMANDER_V1_UNTIL;
   // the key unset again (a rollback): v2 cookies refused, v1 ones as before
   delete env.COMMANDER_SESSION_KEY;
   assert.equal((await api(env, 'me', { cookie: fresh })).status, 401);
@@ -463,6 +477,7 @@ test('review 7: nonces are made here, bound to the browser that asked, expire, a
   assert.equal(await checkNonce(keys, n, binding, Date.now() + 601 * 1000), null);
   const late = await makeNonce('s', Date.now() + 3600 * 1000);
   assert.equal(await checkNonce(keys, late.nonce, late.binding), null, 'a v1 nonce that outlasts a fresh one');
+  assert.equal(await checkNonce({ ...keys, v1Until: Math.floor(Date.now() / 1000) - 1 }, n, binding), null, 'past COMMANDER_V1_UNTIL');
 });
 
 test('review 13: Google\'s keys: one fetch for concurrent misses, a back-off after a failure, stale keys never past a day', async () => {

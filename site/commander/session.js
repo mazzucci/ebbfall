@@ -11,7 +11,7 @@
 import { mockOrder, mockTurn } from './mock.js';
 import { headerLines, patchLine, planLines, streamLines } from './render.js';
 import { ModelError, costUsd } from './model.js';
-import { scrub } from './scrub.js';
+import { scrub, redact } from './scrub.js';
 import { logLine, errorFields } from './log.js';
 
 export const PROTO = 1;
@@ -527,7 +527,8 @@ export class Session {
     this.meta.results.splice(0, Math.max(0, this.meta.results.length - LIMITS.results * 2));
     const last = this.meta.trace?.last;
     if (this.ports.trace && this.meta.trace) {
-      const traced = m.results.map(r => ({ line: (isObj(r.line) ? JSON.stringify(r.line) : String(r.line ?? '')).slice(0, 500),
+      // (redacted before the cut, so a key cut in half is still found; trace.js redacts again)
+      const traced = m.results.map(r => ({ line: redact((isObj(r.line) ? JSON.stringify(r.line) : String(r.line ?? '')).slice(0, 1000)).slice(0, 500),
         ok: !!r.ok, ...(r.reason ? { reason: reasonOf(r) } : {}) }));
       // (the turn's row made: merged into it; the turn still running, its row not yet made: kept for it)
       if (last?.ns.includes(m.n)) this.ports.trace.results(this.meta.trace.root, last.span, traced);

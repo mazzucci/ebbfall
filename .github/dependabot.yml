@@ -1,0 +1,11 @@
+# Update proposals for the GitHub Actions the workflows pin by commit SHA (the version in each line's comment): weekly,
+# one PR for the week's updates. npm and Cargo are not here: CI's audit job reports their advisories.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

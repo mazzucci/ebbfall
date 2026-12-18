@@ -21,8 +21,8 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -45,14 +45,15 @@ jobs:
     # each test out at two minutes and exits once they are done, whatever they leave open)
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # (the history: vite.config.js names the last commit that changed what ships, the build stamp)
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
-      - uses: actions/cache@v6 # (its own: the WASM target and the wasm-bindgen CLI in .tools/, which the rust job never builds)
+      # (its own: the WASM target and the wasm-bindgen CLI in .tools/, which the rust job never builds)
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -73,14 +74,14 @@ jobs:
           VITE_RELAY_URL: ${{ vars.RELAY_URL }} # (the relay's wss:// address once it is deployed; unset: no PLAY A FRIEND)
       - run: node --test --test-timeout=120000 --test-force-exit test/site-worker.test.js test/site-csp.test.js # (again, with dist/ built: their checks of the built pages and service worker)
       - name: The build, for the browser tests
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
           path: dist
           retention-days: 1
       - name: Upload Pages artifact
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist
       # (last: wrangler's build step writes dist/_headers, after both uploads took dist/ as tested)
@@ -88,6 +89,38 @@ jobs:
         run: node site/bundle-check.mjs
         env:
           WRANGLER: wrangler@4.156.0 # (the deploy's)
+
+  # Known advisories in the dependencies: npm's (high and critical, from package-lock.json) and RustSec's (Cargo.lock,
+  # cargo-audit pinned and built --locked, kept in a cache). Not a required check (the ruleset requires build, rust and
+  # `e2e: all`) and nothing waits for it, like `arm` and `engines`: its result is read by hand, and a finding is fixed in
+  # a PR of its own. Both audits run whatever the first says.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_AUDIT: 0.23.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: npm audit (high and critical)
+        run: npm audit --audit-level=high
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() }}
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ env.CARGO_AUDIT }}-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      - if: ${{ !cancelled() }}
+        run: rustup toolchain install
+      - name: cargo-audit ${{ env.CARGO_AUDIT }}
+        if: ${{ !cancelled() }}
+        run: command -v cargo-audit > /dev/null || cargo install cargo-audit --locked --version "$CARGO_AUDIT"
+      - name: cargo audit (RustSec)
+        if: ${{ !cancelled() }}
+        run: cargo audit
 
   # The browser tests in Chromium, on the build job's dist/, split by test over ten jobs (ENDFALL_SHARD, the e2e
   # harness: balanced by each test's measured time, test/e2e/times.json), as one file holds most of the time. WebKit and
@@ -101,13 +134,13 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist
@@ -123,7 +156,7 @@ jobs:
           ENDFALL_SHARD: ${{ matrix.shard }}/10
       - name: Save Lieutenant screenshots
         if: ${{ !cancelled() && hashFiles('target/codex/shots/*.png') != '' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lieutenant-shots-${{ matrix.shard }}
           path: target/codex/shots/*.png
@@ -163,8 +196,8 @@ jobs:
       matrix:
         engine: [webkit, firefox]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -173,7 +206,7 @@ jobs:
         run: |
           v=$(node -p "require('playwright-core/package.json').version")
           test "$v" = 1.64.1 || { echo "::error::playwright-core is $v but the engines image is v1.64.1: bump the image"; exit 1; }
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist
@@ -191,12 +224,12 @@ jobs:
   arm:
     runs-on: macos-15 # (Playwright's WebKit for macOS 14 is frozen)
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -237,31 +270,36 @@ jobs:
     concurrency:
       group: relay
       cancel-in-progress: false
+    # The Cloudflare secrets reach the deploy step only (F-01 of the December security review): the job knows whether
+    # they are set (CF_TOKEN_SET, true or false, never the value), and wrangler is installed by npx without its
+    # packages' install scripts (esbuild's and workerd's postinstall only swap a JS launcher for the native binary;
+    # neither is needed to bundle or deploy, and the bundle is the same byte for byte).
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CF_TOKEN_SET: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
       RELAY_URL: ${{ vars.RELAY_URL || 'wss://relay.ebbfall.com/' }} # (relay/wrangler.toml's custom domain)
       WRANGLER: wrangler@4.156.0
     steps:
-      - uses: actions/checkout@v7
-        if: env.CLOUDFLARE_API_TOKEN != ''
-      - uses: actions/setup-node@v7
-        if: env.CLOUDFLARE_API_TOKEN != ''
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.CF_TOKEN_SET == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.CF_TOKEN_SET == 'true'
         with:
           node-version-file: .nvmrc
       - name: This commit's relay build (a hash of the bundle and its config)
         id: build
-        if: env.CLOUDFLARE_API_TOKEN != ''
+        if: env.CF_TOKEN_SET == 'true'
         working-directory: relay
         run: |
           out="$RUNNER_TEMP/relay-bundle"
-          npx --yes "$WRANGLER" deploy --dry-run --outdir "$out" > /dev/null
+          npx --yes --ignore-scripts "$WRANGLER" deploy --dry-run --outdir "$out" > /dev/null
           build=$(cd "$out" && find . -name '*.js' | LC_ALL=C sort | xargs cat | cat - "$GITHUB_WORKSPACE/relay/wrangler.toml" | sha256sum | cut -c1-16)
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "This commit's relay build: $build"
       - name: The live relay's build (GET /version)
         id: live
-        if: env.CLOUDFLARE_API_TOKEN != ''
+        if: env.CF_TOKEN_SET == 'true'
         env:
           BUILD: ${{ steps.build.outputs.build }}
         run: |
@@ -270,11 +308,14 @@ jobs:
           echo "The live relay's build: ${live:-none (no /version, or no answer)}"
           if [ "$live" = "$BUILD" ]; then echo "The relay is up to date: not deployed"; else echo "deploy=1" >> "$GITHUB_OUTPUT"; fi
       - name: Deploy the relay
-        if: steps.live.outputs.deploy == '1' || (env.CLOUDFLARE_API_TOKEN != '' && github.event_name == 'workflow_dispatch')
+        if: steps.live.outputs.deploy == '1' || (env.CF_TOKEN_SET == 'true' && github.event_name == 'workflow_dispatch')
         working-directory: relay
-        run: npx --yes "$WRANGLER" deploy --var "RELAY_BUILD:${{ steps.build.outputs.build }}"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes --ignore-scripts "$WRANGLER" deploy --var "RELAY_BUILD:${{ steps.build.outputs.build }}"
       - name: The live relay is the new build
-        if: steps.live.outputs.deploy == '1' || (env.CLOUDFLARE_API_TOKEN != '' && github.event_name == 'workflow_dispatch')
+        if: steps.live.outputs.deploy == '1' || (env.CF_TOKEN_SET == 'true' && github.event_name == 'workflow_dispatch')
         env:
           BUILD: ${{ steps.build.outputs.build }}
         run: |
@@ -307,13 +348,16 @@ jobs:
     concurrency:
       group: site
       cancel-in-progress: false
+    # As in the relay job: the Cloudflare secrets reach only the steps that call Cloudflare (site/dns.mjs and the
+    # deploy); CF_SET says whether both are set (true or false, never a value); wrangler installs without install scripts.
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CF_SET: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
       RELAY_URL: ${{ vars.RELAY_URL }} # (the relay the build baked in; unset: no multiplayer, nothing to check)
       WRANGLER: wrangler@4.156.0 # (the relay job's)
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The site never outruns the relay: a client of another protocol than the live relay's could open no room ("Ebbfall
       # has an update"). The relay job deployed it if it was not this commit's; this checks that it took. It fails the
       # job before anything below touches DNS or the site.
@@ -331,41 +375,52 @@ jobs:
           echo "::error::The relay at $base speaks PROTO ${live:-unknown (no /version)}, this site's client PROTO $want: not publishing a site that could not open a room. Deploy the relay (Actions, CI, Run workflow), then run this again."
           exit 1
       - name: No Cloudflare secrets, no deploy
-        if: env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == ''
+        if: env.CF_SET != 'true'
         run: echo "::warning::No CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret, so the site is not deployed"
-      - uses: actions/download-artifact@v8
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.CF_SET == 'true'
         with:
           name: github-pages
           path: ${{ runner.temp }}/pages
       - name: Unpack the build
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        if: env.CF_SET == 'true'
         run: mkdir dist && tar -xf "$RUNNER_TEMP/pages/artifact.tar" -C dist && test -f dist/index.html && test -f dist/sw.js
-      - uses: actions/setup-node@v7
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.CF_SET == 'true'
         with:
           node-version-file: .nvmrc
       - name: The DNS records before this deploy, for a rollback (job summary)
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        if: env.CF_SET == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node site/dns.mjs log "$RUNNER_TEMP/pages-dns.json"
       - name: No custom domain left of ebbfall-site on the two hostnames (#174's first attempt)
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        if: env.CF_SET == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node site/dns.mjs drop-domains
       - name: Install wrangler and check the Worker's config (nothing published)
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        if: env.CF_SET == 'true'
         working-directory: site
-        run: npx --yes "$WRANGLER" deploy --dry-run
+        run: npx --yes --ignore-scripts "$WRANGLER" deploy --dry-run
       - name: Deploy the site's Worker and its routes
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        if: env.CF_SET == 'true'
         working-directory: site
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_ANALYTICS_TOKEN: ${{ vars.CF_ANALYTICS_TOKEN }} # (for site/build.mjs: the beacon written into dist/index.html; unset: none)
-        run: npx --yes "$WRANGLER" deploy # (its [build] step, site/build.mjs, writes dist/_headers and the beacon first)
+        run: npx --yes --ignore-scripts "$WRANGLER" deploy # (its [build] step, site/build.mjs, writes dist/_headers and the beacon first)
       - name: The hostnames through Cloudflare, so to the Worker (GitHub Pages' records proxied; once)
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        if: env.CF_SET == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node site/dns.mjs proxy
       - name: The live site serves the build just deployed (its <meta name="build">; a deploy that did not take turns main red)
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        if: env.CF_SET == 'true'
         run: |
           meta() { grep -oE '<meta name="build" content="[^"]*"' | head -1 | sed -E 's/.*content="([^"]*)"/\1/'; }
           want=$(meta < dist/index.html || true) # (the last game update: a docs- or CI-only commit ships the same build)

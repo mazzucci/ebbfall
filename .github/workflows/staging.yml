@@ -51,7 +51,7 @@ jobs:
           printf '%s' "$REF" | grep -Eq '^[A-Za-z0-9._/-]{1,100}$' || { echo "::error::A ref is letters, digits and . _ / - only"; exit 1; }
           case "$REF" in -*|*..*) echo "::error::Not a ref: $REF"; exit 1;; esac
           case "$REF" in refs/pull/*|pull/*) echo "::error::A pull request's ref is not deployed (a fork's code): push a branch here"; exit 1;; esac
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0 # (the history: vite.config.js names the last commit that changed what ships, the build stamp)
@@ -63,11 +63,12 @@ jobs:
         env:
           REF: ${{ inputs.ref }}
         run: echo "label=$REF@$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
-      - uses: actions/cache@v6 # (the build job's)
+      # (the build job's)
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -90,7 +91,7 @@ jobs:
         run: node site/bundle-check.mjs
       - name: Pack the tree
         run: tar czf "$RUNNER_TEMP/tree.tgz" --exclude=./node_modules --exclude=./.git --exclude=./target --exclude=./.tools .
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: staging-tree
           path: ${{ runner.temp }}/tree.tgz
@@ -108,15 +109,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::No CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret"; exit 1; }
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           path: trusted
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: trusted/.nvmrc
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: staging-tree
           path: ${{ runner.temp }}
@@ -137,7 +138,7 @@ jobs:
           : > "$RUNNER_TEMP/npm-user.rc" && : > "$RUNNER_TEMP/npm-global.rc" # (empty, and two files: npm refuses one for both)
           export npm_config_userconfig="$RUNNER_TEMP/npm-user.rc" npm_config_globalconfig="$RUNNER_TEMP/npm-global.rc"
           mkdir wrangler && cd wrangler && echo '{"private":true}' > package.json
-          npm install --no-audit --no-fund --registry=https://registry.npmjs.org/ "$WRANGLER"
+          npm install --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ "$WRANGLER" # (no install scripts: esbuild's and workerd's postinstall only swap in the native binary, not needed to deploy)
       - name: Deploy the staging Worker
         working-directory: ${{ runner.temp }}/wrangler
         env:

@@ -1,23 +1,45 @@
-/* The commander's head and its speech bubble (bubble.js): at the battlefield's bottom right, just above the HUD (over
-   the command card where the HUD floats over the map, as on most screens; the map's corner over the band a narrow
-   window puts it in), so they never cover the command card, the minimap or the order box. The head is a small frameless cutout (84 px on a
-   desktop, 56 px under a finger) with one soft shadow for contrast; its light, drawn here at the glow point, shows its
-   state. The line sits to its left and fades; the head's tap shows the last few lines above them. Plain cross-browser
-   CSS in the HUD's colors: nothing fills the screen, no height is sized by the width, nothing watches the layout. */
+/* The commander's head and its speech bubble (bubble.js): at the battlefield's bottom right, above the HUD's right-hand
+   panels, so they never cover the command card, the minimap or the order box. The head is a small frameless cutout (84
+   px on a desktop, 56 px under a finger) with one soft shadow for contrast; its light, drawn here at the glow point,
+   shows its state. The line sits to its left and fades; the head's tap shows the last few lines above them. Plain
+   cross-browser CSS in the HUD's colors: nothing fills the screen, no height is sized by the width, nothing watches the
+   layout.
+
+   Where it stands (`--say-at`, from the HUD's foot): a fixed height, clear of the tallest the panels under it ever get,
+   so it stays put while the selection changes their height (a third row on the command card, the console's row in a
+   narrow window's band). The heights come from style.css's rules for each layout (the command card's rows, gaps,
+   padding and border); the e2e checks them against the real card. */
 
 /* (#hud the box they hang from: fixed where it floats; a narrow window's band, static there, is made relative with its
    floating offsets cleared, so it stays exactly where it was; a narrow landscape phone's floats, as style.css says after
    its narrow rule: fixed again, with that rule's offsets) */
-@media (max-width:620px) { #app > #hud { position: relative; inset: auto; } #hud > #cmdSay { margin-bottom: 12px; } /* (over the gap: on the map) */ }
+#cmdSay { --say-at: 180px; } /* (floating, under 1100 px or with a finger on a tablet: a three-row card, 3 x 52 + 2 x 4 + 2 x 4 + 2 = 174, and 6) */
+@media (min-width:1100px) and (min-height:560px) and (pointer:fine) {
+  #cmdSay { --say-at: calc(var(--u) * 228 + 8px); } /* (the desktop HUD: a three-row card, 3 x 68 + 2 x 5 + 2 x 7 units and its border, and 6) */
+}
+/* A narrow window's band (a portrait phone): the head over the battlefield, inside its frame, above the band at its
+   tallest (the console's row, 64, the gap, 10, the card's row, 156), the gap to the map, 8, and 6 more; 6 in from the
+   frame's side. With nothing selected the band is lower and the head a little above the map's corner, never on it. */
+@media (max-width:620px) {
+  #app > #hud { position: relative; inset: auto; }
+  #cmdSay { --say-at: 244px; --say-right: 6px; }
+}
+/* A landscape phone (the HUD floats again, after the narrow rule): a three-row card, 3 x 54 + 2 x 4 + 2 x 4 + 2 = 180,
+   and 6. A very short one (under 350 px) has no room for that under the order chip: the head stands over a two-row card
+   (122) and steps aside while the card has a third row. */
 @media (max-height:500px) and (orientation:landscape) and (pointer:coarse) {
   #app > #hud { position: fixed; top: auto; left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px)); bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
-  #hud > #cmdSay { margin-bottom: 6px; }
+  #cmdSay { --say-at: 186px; --say-right: 0px; }
+}
+@media (max-height:350px) and (orientation:landscape) and (pointer:coarse) {
+  #cmdSay { --say-at: 128px; }
+  #hud:has(#cmd > :nth-child(7)) > #cmdSay { visibility: hidden; }
 }
 /* (a short screen: while the order box or "Still there?" is up, the commander's bar runs low and the head steps aside) */
 @media (max-height:420px) { #hud.cmd-tight > #cmdSay { visibility: hidden; } }
 
 #cmdSay {
-  position: absolute; right: 0; bottom: 100%; z-index: 6; margin-bottom: 6px; max-width: calc(100vw - 24px);
+  position: absolute; right: var(--say-right, 0px); bottom: var(--say-at); z-index: 6; max-width: calc(100vw - 24px);
   display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 4px; pointer-events: none;
 }
 #cmdSay .cmd-say-row { display: flex; align-items: center; justify-content: flex-end; gap: 6px; max-width: 100%; }

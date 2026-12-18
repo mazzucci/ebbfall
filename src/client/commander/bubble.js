@@ -4,12 +4,10 @@
 // right, beside the bubble; its light shows what it is doing, drawn in code at its glow point: idle, dim, with a twinkle
 // now and then; listening (the mic open), brighter, breathing, leaning toward the bubble; speaking, pulsing while a line
 // shows; a warning, a quick bright flash. Its own files: bubble.css, and the elements are made here, so the HUD's markup
-// is untouched.
+// is untouched. What shows when is plain values (bubble-state.js); this draws them.
 import './bubble.css';
-import { characterFor, glowBox, headState, speakMs, WARN_FLASH_MS, srcsetFor, srcFor, SIZES } from './characters.js';
-
-/** How long a line stays (ms), a warning's, and how many lines the history keeps. */
-export const SHOW_MS = 5000, WARN_MS = 8000, KEEP = 5;
+import { characterFor, glowBox, srcsetFor, srcFor, SIZES } from './characters.js';
+import { calm, said, heard, shown, nextChange, reflash } from './bubble-state.js';
 
 // (a stand-in drawn here for a head whose image does not load: a helmeted head, in the HUD's ally color)
 const FALLBACK = '<svg class="cmd-fallback" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" class="bg"/>'
@@ -29,8 +27,7 @@ export class Bubble {
    */
   constructor({ host, later = (f, ms) => setTimeout(f, ms), cancel = (t) => clearTimeout(t), now = () => performance.now(), doc = document } = {}) {
     Object.assign(this, { later, cancel, now });
-    this.lines = [];
-    this.mood = { warnUntil: 0, speakUntil: 0, listening: false };
+    this.s = calm();
     const box = this.box = doc.createElement('div');
     box.id = 'cmdSay'; box.hidden = true;
     box.innerHTML = '<div class="cmd-say-row"><p id="cmdBubble" role="status" aria-live="polite"></p>'
@@ -74,36 +71,30 @@ export class Bubble {
   /** Show `text` (one line), kept in the history unless `keep` is false (the greeting); `warning`: bold and longer,
    *  with the head's flash. */
   say(text, { warning = false, keep = true } = {}) {
-    const line = String(text ?? '').trim();
-    if (!line) return;
-    if (keep) this.lines = [...this.lines, { text: line, warning }].slice(-KEEP);
+    const s = said(this.s, text, { warning, keep }, this.now());
+    if (s === this.s) return;
+    this.s = s;
     this.show();
-    this.bubble.textContent = line;
-    this.bubble.classList.toggle('warn', warning);
-    this.bubble.classList.add('show');
-    this.cancel(this.timer);
-    this.timer = this.later(() => this.bubble.classList.remove('show'), warning ? WARN_MS : SHOW_MS);
+    // (a warning on a warning: the flash again)
+    if (reflash(this.portrait.dataset.state, warning)) { this.portrait.dataset.state = 'speaking'; void this.portrait.offsetWidth; }
     if (!this.history.hidden) this.fill();
-    const now = this.now();
-    this.mood.speakUntil = now + speakMs(line);
-    if (warning) {
-      // (a warning on a warning: the flash again)
-      if (this.portrait.dataset.state === 'warning') { this.portrait.dataset.state = 'speaking'; void this.portrait.offsetWidth; }
-      this.mood.warnUntil = now + WARN_FLASH_MS;
-    }
     this.draw();
   }
 
   /** The mic open (listening) or not. */
-  listening(on) { this.mood.listening = !!on; this.draw(); }
+  listening(on) { this.s = heard(this.s, on); this.draw(); }
 
-  /** The head's state drawn now, and again when a speaking or a flash ends. */
+  /** What shows now (the line, the head's state), and again when that changes by itself (the line goes, speaking or a
+   *  flash ends). */
   draw() {
-    const now = this.now(), state = headState(this.mood, now);
-    if (this.portrait.dataset.state !== state) this.portrait.dataset.state = state;
-    this.cancel(this.moodTimer);
-    const next = [this.mood.warnUntil, this.mood.speakUntil].filter(t => t > now);
-    if (next.length) this.moodTimer = this.later(() => this.draw(), Math.min(...next) - now + 5);
+    const now = this.now(), v = shown(this.s, now), b = this.bubble;
+    if (b.textContent !== v.text) b.textContent = v.text;
+    b.classList.toggle('warn', v.warning);
+    b.classList.toggle('show', v.up);
+    if (this.portrait.dataset.state !== v.state) this.portrait.dataset.state = v.state;
+    this.cancel(this.timer);
+    const wait = nextChange(this.s, now);
+    this.timer = wait === null ? null : this.later(() => this.draw(), wait + 5);
   }
 
   /** The head's state now (tests). */
@@ -117,7 +108,7 @@ export class Bubble {
   }
 
   fill() {
-    this.history.replaceChildren(...this.lines.map(l => {
+    this.history.replaceChildren(...this.s.lines.map(l => {
       const li = this.history.ownerDocument.createElement('li');
       li.textContent = l.text;
       if (l.warning) li.className = 'warn';
@@ -127,9 +118,8 @@ export class Bubble {
 
   /** A new game: no line, no history, the head idle; hidden until the game shows it. */
   clear() {
-    this.cancel(this.timer); this.cancel(this.moodTimer);
-    this.lines = [];
-    this.mood = { warnUntil: 0, speakUntil: 0, listening: false };
+    this.cancel(this.timer); this.timer = null;
+    this.s = calm();
     this.bubble.textContent = ''; this.bubble.classList.remove('show', 'warn');
     this.portrait.dataset.state = 'idle';
     this.toggle(false);

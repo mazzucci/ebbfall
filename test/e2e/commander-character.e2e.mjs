@@ -1,7 +1,8 @@
 // The commander's characters through the real UI (src/client/commander/characters.js, bubble.js, cursor-art.js,
 // play.js), on a landscape phone (the Expedition's Cube) and a desktop (the Kingdom's Strategist), against the relay's
 // local server with the voice faked in the page (commander-fakes.mjs): the side's frameless head at the bottom right,
-// its file for the size and pixel ratio it is shown at, never over the command card, the minimap or the order box; the
+// its file for the size and pixel ratio it is shown at, never over the command card, the minimap or the order box, and
+// in the same spot whatever is selected (over the tallest the panels get; inside the map's frame in a narrow band); the
 // first game's greeting (in the browser's language), the mic's one pulse, and never again on the device; the head's
 // states (idle, listening with its lean, speaking, a warning's flash); each side's cursor, drawn at the pixel ratio,
 // with a ground ring at its click, shot on grass and on sand at 1x and 2x. Screenshots go to target/commander-shots/.
@@ -118,7 +119,7 @@ test('Commander character on a short landscape phone (568 x 320): the head steps
   } finally { await d.close(); }
 });
 
-test("Commander character in a narrow window's HUD band (a portrait phone, a narrow desktop window): the band where it was, the head above it", async () => {
+test("Commander character in a narrow window's HUD band (a portrait phone, a narrow desktop window): the band where it was, the head over the map above it", async () => {
   for (const [name, device] of [['portrait', { ...PHONE, viewport: { width: 390, height: 844 } }], ['narrow', { ...DESKTOP, viewport: { width: 600, height: 800 } }]]) {
     const { page, d } = await commanderGame(device);
     try {
@@ -132,7 +133,46 @@ test("Commander character in a narrow window's HUD band (a portrait phone, a nar
       assert.ok(r.hud.right <= r.vw + 0.5 && r.cmd.right <= r.vw + 0.5, `${name}: the band and its card on screen: ${JSON.stringify({ hud: r.hud, cmd: r.cmd, vw: r.vw })}`);
       assert.ok(r.hud.y >= r.stage.bottom - 0.5, `${name}: the band under the map, not over it: ${JSON.stringify({ hud: r.hud, stage: r.stage })}`);
       for (const other of ['cmd', 'minimap']) assert.ok(!overlap(r.head, r[other]), `${name}: the head ${JSON.stringify(r.head)} over the ${other} ${JSON.stringify(r[other])}`);
-      assert.ok(r.head.bottom <= r.stage.bottom + 0.5 && r.head.right <= r.vw, `${name}: the head at the map's corner: ${JSON.stringify({ head: r.head, stage: r.stage, hud: r.hud })}`);
+      assert.ok(r.head.bottom <= r.stage.bottom - 4 && r.head.right <= r.stage.right - 4, `${name}: the head over the map, inside its frame and clear of its corner: ${JSON.stringify({ head: r.head, stage: r.stage, hud: r.hud })}`);
+      assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
+    } finally { await d.close(); }
+  }
+});
+
+test("Commander character stays put whatever is selected: over the tallest the panels get, never on the minimap, the card, the console or the map's corner", async () => {
+  for (const [name, device, band] of [['portrait', { ...PHONE, viewport: { width: 390, height: 844 } }, true], ['landscape', PHONE, false], ['desktop', { ...DESKTOP, viewport: { width: 1440, height: 900 } }, false]]) {
+    const { d, page } = await commanderGame(device);
+    try {
+      await page.waitForFunction(() => endfall.commander().head?.shown);
+      const look = () => page.evaluate(() => {
+        const box = (id) => { const e = document.getElementById(id), b = e.getBoundingClientRect(); return b.width ? { x: b.x, y: b.y, width: b.width, height: b.height, right: b.right, bottom: b.bottom } : null; };
+        // (the top of the command card with three rows, from its own rows, gaps, padding and border: render.js cardTop)
+        const cmd = document.getElementById('cmd'), cs = getComputedStyle(cmd), px = (v) => parseFloat(v) || 0, r = cmd.getBoundingClientRect();
+        const card3 = r.bottom - (3 * px(cs.gridAutoRows) + 2 * px(cs.rowGap) + px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth));
+        return { head: box('cmdPortrait'), minimap: box('minimap'), cmd: box('cmd'), info: box('info'), select: box('btnBox'), stage: box('stage'), hud: box('hud'), card3 };
+      });
+      const seen = [];
+      const check = async (what) => {
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); // (the HUD drawn for it)
+        const r = await look();
+        seen.push([what, r]);
+        for (const other of ['minimap', 'cmd', 'info', 'select']) assert.ok(!overlap(r.head, r[other]), `${name}, ${what}: the head ${JSON.stringify(r.head)} over the ${other} ${JSON.stringify(r[other])}`);
+        if (band) assert.ok(r.head.right <= r.stage.right - 4 && r.head.bottom <= r.stage.bottom - 4, `${name}, ${what}: over the map, inside its frame and clear of its corner: ${JSON.stringify({ head: r.head, stage: r.stage })}`);
+        else if (r.cmd) assert.ok(r.head.bottom <= r.card3 - 4, `${name}, ${what}: over a three-row card's top: ${JSON.stringify({ head: r.head, card3: r.card3 })}`);
+      };
+      await check('nothing selected');
+      const hq = await d.eval(() => endfall.G.bldgs.find(b => b.team === endfall.G.me && b.d.hq).id);
+      await d.clickEntity(hq); await page.locator('#cmd button').first().waitFor();
+      await check('the headquarters');
+      const worker = await d.eval(() => endfall.G.units.find(u => u.team === endfall.G.me && u.d.worker).id);
+      for (let i = 0; i < 10 && !(await d.selection()).some(e => e.id === worker); i++) { await d.clickEntity(worker); await d.skip(0.5); }
+      await check('a worker');
+      await d.pressCard('Build');
+      await check('its Build page');
+      if (band) assert.ok(seen.some(([, r]) => r.info) && seen.some(([, r]) => !r.info), `${name}: the band with its console's row and without`);
+      const [[, first], ...rest] = seen;
+      for (const [what, r] of rest) for (const k of ['x', 'y']) assert.ok(Math.abs(r.head[k] - first.head[k]) < 0.5, `${name}: the head where it was with nothing selected, with ${what}: ${JSON.stringify({ before: first.head, now: r.head, hud: [first.hud, r.hud] })}`);
+      await shoot(page, `${name}-character-stays`);
       assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
     } finally { await d.close(); }
   }

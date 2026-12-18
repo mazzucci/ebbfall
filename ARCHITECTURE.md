@@ -1734,7 +1734,10 @@ src/client/           everything that touches the browser
                       chunk: the WebRTC call through the relay, the gate, the tool calls, acknowledgments, news and
                       warnings, the mic let go on every way out), bubble.js and bubble.css (the commander's head and the
                       voice's replies: one line beside the head, fading; a warning bold; the last five lines on the
-                      head's tap; the head's states at its glow point), characters.js (the characters' manifest: the
+                      head's tap; the head's states at its glow point; it stands a fixed height over the HUD's foot,
+                      clear of a three-row card, so it never moves with the selection), bubble-state.js (what the
+                      bubble and the head show when, as plain values: the line, the history, the head's state and
+                      when it next changes), characters.js (the characters' manifest: the
                       heads' files, glow points and lights; the greeting), cursor-art.js (the cursors drawn in code at
                       the pixel ratio), commander.css, account.css
                       (test/commander-client.test.js, test/commander-voice-client.test.js, test/e2e/commander.e2e.mjs,
@@ -2169,6 +2172,9 @@ test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuil
 test/commander-net.test.js the connection dot's states and each refusal's words; the guards' timing and config
 test/commander-characters.test.js the characters' manifest (each head's files in public/, its glow point, its light), the
                       greeting's language, the head's state order, the cursors drawn at the pixel ratio in their light
+test/commander-bubble.test.js the commander's bubble and head as plain values over a clock of its own: idle, listening,
+                      speaking and a warning's flash and the moves between them, how long a line shows, the history
+                      (the last five, never the greeting), when the next change falls due, the flash again
 test/commander-choreo.test.js visible play's steps for each kind of order through the HUD, a repeat's lighter touch, and
                       their times in the sim's lead
 test/commander-voice-client.test.js the voice in the browser (voice-run.js, mic.js) over a fake session, mic and game:

@@ -13,8 +13,9 @@
 // with this flag; the Worker always checks Google's signature. The mock answers unless --real-model is given (model
 // calls on) with the provider's key in the environment (OPENAI_API_KEY, or ANTHROPIC_API_KEY with
 // COMMANDER_PROVIDER=anthropic; COMMANDER_MODEL too) and --monthly-usd above 0; never together with --fake-google (npm
-// run dev serves the LAN, and its proxy would let anyone there spend). No tracing here. The cookie's key is
-// random per run (COMMANDER_SECRET from the environment otherwise), so a restart signs everyone out.
+// run dev serves the LAN, and its proxy would let anyone there spend). No tracing here. The player keys' secret and
+// the cookies' and nonces' signing key are random per run (COMMANDER_SECRET and COMMANDER_SESSION_KEY from the
+// environment otherwise), so a restart signs everyone out.
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { randomBytes } from 'node:crypto';
@@ -41,7 +42,7 @@ export { fakeVerify };
  */
 export function startCommanderServer({ port = PORT, fakeGoogle = false, env: given = {}, fetch } = {}) {
   const env = {
-    COMMANDER_SECRET: randomBytes(32).toString('hex'), COMMANDER_DAILY_GAMES: '5', COMMANDER_MONTHLY_USD: '0',
+    COMMANDER_SECRET: randomBytes(32).toString('hex'), COMMANDER_SESSION_KEY: randomBytes(32).toString('hex'), COMMANDER_DAILY_GAMES: '5', COMMANDER_MONTHLY_USD: '0',
     COMMANDER_ALLOW: 'all', // (this machine: everyone plays; --allow owner with COMMANDER_OWNER tries the owner-only stage)
     COMMANDER_LISTED: 'on', // (this machine: the toggle listed for everyone, as the e2e expects)
     ...given,
@@ -154,6 +155,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (o['real-model'] && o['fake-google']) { console.error('commander server: --real-model and --fake-google do not go together'); process.exit(1); }
   const env = {};
   if (process.env.COMMANDER_SECRET) env.COMMANDER_SECRET = process.env.COMMANDER_SECRET;
+  if (process.env.COMMANDER_SESSION_KEY) env.COMMANDER_SESSION_KEY = process.env.COMMANDER_SESSION_KEY;
   if (o['client-id'] ?? process.env.COMMANDER_CLIENT_ID) env.COMMANDER_CLIENT_ID = o['client-id'] ?? process.env.COMMANDER_CLIENT_ID;
   if (o.daily !== undefined) env.COMMANDER_DAILY_GAMES = o.daily;
   if (o['monthly-usd'] !== undefined) env.COMMANDER_MONTHLY_USD = o['monthly-usd'];

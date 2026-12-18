@@ -32,7 +32,7 @@ function vars(toml) {
   const rest = toml.slice(at + 7), end = rest.search(/^\[/m);
   return Object.fromEntries([...(end < 0 ? rest : rest.slice(0, end)).matchAll(/^([A-Z_][A-Z0-9_]*) = "([^"]*)"/gm)].map(m => [m[1], m[2]]));
 }
-const SECRETS = ['COMMANDER_SECRET', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'BRAINTRUST_API_KEY', 'COMMANDER_OWNER', 'STAGING_KEY'];
+const SECRETS = ['COMMANDER_SECRET', 'COMMANDER_SESSION_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'BRAINTRUST_API_KEY', 'COMMANDER_OWNER', 'STAGING_KEY'];
 
 test('the live site never reaches staging: wrangler.toml names neither its entry nor its config, and worker.js imports neither the fake sign-in nor its marker', () => {
   assert.doesNotMatch(PROD, /staging|fake-signin|access\.js/i, 'wrangler.toml');

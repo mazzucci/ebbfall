@@ -148,8 +148,9 @@ database_id = "dfcdcb01-993f-44ef-ae9f-75c50778c729"
 
 # Secrets, set in the Cloudflare dashboard on ebbfall-site (never in this file, never logged, never a var of the same
 # name: a var would shadow the secret; test/commander-relay.test.js fails if one appears here): COMMANDER_SECRET (the
-# player keys' and the cookie's HMAC key; without it the commander is off; never rotate it: every player's object is
-# named by a key derived from it), OPENAI_API_KEY (the default provider's), ANTHROPIC_API_KEY (the other provider's),
+# player keys' HMAC key, and the cookie's and nonce's while COMMANDER_SESSION_KEY is unset; without it the commander is
+# off; never rotate it: every player's object is named by a key derived from it), COMMANDER_SESSION_KEY (optional: the
+# cookie's and nonce's signing key, rotatable; site/commander/token.js), OPENAI_API_KEY (the default provider's), ANTHROPIC_API_KEY (the other provider's),
 # BRAINTRUST_API_KEY (tracing) and COMMANDER_OWNER (the owner's Google email, plain or sha256:<hex> of it lowercased:
 # site/commander/owner.js; the repo is public).
 [vars]

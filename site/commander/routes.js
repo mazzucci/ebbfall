@@ -17,7 +17,7 @@
 // work under the kill switch while the secret is set. No client id: sign-in answers 503. Nothing here logs.
 import { settings } from './config.js';
 import { call } from './rpc.js';
-import { playerKey, sign, verify, readCookie, setCookie, clearCookie, makeNonce, checkNonce, NONCE_S, NONCE_COOKIE, setNonceCookie, clearNonceCookie } from './token.js';
+import { playerKey, signingKeys, sign, verify, readCookie, setCookie, clearCookie, makeNonce, checkNonce, NONCE_S, NONCE_COOKIE, setNonceCookie, clearNonceCookie } from './token.js';
 import { TokenError, googleVerifier } from './google.js';
 import { playerView } from './players.js';
 import { MESSAGES, CLOSE } from './session.js';
@@ -58,7 +58,7 @@ async function limited(req, env) {
 
 /** The signed-in player: `{key, row}` from the cookie, or null (none, tampered, expired, signed out or deleted). */
 export async function signedIn(req, s, deps) {
-  const c = await verify(s.secret, readCookie(req));
+  const c = await verify(signingKeys(s), readCookie(req));
   if (!c) return null;
   const row = await call(deps.players(c.k), 'get');
   if (!row || row.gen !== c.g) return null;
@@ -80,7 +80,7 @@ export async function commander(req, env, deps) {
   if (path === 'nonce' && method === 'GET') {
     if (!s.secret || s.off) return off();
     if (await limited(req, env)) return error(429, 'busy', 'Too many sign-ins: try again in a minute.');
-    const { nonce, binding } = await makeNonce(s.secret);
+    const { nonce, binding } = await makeNonce(signingKeys(s));
     return json(200, { nonce, expiresIn: NONCE_S }, { 'Set-Cookie': setNonceCookie(binding) });
   }
   // (own entries only: a path naming an inherited property, "constructor", "__proto__", "toString", is not a route)
@@ -112,7 +112,7 @@ async function signinAnswer(req, env, s, deps) {
     throw e;
   }
   // the token must carry a nonce this server made, unexpired and never used: a copied credential signs in nobody again
-  const nonce = await checkNonce(s.secret, who.nonce, readCookie(req, NONCE_COOKIE));
+  const nonce = await checkNonce(signingKeys(s), who.nonce, readCookie(req, NONCE_COOKIE));
   if (!nonce) return error(401, 'auth', 'Google sign-in did not check out: try again.');
   const key = await playerKey(s.secret, who.sub);
   if (!(await call(deps.players(key), 'useNonce', nonce))) return error(401, 'auth', 'That sign-in was used already: sign in again.');
@@ -122,7 +122,7 @@ async function signinAnswer(req, env, s, deps) {
   const row = await call(deps.players(key), 'signin', { sub: who.sub, email: who.email, name: who.name, terms: s.termsVersion, updates: b.updates === true });
   // (best effort, the next /me puts it right; new players and those who said no already sign in whatever D1 does)
   if (!(await saved(deps, key, row)) && before?.updates && !row.updates) return unsaved();
-  return json(200, { player: playerView(row, s) }, { 'Set-Cookie': setCookie(await sign(s.secret, key, row.gen)) });
+  return json(200, { player: playerView(row, s) }, { 'Set-Cookie': setCookie(await sign(signingKeys(s), key, row.gen)) });
 }
 
 async function me(req, env, s, deps) {

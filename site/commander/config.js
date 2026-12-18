@@ -27,7 +27,9 @@ export function settings(env = {}) {
   // guards closed on the live site until Stelian opens them: COMMANDER_CALLS unset, COMMANDER_MONTHLY_USD 0)
   const calls = paid(env.COMMANDER_CALLS) && !!apiKey && monthlyUsd > 0;
   return {
-    secret, clientId: env.COMMANDER_CLIENT_ID || '',
+    // COMMANDER_SECRET names the players' objects (and checks v1 cookies and nonces); COMMANDER_SESSION_KEY, once set,
+    // signs the cookies and nonces (token.js)
+    secret, sessionKey: env.COMMANDER_SESSION_KEY || '', clientId: env.COMMANDER_CLIENT_ID || '',
     termsVersion: env.COMMANDER_TERMS_VERSION || TERMS_VERSION, termsUrl: TERMS_URL, privacyUrl: PRIVACY_URL,
     daily: Math.floor(number(env.COMMANDER_DAILY_GAMES, 5)),
     monthlyUsd,

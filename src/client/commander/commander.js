@@ -19,6 +19,8 @@ import { micToggle } from './mic.js';
 import { unlockAudio, voiceAudio, sfx } from '../audio.js';
 import { alerts } from '../tools.js';
 import { Bubble } from './bubble.js';
+import { greetingFor } from './characters.js';
+import { store } from '../store.js';
 import { wake } from '../wake-lock.js';
 import { Guard, guardConfig, GUARD } from './guard.js';
 import { paused, togglePause } from '../pause.js';
@@ -59,7 +61,7 @@ const game = {
 
 /** What the commander shows now (the debug handle's read for the tests): whether it runs, who drives, the turns sent
  *  and whether the relay is ready, and what visible play draws. */
-export const commanderShown = () => ({ voice: mic?.shown() ?? null, warning: lastWarning, awake: wake.reasons(), net: { ...dotOf(net), status: net.status, lastLive: net.lastLive, queued: net.queued }, active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
+export const commanderShown = () => ({ voice: mic?.shown() ?? null, head: bubble ? { state: bubble.state(), side: bubble.portrait.dataset.side ?? null, shown: !bubble.box.hidden } : null, warning: lastWarning, awake: wake.reasons(), net: { ...dotOf(net), status: net.status, lastLive: net.lastLive, queued: net.queued }, active, drives, turns: loop?.n ?? 0, ready: !!loop?.ready, play: play?.shown() ?? null, camera: director ? { userAt: director.userAt, panning: !!director.target } : null });
 
 /** Whether the commander runs in this game (main.js keeps the screen awake while it does and the game runs). */
 export const commanderActive = () => active;
@@ -114,7 +116,7 @@ function start() {
     guard.cfg = g;
     if (loop) { loop.pingMs = g.pingS * 1000; if (loop.ready) loop.heartbeat(true); }
     // (the mic: offered once the config says voice is on; never with the in-page mock)
-    if (active && !mockModule) mic.show(true, c?.voice === true);
+    if (active && !mockModule) { mic.show(true, c?.voice === true); if (c?.voice === true) greetOnce(); }
   }, () => {});
   const make = (connect) => {
     if (token !== starts || !active) return;
@@ -170,6 +172,9 @@ function start() {
   $('cmdBar').hidden = false; $('helpCommander').hidden = false; openBox(false);
   // (the mic: off at each game's start, offered once the relay's config says voice is on)
   mic.reset(); mic.show(false, false); bubble?.clear(); lastWarning = null;
+  // (the side's character: its head at the bottom right, beside the bubble; its cursor and ground ring in its light)
+  const people = PEOPLE[me] ?? me;
+  bubble?.character(people); bubble?.show(); play.side(people);
   for (const id of ['cmdChip', 'btnOrder']) $(id).hidden = false;
   drawNet();
   if (debugAsked()) debugPanel().hidden = false;
@@ -184,7 +189,7 @@ function stopUi() {
   const keep = !!net.refused;
   $('cmdBar').hidden = !keep; $('helpCommander').hidden = true; openBox(false);
   for (const id of ['cmdChip', 'btnOrder']) $(id).hidden = keep;
-  play?.clear(); letGo(); director = null;
+  play?.clear(); letGo(); bubble?.clear(); director = null;
   if (debugEl) debugEl.hidden = true;
   drawNet();
 }
@@ -283,10 +288,14 @@ function parkFor(why) {
   if (why === 'idle') toast('Paused: the commander waits for you. Play on to pick it up again.', false, true, '', 6000);
 }
 
+/** The commander's bar running low (the order box, or "Still there?", up): the head steps aside on a short screen
+ *  (bubble.css), so they are never under it. */
+const tight = () => $('hud').classList.toggle('cmd-tight', !$('cmdForm').hidden || !$('cmdIdle').hidden);
+
 function showIdle(seconds) {
   const box = $('cmdIdle');
-  if (seconds === null) { if (!box.hidden) box.hidden = true; return; }
-  box.hidden = false;
+  if (seconds === null) { if (!box.hidden) { box.hidden = true; tight(); } return; }
+  if (box.hidden) { box.hidden = false; tight(); }
   const t = `Still there? The commander pauses in ${seconds} s.`;
   const p = box.querySelector('p');
   if (p.textContent !== t) p.textContent = t;
@@ -301,6 +310,7 @@ export const commanderGhost = (place) => place || (active && drives !== 'player'
 function openBox(open) {
   const f = $('cmdForm');
   f.hidden = !open; $('btnOrder').setAttribute('aria-expanded', String(open));
+  tight();
   if (open) $('cmdText').focus(); else if (document.activeElement === $('cmdText')) $('cmdText').blur();
 }
 
@@ -404,9 +414,25 @@ function voiceRefused() {
   return '';
 }
 
+/** The first game with voice on this device: the commander's greeting in the bubble (the player's language; never in
+ *  its history) and the mic's one pulse. Remembered, so never again. */
+const GREETED = 'commanderGreeted';
+function greetOnce() {
+  if (store.get(GREETED) === '1' || !mic.shown().offered || mic.shown().inApp) return;
+  store.set(GREETED, '1');
+  bubble?.say(greetingFor(navigator.languages?.length ? navigator.languages : [navigator.language]), { keep: false });
+  const b = $('btnMic');
+  b.classList.remove('cmd-greet'); void b.offsetWidth; b.classList.add('cmd-greet');
+  b.addEventListener('animationend', () => b.classList.remove('cmd-greet'), { once: true });
+}
+
+/** Tests and screenshots: the cursor resting at a world point (a scene set up). */
+export const commanderPin = (x, y) => play?.pin({ x, y });
+
 /** The voice's line (speech in, text out): in the bubble beside the portrait (bubble.js); a warning bold, with a ping on
  *  the minimap at its place (the tile the header names, else the game's own last attack if fresh) and a short cue. */
 function showLine(text, { warning = false, tile = null } = {}) {
+  if (!active) return; // (a late line from a voice just stopped: the game's commander is off)
   bubble?.say(text, { warning });
   if (!warning) return;
   const fresh = alerts.last && performance.now() - alerts.last.t < 15000 ? alerts.last : null;
@@ -418,9 +444,9 @@ function showLine(text, { warning = false, tile = null } = {}) {
 
 /** Wire the chip, the order box and the selection watch once. */
 export function initCommander() {
-  bubble = new Bubble({ host: $('cmdBar') });
+  bubble = new Bubble({ host: $('hud') });
   mic = micToggle({
-    button: $('btnMic'), line: $('cmdVoice'), unlock: unlockAudio, wake, refuse: voiceRefused,
+    button: $('btnMic'), line: $('cmdVoice'), unlock: unlockAudio, wake, refuse: voiceRefused, onState: (s) => bubble?.listening(s === 'live'),
     load: () => import('./voice-run.js'),
     runDeps: () => ({ callUrl: relayBase() + '/api/commander/voice/call', getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
       supported: () => !!navigator.mediaDevices?.getUserMedia && typeof RTCPeerConnection === 'function',

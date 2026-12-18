@@ -38,6 +38,7 @@ export function micToggle(deps) {
   const draw = (s) => {
     state = s;
     deps.wake?.set('voice', s !== 'off');
+    deps.onState?.(s); // (the commander's head listens while it is live)
     button.classList.toggle('live', s === 'live');
     button.classList.toggle('starting', s === 'starting');
     button.setAttribute('aria-pressed', String(s !== 'off'));

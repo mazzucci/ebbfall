@@ -18,7 +18,7 @@ import { initPause, gamePaused, paused, closePause, roomPaused, roomResumed } fr
 import { updateClock } from './client/clock.js';
 import { launchPage, showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
 import { initLieutenant, resetLieutenant, syncLieutenant, updateLieutenant } from './client/lieutenant.js';
-import { initCommander, resetCommander, syncCommander, updateCommander, commanderFrame, commanderAction, endCommander, commanderSel, commanderGhost, commanderShown, commanderActive } from './client/commander/commander.js';
+import { initCommander, resetCommander, syncCommander, updateCommander, commanderFrame, commanderAction, endCommander, commanderSel, commanderGhost, commanderShown, commanderActive, commanderPin } from './client/commander/commander.js';
 import { wake } from './client/wake-lock.js';
 import { initHelp, closeHelp } from './client/help.js';
 import { initShare, showShare } from './client/share.js';
@@ -348,6 +348,7 @@ window.endfall = { G, map: engine.map, ui, cam, view, get zoomMin() { return zoo
   paint: (spots) => { setSpots(spots); renderTerrain(); },
   draw: () => { updateHud(); updateClock(); updateTools(); render(ui.sel, ui.place, drag); },
   commander: () => commanderShown(), // (what the commander shows now: tests read it; the plan itself is engine.planStatus())
+  commanderPin, // (a scene set up for a screenshot: the commander's cursor resting at a world point)
   hud: () => updateHud(), // (the console and the card for the selection now, nothing drawn on the map: the tests' reads of the HUD, which queue no GPU work) // (tools/view-capture.mjs: one frame now; under a held clock the same instant again)
   skip: (seconds) => { for (let i = 0; i < seconds * 30 && !G.over; i++) step(DT); },
   // What a device check reads back (tools/devices, the cross-engine e2e): sound, full screen, the page's errors.

@@ -324,8 +324,8 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   for the voice to take it for words), nothing lower (the voice writes), all back when it closes; the mic's applied
   settings logged once (`micSettingsOf`, never the device). Speech in, text out (Stelian, Dec 16): the session writes
   text, never audio (the relay hangs up a session or a response priced as audio), and each reply is one line in a
-  bubble beside a small placeholder portrait under the bar (bubble.js, bubble.css: it fades after 5 s, a warning after
-  8 s; a tap on the portrait shows the last five lines). Terse, enforced (voice/terse.js): an acknowledgment 2 to 5
+  bubble beside the commander's head (bubble.js, bubble.css: it fades after 5 s, a warning after 8 s; a tap on the head
+  shows the last five lines). Terse, enforced (voice/terse.js): an acknowledgment 2 to 5
   words, an answer one short sentence, narration of checking taken out, the model's text shown only for a turn the
   player started; a warning ("Under attack at your main base.") bold, with a minimap ping at its place and a short
   synthesized cue (audio.js `cue`). In the language the player last spoke (voice/lang.js: English or Romanian, the
@@ -341,6 +341,23 @@ The client (src/client/commander/; Notion: "PRD: the commander", "How it should 
   (409 busy, 429 a cap, 503 off, auth, not open) and the call's own end (a hang-up: the data channel closing; a lost
   link: the connection failing) each get a line under the bar. The mic is let go (its tracks stopped, the call
   closed) when tapped off, at the game's end, on sign-out or the commander turned off, and when the page is hidden.
+- The commander's character (Stelian, Dec 17; characters.js, the manifest: the only place the art is named): the
+  player's side picks it, the Kingdom's Strategist (a wizard; his light the gold crystal) or the Expedition's Cube (its
+  light the cyan lens). A small frameless head (public/commander/<name>-<56|84>[@2x].webp: 56 px under a finger, 84 px
+  on a desktop, a `srcset` for the pixel ratio; one soft drop shadow) at the battlefield's bottom right, just above the
+  HUD (over the command card where the HUD floats; over the map's corner above a narrow window's band), so it never
+  covers the command card, the minimap or the order box; the bubble to its left (above it in a narrow window, clear of
+  SELECT, HOME and ARMY), the history above; on a short screen the head steps aside while the order box or "Still
+  there?" is up. Its states are
+  drawn in code at its glow point (measured on the art, as shares of the side, the lit shape's box: the glow may spill
+  past the image): idle, dim, a twinkle or a blink now and then; listening (the mic live), brighter, breathing, the head
+  leaning toward the bubble; speaking (a line shown), pulsing; a warning, one bright flash. A gentle pop-in at each
+  game's start; the first game with voice on a device (`endfall.commanderGreeted`): "Tap the mic and give me your
+  orders" (Romanian where the browser's first language is), never in the history, and the mic pulses once. The cursor
+  (cursor-art.js) is drawn in code in the same light, on a canvas at the pixel ratio with a thin dark outline (grass and
+  sand): the Kingdom's gold spark with a trail and magic sparks, floating above its hot spot; the Expedition's cyan
+  ring, pulsing 18 to 24 px while it moves, a core dot at the hot spot, a ripple on a click; each click on the map also
+  leaves a ground ring in that light.
 - Visible play (play.js, choreo.js): each `commander` event, while the commander drives, is made as a player makes it,
   through the real HUD, its steps sharing the action's lead (the sim's `lead`: the last click as it lands). A drawn
   cursor (plain DOM on a layer of its own over the page, never the real mouse; a caption on a desktop, "Train Guard")
@@ -1742,9 +1759,14 @@ src/client/           everything that touches the browser
                       toggle, in the main bundle: offered by the config's `voice`, the in-app browser notice, the tap's
                       audio unlock; loads voice-run.js on the first tap), voice-run.js (the voice in a game, its own
                       chunk: the WebRTC call through the relay, the gate, the tool calls, acknowledgments, news and
-                      warnings, the mic let go on every way out), bubble.js and bubble.css (the voice's replies: one
-                      line beside a placeholder portrait under the bar, fading; a warning bold; the last five lines on
-                      the portrait's tap), commander.css, account.css
+                      warnings, the mic let go on every way out), bubble.js and bubble.css (the commander's head and the
+                      voice's replies: one line beside the head, fading; a warning bold; the last five lines on the
+                      head's tap; the head's states at its glow point; it stands a fixed height over the HUD's foot,
+                      clear of a three-row card, so it never moves with the selection), bubble-state.js (what the
+                      bubble and the head show when, as plain values: the line, the history, the head's state and
+                      when it next changes), characters.js (the characters' manifest: the
+                      heads' files, glow points and lights; the greeting), cursor-art.js (the cursors drawn in code at
+                      the pixel ratio), commander.css, account.css
                       (test/commander-client.test.js, test/commander-voice-client.test.js, test/e2e/commander.e2e.mjs,
                       test/e2e/commander-voice.e2e.mjs)
   commander/voice/    the commander's voice (claude/commander-voice/README.md): speech in, text out (Stelian, Dec 16):
@@ -2003,6 +2025,11 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       a network drop: a pause through a long drop resumed as the same game, uncounted; a drop mid-game
                       "Reconnecting…" and an order typed meanwhile landing once; the dot red with each refusal's words;
                       "Still there?" answered and unanswered, a hidden tab set aside, both picked up as the same game),
+                      commander-character.e2e.mjs (phone and desktop, the voice faked as in commander-voice.e2e.mjs
+                      through commander-fakes.mjs: the side's head at the bottom right, its file for the size and pixel
+                      ratio, clear of the command card, the minimap and the order box; the greeting once, in Romanian
+                      for a Romanian browser, never on the next game; the head's states; each side's cursor at 1x and
+                      2x with its ground ring, shot on grass and on sand),
                       commander.e2e.mjs (phone and desktop, against the relay's own tools/commander-server.mjs with its
                       fake sign-in, proxied by the harness (`site.commander`: /api/commander and its socket):
                       OPTIONS's toggle, the sign-in's required box, the Lieutenant hidden, the updates choice, sign out
@@ -2170,6 +2197,11 @@ test/commander-play.test.js the commander lab's model play without live calls: k
                       a short game against a fake model
 test/commander-lab.test.js the commander lab: mock turns deterministic, a rebuilt game telling what the live one did
 test/commander-net.test.js the connection dot's states and each refusal's words; the guards' timing and config
+test/commander-characters.test.js the characters' manifest (each head's files in public/, its glow point, its light), the
+                      greeting's language, the head's state order, the cursors drawn at the pixel ratio in their light
+test/commander-bubble.test.js the commander's bubble and head as plain values over a clock of its own: idle, listening,
+                      speaking and a warning's flash and the moves between them, how long a line shows, the history
+                      (the last five, never the greeting), when the next change falls due, the flash again
 test/commander-choreo.test.js visible play's steps for each kind of order through the HUD, a repeat's lighter touch, and
                       their times in the sim's lead
 test/commander-voice-client.test.js the voice in the browser (voice-run.js, mic.js) over a fake session, mic and game:

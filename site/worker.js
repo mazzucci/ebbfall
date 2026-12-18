@@ -14,6 +14,7 @@
 // wrangler.toml run_worker_first), answered with byte ranges, which the assets do not serve and Safari needs (media.js).
 
 import { SECURITY, CSP_REPORT } from './cache.js';
+import { cspLines } from './csp-report.js';
 import { ORIGIN, ROOM_PATH, VS_PATH, roomCode, roomPage, challengeCode, challengePage } from './preview.js';
 import { FEEDBACK_PATH, feedback } from './feedback.js';
 import { readCapped } from './body.js';
@@ -71,14 +72,15 @@ function cardPage(req, url, page) {
 }
 
 /**
- * A browser's report of what the CSP refused (cache.js CSP_REPORT; report-uri's JSON or the Reporting API's): logged, at
- * most 2 KB of it, for the Worker's logs (wrangler tail), and answered 204. Nothing is kept.
+ * A browser's report of what the CSP refused (cache.js CSP_REPORT; report-uri's JSON or the Reporting API's): its
+ * directive, the blocked origin or keyword and the page's path logged (csp-report.js: nothing else of it), for the
+ * Worker's logs (wrangler tail), and answered 204. Nothing is kept.
  */
 async function cspReport(req) {
   if (req.method !== 'POST') return plain404();
   const body = await readCapped(req, 8 * 1024).catch(() => '');
   if (body === null) return new Response(null, { status: 413 });
-  console.log(`csp-report ${body.slice(0, 2048)}`);
+  for (const line of cspLines(body)) console.log(line);
   return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 }
 

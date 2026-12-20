@@ -18,7 +18,7 @@ import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import worker from '../site/worker.js';
-import { CACHE, CSP, SECURITY, CSP_HEADER, CSP_REPORT, cacheControl, headersFile, servedAt } from '../site/cache.js';
+import { CACHE, CSP, SECURITY, CSP_HEADER, CSP_REPORT, NOINDEX, cacheControl, headersFile, servedAt } from '../site/cache.js';
 import { CARD_SCRIPT } from '../site/preview.js';
 import { FEEDBACK_PATH } from '../site/feedback.js';
 import { beacon, withBeacon, pages } from '../site/beacon.js';
@@ -28,7 +28,7 @@ import { resolve, parseHeaders, headersFor, workerFirstRules, workerFirst, asset
 const ORIGIN = 'https://ebbfall.com';
 const NAVIGATE = { 'Sec-Fetch-Mode': 'navigate', Accept: 'text/html,application/xhtml+xml' };
 const RULES = parseHeaders(headersFile());
-const FILES = new Set(['/index.html', '/selftest.html', '/voice-lab.html', '/sw.js', '/manifest.webmanifest', '/assets/index-Bx1y2z3w.js',
+const FILES = new Set(['/index.html', '/selftest.html', '/voice-lab.html', '/replay.html', '/sw.js', '/manifest.webmanifest', '/assets/index-Bx1y2z3w.js',
   '/assets/endfall_sim_bg-ClB66k65.wasm', '/art/new/bldg-0.webp', '/robots.txt', '/sitemap.xml', '/og.png', '/llms.txt',
   '/docs/index.html', '/docs/kingdom/index.html', '/docs/how-to-play/index.html', '/docs/img/sprites/core-336.webp', '/docs/media/trailer.mp4',
   '/docs/media/ebbfall-trailer.mp4', '/docs/media/controls/touch-group.mp4', '/docs/media/controls/touch-group.webp']);
@@ -44,7 +44,7 @@ const ENV = { ASSETS: assetsBinding((p) => (p.startsWith(MEDIA_PATH) && FILES.ha
 async function site(path, { headers = {}, method = 'GET', host = ORIGIN, files = FILES, blocked = false } = {}) {
   const url = new URL(path, host);
   const route = (method === 'GET' || method === 'HEAD') && !workerFirst(WORKER_FIRST, url.pathname) ? resolve(url.pathname, (p) => files.has(p)) : null;
-  if (route?.file) return { via: 'assets', file: route.file, res: new Response(method === 'HEAD' ? null : route.file, { headers: headersFor(RULES, url.pathname) }) };
+  if (route?.file) return { via: 'assets', file: route.file, res: new Response(method === 'HEAD' ? null : route.file, { headers: headersFor(RULES, url.pathname, url.hostname) }) };
   if (route?.redirect) return { via: 'assets', res: new Response(null, { status: 307, headers: { Location: route.redirect + url.search } }) };
   if (blocked) return { via: 'worker', res: new Response('error code: 1103', { status: 500 }) };
   return { via: 'worker', res: await worker.fetch(new Request(url, { method, headers }), ENV) };
@@ -465,4 +465,29 @@ test('CSP reports stop reading at 8 KiB even if Content-Length understates the b
   const req = new Request(ORIGIN + CSP_REPORT, { method: 'POST', body, duplex: 'half', headers: { 'Content-Length': '99' } });
   assert.equal((await worker.fetch(req)).status, 413);
   assert.ok(cancelled); assert.equal(chunks, 3);
+});
+
+test('search engines: the test pages say noindex, the game and the docs do not; every file on www says noindex and names its ebbfall.com address', async () => {
+  assert.deepEqual(NOINDEX, ['/selftest', '/voice-lab', '/replay']);
+  for (const path of ['/selftest', '/voice-lab', '/replay', '/selftest?x=1']) {
+    const { via, res } = await site(path, { headers: NAVIGATE, blocked: true });
+    assert.equal(via, 'assets', path);
+    assert.equal(res.headers.get('X-Robots-Tag'), 'noindex', path);
+  }
+  for (const path of ['/', '/?room=WGNJKL', '/docs/', '/docs/kingdom/', '/robots.txt', '/sitemap.xml', '/og.png']) {
+    const { res } = await site(path, { headers: NAVIGATE });
+    assert.equal(res.headers.get('X-Robots-Tag'), null, path);
+    assert.equal(res.headers.get('Link'), null, path);
+  }
+  for (const [path, canonical] of [['/', 'https://ebbfall.com/'], ['/selftest', 'https://ebbfall.com/selftest'], ['/docs/kingdom/', 'https://ebbfall.com/docs/kingdom/']]) {
+    const { via, res } = await site(path, { headers: NAVIGATE, host: 'https://www.ebbfall.com' });
+    assert.equal(via, 'assets', path);
+    assert.equal(res.headers.get('X-Robots-Tag'), path === '/selftest' ? 'noindex, noindex' : 'noindex', `www${path}`);
+    assert.equal(res.headers.get('Link'), `<${canonical}>; rel="canonical"`, `www${path}`);
+  }
+  // Not a file on www: the Worker's 301 to the same path and query on ebbfall.com.
+  const { via, res } = await site('/nope/x?room=ABCD', { headers: NAVIGATE, host: 'https://www.ebbfall.com' });
+  assert.equal(via, 'worker');
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get('Location'), 'https://ebbfall.com/nope/x?room=ABCD');
 });

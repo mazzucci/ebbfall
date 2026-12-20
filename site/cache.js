@@ -101,9 +101,25 @@ export function cacheControl(path) {
   return rule ? rule[1] : null;
 }
 
-/** SECURITY for every path, then CACHE, as a _headers file (Cloudflare's format: a path, then its headers indented), for
+/**
+ * Pages kept out of search results (X-Robots-Tag: noindex): the device check, the voice lab and the replay page, tools
+ * apart from the game and its docs (Google had indexed /selftest, Dec 2026). The sitemap never lists them.
+ */
+export const NOINDEX = ['/selftest', '/voice-lab', '/replay'];
+
+/**
+ * www.ebbfall.com serves the same files (wrangler.toml's routes): Cloudflare serves a file before any Worker runs, so
+ * the Worker's 301 (worker.js) reaches only what is not a file, and the game's page sends itself on by script. So every
+ * file there says noindex and names its ebbfall.com address as canonical (a zone Redirect Rule, www to the apex, is the
+ * full fix: a dashboard setting, not this file's). Cloudflare's _headers match an absolute URL's host, `:splat` the
+ * path the `*` matched.
+ */
+export const WWW_RULE = ['https://www.ebbfall.com/*', { 'X-Robots-Tag': 'noindex', Link: '<https://ebbfall.com/:splat>; rel="canonical"' }];
+
+/** SECURITY for every path, then CACHE, NOINDEX and WWW_RULE, as a _headers file (Cloudflare's format: a path, then its headers indented), for
  *  the files served directly. */
 export function headersFile() {
   const all = `/*\n${Object.entries(SECURITY).map(([k, v]) => `  ${k}: ${v}\n`).join('')}`; // (Cloudflare adds every rule a path matches)
-  return all + CACHE.map(([p, v]) => `${p}\n  Cache-Control: ${v}\n`).join('');
+  const block = (p, headers) => `${p}\n${Object.entries(headers).map(([k, v]) => `  ${k}: ${v}\n`).join('')}`;
+  return all + CACHE.map(([p, v]) => `${p}\n  Cache-Control: ${v}\n`).join('') + NOINDEX.map(p => block(p, { 'X-Robots-Tag': 'noindex' })).join('') + block(...WWW_RULE);
 }

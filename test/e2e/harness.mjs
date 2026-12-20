@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { ENGINES, engineName, launchEngine, deviceFor } from '../../tools/engines.mjs';
 import { loadTimes, assigner } from './shards.mjs';
 import { CSP, cspValue, headersFile } from '../../site/cache.js';
+import { unlistedDocs } from '../../site/listing.mjs';
 import { resolve, parseHeaders, headersFor, workerFirstRules, workerFirst, assetsBinding } from '../cloudflare-assets.mjs';
 import worker from '../../site/worker.js';
 
@@ -91,7 +92,7 @@ export const TEST_CSP = cspValue({
   'connect-src': [...CSP['connect-src'], 'ws://localhost:*', 'http://localhost:*', 'ws://127.0.0.1:*', 'http://127.0.0.1:*'],
   ...(ENGINE === 'webkit' ? { 'style-src': [...CSP['style-src'], "'unsafe-inline'"] } : {}),
 });
-const RULES = parseHeaders(headersFile().replace(cspValue(), () => TEST_CSP));
+const RULES = parseHeaders(headersFile(unlistedDocs()).replace(cspValue(), () => TEST_CSP)); // (as site/build.mjs writes it)
 /** The Worker's state: `blocked` (every request to it answered as a tripped limit would), and what reached it; and its
  *  bindings, faked (the feedback form's: site/feedback.js): `mail`, what the Email Sending binding was asked to send
  *  (nothing is sent), `mailFails`, the binding throwing as a failed send does; the minute's limit and the budget object

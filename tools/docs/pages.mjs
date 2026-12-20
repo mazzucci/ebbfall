@@ -53,8 +53,10 @@ const controls = () => JSON.parse(readFileSync(CONTROLS, 'utf8'));
 /** A token's `key=value | key=value` options. */
 const opts = (rest) => Object.fromEntries(rest.map(p => { const i = p.indexOf('='); return [p.slice(0, i).trim(), p.slice(i + 1).trim()]; }));
 
-/** The pages, in the sitemap's order: [copy file, path]. The Expedition before the Kingdom: single player starts as it. */
-export const PAGES = [['home', '/docs/'], ['how-to-play', '/docs/how-to-play/'], ['expedition', '/docs/expedition/'], ['kingdom', '/docs/kingdom/'], ['lieutenant', '/docs/lieutenant/'], ['about', '/docs/about/'], ['feedback', '/docs/feedback/']];
+/** The pages, in the sitemap's order: [copy file, path]. The Expedition before the Kingdom: single player starts as it.
+ *  The two guides after How to play (what an RTS is, playing on a phone) answer a newcomer's searches: no tab, linked
+ *  from the home's cards and How to play, each with its `crumb` (the sitemap and llms.txt list every page here). */
+export const PAGES = [['home', '/docs/'], ['how-to-play', '/docs/how-to-play/'], ['what-is-an-rts', '/docs/what-is-an-rts/'], ['rts-on-your-phone', '/docs/rts-on-your-phone/'], ['expedition', '/docs/expedition/'], ['kingdom', '/docs/kingdom/'], ['lieutenant', '/docs/lieutenant/'], ['about', '/docs/about/'], ['feedback', '/docs/feedback/']];
 
 /** Unlisted pages: built at their addresses, but listed nowhere (not the sitemap, llms.txt, the tabs or the home's
  *  cards), linked from nothing public and marked noindex, until they go public with their feature: [copy file, path].

@@ -15,6 +15,8 @@ after(stop);
 
 const PORTRAIT = { viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 const PAGES = ['docs/', 'docs/how-to-play/', 'docs/expedition/', 'docs/kingdom/', 'docs/about/'];
+/** The guides with no tab (what an RTS is, playing on a phone): found from the home's cards and How to play. */
+const GUIDES = ['docs/what-is-an-rts/', 'docs/rts-on-your-phone/'];
 
 for (const [name, device] of [['a desktop', DESKTOP], ['a landscape phone', PHONE], ['a portrait phone', PORTRAIT]]) {
   test(`the first page on ${name}: Learn more in its footer line, opening the docs home in a new tab, its Home tab current; no ABOUT or HOW TO PLAY button or link`, { engines: true }, async () => {
@@ -104,7 +106,7 @@ test('every docs page with JavaScript off: whole, every unit and building of the
   const ctx = await browserContext({ ...PORTRAIT, javaScriptEnabled: false }), page = await ctx.newPage();
   const land = await browserContext({ ...PHONE, javaScriptEnabled: false }), lp = await land.newPage();
   try {
-    for (const path of PAGES) {
+    for (const path of [...PAGES, ...GUIDES]) {
       const res = await page.goto(baseUrl() + path, { waitUntil: 'load' });
       assert.equal(res.status(), 200, path);
       assert.equal(await page.locator('h1').count(), 1, `${path}: its heading`);
@@ -123,7 +125,8 @@ test('every docs page with JavaScript off: whole, every unit and building of the
       assert.ok(bar.width <= 360 && bar.height <= 97, `${path}: the bar fits (an upright phone: the tabs on a row of their own): ${JSON.stringify(bar)}`);
       // Five tabs, Home first (so a phone sees the docs have a home), the page's own marked; the wordmark says what this is.
       assert.deepEqual(await page.locator('.tabs a').evaluateAll(as => as.map(a => a.innerText)), ['HOME', 'HOW TO PLAY', 'EXPEDITION', 'KINGDOM', 'ABOUT'], `${path}: the tabs`);
-      assert.equal(await page.locator('.tabs a[aria-current="page"]').getAttribute('href'), '/' + path, `${path}: its tab current`);
+      if (GUIDES.includes(path)) assert.equal(await page.locator('.tabs a[aria-current="page"]').count(), 0, `${path}: a guide, no tab of its own`);
+      else assert.equal(await page.locator('.tabs a[aria-current="page"]').getAttribute('href'), '/' + path, `${path}: its tab current`);
       assert.equal(await page.locator('.brand').innerText().then(t => t.replace(/\s+/g, ' ')), 'Ebbfall FIELD MANUAL', `${path}: the wordmark and its tag`);
       // Every tab whole inside the bar: none cut off mid-word.
       const cut = await page.locator('.tabs a').evaluateAll(as => { const n = as[0].parentElement.getBoundingClientRect(); return as.filter(a => { const r = a.getBoundingClientRect(); return r.left < n.left - 1 || r.right > n.right + 1 || a.scrollWidth > a.clientWidth + 1; }).map(a => a.innerText); });
@@ -135,6 +138,19 @@ test('every docs page with JavaScript off: whole, every unit and building of the
       await lp.goto(baseUrl() + path, { waitUntil: 'load' });
       assert.ok((await lp.locator('.top').boundingBox()).height <= 49, `${path}: the bar at most 48 px in landscape`);
     }
+    // The guides are found from the home's cards and from How to play, and send on to each other and to How to play.
+    for (const from of ['docs/', 'docs/how-to-play/']) {
+      await page.goto(baseUrl() + from, { waitUntil: 'load' });
+      for (const g of GUIDES) assert.ok(await page.locator(`main a[href="/${g}"]`).count() >= 1, `${from} links to ${g}`);
+    }
+    await page.goto(baseUrl() + 'docs/', { waitUntil: 'load' });
+    await page.locator('.cards a[href="/docs/what-is-an-rts/"]').tap();
+    await page.waitForURL(/\/docs\/what-is-an-rts\/$/);
+    assert.equal(await page.locator('h1').textContent(), "What is an RTS? A beginner's guide to real-time strategy");
+    await page.locator('main a[href="/docs/rts-on-your-phone/"]').first().tap();
+    await page.waitForURL(/\/docs\/rts-on-your-phone\/$/);
+    assert.equal(await page.locator('h1').textContent(), 'Play a real-time strategy game on your phone');
+    assert.ok(await page.locator('figure.clip img.poster').isVisible(), 'the touch loop\'s poster, without scripts');
     const guide = await page.goto(baseUrl() + 'docs/lieutenant/');
     assert.equal(guide.status(), 200);
     assert.equal(await page.locator('h1').textContent(), 'Lieutenant');

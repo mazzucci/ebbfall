@@ -19,6 +19,8 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import worker from '../site/worker.js';
 import { CACHE, CSP, SECURITY, CSP_HEADER, CSP_REPORT, NOINDEX, cacheControl, headersFile, servedAt } from '../site/cache.js';
+import { COMMANDER_DOCS, commanderListed, listedIn, unlistedDocs } from '../site/listing.mjs';
+import { settings } from '../site/commander/config.js';
 import { CARD_SCRIPT } from '../site/preview.js';
 import { FEEDBACK_PATH } from '../site/feedback.js';
 import { beacon, withBeacon, pages } from '../site/beacon.js';
@@ -27,7 +29,7 @@ import { resolve, parseHeaders, headersFor, workerFirstRules, workerFirst, asset
 
 const ORIGIN = 'https://ebbfall.com';
 const NAVIGATE = { 'Sec-Fetch-Mode': 'navigate', Accept: 'text/html,application/xhtml+xml' };
-const RULES = parseHeaders(headersFile());
+const RULES = parseHeaders(headersFile(unlistedDocs())); // (as build.mjs writes it: the commander's docs by wrangler.toml's switch)
 const FILES = new Set(['/index.html', '/selftest.html', '/voice-lab.html', '/replay.html', '/sw.js', '/manifest.webmanifest', '/assets/index-Bx1y2z3w.js',
   '/assets/endfall_sim_bg-ClB66k65.wasm', '/art/new/bldg-0.webp', '/robots.txt', '/sitemap.xml', '/og.png', '/llms.txt',
   '/docs/index.html', '/docs/kingdom/index.html', '/docs/how-to-play/index.html', '/docs/img/sprites/core-336.webp', '/docs/media/trailer.mp4',
@@ -451,7 +453,7 @@ test("with dist/ built: the deploy's build step writes the beacon into every pag
     for (const p of all) assert.equal(readFileSync(p, 'utf8').split('cloudflareinsights').length - 1, 1, `${relative(copy, p)}: run twice, still once`);
     run(undefined);
     for (const p of all) assert.doesNotMatch(readFileSync(p, 'utf8'), /cloudflareinsights/, `${relative(copy, p)}: no token, no beacon`);
-    assert.equal(readFileSync(join(copy, '_headers'), 'utf8'), headersFile(), '_headers written');
+    assert.equal(readFileSync(join(copy, '_headers'), 'utf8'), headersFile(unlistedDocs()), '_headers written');
   } finally { rmSync(copy, { recursive: true, force: true }); }
   assert.doesNotMatch(readFileSync(new URL('index.html', dist), 'utf8'), /cloudflareinsights/, "the build job's dist/ as it was tested: no beacon");
 });
@@ -465,6 +467,31 @@ test('CSP reports stop reading at 8 KiB even if Content-Length understates the b
   const req = new Request(ORIGIN + CSP_REPORT, { method: 'POST', body, duplex: 'half', headers: { 'Content-Length': '99' } });
   assert.equal((await worker.fetch(req)).status, 413);
   assert.ok(cancelled); assert.equal(chunks, 3);
+});
+
+test("the commander's docs pages (its guide, its terms): noindex while wrangler.toml leaves it unlisted, indexable once listed, by the one switch the Worker reads", () => {
+  assert.deepEqual(COMMANDER_DOCS, ['/docs/lieutenant/', '/docs/terms/commander/']);
+  // the switch read as the Worker reads it (config.js settings().listed), from [vars] only
+  const toml = readFileSync(new URL('../site/wrangler.toml', import.meta.url), 'utf8');
+  const value = toml.slice(toml.indexOf('\n[vars]')).match(/^COMMANDER_LISTED = "([^"]*)"$/m)[1];
+  assert.equal(commanderListed(), settings({ COMMANDER_LISTED: value }).listed, 'the build reads what the Worker reads');
+  assert.equal(listedIn(toml), commanderListed());
+  for (const [text, want] of [['[vars]\nCOMMANDER_LISTED = "on"\n', true], ['[vars]\nCOMMANDER_LISTED = "off"\n', false], ['[vars]\nCOMMANDER_ALLOW = "all"\n', false],
+    ['[env.x.vars]\nCOMMANDER_LISTED = "on"\n[vars]\nCOMMANDER_LISTED = "off"\n', false], ['[vars]\nCOMMANDER_LISTED = "on"\n[[d1_databases]]\nCOMMANDER_LISTED = "off"\n', true], ['', false]]) {
+    assert.equal(listedIn(text), want, JSON.stringify(text));
+  }
+  // off: both pages noindex in _headers; the other docs pages and the game as before
+  const robots = (listed, path) => headersFor(parseHeaders(headersFile(unlistedDocs(listed))), path)['X-Robots-Tag'] ?? null;
+  assert.deepEqual(unlistedDocs(false), COMMANDER_DOCS);
+  for (const path of COMMANDER_DOCS) {
+    assert.equal(robots(false, path), 'noindex', `unlisted: ${path}`);
+    assert.equal(robots(true, path), null, `listed: ${path}`);
+  }
+  for (const listed of [false, true]) for (const path of ['/', '/docs/', '/docs/kingdom/', '/docs/rts-on-your-phone/']) assert.equal(robots(listed, path), null, `${path} (listed ${listed})`);
+  for (const listed of [false, true]) for (const path of NOINDEX) assert.equal(robots(listed, path), 'noindex', `${path} (listed ${listed})`);
+  assert.deepEqual(unlistedDocs(true), []);
+  // the live site today: the headers the deploy writes follow the switch
+  for (const path of COMMANDER_DOCS) assert.equal(headersFor(RULES, path)['X-Robots-Tag'] ?? null, commanderListed() ? null : 'noindex', path);
 });
 
 test('search engines: the test pages say noindex, the game and the docs do not; every file on www says noindex and names its ebbfall.com address', async () => {

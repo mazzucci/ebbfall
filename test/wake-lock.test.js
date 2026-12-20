@@ -1,10 +1,10 @@
 // The screen kept awake (src/client/wake-lock.js) over a fake `navigator.wakeLock` and a fake page visibility: the
-// commander's reason as main.js sets it at the HUD's pace (a running game with the commander on; a pause, the end of
-// the game or the menu make `running()` false), the voice's reason on its own, the page hidden and shown again, no
-// second request while one is held or asked for, and nothing thrown or logged when the API is missing or refuses.
+// rule for a game (`screenAwake`: started, not over, no card, not paused), its reason as main.js sets it at the HUD's
+// pace, the voice's reason on its own, the page hidden (the lock let go) and shown again (asked for again), no second
+// request while one is held or asked for, and nothing thrown or logged when the API is missing or refuses.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { wakeLock } from '../src/client/wake-lock.js';
+import { wakeLock, screenAwake } from '../src/client/wake-lock.js';
 
 /** A fake page: its visibility and its listeners. */
 function fakeDoc(state = 'visible') {
@@ -42,19 +42,32 @@ function fakeNav({ refuse = false, throws = false } = {}) {
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-/** The commander's reason as main.js sets it: `running() && commanderActive()`. */
-const frame = (w, { running = true, commander = true } = {}) => w.set('commander', running && commander);
+/** A game in view: started, not over, no card over it, not paused. */
+const PLAYING = { started: true, over: false, card: false, paused: false };
+/** The game's reason as main.js sets it: `screenAwake` of the game's state (`running: false`: a pause, a card, the end). */
+const frame = (w, { running = true } = {}) => w.set('game', screenAwake(running ? PLAYING : { ...PLAYING, paused: true }));
 
-test('a running game with the commander on keeps the screen awake', async () => {
+test('the rule: a game keeps the screen on while it runs in view; a pause, a card (the menu, the end card), the end or no game let it sleep', () => {
+  assert.equal(screenAwake(PLAYING), true);
+  for (const [k, v] of [['started', false], ['over', true], ['card', true], ['paused', true]]) {
+    assert.equal(screenAwake({ ...PLAYING, [k]: v }), false, `${k}: ${v}`);
+  }
+  assert.equal(screenAwake({}), false, 'nothing known: no game');
+  // at the menu after a game: no longer started, and the menu a card over it
+  assert.equal(screenAwake({ ...PLAYING, started: false, card: true }), false);
+});
+
+test('a running game keeps the screen awake', async () => {
   const nav = fakeNav(), doc = fakeDoc(), w = wakeLock(nav, doc);
   frame(w); await settle();
   assert.deepEqual(nav.wakeLock.requests, ['screen']);
   assert.ok(w.held());
+  assert.deepEqual(w.reasons(), ['game']);
 });
 
-test('no lock with the commander off', async () => {
+test('no lock at the menu, frame after frame', async () => {
   const nav = fakeNav(), w = wakeLock(nav, fakeDoc());
-  for (let i = 0; i < 5; i++) frame(w, { commander: false });
+  for (let i = 0; i < 5; i++) w.set('game', screenAwake({ started: false, over: false, card: true, paused: false }));
   await settle();
   assert.equal(nav.wakeLock.requests.length, 0);
   assert.equal(w.held(), false);
@@ -75,11 +88,14 @@ for (const why of ['pause', 'the end of the game', 'the menu']) {
   });
 }
 
-test('the page shown again asks again while a reason holds, and not without one', async () => {
+test('the page hidden lets the lock go; shown again, asked for again while a reason holds, and not without one', async () => {
   const nav = fakeNav(), doc = fakeDoc(), w = wakeLock(nav, doc);
   frame(w); await settle();
-  nav.wakeLock.drop(); doc.show('hidden'); await settle(); // (the browser drops it when the tab is hidden)
+  const first = nav.wakeLock.live;
+  doc.show('hidden'); await settle(); // (released by the page itself, whatever the browser does)
   assert.equal(w.held(), false);
+  assert.equal(first.released, true, 'the sentinel released');
+  assert.equal(nav.wakeLock.live, null);
   frame(w); await settle(); // (no frames while hidden in a real page, but one must not ask while hidden)
   assert.equal(nav.wakeLock.requests.length, 1);
   doc.show('visible'); await settle();
@@ -89,6 +105,21 @@ test('the page shown again asks again while a reason holds, and not without one'
   frame(w, { running: false }); nav.wakeLock.drop(); doc.show('hidden'); doc.show('visible'); await settle();
   assert.equal(nav.wakeLock.requests.length, 2);
   assert.equal(w.held(), false);
+  // the browser dropped it on its own, then hidden: nothing to release twice, and back in view it is asked for once
+  frame(w); await settle(); nav.wakeLock.drop(); doc.show('hidden'); doc.show('visible'); await settle();
+  assert.equal(nav.wakeLock.requests.length, 4);
+  assert.ok(w.held());
+});
+
+test('hidden while the request is in flight: the late lock goes back at once, and is asked for again in view', async () => {
+  const nav = fakeNav(), doc = fakeDoc(), w = wakeLock(nav, doc);
+  frame(w); doc.show('hidden'); // (before the request settles)
+  await settle();
+  assert.equal(w.held(), false);
+  assert.equal(nav.wakeLock.live, null, 'the late sentinel released');
+  doc.show('visible'); await settle();
+  assert.equal(nav.wakeLock.requests.length, 2);
+  assert.ok(w.held());
 });
 
 test('no second request while one is held or being asked for', async () => {
@@ -138,10 +169,10 @@ test('the voice holds the screen on its own', async () => {
   const nav = fakeNav(), w = wakeLock(nav, fakeDoc());
   w.hold('voice'); await settle();
   assert.ok(w.held());
-  frame(w); frame(w, { running: false }); await settle(); // (the commander's reason comes and goes)
+  frame(w); frame(w, { running: false }); await settle(); // (the game's reason comes and goes)
   assert.ok(w.held(), 'still held for the voice');
   frame(w); w.release('voice'); await settle();
-  assert.ok(w.held(), 'still held for the commander');
+  assert.ok(w.held(), 'still held for the game');
   w.hold('voice'); w.hold('voice'); w.release('voice'); await settle(); // (a reason counts once)
   assert.ok(w.held());
   frame(w, { running: false }); await settle();

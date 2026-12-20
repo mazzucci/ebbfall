@@ -233,20 +233,20 @@ test("Commander voice: hung up when the game pauses and when the commander's lin
     await page.waitForFunction(() => !window.__voice.locked());
     assert.deepEqual(await awake(), []);
     await press(page.locator('#btnResume'));
-    await page.waitForFunction(() => endfall.commander().awake.includes('commander'));
+    await page.waitForFunction(() => endfall.commander().awake.includes('game'));
     // on again; then the link dropped: the relay hangs up a voice with its socket, so the page does too
     await press(mic); await live(page);
-    assert.deepEqual(await awake(), ['commander', 'voice']);
+    assert.deepEqual(await awake(), ['game', 'voice']);
     site.cutCommander();
     await line.getByText('Voice off: the link to the commander dropped. Tap the mic once it is back.').waitFor();
     await off(page); await released(page);
-    assert.deepEqual(await awake(), ['commander']);
+    assert.deepEqual(await awake(), ['game']);
     // back: the player taps it on again
     await page.waitForFunction(() => endfall.commander().net.status === 'live');
     await press(mic); await live(page);
-    assert.deepEqual(await awake(), ['commander', 'voice']);
+    assert.deepEqual(await awake(), ['game', 'voice']);
     await press(mic); await off(page);
-    assert.deepEqual(await awake(), ['commander']);
+    assert.deepEqual(await awake(), ['game']);
     assert.deepEqual(d.errors.filter(e => !/status of 401/.test(e)), []);
   } finally { await d.close(); }
 });

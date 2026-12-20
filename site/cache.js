@@ -103,7 +103,8 @@ export function cacheControl(path) {
 
 /**
  * Pages kept out of search results (X-Robots-Tag: noindex): the device check, the voice lab and the replay page, tools
- * apart from the game and its docs (Google had indexed /selftest, Dec 2026). The sitemap never lists them.
+ * apart from the game and its docs (Google had indexed /selftest, Dec 2026). The sitemap never lists them. The
+ * commander's docs pages join them while it is unlisted (`headersFile`'s `unlisted`).
  */
 export const NOINDEX = ['/selftest', '/voice-lab', '/replay'];
 
@@ -116,10 +117,11 @@ export const NOINDEX = ['/selftest', '/voice-lab', '/replay'];
  */
 export const WWW_RULE = ['https://www.ebbfall.com/*', { 'X-Robots-Tag': 'noindex', Link: '<https://ebbfall.com/:splat>; rel="canonical"' }];
 
-/** SECURITY for every path, then CACHE, NOINDEX and WWW_RULE, as a _headers file (Cloudflare's format: a path, then its headers indented), for
- *  the files served directly. */
-export function headersFile() {
+/** SECURITY for every path, then CACHE, NOINDEX (and `unlisted`: the commander's docs pages while it is unlisted,
+ *  listing.mjs `unlistedDocs`, which build.mjs passes) and WWW_RULE, as a _headers file (Cloudflare's format: a path,
+ *  then its headers indented), for the files served directly. */
+export function headersFile(unlisted = []) {
   const all = `/*\n${Object.entries(SECURITY).map(([k, v]) => `  ${k}: ${v}\n`).join('')}`; // (Cloudflare adds every rule a path matches)
   const block = (p, headers) => `${p}\n${Object.entries(headers).map(([k, v]) => `  ${k}: ${v}\n`).join('')}`;
-  return all + CACHE.map(([p, v]) => `${p}\n  Cache-Control: ${v}\n`).join('') + NOINDEX.map(p => block(p, { 'X-Robots-Tag': 'noindex' })).join('') + block(...WWW_RULE);
+  return all + CACHE.map(([p, v]) => `${p}\n  Cache-Control: ${v}\n`).join('') + [...NOINDEX, ...unlisted].map(p => block(p, { 'X-Robots-Tag': 'noindex' })).join('') + block(...WWW_RULE);
 }

@@ -18,8 +18,8 @@ import { initPause, gamePaused, paused, closePause, roomPaused, roomResumed } fr
 import { updateClock } from './client/clock.js';
 import { launchPage, showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
 import { initLieutenant, resetLieutenant, syncLieutenant, updateLieutenant } from './client/lieutenant.js';
-import { initCommander, resetCommander, syncCommander, updateCommander, commanderFrame, commanderAction, endCommander, commanderSel, commanderGhost, commanderShown, commanderActive, commanderPin } from './client/commander/commander.js';
-import { wake } from './client/wake-lock.js';
+import { initCommander, resetCommander, syncCommander, updateCommander, commanderFrame, commanderAction, endCommander, commanderSel, commanderGhost, commanderShown, commanderPin } from './client/commander/commander.js';
+import { wake, screenAwake } from './client/wake-lock.js';
 import { initHelp, closeHelp } from './client/help.js';
 import { initShare, showShare } from './client/share.js';
 import { MAP_KINDS, onlineMap } from './client/maps.js';
@@ -333,9 +333,10 @@ function loop(now) {
   const draw = started && now - drawn >= (running() ? 12 : 50);
   if (draw) { drawn = now; render(commanderSel(ui.sel), commanderGhost(ui.place), drag); }
   if (probe.on) probe.lap('render', draw);
-  // The screen kept awake while the commander plays a running game (the player may only watch it): not paused, not
-  // under a card, not over, not at the menu (src/client/wake-lock.js).
-  hudTimer += el; if (hudTimer > 0.12) { hudTimer = 0; wake.set('commander', running() && commanderActive()); if (started) { updateHud(); updateClock(); updateTools(); updateLieutenant(); updateCommander(); updateTutorial(); } }
+  // The screen kept awake while a game runs in view (single player, online, the guided game, the commander's): not
+  // paused, not under a card, not over, not at the menu (src/client/wake-lock.js `screenAwake`). The page hidden, no
+  // frames come, and wake-lock.js lets the lock go itself.
+  hudTimer += el; if (hudTimer > 0.12) { hudTimer = 0; wake.set('game', screenAwake({ started, over: G.over, card: overlay(), paused: paused() })); if (started) { updateHud(); updateClock(); updateTools(); updateLieutenant(); updateCommander(); updateTutorial(); } }
   if (probe.on) probe.lap('end');
   requestAnimationFrame(loop);
 }

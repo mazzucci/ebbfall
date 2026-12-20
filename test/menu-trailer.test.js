@@ -11,7 +11,7 @@ import { MEDIA_PATH, MEDIA_RULE } from '../site/media.js';
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url));
 const html = read('index.html').toString(), css = read('src/style.css').toString(), js = read('src/client/trailer.js').toString();
 const SRC = js.match(/export const TRAILER_SRC = '\.\/([^']+)';/)?.[1];
-const TAG = 'A classic real-time strategy game, free in your browser, on a phone or a desktop. Nothing to install, no account.';
+const TAG = 'A classic real-time strategy (RTS) game, free in your browser, on a phone or a desktop. Nothing to install, no account.';
 const CC = 'https://creativecommons.org/licenses/by/4.0/';
 
 test('the first page says what the game is: the line under the name, and the page\'s descriptions the same words', () => {

@@ -1133,7 +1133,7 @@ test('basic single player fits the screen, swaps both factions, and plays the ch
       const wordmark = await brand.boundingBox(), heading = await page.locator('#basicTitle').boundingBox();
       assert.ok(wordmark.y >= 0 && wordmark.y + wordmark.height <= heading.y, 'the wordmark is above the heading');
       assert.equal(await page.locator('#basicTitle').innerText(), 'Choose your side');
-      assert.deepEqual(await page.locator('.basicFooter button').allTextContents(), ['Back', 'Customize', 'Play']);
+      assert.deepEqual(await page.locator('#menuBasic .basicFooter button:visible').allTextContents(), ['Back', 'Customize', 'Play']);
       assert.deepEqual([await page.locator('[name="basicRace"]:checked').inputValue(), await page.locator('[name="basicLevel"]:checked').inputValue()], ['vael', '0']);
       assert.deepEqual(await page.locator('.sideName').allTextContents(), ['Expedition', 'Kingdom']);
       assert.doesNotMatch((await page.locator('.sideCard').allInnerTexts()).join(' '), /\d/);
@@ -1245,7 +1245,7 @@ test('Customize keeps its draft across Back and a plain duel until reload', asyn
   const press = (sel) => page.locator(sel).click();
   const seats = board(page);
   const checkBoard = async () => {
-    assert.deepEqual(await page.locator('#menuSolo > .row button').allTextContents(), ['Back', 'Play']);
+    assert.deepEqual(await page.locator('#menuSolo > .row button:visible').allTextContents(), ['Back', 'Play']);
     assert.equal(await page.locator('#mapSel').inputValue(), '4');
     assert.deepEqual(await seats.sides(), [['YOU'], ['COMPUTER 1']]);
     assert.match(await page.locator('#soloBoard [data-k="tok0"]').getAttribute('aria-label'), /^YOU KINGDOM/);
@@ -1411,10 +1411,12 @@ test('no 64x64 map in the list: a new single player game is two players on a 96x
     await page.locator('#btnStart').click();
     await page.waitForFunction(() => endfall.G.units.length > 0);
     assert.equal(await page.evaluate(() => endfall.G.seed), 1291, 'the default keeps its fixed layout');
-    // A version 1 challenge on a retired slot keeps its board.
+    // A version 1 challenge on a retired slot keeps its board, on the default map.
     const code = '1.0.1.5k.h00v11';
     await page.goto(`${baseUrl()}?vs=${code}`, { waitUntil: 'networkidle' }); await page.waitForFunction(() => !!window.endfall);
-    assert.equal(await page.locator('#mapSel option:checked').textContent(), 'Dust Quarter · up to 4', 'the challenge\'s map');
+    assert.deepEqual(await page.locator('#chMap, #chResult').allInnerTexts(), ['They won in 3:20', 'Dust Quarter'], 'the challenge\'s map');
+    await page.locator('#btnChBack').click();
+    await openBoard(page);
     await page.locator('#mapSel').selectOption('5');
     assert.deepEqual((await options()).map(([i]) => i), listed.map(([i]) => i), 'once another is picked: the list without it');
     assert.deepEqual(errors, []);

@@ -1152,10 +1152,6 @@ pub fn data_json() -> String {
     data::data_json()
 }
 
-/// A map's layout for the menu's thumbnail, generated alone (no game): one byte per tile, row by row, on a map of
-/// `size` x `size` tiles (96: four starts; 128: eight;
-/// default: 96) with every start the size has: 0 open ground, 1 rock, 2 a gold mine, 4 a starting base (3, a
-/// mine shaft once, unused; all starts alike: which is whose is drawn each game).
 /// Whether a single-player setup from a link (a challenge) is one the menu could have made: "" if so, else why not
 /// (linked.rs). Each seat's people (index into FACTIONS), team (empty: each its own), whether the computer plays it,
 /// the game's level and each seat's (empty: all at `diff`). The client asks before it plays a challenge.
@@ -1174,6 +1170,10 @@ pub fn check_linked_setup(
     ))
 }
 
+/// A map's layout for the menu's thumbnail, generated alone (no game): one byte per tile, row by row, on a map of
+/// `size` x `size` tiles (96: four starts; 128: eight;
+/// default: 96) with every start the size has: 0 open ground, 1 rock, 2 a gold mine, 4 a starting base (3, a
+/// mine shaft once, unused; all starts alike: which is whose is drawn each game).
 #[wasm_bindgen(js_name = mapPreview)]
 pub fn map_preview(seed: u32, kind: u32, size: Option<u32>) -> Vec<u8> {
     let mut next_id = 1;

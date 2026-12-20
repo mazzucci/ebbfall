@@ -126,7 +126,7 @@ test('three levels at launch: a link of Nov 11 to 13 with Hard as the sim\'s 3 p
   assert.equal(encode(c), '2.4.1.w4z.v00h12');
   assert.equal(opponents(c), 'Hard');
   assert.equal(decode('1.0.1.4z.v00h12').spots[1].diff, 2, 'an older link\'s Hard (2) as it was');
-  assert.equal(decode('2.4.1.w4z.v00h13').spots[1].diff, 2);
+  assert.equal(decode('2.4.1.w4z.v00h13'), null, 'version 2 names Hard 2 only: one code for one game');
 });
 
 test('encode refuses what the menu never plays (and fromSetup with it)', () => {
@@ -215,7 +215,7 @@ test('a first name: letters of any script, one inner hyphen, twelve at most, NFC
   assert.equal(firstName('José'), 'José');
   assert.equal(firstName('á'.repeat(12)), 'á'.repeat(12), 'twelve, once composed');
   for (const bad of ['', ' ', 'Ana ', ' Ana', 'Ana Maria', 'R2D2', 'Ana1', '007', 'Ana-Maria-Ioana', 'Ana--Maria', '-Ana', 'Ana-', '-', 'abcdefghijklm', 'Ana-Mariaabcd',
-    'Ana😀', '😀', '👩‍🚀', "O'Neil", 'Ana.', 'Ana_Maria', 'Ana,', '<b>', 'Ana\u0000', 'Ana\n', '‮Ana', 'Ana​', 'A‍B', '́Ana', 'ǅ'.repeat(13), 'x'.repeat(5000), null, 7, {}]) {
+    'Ana😀', '😀', '👩‍🚀', "O'Neil", 'Ana.', 'Ana_Maria', 'Ana,', '<b>', 'Ana\u0000', 'Ana\n', '‮Ana', 'Ana​', 'A‍B', '́Ana', 'ǅ'.repeat(13), '\u3164\u3164', 'Ana\uffa0', '\u115f', 'x'.repeat(5000), null, 7, {}]) {
     assert.equal(firstName(bad), '', JSON.stringify(bad));
   }
   assert.equal(MAX_FIRST, 12);

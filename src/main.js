@@ -82,7 +82,7 @@ function newGame() {
 /** An online game: the room's setup, from this side's seat (online.js); its AI seats run in every client's game. */
 function newOnlineGame(setup, seat, races) {
   const m = onlineMap(setup);
-  menu.tutorial = false; setSpots(setup.spots); // (each player in its spot's color: the room's setup says, alike on every client)
+  menu.tutorial = false; menu.challenge = null; menu.challenger = ''; setSpots(setup.spots); // (a challenge's PLAY THEM LIVE is over once a room plays) // (each player in its spot's color: the room's setup says, alike on every client)
   // (races: a RANDOM seat already drawn, online.js)
   const ai = setup.ai || [], diffs = (setup.diffs || []).map(levelOf), diff = levelOf(setup.diff ?? 1);
   begin(() => resetGameForSeat(m.seed, m.kind, setup.side, races, seat, { teams: setup.teams || [], ai, diff, diffs, size: m.size }));
@@ -244,8 +244,10 @@ function endGame() {
   $('endMap').innerHTML = `<b>${map.name}</b>: ${MAP_KINDS[map.kind].story}`; // the map's secret, told at the end
   $('btnAgain').textContent = online.playing ? 'LEAVE ROOM' : 'NEW GAME'; // (online: this room, and its rematch, are left)
   $('btnAgain').title = online.playing ? 'Back to the menu: out of this room' : 'Back to the menu, for another map or opponent';
-  // A game against the computer, won or lost: its challenge link, with the result (after a challenge's: theirs beside it).
-  const solo = !online.playing && !BENCH && !watched && !menu.tutorial, secs = Math.max(1, Math.round(G.time));
+  // A game against the computer, won or lost (not conceded): its challenge link, with the result (after a challenge's:
+  // theirs beside it).
+  const conceded = G.outWhy[G.me] === 'conceded' || G.conceded === G.me;
+  const solo = !online.playing && !BENCH && !watched && !menu.tutorial && !conceded, secs = Math.max(1, Math.round(G.time));
   showShare(solo ? playedChallenge(win, G.time) : null, solo && !!menu.challenge);
   $('endVs').hidden = !(solo && menu.challenge);
   $('endVs').textContent = solo && menu.challenge ? versus(win, secs, menu.challenge, menu.challenger) : ''; // (only the result and the time)

@@ -43,6 +43,8 @@ const CODE = {
   1: new RegExp(`^1\\.([0-9a-z]{1,2})\\.([0-9a-z]{1,2})\\.()([0-9a-z]{1,4})\\.${BOARD}`),
   2: new RegExp(`^2\\.([0-9a-z]{1,2})\\.([0-9a-z]{1,2})\\.(n|[wl])([0-9a-z]{1,4})?\\.${BOARD}`),
 };
+/** The highest level a version 2 code names: Hard (DIFF_NAMES' last entry is an older Hard, version 1's only). */
+const MAX_LEVEL = 2;
 /** The longest code read. */
 export const MAX_CODE = 64;
 
@@ -65,7 +67,7 @@ function encodeBoard(c, starts, random, fixedKind, version) {
   for (let i = 0; i <= at.at(-1); i++) {
     const r = spots[i], d = i ? r?.diff : 0;
     if (!r) { board += 'x'; continue; }
-    if (typeof r !== 'object' || !LETTER[r.race] || !Number.isInteger(r.team) || !Number.isInteger(d) || d < 0 || d >= DIFF_NAMES.length) return null;
+    if (typeof r !== 'object' || !LETTER[r.race] || !Number.isInteger(r.team) || !Number.isInteger(d) || d < 0 || d >= (version === 1 ? DIFF_NAMES.length : MAX_LEVEL + 1)) return null; // (a version 1 link's 3: the Hard of Nov 11 to 13)
     board += LETTER[r.race] + side(r.team) + d;
   }
   if (sides.length < 2) return null; // (everyone on one side: nobody to beat)

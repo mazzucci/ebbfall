@@ -174,6 +174,7 @@ const name = () => { const n = typedName(); if (n) playerName.set(n); return n; 
 
 function connect(room) {
   stopOnline();
+  if (room) { liveMap = null; fromChallenge = false; } // (joining someone's room: nothing of a challenge goes to it)
   status(room ? `Joining ${showCode(room)}…` : 'Opening a room…');
   online.ready = false; $('roomShow').textContent = ''; $('onlineBoard').replaceChildren(); leaveRoom(); $('btnOnlineReload').hidden = true; // (no last room's code or seats)
   joining = room;

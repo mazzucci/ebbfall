@@ -29,7 +29,12 @@
 #btnChLive { margin-left: auto; }
 #btnChLive[hidden] + #btnChAccept { margin-left: auto; }
 #btnChAccept { min-width: 150px; }
-@media (min-width: 901px) and (min-height: 501px) { #menuChallenge .setupPreview { --preview-size: 220px; } #menuChallenge .chResult { font-size: 24px; } }
+@media (min-width: 901px) and (min-height: 501px) {
+  #menuChallenge .setupPreview { --preview-size: 256px; }
+  #menuChallenge .chResult { font-size: 28px; margin-bottom: 16px; }
+  .chFacts dl { gap: 10px 18px; font-size: 18px; }
+  .chFacts dt { font-size: 14px; }
+}
 
 /* Send a challenge: SEND NOW beside PLAY IT FIRST in Simple's and Customize's footers. */
 #start.sending #menuBasic > .basicFooter .ib { min-width: 0; padding: 0 14px; }

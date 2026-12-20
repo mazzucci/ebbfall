@@ -7,12 +7,14 @@
 /** The most characters (code points, after NFC) a first name has. */
 export const MAX_FIRST = 12;
 const SHAPE = /^(?:\p{L}\p{M}*)+(?:-(?:\p{L}\p{M}*)+)?$/u;
+/** Letters that draw nothing (Hangul fillers and the like): a name of them would read as blank. */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/u;
 
 /** `text` as a first name (NFC), or '' if it is not one. */
 export function firstName(text) {
   if (typeof text !== 'string' || text.length > 8 * MAX_FIRST) return '';
   const n = text.normalize('NFC');
-  return [...n].length <= MAX_FIRST && SHAPE.test(n) ? n : '';
+  return [...n].length <= MAX_FIRST && SHAPE.test(n) && !INVISIBLE.test(n) ? n : '';
 }
 
 /** The first name in a player's name as typed for online play (store.js `playerName`): its first word, if that is a

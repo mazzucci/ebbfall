@@ -2307,7 +2307,9 @@ site/                 the site, https://ebbfall.com/ (Notion: Multiplayer design
                       of a message is stored: the email is the record), cache.js (by served address: assets/ immutable; /, the
                       other pages, sw.js and the manifest no-cache; the security headers every response carries,
                       _headers' and the Worker's, the CSP among them (enforced), its sources directive by directive;
-                      Google Identity Services' script and /gsi/ for the commander's sign-in, `GIS`),
+                      Google Identity Services' script and /gsi/ for the commander's sign-in, `GIS`; NOINDEX, the test
+                      pages /selftest, /voice-lab and /replay with X-Robots-Tag: noindex; WWW_RULE, every file on
+                      www.ebbfall.com noindex with its ebbfall.com address as canonical),
                       build.mjs (wrangler's build step, at deploy: dist/_headers from cache.js, the commander's
                       system prompt (commander/prompt.js), and with CF_ANALYTICS_TOKEN the analytics beacon into every
                       page of dist/, beacon.js), dns.mjs (the two

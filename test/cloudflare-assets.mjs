@@ -45,14 +45,20 @@ export function parseHeaders(text) {
   return rules;
 }
 
-/** The headers `rules` give a request for `pathname` (the request's path, not the file's): every rule that matches,
- *  a header set by two of them joined, as Cloudflare does. */
-export function headersFor(rules, pathname) {
+/** The headers `rules` give a request for `pathname` on `host` (the request's path, not the file's): every rule that
+ *  matches, a header set by two of them joined, as Cloudflare does. A rule may name a host (`https://www.x.com/*`); a
+ *  value's `:splat` is what the rule's `*` matched. */
+export function headersFor(rules, pathname, host = 'ebbfall.com') {
   const out = {};
   for (const { path, headers } of rules) {
-    const re = new RegExp(`^${path.split('*').map(s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
-    if (!re.test(pathname)) continue;
-    for (const [k, v] of Object.entries(headers)) out[k] = k in out ? `${out[k]}, ${v}` : v;
+    const target = path.startsWith('https://') ? `https://${host}${pathname}` : pathname;
+    const re = new RegExp(`^${path.split('*').map(s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('(.*)')}$`);
+    const m = re.exec(target);
+    if (!m) continue;
+    for (const [k, raw] of Object.entries(headers)) {
+      const v = raw.replace(':splat', m[1] ?? '');
+      out[k] = k in out ? `${out[k]}, ${v}` : v;
+    }
   }
   return out;
 }

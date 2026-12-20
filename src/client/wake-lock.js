@@ -1,9 +1,15 @@
-// The screen kept awake (the Screen Wake Lock API) while the player may only be watching: a game running with the
-// commander on (main.js, at the HUD's pace: `wake.set('commander', ...)`, so a pause, the end card or the menu lets the
-// screen sleep), or the voice's mic open (`wake.hold('voice')` / `wake.release('voice')`). Held while any reason is;
-// each reason counts once, however often it is held. The browser drops the lock when the page is hidden: it is asked
-// for again once the page is visible and a reason still holds. Unsupported, refused or rejected: nothing happens, and
+// The screen kept awake (the Screen Wake Lock API) while the player may only be watching: any game running in view
+// (main.js, at the HUD's pace: `wake.set('game', screenAwake(...))`: single player, online and the guided game, the
+// commander's games among them; a pause, the end card or the menu lets the screen sleep), or the voice's mic open
+// (`wake.hold('voice')` / `wake.release('voice')`). Held while any reason is; each reason counts once, however often it
+// is held, and one lock serves them all. The page hidden, the lock goes (the browser drops it too); it is asked for
+// again once the page is visible and a reason still holds. Unsupported, refused or rejected: nothing happens, and
 // nothing is logged or thrown (the game loop calls in).
+
+/** Whether a game keeps the screen on: started, not over, nothing over it (the menu, the end card, the leave dialog,
+ *  OPTIONS, the Home Screen card: main.js `overlay`) and not paused (the pause card: online too, where the game runs on
+ *  under it). The help sheet leaves the game running, so it keeps the screen on. */
+export const screenAwake = ({ started, over, card, paused }) => !!started && !over && !card && !paused;
 
 /** A wake lock over `nav.wakeLock` and `doc`'s visibility (both injectable for the tests). */
 export function wakeLock(nav = globalThis.navigator, doc = globalThis.document) {
@@ -22,7 +28,7 @@ export function wakeLock(nav = globalThis.navigator, doc = globalThis.document) 
     Promise.resolve(p).then((s) => {
       asking = false;
       if (!s) return;
-      if (!reasons.size) { quiet(() => s.release()); return; } // (every reason went while we asked)
+      if (!reasons.size || !visible()) { quiet(() => s.release()); return; } // (every reason went, or the page, while we asked)
       sentinel = s;
       quiet(() => s.addEventListener?.('release', () => { if (sentinel === s) sentinel = null; }));
     }, () => { asking = false; });
@@ -34,7 +40,7 @@ export function wakeLock(nav = globalThis.navigator, doc = globalThis.document) 
   const sync = () => { try { if (reasons.size) acquire(); else drop(); } catch { /* silent */ } };
 
   if (api && typeof doc?.addEventListener === 'function') {
-    quiet(() => doc.addEventListener('visibilitychange', () => { if (visible()) sync(); }));
+    quiet(() => doc.addEventListener('visibilitychange', () => { try { if (visible()) sync(); else drop(); } catch { /* silent */ } }));
   }
 
   /** Keep the screen awake for `reason` (again: no change). */

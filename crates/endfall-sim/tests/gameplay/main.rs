@@ -34,6 +34,7 @@ mod hard_kingdom;
 mod income;
 mod jitter;
 mod leash;
+mod linked;
 mod lockstep;
 mod maps;
 mod medium;

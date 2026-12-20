@@ -1,34 +1,32 @@
-// The end card's SHARE, after a victory against the AI (not online, not the guided game): the challenge link of the
-// game just won (challenge.js; its card in a chat: site/preview.js), through the device's share sheet where it has one
-// (phones), else copied to the clipboard, the button itself saying LINK COPIED a moment. No image of its own: the
-// link's card is the picture.
+// The end card's CHALLENGE A FRIEND, after a game against the computer, won or lost (not online, not the guided game,
+// not a watched game or the device test): the challenge link of the game just played with its result (challenge.js;
+// its card in a chat: site/preview.js), through the device's share sheet where it has one (phones), else copied with a
+// note (sharelink.js). After a challenge's game it is CHALLENGE THEM BACK: the same game, with this player's result.
+// SEND NOW (menu.js) sends a challenge not played yet the same way. The sender's first name, if the name this device
+// remembers starts with one (firstname.js), rides in the link's fragment. No image of its own: the link's card is the
+// picture.
 import { $ } from './ui.js';
 import { sfx } from './audio.js';
-import { card, link, shareText } from './challenge.js';
+import { link, shareText } from './challenge.js';
+import { firstNameOf } from './firstname.js';
+import { playerName } from './store.js';
+import { sendLink } from './sharelink.js';
+import { counters } from '../metrics/counters.js';
 
-const LABEL = 'SHARE';
-let won = null, timer = 0;
+let mine = null, back = false;
 
-/** SHARE on the end card for challenge `c`; null hides it. */
-export function showShare(c) {
-  const b = $('btnShareWin');
-  won = c; b.hidden = !c; clearTimeout(timer); b.textContent = LABEL;
+/** The end card's button for challenge `c` (null hides it); `isBack`: after a challenge's game (CHALLENGE THEM BACK). */
+export function showShare(c, isBack = false) {
+  const b = $('btnChallenge');
+  mine = c; back = !!c && isBack; b.hidden = !c;
+  b.textContent = back ? 'CHALLENGE THEM BACK' : 'CHALLENGE A FRIEND';
+  b.title = back ? 'Send them this game back, with your result' : 'Send a friend this game, with your result';
 }
-export function initShare() { $('btnShareWin').addEventListener('click', share); }
+export function initShare() { $('btnChallenge').addEventListener('click', () => { if (!mine) return; sfx('select'); shareChallenge(mine, back ? 'back' : 'game'); }); }
 
-async function share() {
-  if (!won) return;
-  sfx('select');
-  const url = link(won, location.origin, location.pathname);
-  if (navigator.share) {
-    try { await navigator.share({ title: card(won).title, text: shareText(won), url }); return; } catch (e) {
-      if (e?.name === 'AbortError') return; // (the sheet closed without sharing: nothing to say)
-    } // (refused, or nothing to share it with: copied instead)
-  }
-  try { await navigator.clipboard.writeText(url); say('LINK COPIED'); } catch { say('COPY FAILED'); }
-}
-/** The button says `text` a moment, then SHARE again. */
-function say(text) {
-  const b = $('btnShareWin');
-  b.textContent = text; clearTimeout(timer); timer = setTimeout(() => { b.textContent = LABEL; }, 2000);
+/** Send challenge `c` (`via`: 'game', 'now' or 'back', for its count); counted once it went out (shared or copied). */
+export async function shareChallenge(c, via) {
+  const url = link(c, location.origin, location.pathname, firstNameOf(playerName.get()));
+  const how = await sendLink({ title: 'Ebbfall', text: shareText(c), url });
+  if (how === 'shared' || how === 'copied') counters.challengeShared(via);
 }

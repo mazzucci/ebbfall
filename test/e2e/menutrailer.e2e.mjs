@@ -51,7 +51,7 @@ for (const [w, h] of [[844, 390], [667, 375], [568, 320], [844, 340]]) {
     const { ctx, page, errors } = await open({ ...PHONE, viewport: { width: w, height: h } });
     try {
       const l = await layout(page), what = JSON.stringify(l);
-      assert.ok(inView(l.solo, l) && inView(l.online, l), `SINGLE PLAYER and MULTIPLAYER whole on screen: ${what}`);
+      assert.ok(inView(l.solo, l) && inView(l.online, l), `SINGLE PLAYER and PLAY A FRIEND whole on screen: ${what}`);
       assert.ok(l.solo.h >= 60 && l.online.h >= 60 && l.solo.w >= 200, `big: ${what}`);
       assert.ok(l.scroll <= 1 && !l.tall, `the page does not scroll: ${what}`);
       assert.ok(inView(l.tutorial, l) && inView(l.foot, l), `the small row and the footer line on screen too: ${what}`);

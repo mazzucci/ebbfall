@@ -12,13 +12,18 @@
 // (any that seats the room). A guest sees the same board, read-only but their own token, SIT HERE on an open seat, and
 // the map as one line. A seat keeps its spot (and its color, in the game too) whatever its side; the relay seats the
 // sides together only when the game starts. READY is a lit toggle; the room's code is the title, SHARE LINK beside it
-// (the big button while the host has a seat open). The menu's MULTIPLAYER is shown only where a relay is known:
-// `?relay=ws://...`, the build's VITE_RELAY_URL, or the dev machine's own (port 8788) when the page comes from it.
+// (the big button while the host has a seat open: the share sheet, else the link copied); a friend who takes a seat is
+// said a moment (a note). Reached from PLAY A FRIEND's PLAY LIVE NOW (friend.js), a room's link, or a challenge's PLAY
+// THEM LIVE (`playLive`: a room at once, on the challenge's map if the relay takes it; "I'm here, join me"). Rooms are
+// offered only where a relay is known: `?relay=ws://...`, the build's VITE_RELAY_URL, or the dev machine's own (port
+// 8788) when the page comes from it.
 import { counters } from '../metrics/counters.js';
 import { Net, PAUSES } from '../net/net.js';
 import { parseCode, showCode, shareLink, LETTERS } from '../net/roomcode.js';
 import { liveGame, seatRaces, FACTIONS, ready as simReady } from '../engine/index.js';
 import { $, toast, LOAD_FAILED } from './ui.js';
+import { note } from './note.js';
+import { sendLink } from './sharelink.js';
 import { sfx } from './audio.js';
 import { mapSelect, drawPreview, showMenu } from './menu.js';
 import { mapById, MAX_PLAYERS, fitMap, mapNoteOf } from './maps.js';
@@ -72,8 +77,6 @@ export function initOnline({ game: g }) {
   loading = g;
   g.then(x => { game = x; readyButton(); }, () => { failed = true; readyButton(); if (online.seat >= 0) status(LOAD_FAILED); });
   $('btnNetMenu').addEventListener('click', () => { sfx('select'); game?.quitToTitle(); });
-  $('btnOnline').hidden = !relayUrl();
-  $('btnOnline').addEventListener('click', () => { sfx('select'); openLobby(); });
   // (opening or joining a room stays out of full screen: the host's next step is sharing the link from another app;
   // READY's tap goes full screen on a touch screen, so the game starts in it, as the menu's START GAME does)
   // (both need a name: dimmed (aria-disabled, still focusable) until one is typed; a tap or Enter meanwhile asks for it)
@@ -85,7 +88,7 @@ export function initOnline({ game: g }) {
   // Remember the cleaned name when the player leaves the field.
   for (const t of ['change', 'blur']) $('onlineName').addEventListener(t, saveName);
   addEventListener('popstate', () => roomInUrl(urlRoom)); // (the leave guard's history.back lands on an entry with an address of its own)
-  $('btnOnlineBack').addEventListener('click', () => { sfx('select'); if (document.activeElement === $('onlineName')) saveName(); stopOnline(); $('online').hidden = true; showMenu(); });
+  $('btnOnlineBack').addEventListener('click', () => { sfx('select'); if (document.activeElement === $('onlineName')) saveName(); stopOnline(); $('online').hidden = true; showMenu(backTo); });
   // READY once the game has loaded (a room's start must find it ready: the relay's clock waits for every seat); a game
   // that could not load: RELOAD.
   $('btnOnlineReady').addEventListener('click', () => {
@@ -103,7 +106,7 @@ export function initOnline({ game: g }) {
   simReady.then(() => { preview = ''; if (lobbyState) renderLobby(lobbyState); }, () => {}); // (the map's thumbnail, once the sim can draw it)
   loadName();
   // After UPDATE with no room yet (?online=1): straight back to the multiplayer page.
-  if (params.get('online') !== null) { const q = new URLSearchParams(location.search); q.delete('online'); history.replaceState(history.state, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`); if (relayUrl()) openLobby(); }
+  if (params.get('online') !== null) { const q = new URLSearchParams(location.search); q.delete('online'); history.replaceState(history.state, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`); if (relayUrl()) openLobby('menuFriend'); }
   // A room's link (?room=CODE, or an older ?join=CODE), or a reload in the room: straight into it with the name this
   // device remembers (this tab's seat token takes its seat back); no name yet: the join form asks for one first.
   const linked = params.get('room') || params.get('join'), link = parseCode(linked);
@@ -136,9 +139,25 @@ function needName() {
   $('onlineNameNote').hidden = false; $('onlineName').focus();
   return true;
 }
-function openLobby() { loadName(); $('btnJoinRoom').classList.remove('big'); $('onlineNameNote').hidden = true; $('start').hidden = true; $('online').hidden = false; $('onlineJoin').hidden = false; $('onlineRoom').hidden = true; $('btnOnlineReady').hidden = true; $('btnOnlineReload').hidden = true; status(''); }
+/** Where the lobby's BACK goes: PLAY A FRIEND's page, the challenge screen (PLAY THEM LIVE), or the first page. */
+let backTo = 'menuHome';
+/** A room opened from a challenge (PLAY THEM LIVE): its map, suggested once to the relay (null: done, or none); and
+ *  whether this lobby came from one (its share says "I'm here, join me"). */
+let liveMap = null, fromChallenge = false;
+/** The lobby's join page, from menu page `from` (BACK goes there). */
+export function openLobby(from = 'menuHome') { backTo = from; fromChallenge = false; liveMap = null; lobbyPage(); }
+/** PLAY THEM LIVE (friend.js): a room of this player's at once, with the name this device remembers (none: the join page
+ *  asks for it first, CREATE ROOM then); the challenge's map suggested to the relay (its checks, as any host's pick),
+ *  and nothing else of the link. */
+export function playLive(map) {
+  backTo = 'menuChallenge'; fromChallenge = true; liveMap = map; lobbyPage();
+  if (typedName()) { connect(''); return; }
+  status('Type your name, then Create room');
+  if (!touchDevice) $('onlineName').focus();
+}
+function lobbyPage() { loadName(); $('btnJoinRoom').classList.remove('big'); $('onlineNameNote').hidden = true; $('start').hidden = true; $('online').hidden = false; $('onlineJoin').hidden = false; $('onlineRoom').hidden = true; $('btnOnlineReady').hidden = true; $('btnOnlineReload').hidden = true; status(''); }
 /** Out of the room (an error, a start, BACK): its sheet closed, its board forgotten. */
-function leaveRoom() { lobbyState = null; owed = null; owedSeat = null; editing = -1; lastMap = null; mapNote = ''; clearTimeout(noteTimer); sheet?.close(); }
+function leaveRoom() { lobbyState = null; seenNames = null; owed = null; owedSeat = null; editing = -1; lastMap = null; mapNote = ''; clearTimeout(noteTimer); sheet?.close(); }
 /** This side's seat in the room (the relay's `seat`): the first one, back after a reconnect, or another mid-lobby (the
  *  seats renumbered: an open sheet follows its seat). The lobby that follows says what to do; a first seat clears the
  *  joining line meanwhile. */
@@ -148,6 +167,7 @@ function takeSeat(m) {
   online.seat = m.seat; seatToken.set(m.room, m.token); roomInUrl(m.room); // (the room's link in the address bar)
   $('onlineJoin').hidden = true; $('onlineRoom').hidden = false; $('btnOnlineReady').hidden = false; readyButton(); $('roomShow').textContent = showCode(m.room);
   if (first || failed) status(failed ? LOAD_FAILED : '');
+  if (first && fromChallenge && m.seat === 0) counters.challengeLive(); // (a room opened from a challenge)
 }
 function status(s) { $('onlineStatus').textContent = s; }
 const name = () => { const n = typedName(); if (n) playerName.set(n); return n; };
@@ -311,6 +331,8 @@ function renderLobby(m) {
   lobbyState = m;
   const me = online.seat, host = me === 0, mine = m.seats[me];
   if (!mine || !Array.isArray(m.teams) || m.teams.length !== m.seats.length) return; // (a lobby of another shape: nothing to draw)
+  joined(m);
+  if (host && liveMap !== null) { const map = liveMap; liveMap = null; if (map !== m.map) online.net?.map(map); } // (PLAY THEM LIVE: the challenge's map, if the relay takes it)
   const n = seated(m).length;
   online.ready = !!mine.ready; readyButton();
   // The board: eight spots; the host's + AI / + SEAT in the lowest empty one.
@@ -352,6 +374,19 @@ function renderLobby(m) {
   if (preview !== String(map)) { preview = String(map); drawPreview($('onlinePreview'), map, mapById(map).seed, mapById(map).kind); }
   status(lobbyLine(m));
   renderSheet();
+}
+/** The names of the people seated in the last lobby (null: none read yet in this room). */
+let seenNames = null;
+/** A friend who took a seat since the last lobby: said a moment, with a sound (not the first lobby: those already
+ *  there; not a seat coming back; not an AI). */
+function joined(m) {
+  const names = m.seats.flatMap((s, i) => (s && !s.ai && s.name && i !== online.seat ? [s.name] : []));
+  const now = new Set(names), was = seenNames;
+  seenNames = now;
+  if (!was || online.playing) return;
+  const fresh = [...now].filter(n => !was.has(n));
+  if (!fresh.length) return;
+  note(fresh.length === 1 ? `${fresh[0]} joined the room` : `${fresh.join(' and ')} joined the room`); sfx('done');
 }
 /** The one line of what the room waits for (the footer's note); a moment after the map changed by itself, that. */
 function lobbyLine(m) {
@@ -472,13 +507,13 @@ const seatToken = {
   del: (room) => { try { sessionStorage.removeItem('endfall.seat.' + room); } catch { /* private mode */ } },
 };
 
+/** SHARE LINK: the room's link through the share sheet, else copied (sharelink.js: a sheet refused or failing copies
+ *  too; one the player closed does nothing). */
 async function share() {
   const code = online.net?.room; if (!code) return;
+  sfx('select');
   const url = shareLink(code, location.origin, joinLink(code)); // (on the site its card address, /r/CODE: roomcode.js)
-  try {
-    if (navigator.share) await navigator.share({ title: 'Ebbfall', text: `Play me in Ebbfall: room ${showCode(code)}`, url });
-    else { await navigator.clipboard.writeText(url); toast('Link copied'); }
-  } catch { /* cancelled */ }
+  await sendLink({ title: 'Ebbfall', text: fromChallenge ? "I'm here, join me" : 'Join me for a game of Ebbfall', url });
 }
 
 /** Leave the online game (or the lobby) for good. Out of a lobby: the seat is given up (the relay would hold it a while

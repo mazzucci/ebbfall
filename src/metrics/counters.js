@@ -4,7 +4,7 @@ import { history, minuteBucket } from './history.js';
 import { excerpt, validEvent } from './schema.js';
 
 export function makeCounters(w, storage, now = Date.now) {
-  let clock = null, left = false, preference;
+  let clock = null, left = false, mode = null, preference;
   const setting = () => preference ?? (storage.get('counts') === 'off' ? 'off' : 'on');
   function send(fields, playing) {
     if (!w || setting() === 'off') return false;
@@ -26,13 +26,19 @@ export function makeCounters(w, storage, now = Date.now) {
     },
     start(fields, seconds) {
       left = false;
-      clock = seconds;
+      clock = seconds; mode = fields.mode;
       send({ event: 'start', ...fields }, true);
     },
     end(result) {
-      if (clock) send({ event: 'end', result, minutes: minuteBucket(clock()) }, true);
+      if (clock) send({ event: 'end', result, minutes: minuteBucket(clock()), mode }, true);
       clock = null;
     },
+    /** A challenge link sent: `via` 'game' (after a game), 'now' (SEND NOW) or 'back' (CHALLENGE THEM BACK). */
+    challengeShared(via) { send(via === 'back' ? { event: 'challenge_back' } : { event: 'challenge_shared', via }, false); },
+    /** A challenge link that opened its challenge (a good code). */
+    challengeOpened() { send({ event: 'challenge_opened' }, false); },
+    /** A room opened from a challenge (PLAY THEM LIVE). */
+    challengeLive() { send({ event: 'challenge_live' }, false); },
     hide() {
       if (clock && !left) {
         // Browsers can fire both visibilitychange and pagehide. A hidden game can still finish later.

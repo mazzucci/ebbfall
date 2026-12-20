@@ -1,4 +1,4 @@
-// Enter multiplayer through the menu, check its setup frame, and edit the name the relay will use.
+// Enter PLAY A FRIEND's live rooms through the menu, check its setup frame, and edit the name the relay will use.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { test, start, stop, browserContext, baseUrl, DESKTOP, PHONE, benign } from './harness.mjs';
@@ -9,7 +9,7 @@ after(stop);
 for (const [label, device] of [
   ['desktop', DESKTOP], ['landscape phone', PHONE], ['portrait phone', { ...PHONE, viewport: { width: 390, height: 844 } }],
 ]) {
-  test(`${label}: Play with friends shares the Simple frame and remembers the multiplayer name`, async () => {
+  test(`${label}: Play with friends shares the Simple frame and remembers the name`, async () => {
     const ctx = await browserContext(device), page = await ctx.newPage();
     const press = sel => device.hasTouch ? page.locator(sel).tap() : page.locator(sel).click();
     const errors = [];
@@ -20,7 +20,7 @@ for (const [label, device] of [
       const back = await page.locator('#btnBasicBack').boundingBox();
       const title = await page.locator('#basicTitle').boundingBox();
       await press('#btnBasicBack');
-      await press('#btnOnline');
+      await press('#btnOnline'); await press('#btnLive');
       const online = await page.locator('#btnOnlineBack').boundingBox();
       // (plain flow, nothing sized to the screen: the same left edge and size; its height on screen follows the page)
       assert.deepEqual([online.x, online.width, online.height].map(Math.round), [back.x, back.width, back.height].map(Math.round), 'Back the same button at the same left edge');
@@ -45,7 +45,9 @@ for (const [label, device] of [
       await name.fill('  Rook  ');
       await press('#btnOnlineBack');
       assert.equal(await page.evaluate(() => localStorage.getItem('endfall.name')), 'Rook');
-      await press('#btnOnline');
+      assert.ok(await page.locator('#menuFriend').isVisible(), 'BACK: PLAY A FRIEND\'s page, the lobby came from');
+      assert.equal(await page.locator('#friendName').inputValue(), 'Rook', 'one name: the page shows the lobby\'s');
+      await press('#btnLive');
       assert.equal(await name.inputValue(), 'Rook');
       assert.equal(await page.locator('#btnNewRoom').getAttribute('aria-disabled'), null);
       const createButton = page.getByRole('button', { name: 'Create room' });
@@ -56,7 +58,7 @@ for (const [label, device] of [
       }
       await name.fill('');
       await press('#btnOnlineBack');
-      await press('#btnOnline');
+      await press('#btnLive');
       assert.equal(await name.inputValue(), '');
       assert.equal(await page.locator('#btnNewRoom').getAttribute('aria-disabled'), 'true');
       assert.deepEqual(errors, []);
@@ -64,11 +66,11 @@ for (const [label, device] of [
   });
 }
 
-test('phone: the page lets the keyboard scroll to the multiplayer name until focus leaves it', async () => {
+test('phone: the page lets the keyboard scroll to the name until focus leaves it', async () => {
   const ctx = await browserContext(PHONE), page = await ctx.newPage();
   try {
     await page.goto(baseUrl(), { waitUntil: 'networkidle' });
-    await page.locator('#btnOnline').tap();
+    await page.locator('#btnOnline').tap(); await page.locator('#btnLive').tap();
     const name = page.locator('#onlineName');
     await name.tap();
     assert.ok(await name.evaluate(e => e === document.activeElement));

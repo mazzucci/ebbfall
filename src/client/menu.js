@@ -1,9 +1,11 @@
-// The start menu, a page of its own: first the two modes (single player, multiplayer: online.js's lobby, where a relay
-// is known), How to play, About (a page: who made it, the source, the version), PLAY OFFLINE (offline.js), TUTORIAL (the
+// The start menu, a page of its own: first the two modes (single player, PLAY A FRIEND: friend.js, a challenge to send
+// or online.js's rooms, where a relay is known), How to play, About (a page: who made it, the source, the version), PLAY OFFLINE (offline.js), TUTORIAL (the
 // guided game: always there, a small button beside OPTIONS; one menu for everyone, Stelian, Nov 20: a player who knows
 // the genre is not pushed at a tutorial) and the record.
 // Single player opens a remembered Simple duel. Customize edits a temporary board for this visit.
-// A setup link opens Simple, a challenge or plan opens its board, and a room link opens the lobby.
+// A setup link opens Simple, a challenge its own screen (friend.js), a plan its board, and a room link the lobby.
+// Send a challenge (PLAY A FRIEND) opens Simple and Customize in its own mode (`menu.sending`): PLAY IT FIRST plays the
+// game (its end card sends it, share.js), SEND NOW sends it at once, not played.
 // Back keeps a custom draft for this visit. New game returns to the setup that launched the game.
 import { clearSparParams, sparParams, sparSetup } from './sparring.js';
 import { initBasic } from './basic.js';
@@ -16,7 +18,10 @@ import { store } from './store.js';
 import { initOffline } from './offline.js';
 import { initFeedbackLinks } from './feedback.js';
 import { MAPS, DEFAULT_MAP, RANDOM_KINDS, mapName, startsOf, fits, fitMap, mapLabel, mapById, retiredMap } from './maps.js';
-import { PARAM, decode, encode, fromSetup, mapOf, line } from './challenge.js';
+import { PARAM, encode, fromSetup } from './challenge.js';
+import { byHash } from './firstname.js';
+import { initFriend, takeChallenge } from './friend.js';
+import { shareChallenge } from './share.js';
 import { PARAM as PLAN, WATCH, SEED, fromSearch, line as planLine } from './plan.js';
 import { initClaude, currentPlan, clearPlan } from './claude.js';
 import { RACES, legacyRows, startSetup, oneTeam, seatColor, seatName, newAi, canRemove, removeAt, sideChoices, sideColor, filled, firstEmpty, tokenEl, emptySpot, seatSheet, sheetDialog, narrow } from './seats.js';
@@ -28,7 +33,7 @@ const defaultMap = mapById(DEFAULT_MAP);
  *  side first, you first): `races` (a RANDOM one drawn), `ai`, `teams` (an id per seat, empty: free for all), `diffs`
  *  (each AI's; empty: all at `diff`), `diff`, the hardest AI's (the record's), and `spots`, each seat's spot (its
  *  color); `race`, `enemyRace`: seat 0's and seat 1's (a duel's two). */
-export const menu = { challenge: null, tutorial: false, diff: 0, seed: defaultMap.seed, kind: defaultMap.kind, map: DEFAULT_MAP, name: defaultMap.name, size: defaultMap.size, side: 0, race: 'humans', enemyRace: 'humans', board: [], players: 2, races: ['humans', 'humans'], ai: [false, true], teams: [], diffs: [], spots: [] };
+export const menu = { challenge: null, challenger: '', sending: false, tutorial: false, diff: 0, seed: defaultMap.seed, kind: defaultMap.kind, map: DEFAULT_MAP, name: defaultMap.name, size: defaultMap.size, side: 0, race: 'humans', enemyRace: 'humans', board: [], players: 2, races: ['humans', 'humans'], ai: [false, true], teams: [], diffs: [], spots: [] };
 /** A race for this game: the one chosen, or either at random. */
 const draw = (k) => (k === 'random' ? RACES[Math.random() < 0.5 ? 0 : 1] : k);
 /** A seed alone selects the first random map with fixed starts. */
@@ -96,9 +101,9 @@ function setBoard(board) {
   renderMaps(); // (the list: which maps seat them)
   renderSeats(); sfx('select');
 }
-/** The footer's note: why START GAME waits, or the challenge it plays. */
+/** The footer's note: why START GAME waits, or the plan it plays. */
 function renderNote() {
-  const plan = currentPlan(), lines = [mapNotice, menu.challenge && line(menu.challenge), plan && (plan.spar ? `SPARRING · ${plan.spar.faction} vs ${plan.spar.opponent}` : planLine(plan.watch))].filter(Boolean);
+  const plan = currentPlan(), lines = [mapNotice, plan && (plan.spar ? `SPARRING · ${plan.spar.faction} vs ${plan.spar.opponent}` : planLine(plan.watch))].filter(Boolean);
   $('soloNote').textContent = oneTeam(menu.board) ? 'Everyone is on one team' : lines.join(' · ');
 }
 /** A spot's player as the board shows it (seats.js `tokenEl`'s view). */
@@ -113,7 +118,7 @@ function renderSeats() {
   box.replaceChildren(...board.map((r, i) => (r ? tokenEl(viewOf(board, i), seatColor(i), { short, on: i === editing, onOpen: () => openSheet(i), k: `tok${i}` })
     : emptySpot(i === free ? [{ label: '+ Computer', title: 'A computer player on a team of its own', k: 'add', on: add }] : []))));
   if (focus) box.querySelector(`[data-k="${focus}"]`)?.focus();
-  $('btnStart').disabled = oneTeam(board);
+  $('btnStart').disabled = $('btnSoloSend').disabled = oneTeam(board);
   renderNote(); renderSheet();
 }
 function openSheet(i) { editing = i; renderSeats(); sfx('select'); $('soloSheet').querySelector('.chips .on')?.focus(); }
@@ -185,28 +190,43 @@ export function initMenu({ onStart }) {
   }
   resetDuel(DEFAULT_MAP);
   if (linked) page('menuBasic');
-  takeChallenge();
   $('btnTutorial').addEventListener('click', () => { sfx('select'); enterFullscreen(); menu.tutorial = true; onStart(); });
-  const start = (event) => { // each game draws our starting base (a random map, RANDOM races: one per seat)
-    const at = event.currentTarget.closest('.page').id;
+  /** The game a page's choices make, seated (each draws our starting base: a random map, RANDOM races, one per seat);
+   *  false while everyone is on one side. A challenge keeps its seed and starts. */
+  seat = (at) => {
     if (at === 'menuBasic') {
       clearPlan(); resetDuel(DEFAULT_MAP);
     } else {
-      if (oneTeam(menu.board)) return;
-      if (!menu.challenge) choose(menu.map); // a challenge keeps its seed and starts
+      if (oneTeam(menu.board)) return false;
+      if (!menu.challenge) choose(menu.map);
     }
+    Object.assign(menu, startSetup(menu.board, draw)); // (the record counts a game at its hardest AI's level: `diff`)
+    menu.race = menu.races[0]; menu.enemyRace = menu.races[1];
+    return true;
+  };
+  launch = (at) => {
+    if (!seat(at)) return;
     launchPage = at;
     sfx('select'); enterFullscreen(); menu.tutorial = false;
-    Object.assign(menu, startSetup(menu.board, draw)); // (the record counts a game at its hardest AI's level: `diff`)
-    menu.race = menu.races[0]; menu.enemyRace = menu.races[1]; onStart();
+    onStart();
   };
+  const start = (event) => launch(event.currentTarget.closest('.page').id);
   $('btnStart').addEventListener('click', start);
   $('btnBasicPlay').addEventListener('click', start);
+  // SEND NOW: the page's game, seated as PLAY IT FIRST would seat it, sent without a result.
+  const sendNow = (event) => {
+    if (!seat(event.currentTarget.closest('.page').id)) return;
+    sfx('select');
+    const c = fromSetup(menu, 'none');
+    if (c) shareChallenge(c, 'now');
+  };
+  $('btnSendNow').addEventListener('click', sendNow);
+  $('btnSoloSend').addEventListener('click', sendNow);
   const navigate = (id, focus) => {
     sfx('select'); page(id);
     $(id).querySelector(focus).focus({ preventScroll: true });
   };
-  $('btnSolo').addEventListener('click', () => navigate('menuBasic', 'h2'));
+  $('btnSolo').addEventListener('click', () => { setSending(false); navigate('menuBasic', 'h2'); });
   $('btnCustomize').addEventListener('click', () => {
     if (draft) {
       menu.board = draft.board; menu.players = filled(draft.board).length;
@@ -221,12 +241,16 @@ export function initMenu({ onStart }) {
     clearPlan(); resetDuel(DEFAULT_MAP);
     navigate('menuBasic', '#btnCustomize');
   });
-  $('btnBasicBack').addEventListener('click', () => navigate('menuHome', '#btnSolo'));
+  $('btnBasicBack').addEventListener('click', () => {
+    if (!menu.sending) { navigate('menuHome', '#btnSolo'); return; }
+    setSending(false); navigate('menuFriend', '#btnSendChallenge');
+  });
   // (Learn more: the docs home, from the first page's footer line, in a new tab: index.html #menuLinks; beside it,
   // Send feedback, and the help sheet's, to the docs' form with this copy's details: feedback.js)
   const build = typeof __SIM_BUILD__ === 'string' ? __SIM_BUILD__ : 'dev';
   showStamp(build);
   initFeedbackLinks(build);
+  initFriend(); takeChallenge(); // (PLAY A FRIEND's page; a challenge link: its own screen, friend.js)
   const plan = takePlan();
   if (plan && !menu.challenge) choose(urlBoardMap ?? DEFAULT_MAP);
   if (plan?.spar) {
@@ -238,18 +262,6 @@ export function initMenu({ onStart }) {
   initOffline(build); // PLAY OFFLINE (offline.js)
 }
 
-/** A challenge link (`?vs=CODE`): its setup on the single-player page, the line saying so, nothing saved; the
- *  parameter leaves the address once read (good or not: a code that is not a good one is the plain menu). */
-function takeChallenge() {
-  const q = new URLSearchParams(location.search);
-  if (!q.has(PARAM)) return;
-  const c = decode(q.get(PARAM));
-  q.delete(PARAM); history.replaceState(history.state, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`);
-  if (!c) return;
-  const m = mapOf(c);
-  Object.assign(menu, { challenge: c, board: c.spots.map(r => r && { ...r }), players: filled(c.spots).length, map: c.map, size: m.size, seed: m.seed, kind: m.kind, name: m.name, side: c.side });
-  page('menuSolo');
-}
 /** A plan link (`?plan=CODE`, `&watch=1`): the plan for this visit's games (null: none), the single-player page opened;
  *  the parameters leave the address once read (good or not). */
 function takePlan() {
@@ -261,8 +273,30 @@ function takePlan() {
   if (p) page('menuSolo');
   return p;
 }
-/** The challenge of the game just won in `secs` (the menu's setup, as START GAME seated it), or null (the guided game). */
-export const wonChallenge = (secs) => (menu.tutorial ? null : fromSetup(menu, secs));
+/** The challenge of the game just played (the menu's setup, as START GAME seated it), `won` or lost in `secs`, or null
+ *  (the guided game). */
+export const playedChallenge = (won, secs) => (menu.tutorial ? null : fromSetup(menu, won ? 'won' : 'lost', secs));
+/** Tests and tools only (main.js's debug handle): board `spots` on Customize, gaps the editor cannot make too, on map
+ *  `map` (a scene to set up; a challenge link opens its own screen now). */
+export function boardScene(spots, map = DEFAULT_MAP) {
+  setSending(false); choose(map);
+  menu.board = Array.from({ length: 8 }, (_, i) => spots[i] ?? null); menu.players = filled(menu.board).length;
+  renderMaps(); renderSeats(); page('menuSolo'); $('start').hidden = false;
+}
+/** Seat (`seat`) and start (`launch`) the game of page `at` (initMenu sets them). */
+let seat = () => false;
+export let launch = () => {};
+/** Send a challenge's mode on Simple and Customize (or off): PLAY IT FIRST and SEND NOW in their footers, their titles. */
+export function setSending(on) {
+  menu.sending = on;
+  for (const id of ['btnSendNow', 'btnSoloSend']) $(id).hidden = !on;
+  // (a tap in the menu calls a waiting start off first, its LOADING… gone, boot.js; a game that could not load keeps RELOAD)
+  for (const id of ['btnBasicPlay', 'btnStart']) if ($(id).textContent !== 'RELOAD') $(id).textContent = on ? 'PLAY IT FIRST' : 'Play';
+  $('basicTitle').textContent = on ? 'Send a challenge' : 'Choose your side';
+  const solo = $('menuSolo').querySelector('h2'); solo.dataset.plain ??= solo.textContent; // (Customize's own title, index.html)
+  solo.textContent = on ? 'SEND A CHALLENGE' : solo.dataset.plain;
+  $('start').classList.toggle('sending', on);
+}
 /** Where a reload should land while a challenge is set (the player has not changed it): its link (an update of the game
  *  reloads the menu: src/boot.js), else ''. */
 export function pendingChallenge() {
@@ -272,7 +306,7 @@ export function pendingChallenge() {
   if (menu.challenge) q.set(PARAM, encode(menu.challenge));
   if (plan?.spar) for (const [key,value] of Object.entries(sparParams(plan.spar))) q.set(key,value);
   if (plan) { q.set(PLAN, plan.code); if (plan.watch) q.set(WATCH, '1'); if (plan.seed !== null && plan.seed !== undefined) q.set(SEED, String(plan.seed)); }
-  return `${location.origin}${location.pathname}?${q}${location.hash}`;
+  return `${location.origin}${location.pathname}?${q}${menu.challenge && menu.challenger ? byHash(menu.challenger) : location.hash}`;
 }
 
 /** The menu's choices, or the tutorial's fixed Easy duel on Dust Quarter. */
@@ -285,7 +319,7 @@ export function setup() {
   };
 }
 
-function page(id) {
+export function page(id) {
   for (const p of document.querySelectorAll('#start .page')) p.hidden = p.id !== id;
 }
 /** Back to the menu: its first page, or `at` (after a game against the AI: the single player page, one tap from the next). */

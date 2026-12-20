@@ -112,12 +112,12 @@ for (const [label, device] of [['desktop (its low band)', { viewport: { width: 1
   });
 }
 
-test('the battle band stays on the landing page through single-player and multiplayer setup', async () => {
+test('the battle band stays on the landing page through single-player and PLAY A FRIEND setup', async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } });
   try {
     const band = page.locator('#menuHome .scene');
     assert.ok(await band.isVisible());
-    for (const [button, setup] of [['#btnSolo', '#menuBasic'], ['#btnCustomize', '#menuSolo'], ['#btnOnline', '#onlineJoin']]) {
+    for (const [button, setup] of [['#btnSolo', '#menuBasic'], ['#btnCustomize', '#menuSolo'], ['#btnOnline', '#menuFriend'], ['#btnLive', '#onlineJoin']]) {
       await page.locator(button).click();
       await page.locator(setup).waitFor();
       assert.equal(await page.locator('.scene:visible').count(), 0, setup);
@@ -132,6 +132,7 @@ test('the battle band stays on the landing page through single-player and multip
       }
     }
     await page.locator('#btnOnlineBack').click();
+    await page.locator('#btnFriendBack').click();
     assert.ok(await band.isVisible());
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); }

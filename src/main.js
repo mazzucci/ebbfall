@@ -16,7 +16,9 @@ import { initTools, updateTools, onAttacked, resetTools } from './client/tools.j
 import { resetMemory } from './client/memory.js';
 import { initPause, gamePaused, paused, closePause, roomPaused, roomResumed } from './client/pause.js';
 import { updateClock } from './client/clock.js';
-import { launchPage, showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
+import { launchPage, showMenu, recordResult, setup, menu, playedChallenge, boardScene } from './client/menu.js';
+import { versus } from './client/challenge.js';
+import { note } from './client/note.js';
 import { initLieutenant, resetLieutenant, syncLieutenant, updateLieutenant } from './client/lieutenant.js';
 import { initCommander, resetCommander, syncCommander, updateCommander, commanderFrame, commanderAction, endCommander, commanderSel, commanderGhost, commanderShown, commanderPin } from './client/commander/commander.js';
 import { wake, screenAwake } from './client/wake-lock.js';
@@ -54,6 +56,11 @@ input.enabled = () => started && !overlay() && !paused();
 function newGame() {
   const g = setup(); // (the menu's choices, or the guided first game's)
   stopOnline(); endClaude();
+  // A challenge's setup came from someone's link: the sim checks it too (linked.rs) before it is played.
+  if (menu.challenge && !menu.tutorial && engine.checkLinked(g)) {
+    menu.challenge = null; menu.challenger = ''; started = false; $('end').hidden = true; showMenu('menuHome'); note("That challenge can't be played", true);
+    return;
+  }
   setSpots(g.spots); // (each player in its spot's color)
   // A plan (play against Claude, claude.js): on the first AI seat against ours; watching, a duel of two AIs, the plan on
   // seat 0 (our people) against Hard (the first AI's people), nobody's orders taken.
@@ -237,7 +244,11 @@ function endGame() {
   $('endMap').innerHTML = `<b>${map.name}</b>: ${MAP_KINDS[map.kind].story}`; // the map's secret, told at the end
   $('btnAgain').textContent = online.playing ? 'LEAVE ROOM' : 'NEW GAME'; // (online: this room, and its rematch, are left)
   $('btnAgain').title = online.playing ? 'Back to the menu: out of this room' : 'Back to the menu, for another map or opponent';
-  showShare(win && !online.playing && !BENCH && !watched ? wonChallenge(G.time) : null); // (a victory against the AI: its challenge link)
+  // A game against the computer, won or lost: its challenge link, with the result (after a challenge's: theirs beside it).
+  const solo = !online.playing && !BENCH && !watched && !menu.tutorial, secs = Math.max(1, Math.round(G.time));
+  showShare(solo ? playedChallenge(win, G.time) : null, solo && !!menu.challenge);
+  $('endVs').hidden = !(solo && menu.challenge);
+  $('endVs').textContent = solo && menu.challenge ? versus(win, secs, menu.challenge, menu.challenger) : ''; // (only the result and the time)
   if (online.playing) online.net?.over(); // (the relay stops the clock once both games are over)
   rematchButton(theyWant(), online.rematch);
   disarmLeaveGuard();
@@ -347,6 +358,8 @@ window.endfall = { G, map: engine.map, ui, cam, view, get zoomMin() { return zoo
   // Tools only (the trailer, tools/trailer): each seat's color by board spot (look.js setSpots: [1, 0] paints our seat
   // in seat 1's color and seat 1 in ours), the pieces drawn again in them.
   paint: (spots) => { setSpots(spots); renderTerrain(); },
+  // Tests only: a board on Customize, gaps the editor cannot make too (menu.js boardScene).
+  board: boardScene,
   draw: () => { updateHud(); updateClock(); updateTools(); render(ui.sel, ui.place, drag); },
   commander: () => commanderShown(), // (what the commander shows now: tests read it; the plan itself is engine.planStatus())
   commanderPin, // (a scene set up for a screenshot: the commander's cursor resting at a world point)

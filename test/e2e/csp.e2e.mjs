@@ -155,9 +155,9 @@ test("the CSP: no violation in the commander's sign-in, Google's script, frame, 
 test('the CSP: no violation opening a room on the relay', { engines: true, timeout: 180000 }, () => journey(async (ctx) => {
   const { p } = await underWorker(ctx);
   step('room on the relay');
-  // MULTIPLAYER, a name, NEW ROOM, its code shown.
+  // PLAY A FRIEND, PLAY LIVE NOW, a name, NEW ROOM, its code shown.
   await p.goto(`${baseUrl()}?${relayQ()}`, { waitUntil: 'networkidle' });
-  await p.locator('#btnOnline').click();
+  await p.locator('#btnOnline').click(); await p.locator('#btnLive').click();
   await p.locator('#onlineName').fill('Ann');
   await p.locator('#btnNewRoom').click();
   await p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent), null, { timeout: 30000 });

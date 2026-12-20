@@ -162,16 +162,16 @@ test("a room's card address (/r/CODE, SHARE LINK): the Worker's page with the ro
   }
 });
 
-test("a challenge's card address (/vs/CODE, SHARE after a victory): the Worker's page with the challenge's own card, on to /?vs= by the same script", async () => {
-  const code = '1.8.5.ky.h00v12v22v32';
+test("a challenge's card address (/vs/CODE, CHALLENGE A FRIEND): the Worker's page with the challenge's own card, on to /?vs= by the same script, the fragment (a sender's name) kept", async () => {
+  const code = '2.8.5.wky.h00v12v22v32';
   for (const path of [`/vs/${code}`, `/vs/${code}/`]) {
     const { via, res } = await site(path, { headers: NAVIGATE }), html = await res.text();
     assert.equal(via, 'worker', path);
     assert.equal(res.status, 200, path);
     assert.match(res.headers.get('Content-Type'), /^text\/html/);
     assert.equal(res.headers.get('Cache-Control'), 'no-cache');
-    for (const k of ['og:title', 'twitter:title']) assert.equal(content(html, k), 'Can you beat this? 1 vs 3 Hard AIs on Iron Compass', `${path} ${k}`);
-    for (const k of ['og:description', 'twitter:description']) assert.equal(content(html, k), 'Kingdom vs Expedition · won in 12:34 · free, in your browser');
+    for (const k of ['og:title', 'twitter:title']) assert.equal(content(html, k), 'You’ve been challenged to a game of Ebbfall', `${path} ${k}`);
+    for (const k of ['og:description', 'twitter:description']) assert.equal(content(html, k), 'Won against 3 Hard AIs on Iron Compass in 12:34. Can you beat that? Free, in your browser.');
     assert.equal(content(html, 'og:url'), `https://ebbfall.com/vs/${code}`, "the card's own address");
     assert.equal(content(html, 'og:image'), 'https://ebbfall.com/og.png');
     assert.equal(content(html, 'robots'), 'noindex');
@@ -186,7 +186,8 @@ test("a challenge's card address (/vs/CODE, SHARE after a victory): the Worker's
   }
   assert.equal((await site(`/vs/${code}`, { method: 'HEAD' })).res.status, 200);
   assert.equal((await site(`/vs/${code}`, { method: 'POST' })).res.status, 404, 'another method: not found');
-  for (const bad of ['/vs/', '/vs/2.8.5.ky.h00v12v22v32', '/vs/1.8.5.KY.h00v12v22v32', `/vs/${code}.`, `/vs/${code}/x`, '/vs/%3Cscript%3E', `/vs/${code.replace(/\./g, '%2E')}`, '/vs/' + '1'.repeat(500)]) {
+  assert.equal((await site('/vs/1.8.5.ky.h00v12v22v32', { headers: NAVIGATE })).res.status, 200, 'a version 1 link still has its card');
+  for (const bad of ['/vs/', '/vs/2.8.5.ky.h00v12v22v32', '/vs/2.8.5.WKY.h00v12v22v32', '/vs/3.8.5.wky.h00v12v22v32', `/vs/${code}.`, `/vs/${code}/x`, '/vs/%3Cscript%3E', `/vs/${code.replace(/\./g, '%2E')}`, '/vs/' + '1'.repeat(500)]) {
     const { res } = await site(bad, { headers: NAVIGATE });
     assert.equal(res.status, 302, `${bad}: not a challenge, the game`);
   }

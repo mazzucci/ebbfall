@@ -85,7 +85,10 @@ The event kind is index1. The fixed blob columns are listed in site/metrics.js. 
 seat count and team count. A computer seat takes two characters: difficulty 0–2 and h (Kingdom) or v (Expedition).
 
 src/metrics/schema.js defines the shared vocabulary and known error prefixes (dynamic exception text can contain player
-input). context.js checks hosting, source, screen and input. counters.js sends starts and end cards per playing client,
+input). Play a friend's events: challenge_shared (`via`: game, after a game; now, SEND NOW), challenge_back (CHALLENGE
+THEM BACK), challenge_opened (the game, on a good code: never the Worker, whose card addresses crawlers fetch too) and
+challenge_live (a room from PLAY THEM LIVE); a challenge accepted is a start of mode challenge, and `end` carries its
+game's mode (optional: an older copy's end has none). Never a link, a code or a name. context.js checks hosting, source, screen and input. counters.js sends starts and end cards per playing client,
 one hide per game, and errors. AI-only spectator matches have no playing client. listeners.js handles browser failures and page lifecycle. history.js keeps the first UTC
 day and the first six distinct UTC play days in base 36. It reuses endfall.games, already advanced by groupHintGame.
 An error before the first start uses the bottom buckets and saves no dates.
@@ -1240,6 +1243,8 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
   src/world/duty_economy.rs worker target, safe mining, supply and expansion
   src/world/duty_production.rs building targets, prerequisite order and weighted unit mix
   tests/gameplay/duties.rs standing order gameplay, validation, replay and lockstep scenarios
+  tests/gameplay/linked.rs a challenge's setup check (linked.rs): every setup the menu makes passes, what none makes is
+                      refused (no panic on short lists), and a check changes no game
   src/commander_game.rs the commander's WASM methods for this Game's seat (`planEdit`, `planStatus`, `commanderStream`,
                       `commanderWake`, `commanderHeader`) and `Game::may_carry_plans`, the one lockstep predicate
   src/world/commander/ the commander (experimental, off by default; "Commander" in Rules in detail): mod.rs (the
@@ -1548,6 +1553,9 @@ crates/endfall-sim/   THE GAME. Rust, no I/O, no clock, no HashMap iteration. Bu
                       `siege_way`, a plan's only); a few ranged units a turn step back from melee while reloading
                       (`tend_kiting`); its state hashed once set (`Ai::hash_control`). No action cap is raised
   src/lib.rs          the wasm-bindgen surface: Game (orders, queries, flat snapshot arrays, events)
+  src/linked.rs       a single-player setup from a link (a challenge): the menu's maps, sizes, seats, peoples and
+                      levels only, seat 0 the one person (`checkLinkedSetup`, asked before a challenge is played: an
+                      extra guard after challenge.js's strict decoding; pure, no game changes)
   src/lockstep.rs     a networked Game: orders out to the relay, everyone's back on their tick (Notion: Multiplayer design)
   src/snapshot.rs     the snapshot records, each declared once (writer + field names the client reads by name)
   src/summary/        the game summary (opt-in, `Game::recordSummary`; `summaryJson`, core.js `summary()`, null while
@@ -1688,7 +1696,7 @@ src/client/           everything that touches the browser
   feedback.js         the game's ways to the docs' feedback form: the first page's quiet second link beside Learn more
                       and the help sheet's, each to ./docs/feedback/ with `from` (menu or game), `v` and `c` (the sim's
                       build and the last game update's commit) and `touch`, in a new tab
-  menu.js             start menu: a first page, one for everyone (SINGLE PLAYER and MULTIPLAYER big; TUTORIAL, the
+  menu.js             start menu: a first page, one for everyone (SINGLE PLAYER and PLAY A FRIEND big; TUTORIAL, the
                       guided game, OPTIONS and PLAY OFFLINE small under them;
                       the trailer's poster above them, trailer.js; the line under the name says what the game is (the
                       trailer tells the story); the record of games is kept but not shown;
@@ -1708,8 +1716,9 @@ src/client/           everything that touches the browser
                       the footer line under the buttons, Learn more (the docs home, in a new tab), the stamp's
                       tooltip and `data-build` the Version (the sim's build); the map list and terrain preview the lobby
                       shares, with gold mines, start circles and a generic drawing for Random. A challenge link
-                      (`?vs=`, challenge.js) opens the single-player page on its setup, its line in the footer, the parameter dropped from the address, nothing saved. Changing the board or map turns it
-                      into an ordinary custom game; a plan link (`?plan=`,
+                      (`?vs=`, challenge.js) opens its challenge screen (friend.js). Send a challenge (PLAY A FRIEND)
+                      opens Simple and Customize in their send mode (`setSending`: PLAY IT FIRST plays it, SEND NOW
+                      sends it at once, not played, share.js); a plan link (`?plan=`,
                       plan.js) sets the AI's plan until Back closes the board, its line in the footer, nothing saved
   seats.js            the board's eight fixed spots (a seat keeps its spot, and its spot's color in the game, whatever
                       its team; adding fills the lowest empty spot; single player's REMOVE moves the players after it
@@ -1732,12 +1741,23 @@ src/client/           everything that touches the browser
                       and replay from the recorded kind, size, side and terrain seed, as bot match logs do.
                       `DEFAULT_MAP` (Dust Quarter on single player's first visit and in a new room); a map's label ("Iron Compass · up to 8"), the map an online setup plays, the team splits a saved
                       setup of the menu before the board names; pure (test/maps.test.js; the relay imports it too)
-  challenge.js        SHARE's challenge link (on the site its card address, `/vs/CODE`, answered by the site's Worker
-                      with the challenge's card, on to `/?vs=CODE`; elsewhere `?vs=CODE` itself): a single-player setup (the map, its seed and starts, each
-                      spot's race, side and level) and the winner's time as a short versioned code of numbers and
-                      enumerated values, `encode`/`decode` (strict: only exactly what encode makes), `fromSetup` (the
-                      menu's game), and every word said of it (the link's card, SHARE's line, the menu's CHALLENGE line);
-                      pure, no free text (test/challenge.test.js; site/preview.js imports it for the link's card)
+  challenge.js        a challenge link (CHALLENGE A FRIEND, SEND NOW, CHALLENGE THEM BACK; on the site its card address,
+                      `/vs/CODE`, answered by the site's Worker with the challenge's card, on to `/?vs=CODE`; elsewhere
+                      `?vs=CODE` itself): a single-player setup (the map, its seed and starts, each spot's race, side
+                      and level) and its sender's result (won in, lasted, or not played) as a short versioned code of
+                      numbers and enumerated values (version 2; version 1, a win, still reads), `encode`/`decode`
+                      (strict: only exactly what encode makes in its version, 64 characters at most), `fromSetup`
+                      (the menu's game), and every word said of it (the link's card, the share line, the challenge
+                      screen, the end card's comparison); pure, no free text in the code (test/challenge.test.js;
+                      site/preview.js imports it for the link's card). The sender's first name rides in the link's
+                      fragment only (`#by=`), never sent to a server, so never on a card, in a log or in a counter
+  firstname.js        a challenge's first name: Unicode letters and their marks (NFC), one inner hyphen, 12 at most;
+                      the `#by=` fragment written and read (test/challenge.test.js)
+  friend.js           PLAY A FRIEND's page (the remembered name; SEND A CHALLENGE: Simple in its send mode; PLAY LIVE
+                      NOW: online.js's rooms, where a relay is known) and the challenge screen a challenge link opens
+                      (who sent it, the map, the sides, the level, their result; ACCEPT THE CHALLENGE, PLAY THEM LIVE:
+                      online.js `playLive`, a room of the player's own, only the challenge's map suggested to the
+                      relay); counts a good link opened (src/metrics)
   plan.js             a plan link (`?plan=CODE`, `&watch=1`; play against Claude, claude/PLAN_VOCAB.md): the plan
                       code's grammar, strict, canonical in the vocabulary's order (`decode`/`encode`); the sim reads
                       the same grammar and validates and clamps every value; pure, no free text (test/plan.test.js)
@@ -1808,9 +1828,14 @@ src/client/           everything that touches the browser
                       plans, deltas and a line for the player in, the line shown as text)
   embed.js            the channel's checks: allowed origins (loopback, or exactly `embedder=`), each message field by
                       field, the player's line (capped, no control characters); pure (test/plan.test.js)
-  share.js            the end card's SHARE after a victory against the AI (not online, not the guided game): the
-                      challenge link through the share sheet, else copied (LINK COPIED in the button a moment); a
-                      cancelled sheet says nothing
+  share.js            the end card's CHALLENGE A FRIEND after a game against the computer, won or lost (not online, not
+                      the guided game, a watched game or the device test; CHALLENGE THEM BACK after a challenge's game,
+                      its comparison line beside it): the challenge link with the result and the remembered first name
+                      (sharelink.js), counted once sent; SEND NOW's too
+  sharelink.js        sending a link: the share sheet where there is one, else copied with a note ("Link copied"); a
+                      sheet the player closed does nothing, one that failed or was refused copies
+  note.js             a short note over every screen (the menu, the lobby, the end card): "Link copied", a friend who
+                      joined the room; a live region
   tutorial.js         the Expedition's six-step checklist on Dust Quarter (seed 1291, side 0). A player's mine order starts the energy
                       step's check for income. The final step sends the army at the Easy Kingdom's base and completes
                       on the first melee blow or projectile hit from a player's unit.
@@ -1917,7 +1942,8 @@ src/client/           everything that touches the browser
   offline.js          PLAY OFFLINE on the landing page: the install offer where there is one (the
                       browser's prompt, else the Home Screen card on iPad/iPhone); on the first page, once installed or where
                       nothing installs, it asks the service worker and says so until everything is saved
-  online.js           Multiplayer: the lobby (open/join a room by code or link, a line on how; the room is single
+  online.js           Play live (PLAY A FRIEND's PLAY LIVE NOW, a room's link, a challenge's PLAY THEM LIVE: `playLive`):
+                      the lobby (open/join a room by code or link, a line on how; the room is single
                       player's board of eight spots: people, AIs and open seats as tokens, your race in your token's
                       sheet, READY a lit toggle; the host's sheets put anyone on any team, set an AI's race and level,
                       share or fill or remove an open seat (SHARE, COMPUTER, OPEN: short words, their meaning in the
@@ -1925,8 +1951,9 @@ src/client/           everything that touches the browser
                       spot; the map list; a guest's board read-only, SIT HERE; the host's REMOVE in a person's sheet (a stranger who guessed
                       the code: the relay bars their address from the room); a name first, Create room and Join dimmed
                       without one; in a room the address is ?room=CODE, the link a reload or a friend opens) and the glue between
-                      src/net and the game (relay URL: ?relay=, VITE_RELAY_URL, or the dev host's port 8788; a build
-                      with VITE_RELAY_URL shows MULTIPLAYER in the HTML itself, vite.config.js)
+                      src/net and the game (relay URL: ?relay=, VITE_RELAY_URL, or the dev host's port 8788: PLAY LIVE
+                      NOW and PLAY THEM LIVE only then); SHARE LINK through sharelink.js; a friend who takes a seat
+                      said a moment (note.js)
 src/net/net.js        the network client (Notion: Multiplayer design): hello/rejoin, lobby messages (seats by spot), its game seat
                       from `start`, sends this side's orders,
                       feeds the relay's turns to the lockstep Game, acks with checkpoint hashes, reconnects; no DOM
@@ -2067,9 +2094,13 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       fit, no page scroll, the map fills the room and fits again when the bars collapse),
                       plan.e2e.mjs (a plan link: the AI seat plays it on Hard, watch plays it against Hard, a bad code
                       is the plain menu; an embedding page at a loopback origin gets a check-in, its delta applied and
-                      its line shown as text, bad messages ignored), share.e2e.mjs (SHARE after a victory: the link copied or shared, a cancelled sheet, the end card on
-                      small screens; the link opens the same setup and START plays the same start, nothing saved; a
-                      change makes it the player's; a bad link opens the plain menu; none after the guided game),
+                      its line shown as text, bad messages ignored), share.e2e.mjs (CHALLENGE A FRIEND after a game: the link copied or shared, a cancelled sheet, the end card on
+                      small screens; the link opens its challenge screen and ACCEPT plays the same start, nothing saved;
+                      a bad link opens the plain menu; none after the guided game), friend.e2e.mjs (PLAY A FRIEND: Send
+                      a challenge, PLAY IT FIRST and SEND NOW with a stubbed share and clipboard; a link's challenge
+                      screen with and without a name, ACCEPT, the comparison card, CHALLENGE THEM BACK; PLAY THEM LIVE's
+                      room and SHARE LINK; the join note; SHARE LINK copying when the sheet fails; the pages on short
+                      landscape phones),
                       selftest.e2e.mjs (the golden games in the engine under test), ground.e2e.mjs (the ground laid at
                       a game's start on a desktop and a phone, its plan bit for bit Node's in every engine, no page
                       error), offline.e2e.mjs (PLAY OFFLINE:
@@ -2253,10 +2284,12 @@ test/commander-redact.test.js the one redaction policy (scrub.js `redact`): synt
 test/commander-registry.test.js the account registry (site/commander/registry.js) on node:sqlite as D1: the row at
                       sign-in, the last sign-in moved, updates and terms written, deleted with the data; a failed write
                       fails the request; /me makes a missing row once; no route reads the binding
-test/challenge.test.js a challenge's code (src/client/challenge.js): setups round-trip, the code canonical (teams as they
-                      first appear, the side modulo starts x players), hostile, malformed and other versions refused (a
-                      fuzz too), a won game's setup (a RANDOM race as drawn), the card's and SHARE's words, plain text;
-                      the link: the card address on the site, `?vs=` anywhere else
+test/challenge.test.js a challenge's code (src/client/challenge.js): setups and results round-trip, version 1 still read,
+                      the code canonical (teams as they first appear, the side modulo starts x players), hostile,
+                      malformed, overlong and other versions refused (a fuzz too), a game's setup (a RANDOM race as
+                      drawn), every word (the card's and the share's plain text); the link: the card address on the
+                      site, `?vs=` anywhere else, the name in its fragment only; first names (firstname.js): Ștefan,
+                      Ana-Maria and José, not digits, emoji, two hyphens, an end hyphen or more than 12
 test/maps.test.js     the menus' maps (src/client/maps.js): the players each map seats, retired IDs and the
                       default, maps that fit (the smallest offered that does when they outgrow one), labels, an online
                       setup's map at its own size, the team splits

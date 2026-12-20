@@ -5,7 +5,7 @@
 // a tripped Workers spending limit (error 1103 for every Worker request) leaves them up. This Worker runs only for what
 // is not a file (html_handling = "auto-trailing-slash": / is index.html, /docs/kingdom/ that folder's index.html,
 // /selftest.html is sent to /selftest), and answers: a room's card address (`/r/CODE`, SHARE LINK in a room: preview.js),
-// a challenge's (`/vs/CODE`, SHARE after a victory: preview.js), the docs' feedback form (POST /api/feedback, mailed
+// a challenge's (`/vs/CODE`, CHALLENGE A FRIEND: preview.js), the docs' feedback form (POST /api/feedback, mailed
 // to contact@ebbfall.com: feedback.js, with its counter, the Durable Object FeedbackBudget), the commander's sign-in and
 // relay (/api/commander/*: commander/routes.js, with its Durable Objects CommanderPlayer, CommanderBudget and
 // CommanderGame), the CSP's reports, www and plain http sent on to https://ebbfall.com/ (wrangler.toml's routes, over the proxied
@@ -57,8 +57,8 @@ function room(req, url) {
 }
 
 /**
- * A challenge's card address, `/vs/CODE` (SHARE after a victory, on the site): the same, with the challenge's own card
- * ("Can you beat this?"), on to `/?vs=CODE` (preview.js challengePage). The plain link, `/?vs=CODE`, is a file (with the
+ * A challenge's card address, `/vs/CODE` (CHALLENGE A FRIEND, on the site): the same, with the challenge's own card
+ * ("You’ve been challenged to a game of Ebbfall"), on to `/?vs=CODE` (preview.js challengePage). The plain link, `/?vs=CODE`, is a file (with the
  * site's card), and every old link still opens the challenge.
  */
 function vs(req, url) {

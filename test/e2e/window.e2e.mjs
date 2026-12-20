@@ -70,7 +70,7 @@ for (const [label, device, collapsed] of TABS) {
       await page.goto(baseUrl(), { waitUntil: 'networkidle' });
       await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
       const tap = (sel) => page.locator(sel).tap();
-      for (const [open, scope, back] of [[null, '#menuHome'], ['#btnSolo', '#menuSolo', '#btnSoloBack'], ['#btnOnline', '#online', '#btnOnlineBack']]) {
+      for (const [open, scope, back] of [[null, '#menuHome'], ['#btnSolo', '#menuSolo', '#btnSoloBack'], ['#btnOnline', '#menuFriend'], ['#btnLive', '#online', '#btnOnlineBack']]) {
         if (open === '#btnSolo') await openBoard(page);
         else if (open) await tap(open);
         assert.deepEqual(await outside(page, scope), [], `${label}, ${scope}: the buttons inside the screen`);

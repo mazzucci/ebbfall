@@ -1,8 +1,10 @@
-// SHARE after a victory and the challenge link it shares (src/client/share.js, challenge.js, menu.js): the end card
-// offers SHARE after a win against the AI only (not the tutorial) and fits on small screens with it; on a
-// desktop with no share sheet it copies the link (LINK COPIED in the button, then SHARE again), with one it shares the
-// link with a line made from the setup, and a cancelled sheet says nothing; the link opens the single-player page on
-// that setup (board, map, its seed and starts), a line saying so, the address cleaned, nothing saved, and START plays the same game; a link that is not a good one opens the plain menu.
+// CHALLENGE A FRIEND after a game against the computer and the challenge link it shares (src/client/share.js,
+// challenge.js, friend.js): the end card offers it after a win or a loss against the computer only (not the tutorial)
+// and fits on small screens with it; on a desktop with no share sheet it copies the link (a "Link copied" note), with
+// one it shares the link with a line made from the setup and the result, and a cancelled sheet says nothing; the link
+// opens its challenge screen (the sender's first name from its fragment), the address cleaned, nothing saved, and
+// ACCEPT THE CHALLENGE plays the same game; a version 1 link still opens; a link that is not a good one opens the plain
+// menu.
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openBoard, test, start, stop, newGame, winGame, board, browserContext, baseUrl, DESKTOP, benign } from './harness.mjs';
@@ -38,22 +40,24 @@ async function offScreen(page) {
   }
   return out;
 }
+const clockOf = (secs) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
 
-test('a Gray Warrens /vs/ link starts the original map', async () => {
-  const { ctx, page } = await open('vs/1.a.5.ky.h00v12');
+test('a Gray Warrens /vs/ link (version 1) opens its challenge, and ACCEPT starts the original map', async () => {
+  const { ctx, page, errors } = await open('vs/1.a.5.ky.h00v12');
   try {
-    assert.equal(await page.locator('#mapSel').inputValue(), '10');
-    assert.equal(await page.locator('#mapSel option[value="10"]:disabled').count(), 1);
-    assert.equal(await page.locator('#mapPreview').getAttribute('title'), 'Gray Warrens');
-    await page.locator('#btnStart').click();
+    await page.locator('#menuChallenge').waitFor();
+    assert.equal(await page.locator('#chMap').innerText(), 'Gray Warrens');
+    assert.equal(await page.locator('#chResult').innerText(), 'They won in 12:34', 'a version 1 link: a win in its time');
+    await page.locator('#btnChAccept').click();
     await page.waitForFunction(() => endfall.G.units.length > 0);
     assert.deepEqual(await page.evaluate(() => [endfall.G.seed, endfall.G.mapKind, endfall.engine.MW]), [2, 4, 128]);
+    assert.deepEqual(errors, []);
   } finally { await ctx.close(); }
 });
 
-test('SHARE after a victory: the link copied, or shared with its line; it opens the same game, ready to START', { chromium: 'the clipboard, by permission' }, async () => {
-  // No share sheet here (a desktop's): SHARE copies.
-  const a = await open('', DESKTOP, { init: () => { delete Navigator.prototype.share; }, permissions: ['clipboard-read', 'clipboard-write'] });
+test('CHALLENGE A FRIEND after a victory: the link copied, or shared with its line; it opens its challenge screen, and ACCEPT plays the same game', { chromium: 'the clipboard, by permission' }, async () => {
+  // No share sheet here (a desktop's): CHALLENGE A FRIEND copies. A name remembered: its first word rides in the link.
+  const a = await open('', DESKTOP, { init: () => { delete Navigator.prototype.share; localStorage.setItem('endfall.name', 'Ștefan M'); }, permissions: ['clipboard-read', 'clipboard-write'] });
   const b2 = await browserContext(DESKTOP);
   try {
     const { page } = a, sb = board(page);
@@ -62,14 +66,14 @@ test('SHARE after a victory: the link copied, or shared with its line; it opens 
     await sb.add(); await sb.race(1, 'vael'); await sb.diff(1, 2); await sb.diff(2, 1);
     const random96 = MAPS.find(m => m.random && m.size === 96).id;
     await page.selectOption('#mapSel', String(random96));
-    assert.doesNotMatch(await page.locator('#soloNote').textContent(), /CHALLENGE/, 'no challenge line on an ordinary setup');
     await page.locator('#btnStart').click();
     await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     const first = await startOf(page);
     await winGame(page);
     assert.equal(await page.locator('#result').textContent(), 'VICTORY');
-    assert.ok(await page.locator('#btnShareWin').isVisible(), 'SHARE after a victory');
-    assert.equal(await page.locator('#btnShareWin').textContent(), 'SHARE');
+    assert.ok(await page.locator('#btnChallenge').isVisible(), 'CHALLENGE A FRIEND after a victory');
+    assert.equal(await page.locator('#btnChallenge').textContent(), 'CHALLENGE A FRIEND');
+    assert.ok(await page.locator('#endVs').isHidden(), 'no comparison: not a challenge\'s game');
     const secs = await page.evaluate(() => Math.max(1, Math.round(endfall.G.time)));
     // The end card fits with it, whatever the screen.
     for (const size of [[667, 375], [844, 390], [412, 915], [568, 320]]) {
@@ -77,101 +81,88 @@ test('SHARE after a victory: the link copied, or shared with its line; it opens 
       assert.deepEqual(await offScreen(page), [], `the end card's buttons on ${size.join('x')}`);
     }
     await page.setViewportSize(DESKTOP.viewport);
-    // Copied: the button says so, then SHARE again.
-    await page.locator('#btnShareWin').click();
-    await page.waitForFunction(() => document.getElementById('btnShareWin').textContent === 'LINK COPIED', null, { timeout: 5000 });
+    // Copied: a note says so.
+    await page.locator('#btnChallenge').click();
+    await page.waitForFunction(() => document.getElementById('menuNote').textContent === 'Link copied' && !document.getElementById('menuNote').hidden, null, { timeout: 5000 });
     const url = await page.evaluate(() => navigator.clipboard.readText());
-    assert.match(url, new RegExp(`^${baseUrl().replace(/[.?]/g, '\\$&')}\\?vs=1\\.[0-9a-z.]+[0-9a-z]$`), url);
-    await page.waitForFunction(() => document.getElementById('btnShareWin').textContent === 'SHARE', null, { timeout: 5000 });
-    // A share sheet (a phone's): the link and a line made from the setup.
+    assert.match(url, new RegExp(`^${baseUrl().replace(/[.?]/g, '\\$&')}\\?vs=2\\.[0-9a-z.]+[0-9a-z]#by=%C8%98tefan$`), url);
+    // A share sheet (a phone's): the link and a line made from the setup and the result.
     await page.evaluate(() => { window.shared = []; navigator.share = async (d) => { window.shared.push(d); }; });
-    await page.locator('#btnShareWin').click();
+    await page.locator('#btnChallenge').click();
     await page.waitForFunction(() => window.shared.length === 1);
     const shared = await page.evaluate(() => window.shared[0]);
     assert.equal(shared.url, url);
-    const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
-    assert.match(shared.text, new RegExp(`^I beat 2 AIs up to Hard on [A-Z][a-z]+ [A-Z][a-z]+ in ${clock} in Ebbfall\\. Can you\\?$`), shared.text);
-    assert.match(shared.title, /^Can you beat this\? 1 vs 2 AIs up to Hard on /);
-    assert.equal(await page.locator('#btnShareWin').textContent(), 'SHARE', 'shared: nothing to say');
+    assert.equal(shared.title, 'Ebbfall');
+    assert.match(shared.text, new RegExp(`^I won against 2 AIs up to Hard on [A-Z][a-z]+ [A-Z][a-z]+ in ${clockOf(secs)} in Ebbfall\\. Can you beat that\\?$`), shared.text);
+    assert.doesNotMatch(shared.text, /Ștefan/, 'the name in the link, not the line');
     // The sheet closed without sharing: nothing said, nothing copied.
     await page.evaluate(() => navigator.clipboard.writeText('before'));
-    await page.evaluate(() => { navigator.share = async () => { throw new DOMException('cancelled', 'AbortError'); }; });
-    await page.locator('#btnShareWin').click();
+    await page.evaluate(() => { document.getElementById('menuNote').hidden = true; navigator.share = async () => { throw new DOMException('cancelled', 'AbortError'); }; });
+    await page.locator('#btnChallenge').click();
     await page.waitForTimeout(300);
-    assert.equal(await page.locator('#btnShareWin').textContent(), 'SHARE');
+    assert.ok(await page.locator('#menuNote').isHidden(), 'cancelled: no note');
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'before');
+    // A sheet that failed (refused, nothing to share with): copied instead.
+    await page.evaluate(() => { navigator.share = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
+    await page.locator('#btnChallenge').click();
+    await page.waitForFunction(() => document.getElementById('menuNote').textContent === 'Link copied' && !document.getElementById('menuNote').hidden, null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), url);
     assert.deepEqual(a.errors, []);
 
-    // The link, on another device (nothing saved there): the single-player page on that setup, its line, the address clean.
+    // The link, on another device (nothing saved there): the challenge screen, the address clean.
     const page2 = await b2.newPage(), errors2 = [];
     page2.on('pageerror', e => benign(e.message) || errors2.push(e.message));
     await page2.goto(url, { waitUntil: 'networkidle' });
     await page2.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
-    assert.ok(await page2.locator('#menuSolo').isVisible(), 'the single-player page');
-    assert.equal(await page2.locator('#soloNote').textContent(), `CHALLENGE · won in ${clock} · beat it`);
-    assert.equal(await page2.evaluate(() => location.search), '', 'the address cleaned');
-    assert.equal(await page2.locator('#mapSel').inputValue(), String(random96));
-    const sb2 = board(page2);
-    assert.deepEqual(await sb2.spots(), ['YOU', 'COMPUTER 1', 'COMPUTER 2', '+', '', '', '', '']);
-    const tokens = (p) => p.$$eval('#soloBoard .tok', ts => ts.map(t => t.getAttribute('aria-label').split(':')[0])); // (name, race, level, side)
-    assert.deepEqual(await tokens(page2), await tokens(page), 'the same board as the winner\'s');
+    assert.ok(await page2.locator('#menuChallenge').isVisible(), 'the challenge screen');
+    assert.equal(await page2.locator('#chTitle').innerText(), 'Ștefan challenges you…');
+    assert.equal(await page2.locator('#chResult').innerText(), `Ștefan won in ${clockOf(secs)}`);
+    assert.equal(await page2.locator('#chAgainst').innerText(), '2 AIs up to Hard · Expedition and Kingdom');
+    assert.deepEqual(await page2.evaluate(() => [location.search, location.hash]), ['', ''], 'the address cleaned');
     const own = [null, null];
     assert.deepEqual(await page2.evaluate(() => [localStorage.getItem('endfall.seats'), localStorage.getItem('endfall.map')]), own, 'nothing of the challenge saved');
-    // START: the same game (the same map, races, sides and starts).
-    await page2.locator('#btnStart').click();
+    // ACCEPT: the same game (the same map, races, sides and starts).
+    await page2.locator('#btnChAccept').click();
     await page2.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);
     assert.deepEqual(await startOf(page2), first, 'the same start');
     assert.deepEqual(await page2.evaluate(() => [localStorage.getItem('endfall.seats'), localStorage.getItem('endfall.map')]), own, 'a challenge played is not saved over the player\'s own setup');
-    // New game reopens the winning board, including its third seat and random map.
-    await page.locator('#btnAgain').click();
-    await page.locator('#menuSolo').waitFor();
-    assert.deepEqual(await tokens(page), await tokens(page2));
-    assert.equal(await page.locator('#mapSel').inputValue(), String(random96));
-    await page.locator('#btnSoloBack').click();
-    await page.locator('#menuBasic').waitFor();
-    await page.locator('#btnCustomize').click();
-    assert.deepEqual(await tokens(page), await tokens(page2));
-    assert.equal(await page.locator('#mapSel').inputValue(), String(random96));
     assert.deepEqual(errors2, []);
   } finally { await a.ctx.close(); await b2.close(); }
 });
 
-test('a challenge link opens its setup; a change makes it the player\'s; a bad link opens the plain menu', { engines: true }, async () => {
-  const code = encode({ map: MAPS.find(m => m.name === 'Dust Quarter').id, side: 2, secs: 754, spots: [{ race: 'vael', team: 0 }, null, { race: 'humans', team: 1, diff: 2 }, { race: 'vael', team: 1, diff: 1 }] });
-  const g = await open(`?vs=${code}&seed=7`);
+test('a challenge link opens its screen; Back leaves it for the first page; a bad link opens the plain menu', { engines: true }, async () => {
+  const code = encode({ map: MAPS.find(m => m.name === 'Dust Quarter').id, side: 2, result: 'lost', secs: 754, spots: [{ race: 'vael', team: 0 }, null, { race: 'humans', team: 1, diff: 2 }, { race: 'vael', team: 1, diff: 1 }] });
+  const g = await open(`?vs=${code}&seed=7#by=R2D2`);
   try {
     const { page } = g;
-    assert.ok(await page.locator('#menuSolo').isVisible());
-    assert.equal(await page.locator('#soloNote').textContent(), 'CHALLENGE · won in 12:34 · beat it');
+    assert.ok(await page.locator('#menuChallenge').isVisible());
+    assert.equal(await page.locator('#chTitle').innerText(), 'A friend challenges you…', 'not a first name: none');
+    assert.deepEqual(await page.locator('#chResult, #chMap, #chYou, #chAgainst').allInnerTexts(), ['They lasted 12:34', 'Dust Quarter', 'Expedition', '2 AIs up to Hard · Kingdom and Expedition']);
     assert.equal(await page.evaluate(() => location.search), '?seed=7', 'only the challenge leaves the address');
-    assert.deepEqual(await board(page).spots(), ['YOU', '+', 'COMPUTER 2', 'COMPUTER 3', '', '', '', '']);
-    assert.deepEqual(await board(page).sides(), [['YOU'], ['COMPUTER 2', 'COMPUTER 3']]);
-    assert.equal(await page.locator('#mapSel').inputValue(), String(MAPS.find(m => m.name === 'Dust Quarter').id));
-    // A change: the challenge is over (no line), the edited board stays in Advanced.
-    await board(page).diff(3, 0);
-    assert.equal(await page.locator('#soloNote').textContent(), '');
-    assert.match(await page.locator('#soloBoard [data-k="tok3"]').getAttribute('aria-label'), /Easy/);
+    await page.locator('#btnChBack').click();
+    assert.ok(await page.locator('#menuHome').isVisible(), 'Back: the first page');
+    await openBoard(page);
+    assert.deepEqual(await board(page).spots(), ['YOU', 'COMPUTER 1', '+', '', '', '', '', ''], 'the plain board: the challenge is gone');
     assert.deepEqual(await page.evaluate(() => [localStorage.getItem('endfall.seats'), localStorage.getItem('endfall.map')]), [null, null]);
     assert.deepEqual(g.errors, []);
   } finally { await g.ctx.close(); }
-  for (const bad of ['2.4.2.ky.v00xh13v11', `${code}x`, `${code}.`, '%3Cscript%3Ealert(1)%3C%2Fscript%3E', '1.0.0.ky.h00v03']) {
-    const b = await open(`?vs=${bad}`);
+  for (const bad of ['3.4.2.n.v00xh01v11', `${code}x`, `${code}.`, '%3Cscript%3Ealert(1)%3C%2Fscript%3E', '1.0.0.ky.h00v03', '2.4.0.n.h00v02']) {
+    const b = await open(`?vs=${bad}#by=Ana`);
     try {
       assert.ok(await b.page.locator('#menuHome').isVisible(), `${bad}: the first page`);
-      assert.equal(await b.page.evaluate(() => location.search), '', `${bad}: the address cleaned`);
+      assert.deepEqual(await b.page.evaluate(() => [location.search, location.hash]), ['', ''], `${bad}: the address cleaned`);
       await openBoard(b.page);
-      assert.equal(await b.page.locator('#soloNote').textContent(), '', `${bad}: no challenge`);
       assert.deepEqual(await board(b.page).spots(), ['YOU', 'COMPUTER 1', '+', '', '', '', '', ''], `${bad}: the plain board`);
       assert.deepEqual(b.errors, []);
     } finally { await b.ctx.close(); }
   }
 });
 
-test('no SHARE after the tutorial', async () => {
+test('no CHALLENGE A FRIEND after the tutorial', async () => {
   const d = await newGame(DESKTOP, 0, 4242, { tutorial: true });
   try {
     await winGame(d.page);
     assert.equal(await d.page.locator('#result').textContent(), 'VICTORY');
-    assert.ok(await d.page.locator('#btnShareWin').isHidden(), 'a guided game is not a challenge');
+    assert.ok(await d.page.locator('#btnChallenge').isHidden(), 'a guided game is not a challenge');
   } finally { await d.close(); }
 });

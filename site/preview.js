@@ -1,8 +1,8 @@
 // What a shared room or challenge link shows in a chat or a feed (WhatsApp, Discord, iMessage, X: their Open Graph and
 // Twitter cards). index.html's head carries the site's card (title, description, image, url), served as a file like the
 // rest of the game (no Worker: site/wrangler.toml), so every link to the game's page, `?room=` and `?vs=` among them,
-// shows the site's card. On the site, SHARE LINK in a room gives the room's card address instead, `/r/CODE`, and SHARE
-// after a victory the challenge's, `/vs/CODE`: not files, so site/worker.js answers them with `roomPage` and
+// shows the site's card. On the site, SHARE LINK in a room gives the room's card address instead, `/r/CODE`, and a
+// challenge (CHALLENGE A FRIEND, SEND NOW) the challenge's, `/vs/CODE`: not files, so site/worker.js answers them with `roomPage` and
 // `challengePage`, a small page of the link's own card that sends a browser on to the game's page, `/?room=CODE` or
 // `/?vs=CODE`. Pure, no Workers runtime: the worker imports it, test/site-preview.test.js tests it. A module of its own:
 // a Worker's entry module may export only handlers.
@@ -61,8 +61,10 @@ export function roomCard(code) {
   } : null;
 }
 
-/** A challenge's card: the setup it names, in words made from its values alone (challenge.js `card`), its card address
- *  as its url, and `go`, the game's page with the challenge. Null for anything that is not exactly a challenge's code. */
+/** A challenge's card: "You’ve been challenged to a game of Ebbfall", and the setup and result it names in words made
+ *  from its values alone (challenge.js `card`), its card address as its url, and `go`, the game's page with the
+ *  challenge. Null for anything that is not exactly a challenge's code. Never its sender's name: that rides in the link's
+ *  fragment (`#by=`), which a browser never sends, so the Worker never has it; the script below carries it on. */
 export function challengeCard(code) {
   const c = challenge.decode(code);
   return c ? { ...challenge.card(c), url: `${ORIGIN}${VS_PATH}${code}`, go: `/?${challenge.PARAM}=${code}` } : null;
@@ -70,7 +72,7 @@ export function challengeCard(code) {
 
 /**
  * The script of a card page: on to the game's page, the code read from the address (`/r/CODE` -> `/?room=CODE`,
- * `/vs/CODE` -> `/?vs=CODE`; the Worker serves the page only for a valid code, and the client reads it again). A script
+ * `/vs/CODE` -> `/?vs=CODE`, the fragment kept: a challenge's sender's name; the Worker serves the page only for a valid code, and the client reads it again). A script
  * and not a meta refresh: link crawlers run no script, so they keep this page's card, where some follow a refresh to the
  * game's page and its site card. One fixed text for both, so the CSP allows it by its hash (cache.js script-src:
  * test/site-csp.test.js).

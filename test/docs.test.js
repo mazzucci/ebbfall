@@ -746,7 +746,8 @@ test('About\'s privacy section: the approved notice (2026-12-16), OpenAI and Bra
     'your account details (Google name, email address and account id), your choices (the terms you accepted, update emails) and your activity (when you signed up, signed in and used it, and how much you played)',
     'Your game settings stay in your browser, on your device.', 'Cloudflare counts visits', 'feedback form',
     'A short-lived usage counter, keyed by a one-way code, may stay until the end of that day (UTC) to keep the limits fair.',
-    'While a game is running it is linked to your account; commander game records kept afterwards are not, so they stay.']) assert.ok(privacy.includes(phrase), phrase);
+    'While a game is running it is linked to your account; commander game records kept afterwards are not, so they stay.',
+    'For challenges sent to a friend, we also count when one is sent (after a game, before playing it, or sent back), opened, or turned into a live game; never the link, the game in it or a name.']) assert.ok(privacy.includes(phrase), phrase);
   assert.doesNotMatch(privacy, /Anthropic|Claude/);
   const { PRIVACY_URL } = await import('../site/commander/terms.js');
   assert.equal(PRIVACY_URL, '/docs/about/#privacy', 'the client\'s link');

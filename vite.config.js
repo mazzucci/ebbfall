@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vite';
 import { createHash } from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -33,15 +33,7 @@ const buildMeta = {
   transformIndexHtml: (html) => html.replace('</head>', `  <meta name="build" content="${COMMIT}">\n  </head>`),
 };
 
-// MULTIPLAYER on the menu's first page: hidden in index.html, and shown by online.js where a relay is known. A build
-// with the published relay (VITE_RELAY_URL) knows it from the start: the button is shown in the HTML itself, at first
-// paint, not a moment later once the scripts have run.
-const bakedRelay = (relay) => ({
-  name: 'endfall-baked-relay',
-  transformIndexHtml: (html) => (relay ? html.replace(/<button\b[^>]*\bid="btnOnline"[^>]*>/, (tag) => tag.replace(/\s+hidden(?=[\s>])/, '')) : html),
-});
-
-export default defineConfig(({ mode }) => ({
+export default defineConfig(() => ({
   define: { __SIM_BUILD__: JSON.stringify(SIM_BUILD), __COMMIT__: JSON.stringify(COMMIT), __COMMIT_DATE__: JSON.stringify(COMMIT_DATE) },
   // Relative asset paths so the built dist/ works from any static host or file path.
   base: './',
@@ -51,5 +43,5 @@ export default defineConfig(({ mode }) => ({
   // voice-lab.html: a page apart from the game, for judging the synthesized voice (not linked from the game);
   // selftest.html: the device check (the golden games: does this device compute the same game?).
   build: { target: 'es2022', sourcemap: true, rollupOptions: { input: { index: 'index.html', replay: 'replay.html', 'voice-lab': 'voice-lab.html', selftest: 'selftest.html' } } },
-  plugins: [bakedRelay(loadEnv(mode, process.cwd(), 'VITE_').VITE_RELAY_URL), buildMeta, docs(), offline()], // dist/docs/: the docs microsite (tools/docs); dist/sw.js: the game keeps working offline once opened
+  plugins: [buildMeta, docs(), offline()], // dist/docs/: the docs microsite (tools/docs); dist/sw.js: the game keeps working offline once opened
 }));

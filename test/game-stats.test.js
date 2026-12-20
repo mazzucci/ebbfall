@@ -12,9 +12,12 @@ test('help needs no credentials or network; errors disclose no credentials or re
 
 test('seven-day weighted report counts second starts and separates later-day devices from repeat starts', async () => {
   const data = [
-    [{ event: 'start', total: '10' }, { event: 'end', total: '4' }, { event: 'left', total: 3 }],
+    [{ event: 'start', total: '10' }, { event: 'end', total: '4' }, { event: 'left', total: 3 },
+      { event: 'challenge_back', total: '2' }, { event: 'challenge_opened', total: '6' }, { event: 'challenge_live', total: '1' }],
     [{ games: '2', age: '0', total: '3' }, { games: '2', age: '1', total: 2 }, { games: '6+', age: '31+', total: 5 }],
     [{ source: 'itch', device: 'phone', total: '10' }], [{ kind: 'wasm', build: 'abcdef0', total: '4' }],
+    [{ event: 'challenge_shared', mode: '', via: 'game', total: '5' }, { event: 'challenge_shared', mode: '', via: 'now', total: '3' },
+      { event: 'start', mode: 'challenge', via: '', total: '4' }, { event: 'start', mode: 'online', via: '', total: '2' }, { event: 'start', mode: 'single', via: '', total: '4' }],
   ];
   const sql = [];
   const report = await stats([], env, (url, init) => {
@@ -28,7 +31,9 @@ test('seven-day weighted report counts second starts and separates later-day dev
   assert.match(queries.returns, /blob7 AS games, blob5 AS age/);
   assert.match(queries.sources, /blob4 AS source, blob3 AS device/);
   assert.match(queries.errors, /blob13 AS kind, blob1 AS build/);
-  assert.equal(sql.length, 4);
+  assert.match(queries.friends, /blob8 AS mode, blob15 AS via/);
+  assert.equal(sql.length, 5);
+  assert.match(report, /sent after a game\t5\n.*before playing\t3\n.*sent back\t2\n.*links opened\t6\n.*accepted \(games started\)\t4\nOnline games started\t2\n.*from a challenge\t1/);
   assert.match(report, /Ends \/ starts\t40.0%/);
   assert.match(report, /Second games\t5/);
   assert.match(report, /second game was on a later day\t2/);

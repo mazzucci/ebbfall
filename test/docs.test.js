@@ -6,7 +6,7 @@
 // the sitemap and llms.txt; American English without em dashes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { TABS } from '../tools/docs/html.mjs';
 import { tmpdir } from 'node:os';
@@ -386,6 +386,70 @@ test('the copy: American English, no em dashes, the About page names Stelian, th
   for (const p of pages) {
     const footer = page(p.path).match(/<footer>[\s\S]*<\/footer>/)[0];
     assert.equal(footer, `<footer><div class="in"><a href="https://github.com/mazzucci/ebbfall">Source on GitHub</a><span class="lic">(<a href="https://github.com/mazzucci/ebbfall/blob/main/LICENSE">MIT</a>)</span><a class="play" href="${playHref(p.path)}">Play</a></div></footer>`, `${p.path}: the footer, one quiet line as About's, and PLAY`);
+  }
+});
+
+test('the two guides (what an RTS is, playing on a phone): linked from the home and How to play and to each other, their figures the data\'s, the classics named and nothing claimed of them, the phone\'s claims the code\'s, the hidden features unnamed', { skip }, () => {
+  const RTS = '/docs/what-is-an-rts/', PHONE = '/docs/rts-on-your-phone/';
+  const main = (path) => { const h = page(path); return h.slice(h.indexOf('<main'), h.indexOf('</main>')); };
+  const rts = main(RTS), phone = main(PHONE);
+  // Listed (so in the sitemap and llms.txt, which take every page), not tabs; found from the home's cards and How to play.
+  for (const path of [RTS, PHONE]) {
+    assert.ok(pages.some(p => p.path === path), `${path}: a page`);
+    assert.ok(!TABS.some(([p]) => p === path), `${path}: no tab`);
+    for (const from of ['/docs/', '/docs/how-to-play/']) assert.ok(main(from).includes(`href="${path}"`), `${from} links to ${path}`);
+    assert.ok(main(path).includes('href="/docs/how-to-play/'), `${path} links to How to play`);
+    assert.match(main(path), /<p class="cta"><a class="play" href="\/">Play Ebbfall<\/a><\/p>/, `${path}: PLAY`);
+  }
+  assert.ok(rts.includes(`href="${PHONE}"`) && phone.includes(`href="${RTS}"`), 'each links to the other');
+  assert.equal(unesc(page(RTS).match(/<title>([^<]+)<\/title>/)[1]), "What is an RTS? A beginner's guide to real-time strategy · Ebbfall");
+  assert.equal(unesc(page(PHONE).match(/<title>([^<]+)<\/title>/)[1]), 'Play a real-time strategy game on your phone · Ebbfall');
+  // What an RTS is: the loop and the economy drawn from the data, the figures the data's.
+  const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const K = C.FACTIONS.humans, X = C.FACTIONS.vael;
+  assert.ok(rts.includes('<figure class="dia loop">') && rts.includes('<figure class="dia econ">'), 'the loop and the economy');
+  assert.ok(rts.includes(`the Kingdom's population tops out at ${C.POP_MAX} and the Expedition's grid at ${C.GRID_MAX}`));
+  assert.ok(rts.includes(`Up to ${words[C.UNITS[K.worker].mineCap]} Villagers, or ${words[C.UNITS[X.worker].mineCap]} Bots, work a mine at once`));
+  assert.ok(rts.includes(`The Castle gives ${C.BUILDINGS[K.hq].supply} population and each Cottage ${C.BUILDINGS[K.supply].supply} more. The Data center gives ${C.BUILDINGS[X.hq].supply} grid and each Substation ${C.BUILDINGS[X.supply].supply} more.`));
+  assert.ok(rts.includes(`start to heal by themselves after ${C.RECOVERY_DELAY} seconds`));
+  // The classics, named as history: no word that ties the game to them.
+  const history = rts.slice(rts.indexOf('<h2 id="history">'), rts.indexOf('<h2 id="tips">'));
+  for (const g of ['Dune II', 'Warcraft', 'Command &amp; Conquer', 'Age of Empires', 'StarCraft']) {
+    assert.ok(history.includes(g), `the history names ${g}`);
+    assert.ok(!rts.replace(history, '').includes(g) && !phone.includes(g), `${g}: in the history only`);
+  }
+  assert.doesNotMatch(history, /Ebbfall/, 'the history says nothing of the game');
+  for (const html of [rts, phone]) assert.doesNotMatch(html, /\bclone|inspired by|successor|games? like|in the (style|spirit|tradition|mold) of|homage|tribute/i, 'no tie to another game');
+  // The questions people ask, each a heading with its answer under it.
+  assert.deepEqual([...rts.slice(rts.indexOf('<h2 id="faq">')).matchAll(/<h3>([^<]+)<\/h3>\n<p>/g)].map(m => m[1]), ['Is an RTS hard to learn?', 'Can you play an RTS in a browser?', 'Can you play an RTS on a phone?', 'Are there free RTS games?']);
+  assert.match(rts, /Ebbfall is free and open source, with no account, no download and no ads\./);
+  // On a phone: the touch loop first (its poster fetched first), the phone's screenshot after it.
+  const loopAt = phone.indexOf('<video src="/docs/media/controls/controls-loop.mp4"');
+  assert.ok(loopAt > phone.indexOf('<h2 id="controls">') && loopAt < phone.indexOf('shot-phone-land'), 'the touch loop opens the controls');
+  assert.equal((phone.match(/<video\b/g) || []).length, 1, 'one video');
+  assert.match(phone, /<img class="poster" src="\/docs\/media\/controls\/controls-loop\.webp" [^>]*fetchpriority="high"/);
+  const tocAt = phone.indexOf('<nav class="toc"'), toc = phone.slice(tocAt, phone.indexOf('</nav>', tocAt));
+  assert.deepEqual([...toc.matchAll(/href="#(\w+)"/g)].map(m => m[1]), [...phone.matchAll(/<h2 id="(\w+)">/g)].map(m => m[1]), 'the contents line in the sections\' order');
+  // The screen: the page says the game does not keep it on. True while the wake lock's only reasons are features the
+  // live site hides (a new reason for an ordinary game: say so on the page).
+  const srcDir = new URL('../src/', import.meta.url);
+  const src = readdirSync(srcDir, { recursive: true }).filter(f => f.endsWith('.js') && !f.includes('pkg') && !f.endsWith('wake-lock.js')).map(f => readFileSync(new URL(f, srcDir), 'utf8')).join('\n');
+  const reasons = [...new Set([...src.matchAll(/\bwake\.(?:set|hold)\('(\w+)'/g)].map(m => m[1]))];
+  assert.ok(reasons.length > 0 && reasons.every(r => ['commander', 'voice'].includes(r)), `the wake lock: held only with the commander on or the mic open (${reasons})`);
+  assert.match(phone, /Ebbfall does not keep the screen on for you\./);
+  // The home screen: the page says it works today. The manifest (full screen, its icons there), the game's page
+  // naming it, the service worker's template and the Home Screen card's words.
+  const manifest = JSON.parse(readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8'));
+  assert.equal(manifest.display, 'fullscreen'); assert.equal(manifest.orientation, 'any');
+  for (const i of manifest.icons) assert.ok(existsSync(new URL(`../public/${i.src}`, import.meta.url)), i.src);
+  assert.ok(gameHtml.includes('<link rel="manifest" href="manifest.webmanifest">') && existsSync(new URL('../tools/offline/sw.js', import.meta.url)));
+  assert.match(gameHtml, /tap <b>Share [\s\S]*?<\/b>, then <b>Add to Home Screen<\/b>\. It opens as an app, full screen, and plays offline\./, 'the game\'s own card');
+  assert.match(phone, /This works today/); assert.match(phone, /tap Share, then Add to Home Screen\./);
+  assert.ok(gameHtml.includes('id="btnInstall">PLAY OFFLINE</button>') && phone.includes('tap PLAY OFFLINE on the menu'), 'PLAY OFFLINE, the menu\'s');
+  // Nothing of what the live site hides.
+  for (const [path, html] of [[RTS, page(RTS)], [PHONE, page(PHONE)]]) {
+    assert.doesNotMatch(html.replace(/<[^>]+>/g, ' '), /commander|lieutenant|voice|microphone|\bmic\b|\bAI\b/i, `${path}: nothing of the hidden features`);
+    assert.ok(!html.includes('/docs/lieutenant/') && !html.includes('/docs/terms/'), `${path}: no link to them`);
   }
 });
 

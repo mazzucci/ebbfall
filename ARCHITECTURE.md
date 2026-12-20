@@ -2362,6 +2362,13 @@ tools/docs/           the docs microsite at /docs/ (PRD "Docs microsite"; the Vi
                       public/docs/fonts/: IBM Plex Sans (OFL); the game's two fonts are copied from src/fonts/. The
                       Worker serves the docs' folders (site/worker.js `folder`); not stored for offline play.
                       /docs/lieutenant/ (copy/lieutenant.html): standing orders, presets and controls for solo play.
+                      /docs/what-is-an-rts/ and /docs/rts-on-your-phone/ (copy/what-is-an-rts.html,
+                      copy/rts-on-your-phone.html): two guides for a newcomer's searches (what a real-time strategy
+                      game is, with the loop and economy diagrams, a short history, tips and common questions; playing
+                      on a phone: the touch loop, upright or on its side, the screen, the Home Screen, tips). No tab:
+                      linked from the home's cards and How to play, in the sitemap and llms.txt as every page of
+                      pages.mjs PAGES is. test/docs.test.js checks their figures against the data and the phone
+                      guide's claims against the code (the wake lock's reasons, the manifest, PLAY OFFLINE).
                       /docs/feedback/ (copy/feedback.html, pages.mjs {{feedback}}): the feedback form, linked from
                       About and from the game's menu and help sheet (src/client/feedback.js), not a tab; the kinds,
                       the text's limit and the endpoint site/feedback.js's; docs.js fills in the details (the game's

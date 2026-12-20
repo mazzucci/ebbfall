@@ -21,7 +21,7 @@ let relay;
 before(async () => { await start(); if (!(await anyHere())) return; relay = startRelay({ port: 0 }); await relay.ready; }); // (none of its tests in this shard: no relay)
 after(async () => { await relay?.close(); await stop(); });
 
-const PAGES = ['docs/', 'docs/how-to-play/', 'docs/kingdom/', 'docs/expedition/', 'docs/about/', 'docs/feedback/'];
+const PAGES = ['docs/', 'docs/how-to-play/', 'docs/what-is-an-rts/', 'docs/rts-on-your-phone/', 'docs/kingdom/', 'docs/expedition/', 'docs/about/', 'docs/feedback/'];
 const relayQ = () => `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
 
 /** Where a journey is, on stderr (a timeout in a slow engine then says which step). */

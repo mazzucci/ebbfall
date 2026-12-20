@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { TABS } from '../tools/docs/html.mjs';
+import { screenAwake } from '../src/client/wake-lock.js';
 import { tmpdir } from 'node:os';
 
 const pkg = new URL('../src/engine/pkg/data.js', import.meta.url);
@@ -18,6 +19,7 @@ const docs = skip ? null : await import('../tools/docs/build.mjs');
 const D = skip ? null : await import('../tools/docs/data.mjs');
 const S = skip ? null : await import('../tools/docs/sprites.mjs');
 const P = skip ? null : await import('../tools/docs/pages.mjs');
+const L = await import('../site/listing.mjs');
 
 let out = null, pages = null;
 const FEEDBACK = '/docs/feedback/';
@@ -359,16 +361,47 @@ test('the first view: two fonts preloaded and every face swaps, the one script d
   }
 });
 
-test('the sitemap lists the game and every page with a date; llms.txt links every page; robots.txt names the sitemap', { skip }, () => {
+test('the sitemap lists the game and every page with a date (but the commander\'s while it is unlisted); llms.txt links the same pages; robots.txt names the sitemap', { skip }, () => {
+  // The one exception: the commander's pages follow its listing switch (site/listing.mjs), unlisted today; listed, its
+  // terms join them (the next test builds both ways).
+  const hidden = L.unlistedDocs(), extra = L.commanderListed() ? [L.COMMANDER_DOCS[1]] : [];
+  const findable = [...pages.map(p => p.path).filter(p => !hidden.includes(p)), ...extra];
+  assert.ok(findable.length >= pages.length - 1, 'every page but the commander\'s guide at most');
   const sm = readFileSync(join(out, 'sitemap.xml'), 'utf8');
-  assert.deepEqual([...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]), ['https://ebbfall.com/', ...pages.map(p => `https://ebbfall.com${p.path}`)]);
-  assert.equal((sm.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, pages.length + 1);
+  assert.deepEqual([...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]), ['https://ebbfall.com/', ...findable.map(p => `https://ebbfall.com${p}`)]);
+  assert.equal((sm.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, findable.length + 1);
   const llms = readFileSync(join(out, 'llms.txt'), 'utf8');
   assert.match(llms, /^# Ebbfall\n\n> /);
   assert.match(llms, /> [^\n]*an expedition from 2047[^\n]*a medieval kingdom/);
   assert.ok(llms.includes('https://ebbfall.com/?side=kingdom&level=2'));
-  for (const p of pages) assert.ok(llms.includes(`(https://ebbfall.com${p.path})`), `llms.txt: ${p.path}`);
+  for (const p of findable) assert.ok(llms.includes(`(https://ebbfall.com${p})`), `llms.txt: ${p}`);
+  for (const p of hidden) assert.ok(!sm.includes(`https://ebbfall.com${p}<`) && !llms.includes(`(https://ebbfall.com${p})`), `${p}: unlisted, in neither`);
   for (const n of ['Castle', 'Data center', 'Villager', 'Bot']) assert.ok(llms.includes(n), `llms.txt names the ${n}`);
+});
+
+test('the commander\'s pages (its guide, its terms) by its listing switch: unlisted, out of the sitemap and llms.txt and the terms noindex; listed, in both and indexable; built either way', { skip }, () => {
+  assert.deepEqual(L.COMMANDER_DOCS, ['/docs/lieutenant/', '/docs/terms/commander/']);
+  const built = {};
+  for (const listed of [false, true]) {
+    const dir = mkdtempSync(join(tmpdir(), 'ebbfall-docs-listed-'));
+    try {
+      docs.buildDocs(dir, '', { listed });
+      const read = (f) => readFileSync(join(dir, f), 'utf8');
+      built[listed] = { sm: read('sitemap.xml'), llms: read('llms.txt'), terms: read('docs/terms/commander/index.html'), guide: read('docs/lieutenant/index.html') };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  for (const path of L.COMMANDER_DOCS) {
+    const url = `https://ebbfall.com${path}`;
+    assert.ok(!built[false].sm.includes(`<loc>${url}</loc>`) && !built[false].llms.includes(`(${url})`), `unlisted: ${path} in neither`);
+    assert.ok(built[true].sm.includes(`<loc>${url}</loc>`) && built[true].llms.includes(`(${url})`), `listed: ${path} in both`);
+  }
+  assert.match(built[false].terms, /<meta name="robots" content="noindex">/, 'unlisted: the terms say noindex');
+  assert.doesNotMatch(built[true].terms, /<meta name="robots"/, 'listed: the terms indexable');
+  for (const listed of [false, true]) assert.doesNotMatch(built[listed].guide, /<meta name="robots"/, 'the guide\'s page as it is (its noindex is a header: site/cache.js)');
+  // every other page in both, the same
+  for (const p of pages.filter(p => !L.COMMANDER_DOCS.includes(p.path))) for (const listed of [false, true]) assert.ok(built[listed].sm.includes(`<loc>https://ebbfall.com${p.path}</loc>`), `${p.path} (listed ${listed})`);
+  // the default build follows wrangler.toml's switch
+  assert.equal(readFileSync(join(out, 'sitemap.xml'), 'utf8').replace(/<lastmod>[^<]+/g, ''), built[L.commanderListed()].sm.replace(/<lastmod>[^<]+/g, ''));
 });
 
 test('the copy: American English, no em dashes, the About page names Stelian, the game\'s version', { skip }, () => {
@@ -430,13 +463,20 @@ test('the two guides (what an RTS is, playing on a phone): linked from the home 
   assert.match(phone, /<img class="poster" src="\/docs\/media\/controls\/controls-loop\.webp" [^>]*fetchpriority="high"/);
   const tocAt = phone.indexOf('<nav class="toc"'), toc = phone.slice(tocAt, phone.indexOf('</nav>', tocAt));
   assert.deepEqual([...toc.matchAll(/href="#(\w+)"/g)].map(m => m[1]), [...phone.matchAll(/<h2 id="(\w+)">/g)].map(m => m[1]), 'the contents line in the sections\' order');
-  // The screen: the page says the game does not keep it on. True while the wake lock's only reasons are features the
-  // live site hides (a new reason for an ordinary game: say so on the page).
+  // The screen: the page says a game keeps it on, and PAUSE or the menu let it sleep. True while main.js sets the wake
+  // lock's one reason for an ordinary game by wake-lock.js's rule (started, not over, no card such as the menu or the
+  // end card, not paused); the rule's cases are test/wake-lock.test.js's, the real page's test/e2e/screen-off.e2e.mjs.
   const srcDir = new URL('../src/', import.meta.url);
   const src = readdirSync(srcDir, { recursive: true }).filter(f => f.endsWith('.js') && !f.includes('pkg') && !f.endsWith('wake-lock.js')).map(f => readFileSync(new URL(f, srcDir), 'utf8')).join('\n');
   const reasons = [...new Set([...src.matchAll(/\bwake\.(?:set|hold)\('(\w+)'/g)].map(m => m[1]))];
-  assert.ok(reasons.length > 0 && reasons.every(r => ['commander', 'voice'].includes(r)), `the wake lock: held only with the commander on or the mic open (${reasons})`);
-  assert.match(phone, /Ebbfall does not keep the screen on for you\./);
+  assert.deepEqual(reasons, ['game'], `the wake lock: an ordinary game's one reason (${reasons})`);
+  assert.match(readFileSync(new URL('main.js', srcDir), 'utf8'), /wake\.set\('game', screenAwake\(\{ started, over: G\.over, card: overlay\(\), paused: paused\(\) \}\)\)/, 'main.js: by the rule, from the game\'s state');
+  const playing = { started: true, over: false, card: false, paused: false };
+  assert.ok(screenAwake(playing) && !screenAwake({ ...playing, paused: true }) && !screenAwake({ ...playing, card: true }) && !screenAwake({ ...playing, over: true }), 'on in a game; off paused, under the menu or the end card, at the end');
+  const screen = phone.slice(phone.indexOf('<h2 id="screen">'), phone.indexOf('<h2 id="home">'));
+  assert.match(screen, /While a game is running, Ebbfall keeps the screen on/);
+  assert.match(screen, /Tap PAUSE or go back to the menu, and the screen dims and locks on its usual timer again\./);
+  assert.doesNotMatch(phone, /does not keep the screen on/);
   // The home screen: the page says it works today. The manifest (full screen, its icons there), the game's page
   // naming it, the service worker's template and the Home Screen card's words.
   const manifest = JSON.parse(readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8'));
@@ -666,11 +706,11 @@ test('About explains anonymous game counts and the device switch', { skip }, () 
   }
 });
 
-test('the account and commander terms: final, with the Worker\'s terms version and date, kept out of search and listed nowhere', { skip }, async () => {
+test('the account and commander terms: final, with the Worker\'s terms version and date, kept out of search while the commander is unlisted, linked nowhere', { skip }, async () => {
   const { TERMS_VERSION, TERMS_URL } = await import('../site/commander/terms.js');
   assert.deepEqual(P.UNLISTED, [['terms-commander', TERMS_URL]]);
   const html = readFileSync(join(out, TERMS_URL, 'index.html'), 'utf8');
-  assert.match(html, /<meta name="robots" content="noindex">/);
+  if (!L.commanderListed()) assert.match(html, /<meta name="robots" content="noindex">/);
   assert.match(html, /<title>Account and commander terms/);
   assert.match(html, /Last updated December 16, 2026/);
   assert.ok(html.includes(`Version ${TERMS_VERSION}`), 'the version players accept');
@@ -691,7 +731,7 @@ test('the account and commander terms: final, with the Worker\'s terms version a
   assert.doesNotMatch(html, /Claude/, 'neutral naming');
   assert.doesNotMatch(html, /\u2014/, 'no em dashes');
   assert.ok(!pages.some(p => p.path === TERMS_URL), 'not one of the listed pages');
-  for (const f of ['sitemap.xml', 'llms.txt']) assert.ok(!readFileSync(join(out, f), 'utf8').includes(TERMS_URL), `not in ${f}`);
+  if (!L.commanderListed()) for (const f of ['sitemap.xml', 'llms.txt']) assert.ok(!readFileSync(join(out, f), 'utf8').includes(TERMS_URL), `not in ${f} (while the commander is unlisted)`);
   for (const p of pages) assert.ok(!readFileSync(join(out, p.path, 'index.html'), 'utf8').includes(TERMS_URL), `${p.path} links nothing to it`);
 });
 

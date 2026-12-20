@@ -1,7 +1,9 @@
 // The docs microsite at /docs/ (PRD "Docs microsite"), built with the game (`npm run build`, the Vite plugin `docs()`)
 // into dist/: dist/docs/**/index.html (pages.mjs, from tools/docs/copy/ and the game's data), their stylesheet and script
 // (dist/docs/docs.css: html.mjs docsCss; docs.js), the fonts beside them (dist/docs/fonts/: IBM Plex Sans from
-// public/docs/fonts/, the game's two from src/fonts/), /sitemap.xml and /llms.txt.
+// public/docs/fonts/, the game's two from src/fonts/), /sitemap.xml and /llms.txt. The commander's pages (its guide and
+// its terms: site/listing.mjs) follow its listing switch, wrangler.toml's COMMANDER_LISTED: unlisted, they are built but
+// left out of the sitemap and llms.txt (and sent with noindex: site/build.mjs); listed, both name them.
 // The crops and screenshots in public/docs/img/ are copied by Vite as they are. None of it is stored for offline play
 // (tools/offline/plugin.mjs WEB_ONLY). `node tools/docs/build.mjs [outDir]` builds the pages alone (default dist/).
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -11,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { layout, ORIGIN, REPO, FONTS, resetStyles, docsCss } from './html.mjs';
 import { pages, clipLd, controlsLd, CONTROLS_LOOP, DESKTOP_LOOP } from './pages.mjs';
 import { SHOWN } from './data.mjs';
+import { COMMANDER_DOCS, commanderListed, unlistedDocs } from '../../site/listing.mjs';
 
 const root = new URL('../../', import.meta.url);
 
@@ -72,8 +75,16 @@ ${SHOWN.map(people).join('\n')}
 `;
 }
 
-/** Build the docs into `outDir` (a built game's dist/). Returns the pages written. */
-export function buildDocs(outDir, version = '') {
+/** The pages search engines are told of (the sitemap, llms.txt): every listed page, and the commander's unlisted
+ *  ones (its terms) once it is listed; unlisted, none of its pages. `list`, `unlisted`: pages() and pages({unlisted}). */
+export function searchPages(list, unlisted, listed) {
+  const hidden = unlistedDocs(listed);
+  return [...list, ...(listed ? unlisted.filter(p => COMMANDER_DOCS.includes(p.path)) : [])].filter(p => !hidden.includes(p.path));
+}
+
+/** Build the docs into `outDir` (a built game's dist/). `listed`: whether the commander is listed (by default
+ *  wrangler.toml's switch, site/listing.mjs). Returns the pages written (the listed ones). */
+export function buildDocs(outDir, version = '', { listed = commanderListed() } = {}) {
   resetStyles();
   const list = pages(version);
   for (const p of list) {
@@ -81,11 +92,13 @@ export function buildDocs(outDir, version = '') {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'index.html'), layout({ ...p, crumb: p.path === '/docs/' ? null : p.crumb, ld: p.path === '/docs/' ? [videoGame(), clipLd(ORIGIN)] : p.path === '/docs/how-to-play/' ? [controlsLd(ORIGIN, 'controls-loop', CONTROLS_LOOP), controlsLd(ORIGIN, 'desktop-loop', DESKTOP_LOOP)] : [] }));
   }
-  // the unlisted pages (pages.mjs UNLISTED): at their addresses, kept out of search engines, listed nowhere
-  for (const p of pages(version, { unlisted: true })) {
-    const dir = join(outDir, p.path);
+  // the unlisted pages (pages.mjs UNLISTED): at their addresses, linked nowhere, kept out of search engines (the
+  // commander's terms only while it is unlisted)
+  const unlisted = pages(version, { unlisted: true }), findable = searchPages(list, unlisted, listed);
+  for (const p of unlisted) {
+    const dir = join(outDir, p.path), html = layout(p);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'index.html'), layout(p).replace('<meta name="viewport"', '<meta name="robots" content="noindex">\n<meta name="viewport"'));
+    writeFileSync(join(dir, 'index.html'), findable.includes(p) ? html : html.replace('<meta name="viewport"', '<meta name="robots" content="noindex">\n<meta name="viewport"'));
   }
   writeFileSync(join(outDir, 'docs', 'docs.css'), docsCss()); // (after the pages: their `styled` classes)
   copyFileSync(new URL('docs.js', import.meta.url), join(outDir, 'docs', 'docs.js'));
@@ -93,8 +106,8 @@ export function buildDocs(outDir, version = '') {
   mkdirSync(fonts, { recursive: true });
   for (const [, , file] of FONTS) if (!file.startsWith('ibm-')) copyFileSync(new URL(`src/fonts/${file}`, root), join(fonts, file));
   for (const [, , file] of FONTS) if (file.startsWith('ibm-')) copyFileSync(new URL(`public/docs/fonts/${file}`, root), join(fonts, file)); // (Vite copies public/ too; alone, this does)
-  writeFileSync(join(outDir, 'sitemap.xml'), sitemapXml(list, lastmod()));
-  writeFileSync(join(outDir, 'llms.txt'), llmsTxt(list));
+  writeFileSync(join(outDir, 'sitemap.xml'), sitemapXml(findable, lastmod()));
+  writeFileSync(join(outDir, 'llms.txt'), llmsTxt(findable));
   return list;
 }
 

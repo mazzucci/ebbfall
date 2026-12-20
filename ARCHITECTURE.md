@@ -867,8 +867,8 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   `COMMANDER_OWNER`. No var may share their names (it would shadow the secret): a test fails
   if wrangler.toml or ci.yml ever does. Vars in wrangler.toml: `COMMANDER_CLIENT_ID` (Google Identity Services' client
   id, public), `COMMANDER_TERMS_VERSION` (site/commander/terms.js's, `2026-12-16-3`, also in wrangler.staging.toml,
-  which the terms page /docs/terms/commander/ carries: tools/docs UNLISTED, listed nowhere and noindex until the
-  commander goes public; a new version asks every player to accept again. **The terms version**, its change policy
+  which the terms page /docs/terms/commander/ carries: tools/docs UNLISTED, linked nowhere and, with the guide
+  /docs/lieutenant/, out of the sitemap and llms.txt and noindex while `COMMANDER_LISTED` is off (site/listing.mjs); a new version asks every player to accept again. **The terms version**, its change policy
   (Stelian, Dec 16): it changes only for a new category of personal data, a new purpose, a new kind of recipient, or
   a material change to players' rights or to the service, as the PM or Stelian decides; a new field within a
   category, a provider swap of the same kind, limits and clearer wording go on the privacy page only, with its "Last
@@ -1659,9 +1659,11 @@ src/client/           everything that touches the browser
                       installed app (display fullscreen, the manifest's orientation `any`: the menu and the docs turn
                       with the phone) those same entries lock landscape with no page full screen (Chrome 124+; refused:
                       the page's full screen as in a tab), and the menu unlocks it (`releaseLandscape`)
-  wake-lock.js        the screen kept awake (Screen Wake Lock) while a reason holds: `commander` (main.js: a running game
-                      with the commander on; a pause, a card, the end and the menu let it sleep), `voice` (`wake.hold` /
-                      `wake.release`); asked again when the page is shown; silent where unsupported or refused
+  wake-lock.js        the screen kept awake (Screen Wake Lock) while a reason holds: `game` (main.js, by `screenAwake`:
+                      any game running in view, single player, online, the guided game and the commander's; a pause, a
+                      card, the end and the menu let it sleep), `voice` (`wake.hold` / `wake.release`); one lock for
+                      all; let go when the page is hidden, asked again when it is shown; silent where unsupported or
+                      refused
   corner.js           sound and full screen always in reach: the top bar's pair in a game, the screen's corner (#corner)
                       over every menu page, the lobby and every card (the pause card: full screen only, as it pauses the
                       sound); one sound setting; on iPad/iPhone the full-screen button opens the Add to Home Screen card
@@ -2054,6 +2056,11 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       corner.e2e.mjs (sound and full screen on every screen and card, clear of their content; the wind
                       in a game only, a hidden tab silent; iPad and iPhone: no page full screen, the Home Screen card;
                       the player's choice to leave full screen wins),
+                      screen-off.e2e.mjs (the screen kept on in a game, over a counting stand-in for the Wake Lock
+                      API: one lock at a time, let go on PAUSE, a hidden page, the end card and the menu, taken again
+                      on resume and back in view; a single-player game stopped while the page is hidden with its
+                      frames held, as a locked phone does (Playwright's Chromium cannot hide a page: no CDP freeze,
+                      minimize or tab switch does), going on once shown),
                       clock.e2e.mjs (the top bar's clock on a desktop and a landscape phone: at the start, after a
                       fast-forward, still while paused, clear of POP and the buttons),
                       window.e2e.mjs (an iPad's and a phone's browser tab with its bars: the menus, the HUD and the cards
@@ -2177,8 +2184,8 @@ test/build-inputs.test.js every file the production build reads lies under vite.
                       there would ship a game update under an older stamp)
 test/store.test.js    the player's name: `cleanName` (and that the relay names a hello the same), `playerName`'s one key
 test/wake-lock.test.js the screen kept awake (src/client/wake-lock.js) on a fake `navigator.wakeLock` and visibility: the
-                      commander's reason, pause, end and menu, the page shown again, one request at a time, the voice's
-                      reason alone, silent when unsupported or refused
+                      rule (`screenAwake`), a game's reason, pause, end and menu, the page hidden (let go) and shown
+                      again, one request at a time, the voice's reason alone, silent when unsupported or refused
 test/plan.test.js     a plan link's code (src/client/plan.js): round-trips, strict, the sim taking exactly the codes
                       the link takes (WASM), plans and deltas refused in lockstep; the embed channel's checks
                       (src/client/embed.js): every message shape, the player's line, allowed origins only
@@ -2308,8 +2315,12 @@ site/                 the site, https://ebbfall.com/ (Notion: Multiplayer design
                       other pages, sw.js and the manifest no-cache; the security headers every response carries,
                       _headers' and the Worker's, the CSP among them (enforced), its sources directive by directive;
                       Google Identity Services' script and /gsi/ for the commander's sign-in, `GIS`; NOINDEX, the test
-                      pages /selftest, /voice-lab and /replay with X-Robots-Tag: noindex; WWW_RULE, every file on
-                      www.ebbfall.com noindex with its ebbfall.com address as canonical),
+                      pages /selftest, /voice-lab and /replay with X-Robots-Tag: noindex, and `headersFile`'s
+                      `unlisted`; WWW_RULE, every file on www.ebbfall.com noindex with its ebbfall.com address as
+                      canonical), listing.mjs (the commander's listing switch, wrangler.toml's COMMANDER_LISTED read
+                      as the Worker reads it, for the two builds: while it is off, its docs pages, /docs/lieutenant/
+                      and /docs/terms/commander/, stay out of the sitemap and llms.txt (tools/docs) and get noindex
+                      in _headers (build.mjs); listing it brings them back),
                       build.mjs (wrangler's build step, at deploy: dist/_headers from cache.js, the commander's
                       system prompt (commander/prompt.js), and with CF_ANALYTICS_TOKEN the analytics beacon into every
                       page of dist/, beacon.js), dns.mjs (the two
@@ -2361,14 +2372,16 @@ tools/docs/           the docs microsite at /docs/ (PRD "Docs microsite"; the Vi
                       their sizes, words and the boxes the annotated ones mark).
                       public/docs/fonts/: IBM Plex Sans (OFL); the game's two fonts are copied from src/fonts/. The
                       Worker serves the docs' folders (site/worker.js `folder`); not stored for offline play.
-                      /docs/lieutenant/ (copy/lieutenant.html): standing orders, presets and controls for solo play.
+                      /docs/lieutenant/ (copy/lieutenant.html): standing orders, presets and controls for solo play;
+                      out of the sitemap and llms.txt while the commander is unlisted (site/listing.mjs).
                       /docs/what-is-an-rts/ and /docs/rts-on-your-phone/ (copy/what-is-an-rts.html,
                       copy/rts-on-your-phone.html): two guides for a newcomer's searches (what a real-time strategy
                       game is, with the loop and economy diagrams, a short history, tips and common questions; playing
                       on a phone: the touch loop, upright or on its side, the screen, the Home Screen, tips). No tab:
                       linked from the home's cards and How to play, in the sitemap and llms.txt as every page of
                       pages.mjs PAGES is. test/docs.test.js checks their figures against the data and the phone
-                      guide's claims against the code (the wake lock's reasons, the manifest, PLAY OFFLINE).
+                      guide's claims against the code (the wake lock's one reason for a game and its rule, the
+                      manifest, PLAY OFFLINE); test/e2e/screen-off.e2e.mjs the screen and a hidden page in a game.
                       /docs/feedback/ (copy/feedback.html, pages.mjs {{feedback}}): the feedback form, linked from
                       About and from the game's menu and help sheet (src/client/feedback.js), not a tab; the kinds,
                       the text's limit and the endpoint site/feedback.js's; docs.js fills in the details (the game's

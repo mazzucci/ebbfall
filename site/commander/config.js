@@ -12,7 +12,7 @@ const PROVIDER_EFFORTS = { openai: ['none', 'low', 'medium', 'high', 'xhigh', 'm
 const PROVIDERS = Object.keys(DEFAULT_MODELS);
 const KEYS = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY' };
 
-const on = (v) => v !== undefined && v !== null && !['', '0', 'false', 'no', 'off'].includes(String(v).trim().toLowerCase());
+export const on = (v) => v !== undefined && v !== null && !['', '0', 'false', 'no', 'off'].includes(String(v).trim().toLowerCase());
 // (a switch that spends money: on for exactly "on", any case, trimmed; "disabled", "1" or "yes" leave it off)
 const paid = (v) => String(v ?? '').trim().toLowerCase() === 'on';
 const number = (v, dflt) => { const n = Number(v); return v === undefined || v === '' || !Number.isFinite(n) || n < 0 ? dflt : n; };

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta name="robots" content="noindex">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sarmale pentru Bunica</title>
+  <meta name="description" content="Un joc de Crăciun: rulează sarmale pentru Bunica pe ritm de colind, în bucătăria unui castel din Transilvania. Gratuit, în browser, pe telefon.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://sarmalerulez.ro/">
+  <link rel="canonical" href="https://sarmalerulez.ro/">
+  <meta property="og:title" content="Sarmale pentru Bunica 🎄">
+  <meta property="og:description" content="În bucătăria castelului, Bunica ține ritmul. Câte sarmale poți rula în 2 minute și 20 de secunde?">
+  <meta property="og:image" content="https://sarmalerulez.ro/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Bunica aduce un platou de sarmale în bucătăria castelului.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="game.js"></script>
+</head>
+<body data-view="home">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+    <symbol id="silent" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M5 4q0-2 2-1l14 8q2 1 0 2L7 21q-2 1-2-1z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3 6.4 7 .8-5.2 5 1.4 7-6.2-3.5-6.2 3.5 1.4-7-5.2-5 7-.8z" fill="currentColor"/></symbol>
+    <symbol id="shareIcon" viewBox="0 0 24 24"><path d="M12 15V2m-5 5 5-5 5 5M5 11H3v10h18V11h-2"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M2 5q5-2 10 1 5-3 10-1v15q-5-2-10 1-5-3-10-1zM12 6v15"/></symbol>
+    <symbol id="knife" viewBox="0 0 24 24"><path d="M8 14 21 2q1 8-8 15l-4-3-6 7q-2 1-1-2z"/></symbol>
+    <symbol id="poke" viewBox="0 0 24 24"><path d="M9 14V5a2 2 0 0 1 4 0v6q8-1 8 4l-2 7H9l-6-8q0-3 3-2l3 3M5 7a6 6 0 0 1 12 0"/></symbol>
+    <symbol id="spoon" viewBox="0 0 24 24"><path d="M12 12C8 8 15 0 20 4s-3 13-8 8Zm0 0L4 21q-2 0-1-2z"/></symbol>
+    <symbol id="fold" viewBox="0 0 24 24"><path d="M1 12h8l-4-5m4 5-4 5m18-5h-8l4-5m-4 5 4 5"/></symbol>
+    <symbol id="roll" viewBox="0 0 24 24"><path d="M12 14V3l-5 5m5-5 5 5M4 17q-3 2 0 5h16c3-1 3-4 0-5zM8 17q-3 2 0 5"/></symbol>
+  </svg>
+  <canvas id="room" aria-hidden="true"></canvas>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <header>
+    <button id="language" class="glass"><span>RO</span><span>EN</span></button>
+    <div id="stats">
+      <span><img src="art/roll.webp" alt=""><b id="count">0</b></span>
+      <span><svg><use href="#star"/></svg><b id="points">0</b></span>
+      <span><svg><use href="#clock"/></svg><time>2:20</time></span>
+    </div>
+    <button id="audio" class="glass"><svg><use href="#sound"/></svg></button>
+    <button id="stop" class="glass"><svg><use href="#pause"/></svg></button>
+  </header>
+  <main>
+    <section id="home">
+      <img class="hero" src="art/bunica.webp" alt="">
+      <div class="menu">
+        <h1><img src="art/title.webp" alt="Sarmale pentru Bunica"><span data-ro="pentru" data-en="for"></span></h1>
+        <div id="challenge"></div>
+        <button id="start" class="primary" disabled><svg><use href="#play"/></svg><span data-ro="Hai la rulat!" data-en="Let’s roll!"></span></button>
+        <button id="help" class="link"><svg><use href="#book"/></svg><span data-ro="Cum se joacă" data-en="How to play"></span></button>
+      </div>
+    </section>
+    <section id="game">
+      <div id="notices"><span id="serie"></span><span id="event" aria-live="polite"></span></div>
+      <div id="talk">
+        <div class="portrait"><img id="face" src="art/happy.webp" alt="Bunica"></div>
+        <div class="bubble" aria-live="polite"><strong></strong><em></em></div>
+      </div>
+      <div id="guide">
+        <div class="steps">
+          <i><svg><use href="#spoon"/></svg></i>
+          <i><svg><use href="#fold"/></svg></i>
+          <i><svg><use href="#roll"/></svg></i>
+          <i><svg><use href="#knife"/></svg></i>
+          <i><svg><use href="#poke"/></svg></i>
+        </div>
+        <strong id="instruction" aria-live="polite"></strong>
+        <span id="hint"></span>
+        <canvas id="pulse" aria-hidden="true"></canvas>
+      </div>
+    </section>
+    <section id="reveal">
+      <h2></h2><div><strong></strong><span id="gifts"></span></div>
+    </section>
+    <section id="end" class="paper">
+      <img src="art/laughing.webp" alt="Bunica">
+      <div class="result"><h2></h2>
+        <div id="total"></div>
+        <div id="quality"></div>
+        <div id="best"></div>
+        <div id="versus"></div>
+        <div class="says" data-ro="Bunica zice" data-en="Bunica says"></div>
+        <blockquote><strong></strong><em></em></blockquote>
+        <button id="share" class="primary"><svg><use href="#shareIcon"/></svg><span data-ro="Dă vestea!" data-en="Share"></span></button>
+        <textarea readonly hidden></textarea>
+        <button class="link" id="again"><svg><use href="#play"/></svg><span data-ro="Încă o tură" data-en="Play again"></span></button>
+        <a id="ending-link"><span></span> <b></b></a>
+      </div>
+    </section>
+  </main>
+  <footer><span data-ro="Făcut de sărbători de" data-en="Made for the holidays by"></span> <a href="https://stelianmatei.com" target="_blank" rel="noopener">Stelian Matei</a></footer>
+  <dialog id="manual" class="paper">
+    <h2 data-ro="Cum se joacă" data-en="How to play"></h2>
+    <p data-ro="Ai 2 minute și 20 de secunde. Prinde ritmul când se aprinde steaua!" data-en="You have 2 minutes and 20 seconds. Match the beat as the star lights up!"></p>
+    <ol>
+      <li><svg><use href="#spoon"/></svg><span data-ro="Ține apăsat și dă drumul pe verde. Pe galben e numai varză, pe roșu poc!" data-en="Hold and release in the green. Yellow is just cabbage. Red bursts!"></span></li>
+      <li><svg><use href="#fold"/></svg><span data-ro="Atinge fiecare margine sau glisează spre centru." data-en="Tap each side or swipe inward."></span></li>
+      <li><svg><use href="#roll"/></svg><span data-ro="Ține apăsat ca să rulezi. Dă drumul pe verde." data-en="Hold to roll. Release in the green."></span></li>
+      <li><svg><use href="#knife"/></svg><span data-ro="Atinge o dată ca să tai cotorul." data-en="Tap once to trim the rib."></span></li>
+      <li><svg><use href="#poke"/></svg><span data-ro="Ține ambele capete până la verde. Cu un deget pe sarma merge mai încet." data-en="Hold both ends until green. One finger anywhere on the roll works at half speed."></span></li>
+    </ol>
+    <p data-ro="Prima sarma bună dă măsura. La umplut și la rulat, țintește semnul auriu ca să iasă toate la fel!" data-en="The first good roll sets the size. Aim for gold when filling and rolling to match it!"></p>
+    <p class="keys" data-ro="Ține apăsat cu mouse-ul sau cu Spațiu. Pentru margini, → și ←. Pentru tăiat, un clic sau Spațiu." data-en="Hold the mouse or Space. Fold with → and ←. Click or tap Space to trim."></p>
+    <button id="close" class="primary"><svg><use href="#play"/></svg><span></span></button>
+  </dialog>
+</body>
+</html>

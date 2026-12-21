@@ -2363,7 +2363,7 @@ site/                 the site, https://ebbfall.com/ (Notion: Multiplayer design
                       CommanderPlayer, CommanderBudget and CommanderGame exported by worker.js
 tools/commander-server.mjs the commander's relay and sign-in on this machine (local dev, the e2e tests): the Worker's
                       routes and session with its objects in memory, a fake Google sign-in only under --fake-google
-tools/chromium.mjs    headless Chromium launcher with software WebGL, shared by the art generator and the e2e tests
+tools/chromium.mjs    headless Chromium launcher with software WebGL and no font hinting (FONT_ARGS: text as real browsers draw it), shared by the art generator and the e2e tests
 tools/engines.mjs     the e2e tests' engine (ENDFALL_ENGINE: chromium, webkit, firefox) and its device profiles
 tools/devices/        the device smoke (Devices workflow): devices.mjs (the iPad, iPhone, Pixel per backend), drivers.mjs
                       (BrowserStack, iOS Simulator through Appium, Android emulator, local Playwright, any WebDriver),

@@ -8,6 +8,11 @@ import { chromium } from 'playwright-core';
 
 export const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 
+/** Text as real browsers draw it: Playwright's chrome-headless-shell defaults to full font hinting, which snaps each
+ *  glyph's advance to whole pixels and opens gaps inside words ("REMAT CH", "AT TACK") that no player's Chrome, Firefox
+ *  or Safari shows (Dec 2026). Every launch below carries it, so screenshots and art reviews read as on a device. */
+export const FONT_ARGS = ['--font-render-hinting=none'];
+
 function findCached() {
   const base = join(homedir(), process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright');
   if (!existsSync(base)) return undefined;
@@ -21,7 +26,8 @@ function findCached() {
   return undefined;
 }
 
-export async function launchChromium(args = GL_ARGS) {
+export async function launchChromium(extra = GL_ARGS) {
+  const args = [...extra, ...FONT_ARGS];
   try { return await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args }); }
   catch (e) {
     const p = findCached(); if (!p) throw e;

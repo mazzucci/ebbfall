@@ -61,8 +61,8 @@ function guide() {
     [tr('Îndoaie marginile','Fold the sides'),state.left===null && state.right===null ? tr('Glisează din ambele părți spre centru','Swipe both sides toward the middle') : folding],
     [tr('Rulează sarmaua','Roll it up'),tr('Glisează în sus pe ritm','Swipe up on the beat')],
     [tr('Taie cotorul','Trim the rib'),tr('Atinge ca să tai, apoi îndeasă pe ritm','Tap to cut, then tuck on the beat')],
-    [tr('Îndeasă capătul','Tuck the end'),tr('Atinge din nou când cercul e verde!','Tap again when the ring turns green!')],
-    [state.result,state.award ? '+'+state.award+tr(' puncte',' points') : state.kind==='burst' ? tr('Mai puțină umplutură!','A little less filling!') : tr('Îndeasă pe verde!','Tuck on green!')]
+    [tr('Îndeasă capătul','Tuck the end'),tr('Atinge ca să îndeși. Pe verde primești bonus!','Tap to tuck. On green for a bonus!')],
+    [state.result,state.award ? '+'+state.award+tr(' puncte',' points') : state.kind==='burst' ? tr('Mai puțină umplutură!','A little less filling!') : tr('Nu uita să îndeși!','Don\'t forget to tuck!')]
   ]
   text('#instruction',instructions[step][0])
   text('#hint',instructions[step][1])
@@ -109,8 +109,9 @@ function pause() {
   $('#manual').showModal()
 }
 function active() { return state.view==='game' && !state.paused && music.time()<duration }
+// Taps are heard late on phones (audio and touch latency), so the timing window is generous.
 function timing(t) {
-  return Math.abs(t/beat-Math.round(t/beat))*beat <= .115
+  return Math.abs(t/beat-Math.round(t/beat))*beat <= .17
 }
 // Four prompts. The last one has two beats, knife then fingertip.
 function advance(t,hit) {
@@ -131,9 +132,11 @@ function advance(t,hit) {
   music.effect(state.phase===1 ? 'plop' : state.phase===4 ? 'snip' : hit ? 'perfect' : 'fold')
   guide()
 }
+// Any tuck after the cut seals the sarma; tucking on the green ring earns the bonus.
+// Only forgetting to tuck (no tap until well after the ring) lets it unroll.
 function tuck(t) {
-  if(Math.abs(t-state.tuckAt)>state.window) return resolveRoll(t,'undone')
-  if(timing(t)) state.hits++
+  if(t<state.since+.12) return
+  if(Math.abs(t-state.tuckAt)<=state.window) state.hits++
   resolveRoll(t,state.amount<.4 ? 'thin' : state.hits>=4 ? 'perfect' : 'good')
 }
 function resolveRoll(t,kind) {
@@ -267,7 +270,7 @@ function frame() {
         state.trimHint=true
         speak('trim','happy')
       }
-      if(state.phase===4 && t>state.tuckAt+state.window) resolveRoll(t,'undone')
+      if(state.phase===4 && t>state.tuckAt+beat*2.5) resolveRoll(t,'undone')
       if(state.phase===5) {
         const landed=t-state.since-state.show-.37
         if(state.kind==='undone' && landed>=0 && !state.reacted) {

@@ -57,13 +57,13 @@ strong { font:bold clamp(16px,2.2dvh,21px)/1.13 Georgia,serif; text-wrap:balance
 em { display:block; margin-top:5px; font-size:clamp(13px,1.65dvh,16px); color:#79432d; text-wrap:balance }
 #guide { position:absolute; bottom:var(--bottom); left:50%; transform:translateX(-50%); width:min(94%,480px); height:clamp(117px,18dvh,169px); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:9px; gap:4px; background:linear-gradient(#254538f7,#102c24fc); border-radius:25px; border:2px solid #ffcd81; box-shadow:0 5px 16px #1f0a06a8,inset 0 2px #fff3 }
 #guide::before,.paper::before { content:""; position:absolute; inset:5px; border:1px dashed #f8c988a6; border-radius:20px; pointer-events:none }
-.steps { display:flex; gap:27px; align-items:center; margin-bottom:2px }
-.steps i { display:grid; place-items:center; font-size:clamp(14px,2dvh,20px); border-radius:50%; width:2em; height:2em; border:1px solid #e3c88d99; color:#ffe4aeaf; position:relative }
-.steps i+i::before { position:absolute; left:-24px; width:18px; height:1px; background:#ffe0a48c; content:"" }
+.steps { --gap:min(6vw,27px); display:flex; gap:var(--gap); align-items:center; margin-bottom:2px }
+.steps i { display:grid; place-items:center; font-size:clamp(14px,min(2dvh,4.6vw),20px); border-radius:50%; width:2em; height:2em; border:1px solid #e3c88d99; color:#ffe4aeaf; position:relative }
+.steps i+i::before { position:absolute; right:calc(100% + 4px); width:calc(var(--gap) - 8px); height:1px; background:#ffe0a48c; content:"" }
 .steps .current { background:var(--gold); border-color:#ffe5ab; color:#4a1d0a; box-shadow:0 0 9px #ffc96066 }
 .steps .done { color:var(--gold); border-color:currentColor }
 #instruction { font-size:clamp(19px,2.8dvh,27px) }
-#hint { font-size:clamp(12px,1.65dvh,16px); color:#f6dbaf }
+#hint { text-align:center; font-size:clamp(12px,1.65dvh,16px); color:#f6dbaf }
 #pulse { width:86%; height:22%; flex-shrink:0 }
 .paper { color:var(--ink); background:radial-gradient(ellipse at center,#fff9de,#ffe8bb); width:min(91%,416px); border-radius:24px; border:3px solid #a9391c; box-shadow:0 10px 50px #1e0c06ab; margin:auto; padding:clamp(16px,3dvh,30px) 23px; text-align:center; font-size:clamp(14px,1.95dvh,17px); line-height:1.35; text-wrap:balance }
 .paper::before { border-color:#ae44288c }
@@ -109,7 +109,10 @@ textarea { margin-top:14px; width:100%; pointer-events:auto }
   .portrait { width:52px }
   .bubble strong,.bubble em { font-size:12px }
   #guide { height:88px; padding:4px; width:52% }
-  .steps,footer,#end>img { display:none }
+  footer,#end>img { display:none }
+  .steps { --gap:2vw; margin:0 }
+  .steps i { font-size:11px }
+  #pulse { height:14px }
   #end { top:0; max-height:95%; overflow:auto; pointer-events:auto; touch-action:pan-y }
   .menu .primary { min-height:42px }
   .menu { width:min(43vw,59dvh) }
@@ -117,8 +120,8 @@ textarea { margin-top:14px; width:100%; pointer-events:auto }
   #instruction { font-size:16px }
 }
 
-#ebbfall { display:block; color:#56351f; font-size:clamp(13px,1.7dvh,15px); pointer-events:auto; text-decoration:none; border-top:1px solid #a9391c55; padding-top:1.6dvh }
-#ebbfall b { white-space:nowrap; color:var(--wine); text-decoration:underline }
+#ending-link { display:block; color:#56351f; font-size:clamp(13px,1.7dvh,15px); pointer-events:auto; text-decoration:none; border-top:1px solid #a9391c55; padding-top:1.6dvh }
+#ending-link b { white-space:nowrap; color:var(--wine); text-decoration:underline }
 [data-view=game] #scene { cursor:pointer; touch-action:none }
 [data-view=game] header { left:2%; width:96%; gap:5px }
 [data-view=game] #language span { padding:8px 6px }

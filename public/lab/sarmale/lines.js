@@ -10,13 +10,17 @@ export const lines = {
     ['Doar vârful, că nu-i tunsoare!', 'Just the tip, it’s not a haircut!'],
     ['Puțin la capăt, ca la croitor!', 'A little off the end, like a tailor!']
   ],
+  tuck: [
+    ['Câte o apăsare la fiecare capăt!', 'One tap on each end!'],
+    ['Și la stânga, și la dreapta, maică!', 'Both left and right, dear!'],
+    ['Două capete, două apăsări!', 'Two ends, two taps!']
+  ],
   undone: [
     ['I-a ieșit cămașa din pantaloni!', 'Its shirt came untucked!'],
     ['Îndeasă capătul, fuge orezul!', 'Tuck that end in, the rice is escaping!'],
-    ['Asta face pluta în oală!', 'That one’s doing the backstroke!'],
+    ['Fuga după orez, maică!', 'Quick, catch that rice, dear!'],
     ['Un deget la timp face cât zece scuturi!', 'One timely poke is worth ten shields!']
   ],
-  drone: [['Pleacă de-aici, drăcie din viitor!', 'Shoo, you little devil from the future!']],
   burst: [
     ['Asta-i sarma sau pernă?', 'Is that a cabbage roll or a pillow?'],
     ['Aoleu, a strănutat sarmaua!', 'Goodness, the roll sneezed!'],
@@ -27,12 +31,11 @@ export const lines = {
     ['A dat umplutura pe dinafară de bucurie!', 'The filling burst with joy!']
   ],
   thin: [
-    ['Pe asta o pun semn de carte!', 'I’ll use this one as a bookmark!'],
-    ['Mai pune, că nu plătim la bob!', 'Add more, we don’t pay by the grain!'],
-    ['I-ai pus orezul cu penseta?', 'Did you put the rice in with tweezers?'],
-    ['Asta-i pentru păpuși, maică?', 'Is this one for the dolls, dear?'],
-    ['S-a tras prin inel, sărăcuța!', 'Poor thing could slip through a ring!'],
-    ['Ia uite, un creion cu mărar!', 'Look, a dill pencil!']
+    ['Asta-i numai varză!', 'That’s just cabbage!'],
+    ['Unde-i carnea, maică?', 'Where’s the meat, dear?'],
+    ['Ăsta-i doar un sul de varză!', 'That’s just a rolled-up cabbage leaf!'],
+    ['Cu asta nu saturi nici pisica!', 'That wouldn’t even fill up the cat!'],
+    ['Un bob de orez și ditamai plapuma!', 'One grain of rice under a great big quilt!']
   ],
   good: [
     ['Mai strânge-o, maică!', 'A little tighter, dear!'],

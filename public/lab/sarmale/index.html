@@ -64,6 +64,7 @@
           <i><svg><use href="#fold"/></svg></i>
           <i><svg><use href="#roll"/></svg></i>
           <i><svg><use href="#knife"/></svg></i>
+          <i><svg><use href="#poke"/></svg></i>
         </div>
         <strong id="instruction" aria-live="polite"></strong>
         <span id="hint"></span>
@@ -79,7 +80,7 @@
         <button id="share" class="primary"><svg><use href="#shareIcon"/></svg><span data-ro="Dă vestea!" data-en="Share"></span></button>
         <textarea readonly hidden></textarea>
         <button class="link" id="again"><svg><use href="#play"/></svg><span data-ro="Încă o tură" data-en="Play again"></span></button>
-        <a id="ebbfall" href="https://ebbfall.com/"><span data-ro="Creat de Ebbfall, jocul gratuit de strategie în care un regat medieval înfruntă călători în timp din 2047." data-en="Made by Ebbfall, the free strategy game where a medieval Kingdom fights time travelers from 2047."></span> <b data-ro="Joacă →" data-en="Play it →"></b></a>
+        <a id="ending-link"><span></span> <b></b></a>
       </div>
     </section>
   </main>
@@ -88,12 +89,13 @@
     <h2 data-ro="Cum se joacă" data-en="How to play"></h2>
     <p data-ro="Ai 2 minute și 20 de secunde. Prinde ritmul când se aprinde steaua!" data-en="You have 2 minutes and 20 seconds. Match the beat as the star lights up!"></p>
     <ol>
-      <li><svg><use href="#spoon"/></svg><span data-ro="Atinge foaia pentru o lingură sau ține apăsat și eliberează pe verde. Pe roșu, poc!" data-en="Tap for one spoonful or hold and release in the green. Red means it’ll burst!"></span></li>
+      <li><svg><use href="#spoon"/></svg><span data-ro="Atinge pentru o lingură sau ține apăsat până la verde. Galben nu se pune, pe roșu poc!" data-en="Tap for a spoonful or hold until green. Yellow doesn’t count. Red bursts!"></span></li>
       <li><svg><use href="#fold"/></svg><span data-ro="Adu ambele margini spre centru cu două degete sau pe rând." data-en="Pinch the sides inward or swipe each one toward the middle."></span></li>
       <li><svg><use href="#roll"/></svg><span data-ro="Glisează în sus ca să rulezi strâns." data-en="Swipe up to roll tightly from the bottom."></span></li>
-      <li><svg><use href="#knife"/></svg><span data-ro="Atinge ca să tai. Mai atinge o dată când cercul devine verde ca să îndeși capătul. Altfel se desface!" data-en="Tap to trim. Tap again when the ring turns green to tuck the end, or it’ll unravel!"></span></li>
+      <li><svg><use href="#knife"/></svg><span data-ro="Atinge o dată ca să tai cotorul." data-en="Tap once to trim the rib."></span></li>
+      <li><svg><use href="#poke"/></svg><span data-ro="Atinge fiecare capăt o dată, în orice ordine. Pe verde ai bonus. Dacă uiți un capăt, sarmaua se desface!" data-en="Tap each end once, in either order. Green gives a bonus. Miss an end and the roll comes undone!"></span></li>
     </ol>
-    <p class="keys" data-ro="Tastatură · Spațiu pentru umplutură, → ← și ↑, apoi Spațiu de două ori." data-en="Keyboard · Space to fill, → ← and ↑, then Space twice."></p>
+    <p class="keys" data-ro="Tastatură · Spațiu pentru umplutură, → ← pentru margini, ↑ pentru rulat, Spațiu pentru tăiat, ← și → pentru capete." data-en="Keyboard · Space to fill, → ← to fold, ↑ to roll, Space to trim, ← and → to tuck each end."></p>
     <button id="close" class="primary"><svg><use href="#play"/></svg><span></span></button>
   </dialog>
 </body>

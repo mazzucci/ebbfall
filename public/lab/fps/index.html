@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Ebbfall · Hill Defense</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="field" aria-label="Expedition hill defense"></canvas>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="bot" viewBox="0 0 64 64">
+      <path fill="#227be7" d="M8 21h48l6 7v14l-9 4H11l-9-4V28z"/>
+      <path fill="#accee4" d="M9 18 20 7h24l11 11v25L42 56H22L9 43z"/>
+      <path fill="#fff" d="M10 20 20 7h24l10 13-4 14-9 12H23l-9-12z"/>
+      <path fill="#2582ee" d="m26 7 2 15h8l2-15zM23 48h18l-4 8H27z"/>
+      <path fill="#13243f" d="m11 22 21 4 21-4-3 15-11 5H25l-11-5z"/>
+      <path fill="#51ffff" d="m17 28 13 3v5l-11-3zm30 0-13 3v5l11-3z"/>
+    </symbol>
+    <symbol id="base" viewBox="0 0 32 32">
+      <path fill="currentColor" d="m16 1 14 7-14 7L2 8zM2 11l12 6v13L2 24zm28 0-12 6v13l12-6z"/>
+      <path fill="#124e97" d="m10 8 6-3 6 3-6 3zM2 16l12 6v3L2 19zm28 0-12 6v3l12-6z"/>
+    </symbol>
+    <symbol id="swords" viewBox="0 0 32 32">
+      <g fill="currentColor"><path id="blade" d="M2 1 8 3l16 17 3-3 2 2-3 4 5 5-3 3-5-5-4 3-2-2 3-3L3 8z"/>
+      <use href="#blade" transform="translate(32 0) scale(-1 1)"/></g>
+    </symbol>
+    <symbol id="clock" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9.5"/><path d="M12 5.5v7l4 2"/></g>
+    </symbol>
+    <symbol id="skull" viewBox="0 0 26 26">
+      <path fill="currentColor" fill-rule="evenodd" d="M2 9 6 3l7-2 7 2 4 6v8l-5 2v5h-3v-3h-2v3h-2v-3h-2v3H7v-5l-5-2zm4 1v5h5v-3zm14 0-5 2v3h5z"/>
+    </symbol>
+    <symbol id="view" viewBox="0 0 28 24">
+      <path fill="none" stroke="currentColor" stroke-width="2.5" d="M2 6h6l2-3h8l2 3h6v15H2z"/>
+      <circle fill="none" stroke="currentColor" stroke-width="2.5" cx="14" cy="13" r="5"/>
+    </symbol>
+    <symbol id="energy" viewBox="0 0 40 40">
+      <g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+        <path d="M10 13a12 12 0 0 0 1 15m18-16a12 12 0 0 1 1 15M6 8a18 18 0 0 0 0 24M34 8a18 18 0 0 1 0 24"/>
+      </g>
+      <path fill="currentColor" d="m24 2-13 20h8l-3 16 13-21h-8z"/>
+    </symbol>
+    <symbol id="fire-icon" viewBox="0 0 40 40">
+      <g fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="20" cy="20" r="13"/><path d="M20 0v12m0 16v12M0 20h12m16 0h12"/></g>
+      <circle fill="currentColor" cx="20" cy="20" r="4"/>
+    </symbol>
+  </svg>
+  <main id="hud">
+    <div id="status">
+      <div class="vitals">
+        <div class="portrait"><svg><use href="#bot"/></svg></div>
+        <div class="meter"><div>Android <b id="hpText">100</b></div><div class="bar"><i id="hp"></i></div></div>
+      </div>
+      <div class="vitals base">
+        <div class="portrait"><svg><use href="#base"/></svg></div>
+        <div class="meter"><div>Data center <b id="baseText">100</b></div><div class="bar"><i id="integrity"></i></div></div>
+      </div>
+    </div>
+    <div id="score"><div><svg><use href="#swords"/></svg> Wave <b id="wave">01</b></div>
+      <span><svg><use href="#clock"/></svg><time id="time">0:00</time></span>
+    </div>
+    <div id="topRight"><span><svg><use href="#skull"/></svg><b id="kills">0</b></span>
+      <button id="camera" aria-label="Switch camera"><svg><use href="#view"/></svg><kbd>V</kbd></button>
+    </div>
+    <div id="cross"><i></i><i></i><i></i><i></i></div>
+    <div id="hit"></div><div id="damage"></div>
+    <div id="notice"></div>
+    <div id="intro">
+      <button id="start"><span></span><strong>Click to play</strong></button>
+      <div id="keys"><kbd>WASD</kbd> Move <kbd>Mouse</kbd> Aim &amp; fire <kbd>E</kbd> Pulse <kbd>V</kbd> View</div>
+    </div>
+    <div id="stick"><i></i></div>
+    <button id="fire"><svg><use href="#fire-icon"/></svg>Fire</button>
+    <button id="pulse" aria-label="Shockwave pulse"><span><svg><use href="#energy"/></svg><b></b></span><label>Pulse <kbd>E</kbd></label></button>
+  </main>
+  <small>Lab prototype, not part of Ebbfall</small>
+  <section id="over" hidden>
+    <div class="result">
+      <svg><use href="#swords"/></svg>
+      <div id="reason"></div>
+      <h1>Hill lost</h1>
+      <p id="survived"></p>
+      <button id="again">Play again</button>
+    </div>
+  </section>
+  <div id="rotate">Rotate your phone to landscape</div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+#loading:not([hidden]) {position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:radial-gradient(ellipse at 50% 100%,#203d50,#08111d 80%);text-transform:uppercase;font-size:12px;letter-spacing:.17em;color:#adc4d4}
+#loading strong {font-size:24px;letter-spacing:.19em;color:white}
+#loading progress {width:min(78vw,370px);height:7px;border:0;accent-color:#62f9fe}
+#loading progress::-webkit-progress-bar {background:#2e4658}
+#loading progress::-webkit-progress-value {background:#62f9fe}
+body:has(#loading:not([hidden])) small {z-index:3}
+body::before {content:"";position:fixed;inset:0;background:radial-gradient(ellipse closest-corner at 50% 43%,transparent 55%,rgb(3 13 20 / 11%) 100%,rgb(5 12 19 / 24%) 138%);pointer-events:none;z-index:1}
+#hud,small,#over,#rotate,#loading {z-index:2}

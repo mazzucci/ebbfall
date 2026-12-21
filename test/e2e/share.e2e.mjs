@@ -8,7 +8,7 @@
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openBoard, test, start, stop, newGame, winGame, board, browserContext, baseUrl, DESKTOP, benign } from './harness.mjs';
-import { encode } from '../../src/client/challenge.js';
+import { encode, clock } from '../../src/client/challenge.js';
 import { MAPS } from '../../src/client/maps.js';
 
 before(start);
@@ -40,7 +40,9 @@ async function offScreen(page) {
   }
   return out;
 }
-const clockOf = (secs) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+/** The game's time as the end card's own line says it ("… after 4:23."), in seconds: what a challenge link must carry. */
+const cardSecs = async (page) => (await page.locator('#endSub').textContent()).match(/ after ((?:\d+:)?\d+:\d\d)\.$/)[1].split(':').reduce((t, n) => t * 60 + +n, 0);
+const clockOf = (secs) => clock(secs);
 
 test('a Gray Warrens /vs/ link (version 1) opens its challenge, and ACCEPT starts the original map', async () => {
   const { ctx, page, errors } = await open('vs/1.a.5.ky.h00v12');
@@ -74,7 +76,7 @@ test('CHALLENGE A FRIEND after a victory: the link copied, or shared with its li
     assert.ok(await page.locator('#btnChallenge').isVisible(), 'CHALLENGE A FRIEND after a victory');
     assert.equal(await page.locator('#btnChallenge').textContent(), 'CHALLENGE A FRIEND');
     assert.ok(await page.locator('#endVs').isHidden(), 'no comparison: not a challenge\'s game');
-    const secs = await page.evaluate(() => Math.max(1, Math.round(endfall.G.time)));
+    const secs = await cardSecs(page); // (the card's own time: the link must say the same)
     // The end card fits with it, whatever the screen.
     for (const size of [[667, 375], [844, 390], [412, 915], [568, 320]]) {
       await page.setViewportSize({ width: size[0], height: size[1] });

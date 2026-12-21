@@ -735,10 +735,10 @@ test('the account and commander terms: final, with the Worker\'s terms version a
   for (const p of pages) assert.ok(!readFileSync(join(out, p.path, 'index.html'), 'utf8').includes(TERMS_URL), `${p.path} links nothing to it`);
 });
 
-test('About\'s privacy section: the approved notice (2026-12-16), OpenAI and Braintrust named, at its stable anchor', { skip }, async () => {
+test('About\'s privacy section: the approved notice (2026-12-20: challenges\' counts), OpenAI and Braintrust named, at its stable anchor', { skip }, async () => {
   const about = page('/docs/about/');
   const privacy = about.split('<h2 id="privacy">')[1].split('<h2>Credits')[0];
-  assert.match(privacy, /^Privacy<\/h2>\n<p>Last updated: 2026-12-16<\/p>/);
+  assert.match(privacy, /^Privacy<\/h2>\n<p>Last updated: 2026-12-20<\/p>/);
   assert.doesNotMatch(privacy, /No account, no ads, no cookies, no trackers/);
   for (const phrase of ['No account needed to play, now or later', 'adults (18+) and needs a Google sign-in', 'One cookie keeps you signed in',
     'Today: OpenAI (thinking and voice).', 'train game-playing AI', 'Turning off GAME COUNTS does not turn this off', '<b>Who and where:</b>',

@@ -12,7 +12,7 @@ import { MAX_FIRST, firstName, firstNameOf, byHash, nameFromHash } from '../src/
 import { MAPS, MAP_KINDS, seatsOf, mapName } from '../src/client/maps.js';
 import { RACES, raceTitle, startSetup, validRows, SPOTS } from '../src/client/seats.js';
 import { DIFF, DIFF_NAMES } from '../src/engine/constants.js';
-import { DIFF_NAMES as UTIL_DIFF_NAMES, DIFF_TIPS, mulberry } from '../src/engine/util.js';
+import { DIFF_NAMES as UTIL_DIFF_NAMES, DIFF_TIPS, mulberry, clock as gameClock } from '../src/engine/util.js';
 
 const at = (name) => MAPS.find(m => m.name === name).id;
 const RANDOM_96 = MAPS.find(m => m.random && m.size === 96).id, RANDOM_128 = MAPS.find(m => m.random && m.size === 128).id;
@@ -155,6 +155,8 @@ test("a game's challenge: the menu's setup as START GAME seated it, a RANDOM rac
   assert.deepEqual(fromSetup(setup, 'lost', 61), { ...c, ...lost(61) });
   assert.deepEqual(fromSetup(setup, 'none'), { ...c, ...none }, 'SEND NOW: not played');
   assert.equal(fromSetup(setup, 'won', 0.2).secs, 1, 'a second at least');
+  assert.equal(fromSetup(setup, 'won', 263.9).secs, 263, 'cut, as the game\'s clock and the end card cut it (4:23, not 4:24)');
+  assert.equal(clock(fromSetup(setup, 'lost', 263.99).secs), '4:23');
   const r = fromSetup({ map: RANDOM_96, kind: 2, seed: 99, side: 1, board: spots(you(), ai('vael', 1, 0)), races: ['humans', 'vael'], spots: [0, 1] }, 'won', 30);
   assert.deepEqual([r.kind, r.seed], [2, 99], "a random map's character and seed");
   assert.deepEqual(mapOf(r), { seed: 99, kind: 2, name: mapName(99), size: 96 });
@@ -194,7 +196,8 @@ test('the words: the card, the share line, the challenge screen and the end card
     'You won in 12:10; they took 14:32', 'You won in 12:10; José took 14:32', 'You won in 12:10; they lasted 14:32', "You won in 12:10; they haven't played it yet", "You won in 12:10; José hasn't played it yet",
     'You lasted 9:05; they won in 14:32', 'You lasted 9:05; José lasted 14:32', "You lasted 9:05; they haven't played it yet",
   ]);
-  assert.deepEqual([clock(5), clock(65), clock(754), clock(4512), clock(MAX_SECS)], ['0:05', '1:05', '12:34', '75:12', '5999:59']);
+  assert.deepEqual([clock(0), clock(5), clock(65), clock(754), clock(3599), clock(3600), clock(4512), clock(MAX_SECS), clock(263.99)], ['0:00', '0:05', '1:05', '12:34', '59:59', '1:00:00', '1:15:12', '99:59:59', '4:23']);
+  assert.equal(clock, gameClock, 'one formatter: the top bar\'s, the end card\'s and a challenge\'s');
 });
 
 test("the link: on the site the card address, elsewhere the game's page; the name only in the fragment", () => {

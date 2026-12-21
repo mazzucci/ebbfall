@@ -26,6 +26,14 @@ export const plural = (name) => (/[^aeiou]y$/.test(name) ? name.slice(0, -1) + '
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** A game time as the game says it everywhere (the top bar, the pause card, the end card, a challenge's screen, card and
+ *  share line): m:ss without a leading zero, h:mm:ss from an hour on (0:05, 4:22, 14:32, 1:15:12); whole seconds, cut. */
+export const clock = (secs) => {
+  const s = Math.max(0, Math.floor(secs)), two = (n) => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+};
+
 export const fmt = (s) => {
   s = Math.floor(s);
   return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');

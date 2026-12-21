@@ -9,7 +9,7 @@
 #menuFriend p { margin: 0; color: #acbccc; font: 14px/1.4 var(--display); }
 #menuFriend input {
   width: 12em; min-height: 44px; max-width: 100%; box-sizing: border-box; padding: 6px 8px;
-  background: var(--panel2); color: var(--fg); border: 1px solid var(--line2); border-radius: 4px; font: 600 16px var(--display); letter-spacing: .08em;
+  background: var(--panel2); color: var(--fg); border: 1px solid var(--line2); border-radius: 4px; font: 600 16px var(--display); letter-spacing: normal; /* (a name reads as a word: Ștefan, not the buttons' spaced caps) */
 }
 #menuFriend .joinName label { font-weight: 600; }
 :is(#menuFriend, #menuChallenge) .ib { min-height: 44px; padding: 0 16px; font-size: 14px; }
@@ -62,7 +62,8 @@
   #btnChLive { margin-left: auto; }
 }
 
-/* The end card after a challenge: yours beside theirs. */
+/* The end card after a challenge: yours beside theirs; CHALLENGE THEM BACK the big button, last on the row. */
+#end .row:has(#btnChallenge.big) #btnChallenge { order: 1; margin-left: auto; }
 #endVs { color: var(--ally2); font-size: 14px; margin: -6px 0 12px; }
 
 /* A note over every screen (note.js): top middle, clear of the corner's buttons. */

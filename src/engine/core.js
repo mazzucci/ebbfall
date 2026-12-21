@@ -9,7 +9,7 @@ import { TILE, DEFAULT_MW, DEFAULT_MH, UNITS, BUILDINGS, SCHEMA, FACTIONS } from
 import { clamp } from './util.js';
 
 export * from './constants.js';
-export { clamp, dist, fmt, mulberry, seatRaces } from './util.js';
+export { clamp, clock, dist, fmt, mulberry, seatRaces } from './util.js';
 
 // Snapshot record layouts, by field name (crates/endfall-sim/src/snapshot.rs declares them; pkg/data.js carries them).
 const offsets = (fields) => Object.fromEntries(fields.map((f, i) => [f, i]));

@@ -10,7 +10,7 @@ import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { test, start, stop, browserContext, baseUrl, winGame, DESKTOP, PHONE, anyHere, benign } from './harness.mjs';
 import { startRelay } from '../../relay/server.mjs';
-import { encode } from '../../src/client/challenge.js';
+import { encode, clock } from '../../src/client/challenge.js';
 
 let relay;
 before(async () => { await start(); if (!(await anyHere())) return; relay = startRelay({ port: 0 }); await relay.ready; });
@@ -55,7 +55,9 @@ async function loseGame(page) {
   for (let i = 0; i < 60 && !(await page.evaluate(() => endfall.G.over)); i++) await page.evaluate(() => endfall.skip(2));
   await page.locator('#end').waitFor({ state: 'visible', timeout: 10000 });
 }
-const clockOf = (secs) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+/** The game's time as the end card's own line says it ("… after 4:23."), in seconds: what a challenge link must carry. */
+const cardSecs = async (page) => (await page.locator('#endSub').textContent()).match(/ after ((?:\d+:)?\d+:\d\d)\.$/)[1].split(':').reduce((t, n) => t * 60 + +n, 0);
+const clockOf = (secs) => clock(secs);
 const visibleText = (page, sel) => page.locator(sel).evaluateAll(es => es.filter(e => e.offsetParent).map(e => e.textContent.trim()));
 
 test('PLAY A FRIEND: Send a challenge, PLAY IT FIRST, a defeat, then CHALLENGE A FRIEND with how long you lasted; NEW GAME back to the send page; the modes as they were after', { engines: true }, async () => {
@@ -79,7 +81,9 @@ test('PLAY A FRIEND: Send a challenge, PLAY IT FIRST, a defeat, then CHALLENGE A
     await loseGame(page);
     assert.equal(await page.locator('#result').innerText(), 'DEFEAT');
     assert.equal(await page.locator('#btnChallenge').innerText(), 'CHALLENGE A FRIEND', 'after a defeat too');
-    const secs = await page.evaluate(() => Math.max(1, Math.round(endfall.G.time)));
+    assert.deepEqual(await page.evaluate(() => ['btnChallenge', 'btnRematch'].map(id => document.getElementById(id).classList.contains('big'))), [false, true], 'an ordinary game: REMATCH the big button, as always');
+    const secs = await cardSecs(page);
+    assert.equal(secs, await page.evaluate(() => Math.floor(endfall.G.time)), 'the card\'s time: the game\'s, cut to the second');
     await press('#btnChallenge');
     await page.waitForFunction(() => window.shared.length === 1);
     const shared = await page.evaluate(() => window.shared[0]);
@@ -148,8 +152,13 @@ test('a challenge link: its screen (the name from the link), ACCEPT THE CHALLENG
     assert.deepEqual(await page.evaluate(() => [endfall.G.factions.slice(), endfall.G.diff, endfall.engine.MW]), [['humans', 'vael'], 1, 96], 'the same map, sides and level');
     await page.evaluate(() => endfall.skip(30));
     await winGame(page);
-    const secs = await page.evaluate(() => Math.max(1, Math.round(endfall.G.time)));
+    // One time on the whole card and in the link it sends: the line under VICTORY's, the comparison's, the link's.
+    const secs = await cardSecs(page);
+    assert.equal(secs, await page.evaluate(() => Math.floor(endfall.G.time)), 'the game\'s time, cut to the second');
     assert.equal(await page.locator('#endVs').innerText(), `You won in ${clockOf(secs)}; Ștefan took 14:32`);
+    const big = () => page.evaluate(() => ['btnChallenge', 'btnRematch'].map(id => document.getElementById(id).classList.contains('big')));
+    assert.deepEqual(await big(), [true, false], 'after a challenge: CHALLENGE THEM BACK the big button, REMATCH beside it');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'btnChallenge', 'and the focus on it');
     assert.equal(await page.locator('#btnChallenge').innerText(), 'CHALLENGE THEM BACK');
     await press('#btnChallenge');
     await page.waitForFunction(() => window.shared.length === 1);

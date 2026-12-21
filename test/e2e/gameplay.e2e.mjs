@@ -3065,7 +3065,7 @@ test('the end screen says what ended the game, counts the result on the menu, an
     // What ended it, in the sim's words: its last building fell, or (its workers gone too) nothing was left to it.
     const why = await d.eval(() => endfall.G.outWhy[1]);
     assert.ok(['buildings', 'helpless'].includes(why), `the enemy is out for a reason: ${why}`);
-    assert.match(await d.page.locator('#endSub').textContent(), why === 'buildings' ? /^Their last building fell after \d\d:\d\d\.$/ : /^The enemy could no longer field a fighter after \d\d:\d\d\.$/);
+    assert.match(await d.page.locator('#endSub').textContent(), why === 'buildings' ? /^Their last building fell after \d+:\d\d\.$/ : /^The enemy could no longer field a fighter after \d+:\d\d\.$/);
     await d.page.locator('#btnRematch').click();
     await until(d, async () => !(await d.state()).over, { seconds: 10, step: 0.5, what: 'the rematch' });
     assert.ok(await d.page.locator('#end').isHidden(), 'Rematch starts at once');
@@ -3936,7 +3936,7 @@ test('two against two: out while the ally fights on (orders refused, told once),
     await page.locator('#end').waitFor({ state: 'visible' });
     const won = await page.evaluate(() => endfall.G.winner === endfall.G.teams[0]);
     assert.equal(await page.locator('#result').textContent(), won ? 'VICTORY' : 'DEFEAT');
-    assert.match(await page.locator('#endSub').textContent(), won ? /^Your team wins after \d\d:\d\d\.$/ : /^Your team lost after \d\d:\d\d\.$/);
+    assert.match(await page.locator('#endSub').textContent(), won ? /^Your team wins after \d+:\d\d\.$/ : /^Your team lost after \d+:\d\d\.$/);
     assert.ok(out, "this seat was out before the end (seed 4: deterministic)");
     assert.ok([...toasts].some(t => /You are out: your team fights on/.test(t)), `told once out: ${[...toasts]}`);
   } finally { await ctx.close(); }
@@ -4044,7 +4044,7 @@ test('the end card keeps to the result on a phone: DEFEAT, its line, the map\'s,
     await d.eval(() => endfall.engine.concede()); // (set-up: the game ends; the end card is what is tested)
     await d.page.locator('#end').waitFor({ state: 'visible' });
     assert.equal(await d.page.locator('#result').textContent(), 'DEFEAT');
-    assert.match(await d.page.locator('#endSub').textContent(), /^You conceded after \d\d:\d\d\.$/);
+    assert.match(await d.page.locator('#endSub').textContent(), /^You conceded after \d+:\d\d\.$/);
     assert.ok((await d.page.locator('#endMap').textContent()).length > 10, 'the map\'s line');
     const text = await d.page.locator('#end .card').innerText();
     assert.doesNotMatch(text, /trained|lost|killed|razed|losses|army/i, text);

@@ -21,6 +21,8 @@ export function showShare(c, isBack = false) {
   mine = c; back = !!c && isBack; b.hidden = !c;
   b.textContent = back ? 'CHALLENGE THEM BACK' : 'CHALLENGE A FRIEND';
   b.title = back ? 'Send them this game back, with your result' : 'Send a friend this game, with your result';
+  // After a challenge's game, sending it back is the card's call to action; REMATCH steps down beside it.
+  b.classList.toggle('big', back); $('btnRematch').classList.toggle('big', !back);
 }
 export function initShare() { $('btnChallenge').addEventListener('click', () => { if (!mine) return; sfx('select'); shareChallenge(mine, back ? 'back' : 'game'); }); }
 

@@ -4,7 +4,7 @@
 import { counters, startFields } from './metrics/counters.js';
 import { recordFinished } from './training/recorder.js';
 import * as engine from './engine/index.js';
-import { G, DT, TILE, BUILDINGS, idx, resetGame, resetGameForSeat, resetGameSeats, step, advance, mirror, fmt, setResources, foes, enemies, FACTIONS, UNITS } from './engine/index.js';
+import { G, DT, TILE, BUILDINGS, idx, resetGame, resetGameForSeat, resetGameSeats, step, advance, mirror, setResources, foes, enemies, FACTIONS, UNITS } from './engine/index.js';
 import { resize, render, renderTerrain, centerOn, ping, boom, deathY, hitY, healFx, castFx, muzzleFx, muzzleFlash, meleeHit, tierHit, tierMuzzle, cam, view, toWorld, nearView, ALLY, FOE, zoomLimit, startZoom, startOn, showFog, teamLayers, drawOrder, effectsShown, dyingShown, sitesShown, groundShown, shakeNow, rangeShown, targetsMarked, ghostHeadShown, rallyShown, unitTop, bldgArtTop, seatTint, spotTint, showBars, portrait } from './client/gl/render.js';
 import { updateHud, invalidateCard, cardItems, myFaction, aName } from './client/hud.js';
 import { $, ui, toast, setHint, setSelection } from './client/ui.js';
@@ -15,7 +15,7 @@ import { fx, burst, updateFx } from './client/fx.js';
 import { initTools, updateTools, onAttacked, resetTools } from './client/tools.js';
 import { resetMemory } from './client/memory.js';
 import { initPause, gamePaused, paused, closePause, roomPaused, roomResumed } from './client/pause.js';
-import { updateClock } from './client/clock.js';
+import { updateClock, clock } from './client/clock.js';
 import { launchPage, showMenu, recordResult, setup, menu, playedChallenge, boardScene } from './client/menu.js';
 import { versus } from './client/challenge.js';
 import { note } from './client/note.js';
@@ -211,10 +211,13 @@ function drainEvents() {
 const allies = () => G.teams.map((_, s) => s).filter(s => s !== G.me && !enemies(G.me, s));
 /** This side's game is over: the game is, or every seat of its team is out (a free-for-all goes on without it). */
 const myGameOver = () => G.over || (G.out[G.me] && allies().every(s => G.out[s]));
+/** The game's length in whole seconds, as the top bar's clock shows it (cut, not rounded): one time for the end card's
+ *  lines and the challenge link it sends. */
+const gameSecs = () => Math.floor(G.time);
 /** The end card's line under the result: what ended the game, in the sim's words (`G.outWhy`: a seat's last
  *  building fell, or it had nothing left to fight with and no gold to train more, or it conceded). */
 function endLine(win) {
-  const after = ' after ' + fmt(G.time) + '.';
+  const after = ' after ' + clock(gameSecs()) + '.'; // (m:ss, as the top bar's clock and a challenge say it)
   const mine = allies();
   if (mine.length) { // (a team game: the team's result; online, the friends on it by name)
     const names = online.playing ? mine.map(s => online.names[s]).filter(n => n && n !== 'the AI') : [];
@@ -247,14 +250,14 @@ function endGame() {
   // A game against the computer, won or lost (not conceded): its challenge link, with the result (after a challenge's:
   // theirs beside it).
   const conceded = G.outWhy[G.me] === 'conceded' || G.conceded === G.me;
-  const solo = !online.playing && !BENCH && !watched && !menu.tutorial && !conceded, secs = Math.max(1, Math.round(G.time));
-  showShare(solo ? playedChallenge(win, G.time) : null, solo && !!menu.challenge);
+  const solo = !online.playing && !BENCH && !watched && !menu.tutorial && !conceded, secs = Math.max(1, gameSecs()); // (the line above's time, to the second)
+  showShare(solo ? playedChallenge(win, secs) : null, solo && !!menu.challenge);
   $('endVs').hidden = !(solo && menu.challenge);
   $('endVs').textContent = solo && menu.challenge ? versus(win, secs, menu.challenge, menu.challenger) : ''; // (only the result and the time)
   if (online.playing) online.net?.over(); // (the relay stops the clock once both games are over)
   rematchButton(theyWant(), online.rematch);
   disarmLeaveGuard();
-  $('end').hidden = false; queueMicrotask(() => $('btnRematch').focus()); sfx(win ? 'done' : 'boom'); gameSound(false); // (the wind fades out under the result)
+  $('end').hidden = false; queueMicrotask(() => ($('btnChallenge').classList.contains('big') ? $('btnChallenge') : $('btnRematch')).focus()); sfx(win ? 'done' : 'boom'); gameSound(false); // (the wind fades out under the result)
   const result = G.outWhy[G.me] === 'conceded' || G.conceded === G.me ? 'conceded' : win ? 'won' : 'lost';
   counters.end(result);
   if (!online.playing && !menu.tutorial && !BENCH && !watched) {

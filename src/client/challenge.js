@@ -19,7 +19,7 @@
 // version gives back (anything else opens the plain menu), 64 characters at most. <kind> is one digit.
 // Pure: no DOM, no WASM (test/challenge.test.js; the site's Worker imports it).
 import { mapById, DEFAULT_MAP, retiredMap, RANDOM_KINDS, seatsOf, mapName } from './maps.js';
-import { DIFF_NAMES, levelOf } from '../engine/util.js';
+import { DIFF_NAMES, levelOf, clock } from '../engine/util.js';
 import { SITE } from '../net/roomcode.js';
 import { byHash } from './firstname.js';
 
@@ -120,13 +120,13 @@ export function decode(code) {
 
 /** The challenge of a game the menu played (menu.js `menu`: `map`, `kind`, `seed`, `side`; the `board` and how
  *  START GAME seated it: `races` and `spots`, seat by seat, a RANDOM race as it was drawn), `result` ('won', 'lost';
- *  'none': not played yet, SEND NOW) in `secs`: or null. */
+ *  'none': not played yet, SEND NOW) in `secs` (whole seconds, cut as the game's clock cuts them): or null. */
 export function fromSetup({ map, kind, seed, side, board, races = [], spots = [] }, result, secs = 0) {
   if (!Array.isArray(board)) return null;
   const drawn = new Map(spots.map((spot, s) => [spot, races[s]]));
   const seats = board.map((r, i) => r && { race: drawn.get(i) ?? r.race, team: r.team, ...(i ? { diff: r.diff } : {}) });
   const played = result === 'won' || result === 'lost';
-  const c = { map, side, result, secs: played ? Math.max(1, Math.round(secs)) : 0, spots: seats, ...(mapById(map)?.random ? { kind, seed } : {}) };
+  const c = { map, side, result, secs: played ? Math.max(1, Math.floor(secs)) : 0, spots: seats, ...(mapById(map)?.random ? { kind, seed } : {}) };
   return decode(encode(c));
 }
 
@@ -136,8 +136,8 @@ export function mapOf(c) {
   return m.random ? { seed: c.seed, kind: c.kind, name: mapName(c.seed), size: m.size } : { seed: m.seed, kind: m.kind, name: m.name, size: m.size };
 }
 
-/** A game time as a clock: 12:34, 5:07, 75:12. */
-export const clock = (secs) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+/** A game time as a clock: the game's one format (util.js): 12:34, 5:07, 1:15:12. */
+export { clock };
 
 // ---- The words, all made from the values above (and a first name the game shows, never a card). ----
 /** Your side (you and your computer allies) and the computers against it. */

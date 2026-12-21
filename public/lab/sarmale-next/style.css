@@ -45,7 +45,7 @@ h1 span::after,.says::after { transform:scaleX(-1) }
 .link { margin:1.55dvh auto 0; font-size:clamp(15px,2dvh,18px); min-height:44px; text-shadow:0 1px 4px #1d0500,0 1px 8px #160300 }
 .link svg { color:var(--gold) }
 #stats { display:flex; justify-content:space-evenly; flex:1; max-width:380px; gap:4px; padding:0 8px; font-variant-numeric:tabular-nums }
-#stats span { display:flex; align-items:center; gap:.34em }
+#stats span { white-space:nowrap; display:flex; align-items:center; gap:.34em }
 #stats img { width:2em; transform:rotate(-20deg) }
 #stats svg { color:var(--gold); width:1em }
 time { font-weight:bold }
@@ -68,7 +68,12 @@ em { display:block; margin-top:5px; font-size:clamp(13px,1.65dvh,16px); color:#7
 #pulse { width:86%; height:22%; flex-shrink:0 }
 .paper { color:var(--ink); background:radial-gradient(ellipse at center,#fff9de,#ffe8bb); width:min(91%,416px); border-radius:24px; border:3px solid #a9391c; box-shadow:0 10px 50px #1e0c06ab; margin:auto; padding:clamp(16px,3dvh,30px) 23px; text-align:center; font-size:clamp(14px,1.95dvh,17px); line-height:1.35; text-wrap:balance }
 .paper::before { border-color:#ae44288c }
-#manual { touch-action:pan-y; overflow:auto; max-height:94dvh }
+#manual { max-height:94dvh; overflow:hidden }
+#manual[open] { display:flex; flex-direction:column }
+.instructions { overflow:auto; touch-action:pan-y; margin-top:10px }
+.instructions:focus { outline:none }
+.instructions p:first-child { margin-top:4px }
+#manual .primary { flex:none; margin-top:1.5dvh }
 #manual::backdrop { background:#221005a6; backdrop-filter:blur(4px) }
 h2 { font:bold clamp(28px,4.25dvh,38px)/1.08 Georgia,serif; margin:0; color:var(--wine) }
 ol { list-style:none; padding:0; text-align:left; text-wrap:pretty }
@@ -77,14 +82,14 @@ li svg { color:var(--wine); flex:none; width:1.7em; height:1.7em }
 .paper .primary { margin:2.5dvh auto 0; width:min(95%,285px) }
 .keys { font-size:14px }
 @media(pointer:coarse) { .keys { display:none } }
-#end { top:15%; height:fit-content; overflow:visible; padding-top:3dvh }
-#end>img { position:absolute; bottom:99%; left:50%; transform:translateX(-50%); width:min(21dvh,180px); mask-image:linear-gradient(black 94%,transparent 100%) }
-#end .link { color:var(--wine); text-shadow:none; margin:1.2dvh auto }
+#end { top:11%; height:fit-content; overflow:visible; padding:2dvh 18px }
+#end>img { position:absolute; bottom:99%; left:50%; transform:translateX(-50%); width:min(15dvh,142px); mask-image:linear-gradient(black 94%,transparent 100%) }
+#end .link { color:var(--wine); text-shadow:none; margin:.5dvh auto }
 #end .link svg { color:inherit }
-#total { margin:1.5dvh auto 2.3dvh; font-weight:bold; color:#28533a }
+#total { margin:1dvh 0 .3dvh; font-size:1.14em; font-weight:bold; color:#28533a }
 .says { text-transform:uppercase; font-size:12px; color:var(--wine); letter-spacing:.16em; font-weight:bold; display:flex; align-items:center; justify-content:center; gap:9px }
 .says::before,.says::after { background:var(--wine); height:1px }
-blockquote { margin:1dvh auto 2.3dvh }
+blockquote { margin:1dvh auto }
 textarea { margin-top:14px; width:100%; pointer-events:auto }
 [data-view=end] #scene { background:#24090155 }
 @media(min-aspect-ratio: 11/10) {
@@ -100,9 +105,6 @@ textarea { margin-top:14px; width:100%; pointer-events:auto }
   #guide { gap:2px; height:108px }
   .bubble { padding:7px 11px }
   .portrait { width:74px }
-  #end { padding:16px; top:11% }
-  #end>img { width:19dvh }
-  #total, blockquote { margin:1.5dvh 0 }
   .menu .link { margin-top:6px }
 }
 @media(max-height:500px) {
@@ -114,7 +116,6 @@ textarea { margin-top:14px; width:100%; pointer-events:auto }
   .steps { --gap:2vw; margin:0 }
   .steps i { font-size:11px }
   #pulse { height:14px }
-  #end { top:0; max-height:95%; overflow:auto; pointer-events:auto; touch-action:pan-y }
   .menu .primary { min-height:42px }
   .menu { width:min(43vw,59dvh) }
   .menu .link { min-height:32px }
@@ -137,15 +138,10 @@ textarea { margin-top:14px; width:100%; pointer-events:auto }
   .bubble strong { font-size:14px }
   .bubble em { font-size:12px }
 }
-@media(max-height:600px) {
-  #end { max-height:80dvh; overflow:auto; pointer-events:auto; touch-action:pan-y; top:12% }
-  #end>img { display:none }
-}
-
 #notices { position:absolute; top:calc(var(--top) + 50px); width:96%; left:2%; display:flex; gap:4px; justify-content:space-between; font:bold clamp(12px,3.4vw,16px) Georgia,serif }
 #notices span:not(:empty) { padding:5px 10px; border:1px solid var(--gold); border-radius:16px; background:#1d493d; box-shadow:0 3px 6px #2d120688; color:#ffe4a0 }
 #event:not(:empty) { background:var(--wine) }
-time.rush { color:#ffcc62 }
+#meat.rush { color:#ffcc62 }
 @media(max-height:500px) {
   #notices { left:auto; right:2%; width:auto; flex-direction:column; align-items:flex-end; font-size:12px }
 }
@@ -156,17 +152,28 @@ body:not([data-view=reveal]) #reveal,[data-view=reveal] header,[data-view=reveal
 #reveal h2 { color:var(--gold) }
 #reveal strong { font-size:clamp(20px,3.2dvh,32px) }
 #gifts:not(:empty) { display:block; color:var(--gold); margin-top:4px; font-weight:bold }
-#total { margin:1dvh 0 .3dvh; font-size:1.14em }
 #quality { font-weight:bold; color:#28533a }
 #best { margin:.4dvh 0 1.4dvh }
 #versus:not(:empty) { margin:-.6dvh 0 1.4dvh; font-weight:bold; color:var(--wine) }
-#end { padding:2.4dvh 18px }
 #end .primary { margin-top:1.6dvh }
-#end blockquote { margin:1dvh auto }
-#end>img { width:min(17dvh,152px) }
+#verdict { margin:.6em 12px; font:italic bold clamp(16px,2.5dvh,24px) Georgia,serif; text-wrap:balance }
+#tips { text-align:left; padding-left:1.3em; text-wrap:pretty; font-size:.93em }
+#tips li { display:list-item; margin:.55em 0 }
+#tips li::marker { color:var(--wine) }
+#kilo { margin-bottom:1.1dvh; color:#28533a }
+#stats-end,#stats-end span { display:flex; align-items:center; justify-content:center; gap:.35em }
+#stats-end { gap:1.2em; font-weight:bold; color:var(--wine) }
+#stats-end svg { width:1.1em }
+.result { max-height:calc(100dvh - 188px); overflow:auto; pointer-events:auto; touch-action:pan-y }
+#end blockquote strong { font-size:clamp(16px,2.1dvh,19px) }
+#end blockquote em { line-height:1.22 }
 @media(max-height:740px) {
-  #end { top:8%; padding:14px }
-  #end>img { width:13dvh }
-  #end .link { margin:2px auto }
-  .result { max-height:calc(100dvh - 138px); overflow:auto; pointer-events:auto; touch-action:pan-y }
+  #end { top:5%; padding:13px }
+  #end>img { display:none }
+  .result { max-height:calc(100dvh - 138px) }
+  #challenge:not(:empty) { margin:-1.5dvh auto 1.3dvh; padding:5px 9px }
+}
+@media(max-height:620px) and (max-aspect-ratio:11/10) {
+  .menu { top:41%; width:41dvh }
+  .menu .link { margin-top:3px }
 }

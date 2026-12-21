@@ -1,10 +1,13 @@
+export const batch = 500
+export const minimum = 10
 // Meter positions are fractions of the bar. Time to the center is in beats.
-const normal = {name:'normal', scale:1, center:.54, margin:.16, beats:1}
+// Portions give grams at the lower edge, center and upper edge of green.
+const small = {portions:[10,11,15], name:'small', scale:.80, center:.36, margin:.15, beats:.5}
+const normal = {portions:[12,20,28], name:'normal', scale:1, center:.54, margin:.16, beats:1}
 const leaves = [
-  normal,
-  {name:'small', scale:.80, center:.36, margin:.15, beats:.5},
-  {name:'huge', scale:1.13, center:.72, margin:.14, beats:2},
-  {name:'torn', scale:.97, center:.46, margin:.105, beats:1}
+  normal, small,
+  {portions:[20,32,40], name:'huge', scale:1.13, center:.72, margin:.14, beats:2},
+  {portions:[11,17,23], name:'torn', scale:.97, center:.46, margin:.105, beats:1}
 ]
 export const roll = {center:.56, margin:.16, beats:1}
 export const tuck = {center:.61, margin:.17, beats:1}
@@ -27,6 +30,21 @@ export function zone(meter,value) {
   if(value<meter.center-meter.margin) return -1
   if(value>meter.center+meter.margin) return 1
   return 0
+}
+
+// Interpolate grams at the start, center and end of green. Extra filling
+// beyond green is wasted. A dab on a discarded leaf still costs a gram.
+export function meatUsed(leaf,fill) {
+  const [low,center,high]=leaf.portions
+  if(zone(leaf,fill)<0) return 1+Math.round(4*fill/(leaf.center-leaf.margin))
+  const delta=deviation(leaf,fill)
+  return Math.round(center+delta*(delta<0 ? center-low : high-center))
+}
+
+// Give the last spoonful a leaf it can fill.
+export function nextLeaf(sequence,remaining) {
+  const leaf=sequence.next().value
+  return remaining<leaf.portions[0] ? small : leaf
 }
 
 // A fuller leaf makes a larger roll, and a tighter wind compresses it.
@@ -60,8 +78,11 @@ export function uniformity(history,target) {
   return Math.round(100*(1-errors.reduce((sum,n)=>sum+n,0)/rolls.length))
 }
 
-// Title points retain 70% of the score. Uniform rolls earn the remaining 30%.
-export function rank(score,match) {
-  const value=Math.round(score*(.7+.003*match))
-  return [1,900,1900,3000,4100].filter(min=>value>=min).length
+// Count half-credit rolls as half for titles. Matching sizes earns the last 30%.
+export function rank(history,match) {
+  const credit={good:1, perfect:1, flat:.5, burst:0, thin:0}
+  const count=history.reduce((sum,item)=>sum+credit[item.kind],0)
+  if(!count) return 0
+  const value=count*(.7+.003*match)
+  return 1+[8,15,20,23].filter(min=>value>=min).length
 }

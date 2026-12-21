@@ -1,7 +1,7 @@
-import { beat, duration, Music } from './music.js'
+import { beat, Music } from './music.js'
 import { load, arrange, draw, endAt } from './scene.js'
-import { leafSequence, roll, tuck, sizeOf, sizeMark, timing, zone, uniformity, rank } from './recipe.js'
-import { lines } from './lines.js'
+import { batch, minimum, meatUsed, nextLeaf, leafSequence, roll, tuck, sizeOf, sizeMark, timing, zone, uniformity, rank } from './recipe.js'
+import { lines, tips } from './lines.js'
 
 // Set to null to omit the entire results link.
 const ENDING_LINK = {
@@ -31,6 +31,19 @@ if(ENDING_LINK) {
   }
 } else ending.remove()
 
+// Half-kilo round — NEW copy and cooking tips for Stelian’s review.
+for(const i of [1,0,2]) {
+  const li=document.createElement('li')
+  li.dataset.ro=tips[i][0]
+  li.dataset.en=tips[i][1]
+  $('#tips').append(li)
+}
+let tipIndex=0
+try {
+  const saved=Number(localStorage.getItem('sarmale.tip'))
+  if(Number.isInteger(saved) && tips[saved]) tipIndex=saved
+} catch { /* Cycle in memory when storage is unavailable. */ }
+
 function translate() {
   document.documentElement.lang = tr('ro','en')
   document.title = tr('Sarmale pentru Bunica','Sarmale for Bunica')
@@ -42,15 +55,22 @@ function translate() {
   text('#close span',state.paused ? tr('Continuă','Resume') : tr('Am înțeles','Got it'))
   subtitle()
   if(state.view==='game') guide()
-  if(challenge) text('#challenge',tr('Ai fost provocat: bate ','You’ve been challenged! Beat ')+sarmale(challenge)+'!')
+  text('#challenge',challenge
+    ? tr('Poți face peste ','Can you make more than ')+sarmale(challenge)+tr(' din ½ kg de carne?', ' from ½ kg of meat?')
+    : tr('Câte sarmale faci din ½ kg de carne?', 'How many sarmale can you make from ½ kg of meat?'))
   if(state.view==='reveal') {
-    text('#reveal h2',tr('Oala Bunicii','Bunica’s pot'))
+    text('#reveal h2',tr('S-a terminat carnea!', 'That’s all the meat!'))
+    text('#verdict',lines.end[state.rank][+english])
     text('#reveal strong',sarmale(state.pot.length)+tr(' în oală',' in the pot'))
     text('#gifts',state.gifts ? '+'+state.gifts+tr(' pentru colindători',' for the carolers') : '')
   }
   if(state.view==='end') {
     text('#end h2',title())
-    text('#total',sarmale(state.count)+' · '+state.score+tr(' puncte',' points'))
+    text('#total',tr('Din jumătate de kil ai făcut ','From half a kilo you made ')+sarmale(state.count)+'!')
+    text('#kilo',tr('Dintr-un kil ți-ar fi ieșit ~','A whole kilo would make ~')+2*state.count+'!')
+    text('#score',state.score+tr(' puncte',' points'))
+    text('time',Math.floor(state.elapsed/60)+':'+String(state.elapsed%60).padStart(2,'0'))
+    label('time',tr('Timp de joc','Time played'))
     text('#quality',matchText()+' · '+state.perfect+tr(state.perfect===1?' perfectă':' perfecte',' perfect'))
     text('#best',(state.score>state.best ? tr('Record nou! ','New best! ') : tr('Record personal: ','Personal best: '))+Math.max(state.best,state.score))
     text('#versus',!challenge ? '' : state.count>challenge ? tr('Ai câștigat provocarea!','You won the challenge!') :
@@ -80,22 +100,28 @@ function teach(group,face='happy') {
 }
 function status() {
   text('#serie',state.streak>1 ? tr('Serie ','Streak ')+state.streak+' · ×'+(state.multiplier/100).toFixed(2) : '')
-  text('#event',state.order ? tr('♪ O sarma pentru colindători!','♪ One for the carolers!') :
+  const request=state.rush ? tr('♪ Colindători! ×2','♪ Carolers! ×2') : tr('♪ O sarma pentru colindători!','♪ One for the carolers!')
+  text('#event',state.order ? request :
     state.gift ? tr('♪ Mulțumim! +','♪ Thank you! +')+state.giftBonus :
     state.rush ? tr('Ultima tavă! ×2','Last tray! ×2') : '')
-  $('time').classList.toggle('rush',state.rush)
+  state.meatLabel=tr('Mai ai '+state.remaining+' g de carne',state.remaining+' g of meat left')
+  text('#meat',state.remaining+' g')
+  label('#meat',state.meatLabel)
+  $('#meat').classList.toggle('rush',state.rush)
 }
+// An order or multiplier always starts on a fresh leaf.
 function moments(t) {
-  if(t>=[18,64,110][state.visit]) {
-    state.visit++
-    state.order=true
-    speak('carolers','happy')
-    status()
-  }
-  if(!state.rush && t>=duration-20) {
+  const arrival=state.visit<3 && batch-state.remaining>=(state.visit+1)*125
+  const lastTray=!state.rush && state.remaining<=100
+  if(lastTray) {
     state.rush=true
     speak('rush','proud')
-    status()
+  }
+  if(arrival) {
+    state.visit++
+    state.arrival=t
+    state.order=true
+    speak('carolers','happy')
   }
 }
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
@@ -121,7 +147,7 @@ function guide() {
     good:tr('Bună!','Tasty!'), perfect:'Perfect!', flat:tr('Sarma turtită','Squashed sarma')
   }
   state.result=results[state.kind]
-  const tips={
+  const feedback={
     burst:tr('Mai puțină umplutură!', 'A little less filling!'),
     thin:tr('Ține apăsat mai mult!', 'Hold a little longer!'),
     loose:tr('Prea lejeră','Too loose'), pancake:tr('Prea strânsă','Too tight'),
@@ -142,7 +168,7 @@ function guide() {
     [tr('Rulează sarmaua','Roll it up'),aim],
     [tr('Taie cotorul','Trim the rib'),tr('Atinge o dată ca să tai cu cuțitul', 'Tap once to cut with the knife')],
     [tr('Îndeasă capetele','Tuck both ends'),tuckHint],
-    [state.result,tips[state.kind] ?? (state.fault ? tips[state.fault]+' · '+half+' · ' : '')+points]
+    [state.result,feedback[state.kind] ?? (state.fault ? feedback[state.fault]+' · '+half+' · ' : '')+points]
   ]
   text('#instruction',instructions[step][0])
   text('#hint',instructions[step][1])
@@ -167,26 +193,26 @@ function cancelHold() {
   state.side=null
 }
 function resetLeaf(now) {
-  const leaf=state.leaves.next().value
+  const leaf=nextLeaf(state.leaves,state.remaining)
   Object.assign(state,{leaf,phase:0,gift:false,matched:false,fill:0,tension:roll.center,left:null,right:null,
     since:now,hits:0,precise:0,flash:-10,kind:null,award:0,fault:null,cutAt:null})
   setMeter(leaf)
-  guide()
   if(leaf.name!=='normal') speak(leaf.name,'happy')
   else if(!now) teach('fill')
   else if(state.target && !state.taught.has('match')) teach('match')
   else if(state.target && state.streak>1) teach('rhythm')
   else speak('hello','happy')
+  moments(now)
+  guide()
 }
 function start() {
   if(!ready) return
   music.start()
-  Object.assign(state,{paused:false,count:0,score:0,perfect:0,pot:[],history:[],target:null,
+  Object.assign(state,{paused:false,remaining:batch,count:0,score:0,perfect:0,pot:[],history:[],target:null,
     streak:0,multiplier:100,visit:0,order:false,rush:false,leaves:leafSequence(),offsets:[],taught:new Set(),touch:matchMedia('(pointer: coarse)').matches})
   resetLeaf(0)
   screen('game')
   $('textarea').hidden=true
-  $('time').textContent='2:20'
   text('#points',0)
   text('#count',0)
   document.activeElement.blur()
@@ -201,14 +227,16 @@ function shareText() {
   const icons=state.history.map(item=>symbols[item.kind])
   const rows=[]
   for(let i=0;i<icons.length;i+=10) rows.push(icons.slice(i,i+10).join(''))
-  return [document.title+' 🎄',title()+' · '+sarmale(state.count)+' · '+state.score+tr(' puncte',' points'),
-    matchText(),...rows,tr('Mă întreci?','Can you beat me?')].join('\n')
+  const summary=tr('Din ½ kg de carne am făcut ', 'From ½ kg of meat I made ')+sarmale(state.count)+
+    tr(', toate la fel (', ', all the same size (')+state.uniformity+'%)!'
+  return [summary,...rows,tr('Tu câte faci?','How many can you make?')].join('\n')
 }
 function reveal(t) {
   cancelHold()
   state.revealAt=t
   state.uniformity=uniformity(state.history,state.target)
-  state.rank=rank(state.score,state.uniformity)
+  state.rank=rank(state.history,state.uniformity)
+  state.elapsed=Math.floor(state.since)
   state.gifts=state.history.filter(item=>item.gift).length
   state.best=0
   try {
@@ -216,13 +244,17 @@ function reveal(t) {
     if(Number.isSafeInteger(best) && best>0) state.best=best
     if(state.score>state.best) localStorage.setItem('sarmale.best',String(state.score))
   } catch { /* Private browsing may disable storage. */ }
+  music.stop()
   music.effect('end')
   screen('reveal')
 }
 function finish() {
-  state.line=lines.end[state.rank]
+  state.line=tips[tipIndex]
+  tipIndex=(tipIndex+1)%tips.length
+  try { localStorage.setItem('sarmale.tip',String(tipIndex)) } catch { /* In memory only. */ }
   $('#end img').src='art/'+(state.rank>=4 ? 'proud' : state.rank ? 'happy' : 'laughing')+'.webp'
   screen('end')
+  $('.result').scrollTop=0
 }
 function pause() {
   if(!active()) return
@@ -230,9 +262,9 @@ function pause() {
   music.pause()
   cancelHold()
   translate()
-  $('#manual').showModal()
+  showHelp()
 }
-function active() { return state.view==='game' && !state.paused && music.time()<duration }
+function active() { return state.view==='game' && !state.paused }
 function grade(t) {
   state.grade=timing(state.offsets,t,beat)
   if(state.grade) {
@@ -270,7 +302,6 @@ function resolveRoll(t,kind) {
   state.matched=good && state.target!==null && Math.abs(size-state.target)<=.085
   const first=good && state.target===null
   if(first) state.target=size
-  moments(t)
   state.gift=state.order && good
   state.order=false
   state.streak=good ? state.streak+1 : 0
@@ -370,6 +401,7 @@ function release(id,x,y) {
   grade(t)
   if(state.phase===0) {
     state.fill=value
+    state.remaining=Math.max(0,state.remaining-meatUsed(state.leaf,value))
     if(miss) return resolveRoll(t,miss<0 ? 'thin' : 'burst')
   } else if(state.phase===2) {
     state.tension=value
@@ -415,7 +447,11 @@ $('#audio').onclick=()=>{
   translate()
 }
 $('#stop').onclick=pause
-$('#help').onclick=()=>$('#manual').showModal()
+function showHelp() {
+  $('#manual').showModal()
+  $('.instructions').scrollTop=0
+}
+$('#help').onclick=showHelp
 $('#close').onclick=()=>$('#manual').close()
 $('#manual').onclose=()=>{
   if(state.paused) {
@@ -448,19 +484,17 @@ function frame() {
     if(state.view==='game') {
       t=music.time()
       music.schedule()
-      moments(t)
       if(state.hold!==null) {
         state.amount=amountAt(t)
         if(state.phase===4 && !state.both && t-state.hold>.24) teach('fallback')
       }
       if(state.phase===5) {
         if(state.award && !state.landed && t-state.since>=state.show+.34) land()
-        if(t-state.since>state.show+.37) resetLeaf(t)
+        if(t-state.since>state.show+.37) {
+          if(state.remaining<minimum) reveal(t)
+          else resetLeaf(t)
+        }
       }
-      const remaining=Math.max(0,Math.ceil(duration-t))
-      const clock=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')
-      if($('time').textContent!==clock) text('time',clock)
-      if(t>=duration) reveal(t)
     } else if(state.view==='reveal') {
       t=music.time()
       if(t-state.revealAt>=2.15) finish()

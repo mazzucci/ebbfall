@@ -1,4 +1,5 @@
 import { beat } from './music.js'
+import { batch } from './recipe.js'
 
 const art = {}
 const background = document.querySelector('#room')
@@ -124,25 +125,65 @@ function outside(t,s) {
     ctx.fill()
   }
   ctx.restore()
-  if(playing) {
-    const visit=(t+28)%46
-    if(visit<9 || s.order || s.gift) {
-      const enter=ease((s.order || s.gift ? visit : Math.min(visit,9-visit))/1.2)
-      const width=Math.min(roomWidth*.213,roomHeight*.57)*(.72+.28*enter)
-      ctx.save()
-      ctx.globalAlpha=enter
-      photo('carolers',roomWidth*.5,roomHeight*(wide ? .82 : .69)-width*.36,width,width*.727,.02*Math.sin(motion*pi/beat))
-      ctx.restore()
-    }
+  if(playing && (s.order || s.gift)) {
+    const enter=reduced.matches ? 1 : ease((t-s.arrival)/.65)
+    const width=Math.min(roomWidth*.213,roomHeight*.57)*(.72+.28*enter)
+    ctx.save()
+    ctx.globalAlpha=enter
+    photo('carolers',roomWidth*.5,roomHeight*(wide ? .82 : .69)-width*.36,width,width*.727,.02*Math.sin(motion*pi/beat))
+    ctx.restore()
   }
   ctx.restore()
+}
+// Preserve the painted rim. Reveal the glazed interior around a shrinking
+// patch of the original filling, with area proportional to the grams left.
+function bowl(cx,cy,r,s) {
+  ctx.save()
+  ctx.translate(cx,cy)
+  ctx.rotate(.13)
+  photo('bowl',0,0,r,r,0,11)
+  const bx=-.015*r, by=-.006*r, radius=r*.36
+  const glaze=ctx.createRadialGradient(bx,by+.09*r,.05*r,bx,by,radius)
+  for(const [at,color] of [[0,'#fff8df'],[.7,'#e4ccb0'],[.94,'#c09a72'],[1,'#916338']]) glaze.addColorStop(at,color)
+  ctx.fillStyle=glaze
+  ctx.beginPath()
+  ctx.arc(bx,by,radius,0,2*pi)
+  ctx.fill()
+  if(s.remaining) {
+    const portion=radius*Math.sqrt(s.remaining/batch)
+    ctx.beginPath()
+    for(let i=0;i<96;i++) {
+      const a=i*pi/48
+      const edge=portion*(.98+.018*Math.sin(7*a)+.014*Math.cos(19*a))
+      ctx.lineTo(bx+Math.cos(a)*edge,by+Math.sin(a)*edge)
+    }
+    ctx.closePath()
+    ctx.shadowColor='#522006b0';ctx.shadowBlur=4;ctx.shadowOffsetY=2
+    ctx.fillStyle='#862d15';ctx.fill()
+    ctx.shadowColor='transparent'
+    ctx.clip()
+    photo('bowl',0,0,r)
+  }
+  ctx.restore()
+  ctx.save()
+  ctx.font='bold '+(wide ? 15 : w<360 ? 11 : 12)+'px Georgia,serif'
+  const width=ctx.measureText(s.meatLabel).width+18
+  const labelX=Math.max(width/2+5,Math.min(w-width/2-5,cx))
+  ctx.translate(labelX,cy+r*.47)
+  ctx.fillStyle=s.rush ? '#871c16' : '#381c0f'
+  ctx.strokeStyle='#ffd587';ctx.lineWidth=1.5
+  ctx.beginPath();ctx.roundRect(-width/2,-12,width,24,12);ctx.fill();ctx.stroke()
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff3d5'
+  ctx.fillText(s.meatLabel,0,1)
+  ctx.restore()
+  return labelX-width/2
 }
 function ingredients(t,s) {
   const aside = wide ? Math.min(w*.265,h*.46) : w*.322
   const sy = wide ? h*.57 : h*.39
   const r = wide ? Math.min(dish*.79,w*.178) : Math.min(w*.263,dish*.84)
   photo('stack',x-aside,sy,r,r,-.19,10)
-  photo('bowl',wide ? x-aside*1.43 : x+aside,wide ? h*.767 : sy,r,r,.13,11)
+  const bowlLabelLeft=bowl(wide ? x-aside*1.43 : x+aside,wide ? h*.767 : sy,r,s)
   const land = s.phase===5 ? clamp((t-s.since-s.show)/.37) : 1
   const toPot=s.award && !s.gift && !reduced.matches
   const d = dish*(1+(toPot ? .06*Math.sin(land*pi) : 0))
@@ -162,7 +203,7 @@ function ingredients(t,s) {
   }
   ctx.restore()
   if(s.target) {
-    const cx=px, cy=py+d*.41
+    const cx=wide ? px : Math.min(px,bowlLabelLeft-63), cy=py+d*.41
     ctx.save()
     ctx.fillStyle='#381c0f';ctx.strokeStyle='#ffd587';ctx.lineWidth=1.5
     ctx.beginPath();ctx.roundRect(cx-58,cy-13,116,26,13);ctx.fill();ctx.stroke()

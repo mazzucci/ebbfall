@@ -129,3 +129,19 @@ export const lines = {
     ['Bunica-i mândră de tine!', 'Bunica is proud of you!']
   ]
 }
+
+// Half-kilo round — NEW for Stelian's review. Source: reteta.md §§1, 4 and 5.
+export const tips = [
+  ['Rulează ferm, maică, dar lasă loc să se umfle orezul.', 'Roll firmly, dear, but leave room for the rice to swell.'],
+  ['Subțiază nervura groasă cu un cuțit. O să rulezi foaia mai ușor.', 'Trim the thick rib with a knife so the leaf rolls more easily.'],
+  ['Pune la fel de multă umplutură în fiecare. Dacă-s de-o mărime, fierb deodată.', 'Use the same spoonful each time. Equal-sized rolls cook evenly.'],
+  ['La un kil de carne pun cam 100 g de orez. Îl cântăresc crud.', 'I use about 100 g of rice per kilo of meat. Weigh it raw.'],
+  ['Gustă varza murată. Dacă-i prea sărată, ține foile în apă rece și schimbă apa.', 'Taste the sour cabbage. If it’s too salty, soak the leaves in cold water and change the water.'],
+  ['Nu arunca foile rupte! Toacă-le și așază-le pe fundul oalei.', 'Save the torn leaves! Chop them up and line the bottom of the pot.'],
+  ['Fierbe sarmalele până când tai ușor varza cu furculița.', 'Simmer the rolls until you can cut the cabbage easily with a fork.'],
+  ['A doua zi sunt și mai bune! Păstrează-le la frigider, maică.', 'They’re even better the next day! Keep them in the fridge, dear.'],
+  ['Îndeasă ambele capete ca să nu se desfacă sarmaua la fiert.', 'Tuck in both ends to keep the roll from opening as it cooks.'],
+  ['Lasă ceapa și orezul să se răcească după ce le călești. Abia apoi pune carnea.', 'Let the sautéed onion and rice cool before mixing them with the meat.'],
+  ['Pune o farfurie cu fundul în sus peste sarmale, să nu se ridice la fiert.', 'Put an upside-down plate on the rolls to keep them from floating up.'],
+  ['Lasă oala la foc mic. Dacă scade zeama, mai pune apă fierbinte.', 'Keep the pot at a gentle simmer. Top up with hot water as the liquid cooks down.']
+]

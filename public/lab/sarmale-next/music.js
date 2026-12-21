@@ -1,10 +1,9 @@
 // Original winter tune in D minor. Each row is one bar, each slot an eighth note.
 // A dash ties the previous pitch. The pulse and the input windows use this clock.
-// Optional music.mp3 must begin on the downbeat. Set its tempo here.
+// Optional music.mp3 must loop over whole bars starting on the downbeat. Set its tempo here.
 export const MUSIC_BPM = 96
 const synthBPM = 96
 export let beat = 60 / synthBPM
-export const duration = 140
 const verse = [
   'D - F G A - G F', 'E - D E F - - -', 'G - A B A G F E', 'F - E - D - - -',
   'A - A G F - G A', 'B - A G F - E D', 'E F G F E - C -', 'D - - - - - A, C'
@@ -48,20 +47,25 @@ export class Music {
     this.ctx?.resume()
     this.origin = this.now()
     if (this.track) {
-      const player = this.ctx.createBufferSource()
+      const player = this.player = this.ctx.createBufferSource()
       player.buffer = this.track
       player.loop = true
-      const gain = this.ctx.createGain()
+      const gain = this.trackGain = this.ctx.createGain()
       gain.gain.setValueAtTime(.75,this.origin)
-      gain.gain.setValueAtTime(.75,this.origin+duration-1)
-      gain.gain.linearRampToValueAtTime(0,this.origin+duration)
       player.connect(gain).connect(this.out)
       player.start(this.origin)
-      player.stop(this.origin+duration)
       return
     }
     this.next = 0
     this.schedule()
+  }
+  stop() {
+    // Synth voices decay on their own once the game stops scheduling notes.
+    if (!this.player) return
+    const end=this.now()+.35
+    this.trackGain.gain.linearRampToValueAtTime(0,end)
+    this.player.stop(end)
+    this.player=null
   }
   now() { return this.ctx?.currentTime ?? performance.now()/1000 }
   time() { return this.now() - this.origin }
@@ -104,14 +108,15 @@ export class Music {
   }
   schedule() {
     if (!this.ctx || this.track) return
-    while (this.next < 448 && this.next*beat/2 < this.time()+.16) {
+    // Repeat eight complete sections without resetting the beat clock.
+    while (this.next*beat/2 < this.time()+.16) {
       const i = this.next++, at = this.origin + i*beat/2
       if (at < this.now()-.07) continue
-      const section = Math.floor(i/64), bar = Math.floor(i/8)%8, slot = i%8
+      const section = Math.floor(i/64)%8, bar = Math.floor(i/8)%8, slot = i%8
       const chorus = section%2
       const phrase = (chorus ? refrain : verse)[bar].split(' ')
       const chord = chords[verses[chorus][bar]]
-      if (phrase[slot] !== '-' && i < 446) {
+      if (phrase[slot] !== '-') {
         let n = slot+1
         while (phrase[n] === '-') n++
         const pitch = notes[phrase[slot]]

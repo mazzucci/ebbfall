@@ -71,7 +71,7 @@ jobs:
           ENDFALL_REQUIRE_WASM: '1'
       - run: npm run build
         env:
-          VITE_RELAY_URL: ${{ vars.RELAY_URL }} # (the relay's wss:// address once it is deployed; unset: no PLAY A FRIEND)
+          VITE_RELAY_URL: ${{ vars.RELAY_URL }} # (the relay's wss:// address once it is deployed; unset: PLAY A FRIEND without PLAY LIVE NOW)
       - run: node --test --test-timeout=120000 --test-force-exit test/site-worker.test.js test/site-csp.test.js # (again, with dist/ built: their checks of the built pages and service worker)
       - name: The build, for the browser tests
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

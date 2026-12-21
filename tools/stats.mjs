@@ -11,6 +11,8 @@ export const queries = {
   returns: `SELECT ${column('games')} AS games, ${column('age')} AS age, ${total} ${week} AND index1 = 'start' GROUP BY games, age`,
   sources: `SELECT ${column('source')} AS source, ${column('device')} AS device, ${total} ${week} AND index1 = 'start' GROUP BY source, device ORDER BY total DESC`,
   errors: `SELECT ${column('kind')} AS kind, ${column('build')} AS build, ${total} ${week} AND index1 = 'error' GROUP BY kind, build ORDER BY total DESC`,
+  // Play a friend: challenges sent by when (after a game, or now), and games by mode (a challenge accepted: `challenge`).
+  friends: `SELECT index1 AS event, ${column('mode')} AS mode, ${column('via')} AS via, ${total} ${week} AND index1 IN ('start', 'challenge_shared') GROUP BY event, mode, via`,
 };
 
 export async function stats(args, env, request = fetch) {
@@ -36,6 +38,12 @@ export async function stats(args, env, request = fetch) {
     `Second games\t${count(results.returns, r => r.games === '2')}`,
     `Devices whose second game was on a later day\t${count(results.returns, r => r.games === '2' && r.age !== '0')}`,
     `All later-day starts (can repeat per device)\t${count(results.returns, r => r.age !== '0')}`,
+    '', 'Play a friend', `Challenges sent after a game\t${count(results.friends, r => r.event === 'challenge_shared' && r.via === 'game')}`,
+    `Challenges sent before playing\t${count(results.friends, r => r.event === 'challenge_shared' && r.via === 'now')}`,
+    `Challenges sent back\t${events('challenge_back')}`, `Challenge links opened\t${events('challenge_opened')}`,
+    `Challenges accepted (games started)\t${count(results.friends, r => r.event === 'start' && r.mode === 'challenge')}`,
+    `Online games started\t${count(results.friends, r => r.event === 'start' && r.mode === 'online')}`,
+    `Rooms opened from a challenge\t${events('challenge_live')}`,
     '', 'Source\tDevice class\tStarts', rows(results.sources, 'source', 'device'),
     '', 'Error kind\tBuild\tErrors', rows(results.errors, 'kind', 'build'),
   ].join('\n');

@@ -11,6 +11,7 @@ mod commander_game;
 pub mod data;
 mod duty_game;
 pub mod jsmath;
+pub mod linked;
 mod lockstep;
 pub mod map;
 pub mod path;
@@ -1149,6 +1150,24 @@ pub fn schema_json() -> String {
 #[wasm_bindgen(js_name = dataJson)]
 pub fn data_json() -> String {
     data::data_json()
+}
+
+/// Whether a single-player setup from a link (a challenge) is one the menu could have made: "" if so, else why not
+/// (linked.rs). Each seat's people (index into FACTIONS), team (empty: each its own), whether the computer plays it,
+/// the game's level and each seat's (empty: all at `diff`). The client asks before it plays a challenge.
+#[wasm_bindgen(js_name = checkLinkedSetup)]
+pub fn check_linked_setup(
+    kind: u32,
+    size: u32,
+    factions: &[u32],
+    teams: &[u8],
+    ai: &[u8],
+    diff: u32,
+    diffs: &[u8],
+) -> String {
+    res(linked::check_linked_setup(
+        kind, size, factions, teams, ai, diff, diffs,
+    ))
 }
 
 /// A map's layout for the menu's thumbnail, generated alone (no game): one byte per tile, row by row, on a map of

@@ -4,7 +4,7 @@
 import { counters, startFields } from './metrics/counters.js';
 import { recordFinished } from './training/recorder.js';
 import * as engine from './engine/index.js';
-import { G, DT, TILE, BUILDINGS, idx, resetGame, resetGameForSeat, resetGameSeats, step, advance, mirror, fmt, setResources, foes, enemies, FACTIONS, UNITS } from './engine/index.js';
+import { G, DT, TILE, BUILDINGS, idx, resetGame, resetGameForSeat, resetGameSeats, step, advance, mirror, setResources, foes, enemies, FACTIONS, UNITS } from './engine/index.js';
 import { resize, render, renderTerrain, centerOn, ping, boom, deathY, hitY, healFx, castFx, muzzleFx, muzzleFlash, meleeHit, tierHit, tierMuzzle, cam, view, toWorld, nearView, ALLY, FOE, zoomLimit, startZoom, startOn, showFog, teamLayers, drawOrder, effectsShown, dyingShown, sitesShown, groundShown, shakeNow, rangeShown, targetsMarked, ghostHeadShown, rallyShown, unitTop, bldgArtTop, seatTint, spotTint, showBars, portrait } from './client/gl/render.js';
 import { updateHud, invalidateCard, cardItems, myFaction, aName } from './client/hud.js';
 import { $, ui, toast, setHint, setSelection } from './client/ui.js';
@@ -15,8 +15,10 @@ import { fx, burst, updateFx } from './client/fx.js';
 import { initTools, updateTools, onAttacked, resetTools } from './client/tools.js';
 import { resetMemory } from './client/memory.js';
 import { initPause, gamePaused, paused, closePause, roomPaused, roomResumed } from './client/pause.js';
-import { updateClock } from './client/clock.js';
-import { launchPage, showMenu, recordResult, setup, menu, wonChallenge } from './client/menu.js';
+import { updateClock, clock } from './client/clock.js';
+import { launchPage, showMenu, recordResult, setup, menu, playedChallenge, boardScene } from './client/menu.js';
+import { versus } from './client/challenge.js';
+import { note } from './client/note.js';
 import { initLieutenant, resetLieutenant, syncLieutenant, updateLieutenant } from './client/lieutenant.js';
 import { initCommander, resetCommander, syncCommander, updateCommander, commanderFrame, commanderAction, endCommander, commanderSel, commanderGhost, commanderShown, commanderPin } from './client/commander/commander.js';
 import { wake, screenAwake } from './client/wake-lock.js';
@@ -54,6 +56,11 @@ input.enabled = () => started && !overlay() && !paused();
 function newGame() {
   const g = setup(); // (the menu's choices, or the guided first game's)
   stopOnline(); endClaude();
+  // A challenge's setup came from someone's link: the sim checks it too (linked.rs) before it is played.
+  if (menu.challenge && !menu.tutorial && engine.checkLinked(g)) {
+    menu.challenge = null; menu.challenger = ''; started = false; $('end').hidden = true; showMenu('menuHome'); note("That challenge can't be played", true);
+    return;
+  }
   setSpots(g.spots); // (each player in its spot's color)
   // A plan (play against Claude, claude.js): on the first AI seat against ours; watching, a duel of two AIs, the plan on
   // seat 0 (our people) against Hard (the first AI's people), nobody's orders taken.
@@ -75,7 +82,7 @@ function newGame() {
 /** An online game: the room's setup, from this side's seat (online.js); its AI seats run in every client's game. */
 function newOnlineGame(setup, seat, races) {
   const m = onlineMap(setup);
-  menu.tutorial = false; setSpots(setup.spots); // (each player in its spot's color: the room's setup says, alike on every client)
+  menu.tutorial = false; menu.challenge = null; menu.challenger = ''; setSpots(setup.spots); // (a challenge's PLAY THEM LIVE is over once a room plays) // (each player in its spot's color: the room's setup says, alike on every client)
   // (races: a RANDOM seat already drawn, online.js)
   const ai = setup.ai || [], diffs = (setup.diffs || []).map(levelOf), diff = levelOf(setup.diff ?? 1);
   begin(() => resetGameForSeat(m.seed, m.kind, setup.side, races, seat, { teams: setup.teams || [], ai, diff, diffs, size: m.size }));
@@ -204,10 +211,13 @@ function drainEvents() {
 const allies = () => G.teams.map((_, s) => s).filter(s => s !== G.me && !enemies(G.me, s));
 /** This side's game is over: the game is, or every seat of its team is out (a free-for-all goes on without it). */
 const myGameOver = () => G.over || (G.out[G.me] && allies().every(s => G.out[s]));
+/** The game's length in whole seconds, as the top bar's clock shows it (cut, not rounded): one time for the end card's
+ *  lines and the challenge link it sends. */
+const gameSecs = () => Math.floor(G.time);
 /** The end card's line under the result: what ended the game, in the sim's words (`G.outWhy`: a seat's last
  *  building fell, or it had nothing left to fight with and no gold to train more, or it conceded). */
 function endLine(win) {
-  const after = ' after ' + fmt(G.time) + '.';
+  const after = ' after ' + clock(gameSecs()) + '.'; // (m:ss, as the top bar's clock and a challenge say it)
   const mine = allies();
   if (mine.length) { // (a team game: the team's result; online, the friends on it by name)
     const names = online.playing ? mine.map(s => online.names[s]).filter(n => n && n !== 'the AI') : [];
@@ -237,11 +247,17 @@ function endGame() {
   $('endMap').innerHTML = `<b>${map.name}</b>: ${MAP_KINDS[map.kind].story}`; // the map's secret, told at the end
   $('btnAgain').textContent = online.playing ? 'LEAVE ROOM' : 'NEW GAME'; // (online: this room, and its rematch, are left)
   $('btnAgain').title = online.playing ? 'Back to the menu: out of this room' : 'Back to the menu, for another map or opponent';
-  showShare(win && !online.playing && !BENCH && !watched ? wonChallenge(G.time) : null); // (a victory against the AI: its challenge link)
+  // A game against the computer, won or lost (not conceded): its challenge link, with the result (after a challenge's:
+  // theirs beside it).
+  const conceded = G.outWhy[G.me] === 'conceded' || G.conceded === G.me;
+  const solo = !online.playing && !BENCH && !watched && !menu.tutorial && !conceded, secs = Math.max(1, gameSecs()); // (the line above's time, to the second)
+  showShare(solo ? playedChallenge(win, secs) : null, solo && !!menu.challenge);
+  $('endVs').hidden = !(solo && menu.challenge);
+  $('endVs').textContent = solo && menu.challenge ? versus(win, secs, menu.challenge, menu.challenger) : ''; // (only the result and the time)
   if (online.playing) online.net?.over(); // (the relay stops the clock once both games are over)
   rematchButton(theyWant(), online.rematch);
   disarmLeaveGuard();
-  $('end').hidden = false; queueMicrotask(() => $('btnRematch').focus()); sfx(win ? 'done' : 'boom'); gameSound(false); // (the wind fades out under the result)
+  $('end').hidden = false; queueMicrotask(() => ($('btnChallenge').classList.contains('big') ? $('btnChallenge') : $('btnRematch')).focus()); sfx(win ? 'done' : 'boom'); gameSound(false); // (the wind fades out under the result)
   const result = G.outWhy[G.me] === 'conceded' || G.conceded === G.me ? 'conceded' : win ? 'won' : 'lost';
   counters.end(result);
   if (!online.playing && !menu.tutorial && !BENCH && !watched) {
@@ -347,6 +363,8 @@ window.endfall = { G, map: engine.map, ui, cam, view, get zoomMin() { return zoo
   // Tools only (the trailer, tools/trailer): each seat's color by board spot (look.js setSpots: [1, 0] paints our seat
   // in seat 1's color and seat 1 in ours), the pieces drawn again in them.
   paint: (spots) => { setSpots(spots); renderTerrain(); },
+  // Tests only: a board on Customize, gaps the editor cannot make too (menu.js boardScene).
+  board: boardScene,
   draw: () => { updateHud(); updateClock(); updateTools(); render(ui.sel, ui.place, drag); },
   commander: () => commanderShown(), // (what the commander shows now: tests read it; the plan itself is engine.planStatus())
   commanderPin, // (a scene set up for a screenshot: the commander's cursor resting at a world point)

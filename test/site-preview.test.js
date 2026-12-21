@@ -2,8 +2,9 @@
 // game's page is a file with the site's card; a room's card address (/r/CODE, what SHARE LINK gives on the site) gets
 // the room's own card only for a code the relay could have made (hostile, overlong or vowel-bearing codes get none, and
 // nothing of the address reaches the page but the code), on the site's image as index.html says it, and goes on to
-// the room by one script; a challenge's (/vs/CODE, SHARE after a victory on the site) the same, for exactly a code the
-// game makes, its words made from the code's values; the head's title, description, canonical, Open Graph and X tags and structured data, the
+// the room by one script; a challenge's (/vs/CODE, CHALLENGE A FRIEND on the site) the same, for exactly a code the
+// game makes (version 2, and version 1's still), its words made from the code's values, never its sender's name (in the
+// link's fragment, which no server sees; the script carries it on to the game); the head's title, description, canonical, Open Graph and X tags and structured data, the
 // preview image (public/og.png: 1200x630, small), robots.txt, and that none of those (nor the docs, the sitemap,
 // llms.txt) is stored for offline play.
 import { test } from 'node:test';
@@ -76,33 +77,38 @@ test("the room's card page: the room's card on the site's image, one script on t
 });
 
 test("a challenge's code in its card address (/vs/CODE): exactly a code the game makes, nothing decoded or tidied", () => {
-  const code = '1.8.5.ky.h00v12v22v32';
+  const code = '2.8.5.wky.h00v12v22v32';
   assert.equal(VS_PATH, '/vs/');
+  assert.equal(challengeCode('/vs/1.8.5.ky.h00v12v22v32'), '1.8.5.ky.h00v12v22v32', 'a version 1 link still has its card');
+  assert.equal(challengeCode('/vs/2.4.1.n.v00h12'), '2.4.1.n.v00h12', 'not played yet (SEND NOW)');
   assert.equal(challengeCode(`/vs/${code}`), code);
   assert.equal(challengeCode(`/vs/${code}/`), code, 'a trailing slash');
   const gray = '1.a.5.ky.h00v12';
   assert.equal(challengeCode(`/vs/${gray}`), gray);
   assert.equal(challengeCard(gray).go, `/?vs=${gray}`);
-  assert.match(challengeCard(gray).title, /Gray Warrens$/);
+  assert.match(challengeCard(gray).description, /on Gray Warrens in 12:34/);
   assert.equal(challengeCode('/vs/1.0.1.4z.v00h12'), '1.0.1.4z.v00h12');
   for (const bad of ['', '/', '/vs/', `/vs/${code}.`, `/vs/${code.toUpperCase()}`, `/vs/${code.replace(/\./g, '%2E')}`, `/vs/ ${code}`, `/vs/${code}/x`, `/vs/x/${code}`,
-    '/vs/2.8.5.ky.h00v12v22v32', '/vs/1.8.5.ky.h00v12v22v3', '/vs/1.99.5.ky.h00v12', '/vs/<script>', '/vs/%3Cscript%3E', `/vs/${code}%22`, '/vs/' + '1.'.repeat(3000), `/VS/${code}`, `/?vs=${code}`, `/r/${code}`, null, 7]) {
+    '/vs/3.8.5.wky.h00v12v22v32', '/vs/2.8.5.ky.h00v12v22v32', `/vs/${code}#by=Ana`, `/vs/${code}%23by=Ana`, '/vs/1.8.5.ky.h00v12v22v3', '/vs/1.99.5.ky.h00v12', '/vs/<script>', '/vs/%3Cscript%3E', `/vs/${code}%22`, '/vs/' + '1.'.repeat(3000), `/VS/${code}`, `/?vs=${code}`, `/r/${code}`, null, 7]) {
     assert.equal(challengeCode(bad), null, String(bad).slice(0, 60));
   }
 });
 
-test("a challenge's card and page: its words from the code's values, its card address as its url, on to /?vs= by the room's script", () => {
-  const code = '1.8.5.ky.h00v12v22v32';
+test("a challenge's card and page: its words from the code's values, its card address as its url, on to /?vs= by the room's script, the name never in it", () => {
+  const code = '2.8.5.wky.h00v12v22v32';
   assert.deepEqual(challengeCard(code), {
-    title: 'Can you beat this? 1 vs 3 Hard AIs on Iron Compass',
-    description: 'Kingdom vs Expedition · won in 12:34 · free, in your browser',
+    title: 'You’ve been challenged to a game of Ebbfall',
+    description: 'Won against 3 Hard AIs on Iron Compass in 12:34. Can you beat that? Free, in your browser.',
     url: `https://ebbfall.com/vs/${code}`,
     go: `/?vs=${code}`,
   });
+  assert.equal(challengeCard('2.4.1.n.v00h12').description, 'Can you beat Hard on Dust Quarter? Free, in your browser.');
+  assert.equal(challengeCard('2.4.1.lo8.v00h12').description, 'Lasted 14:32 against Hard on Dust Quarter. Can you do better? Free, in your browser.');
   for (const bad of ['', '2.8.5.ky.h00v12v22v32', '<script>', null]) { assert.equal(challengeCard(bad), null, String(bad)); assert.equal(challengePage(bad), null, String(bad)); }
   const page = challengePage(code);
   const tag = (key) => page.match(new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)">`))[1];
-  for (const k of ['og:title', 'twitter:title']) assert.equal(tag(k), 'Can you beat this? 1 vs 3 Hard AIs on Iron Compass');
+  for (const k of ['og:title', 'twitter:title']) assert.equal(tag(k), 'You’ve been challenged to a game of Ebbfall');
+  for (const k of ['og:description', 'twitter:description', 'description']) assert.equal(tag(k), challengeCard(code).description);
   assert.equal(tag('og:url'), `https://ebbfall.com/vs/${code}`);
   for (const k of ['og:site_name', 'og:image', 'og:image:type', 'og:image:width', 'og:image:height', 'og:image:alt', 'twitter:card', 'twitter:image', 'twitter:image:alt']) assert.equal(tag(k), meta(k), k);
   assert.equal(tag('robots'), 'noindex');
@@ -114,7 +120,13 @@ test("a challenge's card and page: its words from the code's values, its card ad
     new Function('location', CARD_SCRIPT)({ pathname: path, hash: '', replace: (x) => { went = x; } });
     assert.equal(went, to, path);
   }
-  assert.match(read('src/client/share.js'), /link\(won, location\.origin, location\.pathname\)/, "share.js shares challenge.js's link (the card address on the site: test/challenge.test.js)");
+  // The sender's name: in the link's fragment, which a browser never sends (so neither the Worker nor this page has it);
+  // the script carries it on to the game, the one place that shows it.
+  let went = null;
+  new Function('location', CARD_SCRIPT)({ pathname: `/vs/${code}`, hash: '#by=%C8%98tefan', replace: (x) => { went = x; } });
+  assert.equal(went, `/?vs=${code}#by=%C8%98tefan`);
+  for (const c of [code, '2.4.1.n.v00h12', '1.8.5.ky.h00v12v22v32']) assert.doesNotMatch(challengePage(c), /by=|tefan|Ș|%C8/, `${c}: no name in the card page`);
+  assert.match(read('src/client/share.js'), /link\(c, location\.origin, location\.pathname, firstNameOf\(playerName\.get\(\)\)\)/, "share.js shares challenge.js's link (the card address on the site: test/challenge.test.js)");
 });
 
 test("the room codes: one module makes, reads and shows them for the relay, the lobby and the cards", () => {

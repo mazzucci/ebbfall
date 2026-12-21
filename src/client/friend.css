@@ -1,0 +1,80 @@
+/* PLAY A FRIEND's page and the challenge screen (friend.js): Simple's frame and footer (basic.css), the join form's
+   name and two ways (online-join.css); Send a challenge's footers (menu.js `setSending`); the note over every screen
+   (note.js). */
+#start .card.menu:is(:has(#menuFriend:not([hidden])), :has(#menuChallenge:not([hidden]))) { justify-content: flex-start; }
+@media (min-width: 901px) and (min-height: 501px) {
+  #start .card.menu:is(:has(#menuFriend:not([hidden])), :has(#menuChallenge:not([hidden]))):not(.tall) { padding-left: max(24px, calc((100% - 900px) / 2)); padding-right: max(24px, calc((100% - 900px) / 2)); }
+}
+:is(#menuFriend, #menuChallenge) h2 { font-size: 25px; letter-spacing: -.035em; margin: 0 0 9px; padding-right: 80px; }
+#menuFriend p { margin: 0; color: #acbccc; font: 14px/1.4 var(--display); }
+#menuFriend input {
+  width: 12em; min-height: 44px; max-width: 100%; box-sizing: border-box; padding: 6px 8px;
+  background: var(--panel2); color: var(--fg); border: 1px solid var(--line2); border-radius: 4px; font: 600 16px var(--display); letter-spacing: normal; /* (a name reads as a word: Ștefan, not the buttons' spaced caps) */
+}
+#menuFriend .joinName label { font-weight: 600; }
+:is(#menuFriend, #menuChallenge) .ib { min-height: 44px; padding: 0 16px; font-size: 14px; }
+:is(#menuFriend, #menuChallenge) > .basicFooter { margin-top: 16px; }
+:is(#menuFriend, #menuChallenge) > .basicFooter .ib.back { min-width: 120px; }
+#btnSendChallenge, #btnLive { min-width: 150px; }
+
+/* The challenge screen: the map beside what it is, their result first. */
+.chBody { display: flex; gap: clamp(12px, 3vw, 28px); align-items: flex-start; }
+#menuChallenge .setupPreview { flex: none; margin: 0; --preview-size: 160px; }
+.chFacts { min-width: 0; }
+#menuChallenge .chResult { margin: 0 0 10px; color: var(--ally2); font: 700 20px/1.25 var(--display); }
+.chFacts dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 0; font: 15px/1.35 var(--display); }
+.chFacts dt { color: #acbccc; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; align-self: baseline; }
+.chFacts dd { margin: 0; color: var(--fg); }
+#menuChallenge > .basicFooter { flex-wrap: nowrap; }
+#btnChLive { margin-left: auto; }
+#btnChLive[hidden] + #btnChAccept { margin-left: auto; }
+#btnChAccept { min-width: 150px; }
+@media (min-width: 901px) and (min-height: 501px) {
+  #menuChallenge .setupPreview { --preview-size: 256px; }
+  #menuChallenge .chResult { font-size: 28px; margin-bottom: 16px; }
+  .chFacts dl { gap: 10px 18px; font-size: 18px; }
+  .chFacts dt { font-size: 14px; }
+}
+
+/* Send a challenge: SEND NOW beside PLAY IT FIRST in Simple's and Customize's footers. */
+#start.sending #menuBasic > .basicFooter .ib { min-width: 0; padding: 0 14px; }
+#start.sending #btnBasicPlay { min-width: 0; padding: 0 18px; font-size: 16px; }
+#start.sending #menuSolo > .row > .ib:not(.big) { min-width: 0; padding: 0 14px; }
+#start.sending #menuSolo > .row > #btnStart { min-width: 0; padding: 0 18px; font-size: 16px; }
+
+@media (orientation: landscape) and (max-height: 480px) {
+  :is(#menuFriend, #menuChallenge) h2 { display: flex; align-items: center; min-height: 46px; font-size: 22px; margin-bottom: 4px; }
+  #menuChallenge .setupPreview { --preview-size: min(150px, calc(100vh - 170px)); }
+  #menuChallenge .chResult { font-size: 18px; margin-bottom: 6px; }
+  .chFacts dl { gap: 3px 12px; font-size: 14px; }
+  :is(#menuFriend, #menuChallenge) > .basicFooter { margin-top: 8px; }
+}
+@media (orientation: landscape) and (max-height: 360px) {
+  :is(#menuFriend, #menuChallenge) .brand { display: none; }
+}
+@media (max-width: 500px) {
+  :is(#menuFriend, #menuChallenge) > .basicFooter .ib.back { min-width: 0; }
+  #start.sending #menuBasic > .basicFooter { row-gap: 8px; }
+  #start.sending :is(#btnSendNow, #btnBasicPlay) { flex: 1 1 40%; }
+  #menuChallenge .setupPreview { --preview-size: 112px; }
+  #menuChallenge > .basicFooter { flex-wrap: wrap; row-gap: 8px; }
+  #btnChAccept { order: -1; flex: 1 0 100%; }
+  #btnChLive { margin-left: auto; }
+}
+
+/* The end card after a challenge: yours beside theirs; CHALLENGE THEM BACK the big button, last on the row. */
+#end .row:has(#btnChallenge.big) #btnChallenge { order: 1; margin-left: auto; }
+#endVs { color: var(--ally2); font-size: 14px; margin: -6px 0 12px; }
+
+/* A note over every screen (note.js): top middle, clear of the corner's buttons. */
+#menuNote {
+  position: fixed; z-index: 35; top: max(12px, env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
+  max-width: min(420px, calc(100vw - 240px)); margin: 0; padding: 10px 16px; box-sizing: border-box;
+  background: #182333; color: var(--fg); border: 1px solid var(--ally); border-radius: 6px; box-shadow: 0 4px 18px #000a;
+  font: 600 14px/1.35 var(--display); text-align: center; pointer-events: none; animation: menuNote .18s ease-out;
+}
+#menuNote.bad { border-color: var(--warn); }
+#menuNote[hidden] { display: none; }
+@media (max-width: 500px) { #menuNote { max-width: calc(100vw - 32px); top: calc(max(8px, env(safe-area-inset-top, 0px)) + 56px); } }
+@keyframes menuNote { from { opacity: 0; transform: translate(-50%, -6px); } }
+@media (prefers-reduced-motion: reduce) { #menuNote { animation: none; } }

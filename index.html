@@ -163,7 +163,7 @@
         <dialog id="trailerDlg" class="trailer" aria-label="The Ebbfall trailer">
           <div class="frame" id="trailerFrame" data-title="Ebbfall trailer: time travelers from 2047 in a medieval kingdom" data-label="The Ebbfall trailer: time travelers from 2047 arrive in a medieval kingdom in 1447 and build a base by its mines. The King wasn't expecting company, and their armies fight."><button type="button" class="ib x" id="trailerClose" aria-label="Close the trailer">CLOSE</button><p class="note" id="trailerNote" role="status" hidden>The trailer needs a connection.</p><p class="credit" id="trailerCredit">Strength of the Titans Kevin MacLeod (incompetech.com) / Licensed under Creative Commons: By Attribution 4.0 / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener license">https://creativecommons.org/licenses/by/4.0/</a> (edited)</p></div>
         </dialog>
-        <div class="modes"><button class="ib big mode" id="btnSolo" title="A game against the computer">SINGLE PLAYER</button><button class="ib big mode" id="btnOnline" title="Play a friend over the Internet" hidden>MULTIPLAYER</button></div>
+        <div class="modes"><button class="ib big mode" id="btnSolo" title="A game against the computer">SINGLE PLAYER</button><button class="ib big mode" id="btnOnline" title="Send a friend a challenge, or play them live">PLAY A FRIEND</button></div>
         <div class="row"><button class="ib" id="btnTutorial" title="Learn the Expedition in six steps against the Kingdom on Easy">TUTORIAL</button><button class="ib" id="btnOptions" hidden>OPTIONS</button><button class="ib" id="btnInstall">PLAY OFFLINE</button></div>
         <p class="offmsg" id="homeOfflineMsg" role="status"></p>
         <div class="foot" id="menuFoot">
@@ -208,6 +208,7 @@
         <div class="basicFooter">
           <button class="ib back" id="btnBasicBack">Back</button>
           <button class="ib" id="btnCustomize">Customize</button>
+          <button class="ib" id="btnSendNow" title="Send the link now: your friend plays it first" hidden>SEND NOW</button>
           <button id="btnBasicPlay">Play</button>
         </div>
       </div>
@@ -221,12 +222,51 @@
           <div class="opt maprow"><label class="lbl" for="mapSel">MAP</label><span class="sel"><select id="mapSel"></select></span></div>
           <div class="mapkey"><span>Possible starts</span><span>Mine</span></div>
         </div>
-        <div class="row"><button class="ib back" id="btnSoloBack">Back</button><span class="spacer"></span><span class="note" id="soloNote" role="status"></span><button class="ib big" id="btnStart">Play</button></div>
+        <div class="row"><button class="ib back" id="btnSoloBack">Back</button><span class="spacer"></span><span class="note" id="soloNote" role="status"></span><button class="ib" id="btnSoloSend" title="Send the link now: your friend plays it first" hidden>SEND NOW</button><button class="ib big" id="btnStart">Play</button></div>
+      </div>
+      <!-- PLAY A FRIEND (friend.js): a name, then send a challenge (a game against the computer your friend plays too) or play live (online.js's rooms). -->
+      <div class="page" id="menuFriend" hidden>
+        <div class="brand" aria-hidden="true">Ebbfall</div>
+        <h2 id="friendTitle" tabindex="-1">Play a friend</h2>
+        <div class="joinName">
+          <label for="friendName">Your name (your friend sees it)</label>
+          <input id="friendName" maxlength="16" placeholder="Your name" autocomplete="nickname">
+        </div>
+        <div class="joinSections">
+          <section>
+            <h3>Send a challenge</h3>
+            <p>Pick a game against the computer. Your friend gets a link to the same game.</p>
+            <button class="ib big" id="btnSendChallenge">SEND A CHALLENGE</button>
+          </section>
+          <section id="friendLive" hidden>
+            <h3>Play live now</h3>
+            <p>Open a room for 2 to 8 players and send its link.</p>
+            <button class="ib big" id="btnLive">PLAY LIVE NOW</button>
+          </section>
+        </div>
+        <div class="basicFooter"><button class="ib back" id="btnFriendBack">Back</button></div>
+      </div>
+      <!-- A challenge link (?vs=, friend.js): who sent it, the game, their result; ACCEPT plays it, PLAY THEM LIVE opens a room. -->
+      <div class="page" id="menuChallenge" hidden>
+        <div class="brand" aria-hidden="true">Ebbfall</div>
+        <h2 id="chTitle" tabindex="-1"></h2>
+        <div class="chBody">
+          <canvas class="setupPreview" id="chPreview" role="img" aria-label="Map preview"></canvas>
+          <div class="chFacts">
+            <p class="chResult" id="chResult"></p>
+            <dl>
+              <dt>Map</dt><dd id="chMap"></dd>
+              <dt>You</dt><dd id="chYou"></dd>
+              <dt>Against</dt><dd id="chAgainst"></dd>
+            </dl>
+          </div>
+        </div>
+        <div class="basicFooter"><button class="ib back" id="btnChBack">Back</button><button class="ib" id="btnChLive" title="Open a room and send them its link" hidden>PLAY THEM LIVE</button><button class="ib big" id="btnChAccept">ACCEPT THE CHALLENGE</button></div>
       </div>
     </div>
   </div>
   <div class="screen" id="online" hidden>
-    <div class="card menu" role="dialog" aria-modal="true" aria-label="Multiplayer">
+    <div class="card menu" role="dialog" aria-modal="true" aria-label="Play with friends">
       <div class="onlinePages">
         <div id="onlineJoin">
           <div class="brand" aria-hidden="true">Ebbfall</div>
@@ -309,8 +349,9 @@
     <div class="card" role="dialog" aria-modal="true" aria-label="Game over">
       <h2 id="result">VICTORY</h2>
       <div class="tag" id="endSub"></div>
+      <div class="tag vs" id="endVs" hidden></div>
       <p class="story" id="endMap"></p>
-      <div class="row"><button class="ib" id="btnAgain">NEW GAME</button><span class="spacer"></span><button class="ib" id="btnShareWin" title="A link to this game: can they beat it?" aria-live="polite" hidden>SHARE</button><button class="ib big" id="btnRematch">REMATCH</button></div>
+      <div class="row"><button class="ib" id="btnAgain">NEW GAME</button><span class="spacer"></span><button class="ib" id="btnChallenge" title="Send a friend this game, with your result" hidden>CHALLENGE A FRIEND</button><button class="ib big" id="btnRematch">REMATCH</button></div>
     </div>
   </div>
   <div class="screen" id="homeTip" hidden>
@@ -321,6 +362,8 @@
     </div>
   </div>
   <!-- Sound and full screen over every screen and card (corner.js; in a game with nothing over it, the top bar's pair instead) -->
+  <!-- A short note over every screen: "Link copied", a friend who joined the room (note.js). -->
+  <p id="menuNote" role="status" aria-live="polite" hidden></p>
   <div id="corner"><button class="ib" id="cornerFull" title="Full screen" aria-label="Full screen" aria-pressed="false"></button><button class="ib" id="cornerSound" aria-label="Sound" aria-pressed="true" title="Sound (on)"></button></div>
 </div>
 <script type="module" src="/src/boot.js"></script>

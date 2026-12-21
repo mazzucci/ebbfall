@@ -4,12 +4,12 @@
 // always current; the game loop's `advance` leaves the mirror for the next read of `G` (once a frame, however many
 // ticks ran). Entity objects and their parts are updated in place: nothing is allocated per entity per tick. Requires the WASM module to be initialized first (index.js does it in the browser,
 // tests call initSync).
-import { Game, mapPreview as simMapPreview } from './pkg/endfall_sim.js';
+import { Game, mapPreview as simMapPreview, checkLinkedSetup } from './pkg/endfall_sim.js';
 import { TILE, DEFAULT_MW, DEFAULT_MH, UNITS, BUILDINGS, SCHEMA, FACTIONS } from './constants.js';
 import { clamp } from './util.js';
 
 export * from './constants.js';
-export { clamp, dist, fmt, mulberry, seatRaces } from './util.js';
+export { clamp, clock, dist, fmt, mulberry, seatRaces } from './util.js';
 
 // Snapshot record layouts, by field name (crates/endfall-sim/src/snapshot.rs declares them; pkg/data.js carries them).
 const offsets = (fields) => Object.fromEntries(fields.map((f, i) => [f, i]));
@@ -184,6 +184,15 @@ export function resetGameForSeat(seed, map, side, races, me, { teams = [], ai = 
   g.startLockstep();
   fresh(g);
   lockstep = true; revealed = false; // (an online game: no staged-shot knobs, `revealAll`)
+}
+/** Why the sim refuses a single-player setup from a link (a challenge: the menu's `setup()`, seated), or '' (linked.rs:
+ *  an extra guard after challenge.js's strict decoding). A duel as resetGame plays it (no teams, one level); a board as
+ *  resetGameSeats does. */
+export function checkLinked(g) {
+  const f = (k) => Object.keys(FACTIONS).indexOf(k) >>> 0; // (an unknown race: out of range, refused)
+  const many = g.players > 2, races = many ? g.races : [g.race, g.enemyRace];
+  return checkLinkedSetup(g.kind >>> 0, g.size >>> 0, Uint32Array.from(races.map(f)), Uint8Array.from(many ? g.teams : []),
+    Uint8Array.from(races.map((_, s) => (g.ai[s] ? 1 : 0))), g.diff >>> 0, Uint8Array.from(many ? g.diffs : []));
 }
 /** The WASM game itself (the network layer talks to it directly). */
 export const liveGame = () => game;

@@ -29,19 +29,33 @@ const common = {
   age: ages, days: counts, games: counts,
 };
 const seats = n => Number.isInteger(n) && n >= 2 && n <= 8;
+// A game's mode: the guided game, against the computer (`challenge`: a challenge link's game, accepted), online.
+export const modes = ['tutorial', 'single', 'online', 'challenge'];
+// Play a friend's challenges (src/client/challenge.js): never the link, its code or a name. challenge_shared: a link
+// sent after a game (`game`) or before one (`now`, SEND NOW); challenge_back: one sent back after a challenge's game
+// (CHALLENGE THEM BACK); challenge_opened: a link that opened its challenge (counted by the game on a good code, never
+// by the Worker: link crawlers fetch card addresses too); challenge_live: a room opened from a challenge (PLAY THEM
+// LIVE). A challenge accepted is a `start` of mode `challenge`.
 const fields = {
-  start: { mode: ['tutorial', 'single', 'online', 'challenge'], size: [96, 128], seats, teams: seats,
+  start: { mode: modes, size: [96, 128], seats, teams: seats,
     people: ['humans', 'vael'], computers: s => typeof s === 'string' && /^(?:[0-2][hv]){0,7}$/.test(s) },
-  end: { result: ['won', 'lost', 'conceded'], minutes },
+  end: { result: ['won', 'lost', 'conceded'], minutes, mode: modes },
   left: { minutes },
   error: { kind: Object.keys(diagnostics), message: s => typeof s === 'string' && s.length <= 120 },
+  challenge_shared: { via: ['game', 'now'] },
+  challenge_back: {},
+  challenge_opened: {},
+  challenge_live: {},
 };
+// Fields an older copy of the game leaves out (a page still open across a deploy): `end` gained its mode in Dec 2026.
+const optional = { end: ['mode'] };
 
 export function validEvent(event) {
   if (!event || typeof event !== 'object' || typeof event.event !== 'string' || !Object.hasOwn(fields, event.event)) return false;
-  const schema = { ...common, ...fields[event.event] };
-  if (Object.keys(event).length !== Object.keys(schema).length + 1) return false;
+  const schema = { ...common, ...fields[event.event] }, skip = (optional[event.event] || []).filter(k => !Object.hasOwn(event, k));
+  if (Object.keys(event).length !== Object.keys(schema).length - skip.length + 1) return false;
   for (const [key, rule] of Object.entries(schema)) {
+    if (skip.includes(key)) continue;
     if (!Object.hasOwn(event, key) || !(Array.isArray(rule) ? rule.includes(event[key]) : rule(event[key]))) return false;
   }
   if (event.event === 'start') {

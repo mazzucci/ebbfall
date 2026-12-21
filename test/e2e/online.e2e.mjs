@@ -145,11 +145,11 @@ async function sameWorld(a, b, n, what) {
   for (const t of common) assert.equal(ta.get(t), tb.get(t), `the same world at tick ${t}`);
 }
 
-test('every map in a multiplayer room has a readable preview and Ready stays on screen', async () => {
+test('every map in a room has a readable preview and Ready stays on screen', async () => {
   for (const device of setupDevices) {
     const host = await page(device, `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`);
     try {
-      await host.tap('#btnOnline');
+      await host.tap('#btnOnline'); await host.tap('#btnLive');
       const back = host.p.locator('#btnOnlineBack');
       const joinBack = await back.boundingBox();
       await host.p.locator('#onlineName').fill('Ann');
@@ -168,8 +168,8 @@ test('two players: open a room, join by its link, ready, play in lockstep, and l
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page({ ...DESKTOP, serviceWorkers: 'block' }, relayQ);
   try {
-    assert.ok(await a.p.locator('#btnOnline').isVisible(), 'MULTIPLAYER on the menu when a relay is known');
-    await a.tap('#btnOnline');
+    assert.ok(await a.p.locator('#btnOnline').isVisible(), 'PLAY A FRIEND on the menu');
+    await a.tap('#btnOnline'); await a.tap('#btnLive');
     await a.p.locator('#onlineName').fill('Ann');
     await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
@@ -248,7 +248,7 @@ test('two players: open a room, join by its link, ready, play in lockstep, and l
       assert.match(await b.p.locator('#endSub').textContent(), /^Ann conceded after /, 'the end card names the friend');
       // Straight into a new room from the end card (quickly: within the old game's clean-up delay), which must not
       // close the new room.
-      await b.p.evaluate(() => { for (const id of ['btnAgain', 'btnOnline', 'btnNewRoom']) document.getElementById(id).click(); });
+      await b.p.evaluate(() => { for (const id of ['btnAgain', 'btnOnline', 'btnLive', 'btnNewRoom']) document.getElementById(id).click(); });
       assert.deepEqual(card, ['VICTORY', true], 'the friend wins; no rematch with a friend who left');
       await b.p.waitForFunction((old) => { const c = document.getElementById('roomShow').textContent; return /^[A-Z]{3}-[A-Z]{3}$/.test(c) && c !== old; }, shown(code));
       const code2 = await roomOf(b);
@@ -272,7 +272,7 @@ test('a name first (NEW ROOM and JOIN dimmed without one, Enter asks for it, a l
   const nudge = (x) => x.p.evaluate(() => [!document.getElementById('onlineNameNote').hidden, document.activeElement?.id || '']);
   const roomIn = (x) => new URL(x.p.url()).searchParams.get('room');
   try {
-    await a.tap('#btnOnline');
+    await a.tap('#btnOnline'); await a.tap('#btnLive');
     assert.deepEqual(await dimmed(a), [true, true], 'no name: NEW ROOM and JOIN dimmed');
     await a.p.locator('#onlineName').fill('   ');
     assert.deepEqual(await dimmed(a), [true, true], 'a blank name is none');
@@ -330,7 +330,7 @@ test('the board: the host adds AIs, sets their levels, races and sides and puts 
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page(PHONE, relayQ);
   try {
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const code = await roomOf(a);
     await a.p.waitForFunction(() => document.querySelectorAll('#onlineBoard .tok').length === 2);
@@ -418,7 +418,7 @@ test('nothing on the lobby\'s board moves (upright and on its side) when the hos
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page({ ...PHONE, viewport: { width: 412, height: 915 } }, relayQ);
   try {
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => document.querySelectorAll('#onlineBoard .tok').length === 2);
     const code = await roomOf(a), A = board(a.p, 'online');
     const first = await A.boxes();
@@ -462,7 +462,7 @@ test('an open seat: SHARE LINK the big button in the title, SHARE in the seat\'s
   const a = await page(PHONE, relayQ);
   try {
     await a.p.evaluate(() => { window.shared = []; navigator.share = async (d) => { window.shared.push(d.url); }; });
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => document.querySelectorAll('#onlineBoard .tok').length === 2);
     const code = await roomOf(a);
     await eventually(() => a.p.locator('#onlineStatus').textContent(), 'A seat is open: share the link, or give it to the computer');
@@ -532,7 +532,7 @@ test('the host\'s seat sheet keeps one size as the seat changes hands (open, the
   for (const device of [DESKTOP, { ...PHONE, viewport: { width: 667, height: 375 } }]) {
     const a = await page(device, relayQ), at = `${device.viewport.width}x${device.viewport.height}`;
     try {
-      await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+      await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
       await a.p.waitForFunction(() => document.querySelectorAll('#onlineBoard .tok').length === 2);
       // The sheet's box once the relay's answer is drawn (two reads a frame apart alike), and whether it all fits: on
       // the screen, nothing to scroll, the footer one row.
@@ -580,7 +580,7 @@ test('eight seats fit a small phone (667x375), a landscape phone (844x390) and a
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page({ ...PHONE, viewport: { width: 667, height: 375 } }, relayQ);
   try {
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Annabelle'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Annabelle'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => document.querySelectorAll('#onlineBoard .tok').length === 2);
     const code = await roomOf(a);
     // Eight seats: the host and three AIs against three AIs and an open seat, the sides across the spots.
@@ -651,7 +651,7 @@ test('a rematch: both ask from the end card, both are back in the room, ready, a
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page(DESKTOP, relayQ);
   try {
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const code = await roomOf(a);
     const b = await joinByLink(PHONE, `${relayQ}&room=${code}`, 'Bo');
@@ -694,7 +694,7 @@ test('an online builder keeps a refused site armed and its portrait hints clear 
   const query = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page({ ...PHONE, viewport: { width: 390, height: 844 } }, query);
   try {
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const b = await joinByLink(DESKTOP, `${query}&room=${await roomOf(a)}`, 'Bo');
     try {
@@ -762,7 +762,7 @@ test('the pause card online: a menu over a game that goes on; a pause for everyo
   const a = await page(DESKTOP, relayQ);
   try {
     await a.tap('#btnOptions'); await a.tap('[data-k="lieutenant:on"]'); await a.tap('#btnOptionsClose');
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const code = await roomOf(a);
     const b = await joinByLink({ ...PHONE, viewport: { width: 667, height: 375 } }, `${relayQ}&room=${code}`, 'Bo');
@@ -883,7 +883,7 @@ test('the host switches apps to send the code: the room holds its seat, the frie
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page(PHONE, relayQ);
   try {
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const code = await roomOf(a);
     const b = await page(DESKTOP, `${relayQ}&room=${code}`);
@@ -928,7 +928,7 @@ test('a friend back on another browser: the host frees the AWAY seat with ×, an
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page(DESKTOP, relayQ);
   try {
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const code = await roomOf(a);
     const b = await joinByLink(PHONE, `${relayQ}&room=${code}`, 'Bo');
@@ -954,22 +954,22 @@ test('a friend back on another browser: the host frees the AWAY seat with ×, an
   } finally { await a.ctx.close(); }
 });
 
-test('a room code typed as shown or not (any case, a hyphen, spaces), the share line BCD-FGH, a wrong or out-of-date code said; the host REMOVEs a stranger, who cannot come back', { engines: true }, async () => {
+test('a room code typed as shown or not (any case, a hyphen, spaces), the share line, a wrong or out-of-date code said; the host REMOVEs a stranger, who cannot come back', { engines: true }, async () => {
   const strict = startRelay({ port: 0, free: () => false }); await strict.ready; // (this machine an address like any: the relay leaves its own without one, so a REMOVE bars no local tab)
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${strict.port}/`)}`;
   const a = await page(DESKTOP, relayQ);
   try {
     await a.p.evaluate(() => { window.shared = []; navigator.share = async (d) => { window.shared.push(d); }; });
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const code = await roomOf(a);
     assert.match(code, /^[BCDFGHJKLMNPQRSTVWXZ]{6}$/, 'six letters of the alphabet, shown in two threes');
     await a.tap('#btnShare');
     await a.p.waitForFunction(() => window.shared.length === 1);
-    assert.deepEqual(await a.p.evaluate(() => window.shared[0]), { title: 'Ebbfall', text: `Play me in Ebbfall: room ${shown(code)}`, url: `${baseUrl()}?room=${code}&${relayQ}` }, 'the line says BCD-FGH; the link carries the code alone');
+    assert.deepEqual(await a.p.evaluate(() => window.shared[0]), { title: 'Ebbfall', text: 'Join me for a game of Ebbfall', url: `${baseUrl()}?room=${code}&${relayQ}` }, 'a short line; the link carries the code alone');
     const x = await page(PHONE, relayQ);
     try {
-      await x.tap('#btnOnline'); await x.p.locator('#onlineName').fill('Eve');
+      await x.tap('#btnOnline'); await x.tap('#btnLive'); await x.p.locator('#onlineName').fill('Eve');
       for (const typed of ['BCDF', 'BCDFGHJ', 'ABCDFG']) {
         await x.p.locator('#roomCode').fill(typed); await x.tap('#btnJoinRoom');
         assert.equal(await x.p.locator('#onlineStatus').textContent(), 'Type the 6-letter code', typed);
@@ -1009,7 +1009,7 @@ test('too many rooms from one address: the lobby says to wait, calmly', async ()
   const a = await page(DESKTOP, relayQ);
   try {
     for (const key of ['127.0.0.1', '0:0:0:0']) for (let i = 0; i < OPEN_PER_MIN; i++) assert.equal(strict.limits.open(key), '', `${key}: its minute used up (localhost, either way)`);
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await eventually(() => a.p.locator('#onlineStatus').textContent(), 'Too many tries: wait a minute and try again');
     assert.ok(await a.p.locator('#onlineJoin').isVisible() && await a.p.locator('#btnOnlineReload').isHidden(), 'the join form, no UPDATE');
     assert.equal(await a.p.evaluate(() => endfall.online.net?.closed ?? true), true, 'no retries meanwhile');
@@ -1032,7 +1032,7 @@ test('a relay of a newer protocol: UPDATE is offered (not a dead end)', async ()
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${wss.address().port}/`)}`;
   const c = await page(PHONE, relayQ);
   try {
-    await c.tap('#btnOnline'); await c.p.locator('#onlineName').fill('Cy'); await c.tap('#btnNewRoom');
+    await c.tap('#btnOnline'); await c.tap('#btnLive'); await c.p.locator('#onlineName').fill('Cy'); await c.tap('#btnNewRoom');
     await c.p.locator('#btnOnlineReload').waitFor({ state: 'visible', timeout: 10000 });
     await Promise.all([c.p.waitForNavigation(), c.tap('#btnOnlineReload')]);
     await c.p.waitForFunction(() => !!window.endfall);
@@ -1049,7 +1049,7 @@ test('READY waits for the game to load; a seat that never loads holds the room u
   b.on('pageerror', e => benign(e.message) || errors.push(e.message));
   let release = () => {}, c = null;
   try {
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const code = await roomOf(a);
     await a.tap('#onlineBoard [data-k="addseat"]'); // (+ SEAT: an open seat more, a side of its own)
@@ -1093,7 +1093,7 @@ test('a rejoin whose game cannot load keeps its seat; one while it loads finds t
   const a = await page(DESKTOP, relayQ);
   let c = null, release = () => {};
   try {
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const code = await roomOf(a);
     await a.tap('#onlineBoard [data-k="addseat"]'); // (+ SEAT: an open seat more, a side of its own)
@@ -1144,9 +1144,9 @@ test('a small phone: the room fits without scrolling, its code the title, its so
   const relayQ = `relay=${encodeURIComponent(`ws://localhost:${relay.port}/`)}`;
   const a = await page({ ...PHONE, viewport: { width: 667, height: 375 } }, relayQ);
   try {
-    await a.tap('#btnOnline');
+    await a.tap('#btnOnline'); await a.tap('#btnLive');
     assert.equal(await a.p.locator('#onlineJoin h2').textContent(), 'Play with friends', 'the join page title');
-    assert.equal(await a.p.locator('#online .card').getAttribute('aria-label'), 'Multiplayer');
+    assert.equal(await a.p.locator('#online .card').getAttribute('aria-label'), 'Play with friends');
     await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     assert.ok(await a.p.locator('#onlineJoin h2').isHidden(), 'in the room, its code is the title');
@@ -1170,7 +1170,7 @@ test('online full screen: READY goes in on a touch screen, not with a mouse (the
   const a = await page(DESKTOP, relayQ);
   try {
     await fake(a);
-    await a.tap('#btnOnline'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
+    await a.tap('#btnOnline'); await a.tap('#btnLive'); await a.p.locator('#onlineName').fill('Ann'); await a.tap('#btnNewRoom');
     await a.p.waitForFunction(() => /^[A-Z]{3}-[A-Z]{3}$/.test(document.getElementById('roomShow').textContent));
     const code = await roomOf(a);
     const b = await joinByLink(PHONE, `${relayQ}&room=${code}`, 'Bo');

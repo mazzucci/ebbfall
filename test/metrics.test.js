@@ -41,7 +41,7 @@ test('start, first hide, error and end have only the allowed fields; ending or q
     ['/m', { ...common, event: 'start', ...setup }],
     ['/m', { ...common, event: 'left', minutes: '<2' }],
     ['/m', { ...common, event: 'error', kind: 'js', message: 'Cannot read properties of null' }],
-    ['/m', { ...common, event: 'end', result: 'conceded', minutes: '10-20' }],
+    ['/m', { ...common, event: 'end', result: 'conceded', minutes: '10-20', mode: 'online' }],
   ]);
   assert.ok(sent.every(([, event]) => validEvent(event)));
   c.start(setup, () => 0); c.stop(); c.hide();
@@ -85,6 +85,7 @@ test('hosting, benchmark, owner and webdriver gates silence all four events and 
     if (url.includes('from=direct')) store.set('dev', '1');
     if (url.includes('Counters')) w.navigator.webdriver = true;
     c.start(setup, () => 0); c.hide(); c.end('lost'); c.error('load', 'Failed to fetch');
+    c.challengeShared('game'); c.challengeShared('back'); c.challengeOpened(); c.challengeLive();
     assert.deepEqual(sent, [], url);
     assert.equal(values.has('firstGameDay'), false, url);
   }
@@ -163,4 +164,25 @@ test('a missing WebAssembly runtime can still report a failed load', () => {
     globalThis.WebAssembly = undefined;
     assert.equal(failureKind(new Error('WebAssembly unavailable'), 'load'), 'load');
   } finally { globalThis.WebAssembly = wasm; }
+});
+
+test("a friend's challenges: shared (after a game, or sent now), sent back, opened, a room from one; no link, code or name; an end with its mode, or without (an older copy)", () => {
+  const { c, sent, values } = fixture();
+  c.challengeShared('game'); c.challengeShared('now'); c.challengeShared('back'); c.challengeOpened(); c.challengeLive();
+  assert.deepEqual(sent.map(([, e]) => e), [
+    { ...common, event: 'challenge_shared', via: 'game' }, { ...common, event: 'challenge_shared', via: 'now' },
+    { ...common, event: 'challenge_back' }, { ...common, event: 'challenge_opened' }, { ...common, event: 'challenge_live' },
+  ]);
+  assert.ok(sent.every(([, e]) => validEvent(e)));
+  assert.equal(values.has('firstGameDay'), false, 'not a game: no play day saved');
+  for (const bad of [
+    { event: 'challenge_shared', via: 'back' }, { event: 'challenge_shared' }, { event: 'challenge_shared', via: 'now', code: '2.4.1.n.v00h12' },
+    { event: 'challenge_opened', name: 'Ana' }, { event: 'challenge_back', via: 'game' }, { event: 'challenge_live', room: 'BCDFGH' },
+    { event: 'end', result: 'won', minutes: '2-5', mode: 'watch' }, { event: 'end', result: 'won', minutes: '2-5', mode: 'challenge', by: 'Ana' },
+    { event: 'start', mode: 'challenge_live', size: 96, seats: 2, teams: 2, people: 'vael', computers: '0h' },
+  ]) assert.equal(validEvent({ ...common, ...bad }), false, JSON.stringify(bad));
+  assert.ok(validEvent({ ...common, event: 'end', result: 'won', minutes: '2-5', mode: 'challenge' }));
+  assert.ok(validEvent({ ...common, event: 'end', result: 'won', minutes: '2-5' }), 'an older copy of the game: an end without its mode');
+  c.start({ mode: 'challenge', size: 96, seats: 2, teams: 2, people: 'vael', computers: '2h' }, () => 754); c.end('won');
+  assert.deepEqual(sent.at(-1)[1], { ...common, event: 'end', result: 'won', minutes: '10-20', mode: 'challenge' });
 });

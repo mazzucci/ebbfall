@@ -97,13 +97,14 @@ for (const [label, device] of [['desktop', DESKTOP], ['phone', PHONE], ['portrai
       // The menu's pages and the lobby.
       await cornerOn(o, 'home', '#menuHome');
       await press('#btnOptions'); await cornerOn(o, 'menu options', '#options', '#options .card'); await press('#btnOptionsClose');
-      await press('#btnOnline'); await cornerOn(o, 'the lobby', '#online');
+      await press('#btnOnline'); await cornerOn(o, 'play a friend', '#menuFriend');
+      await press('#btnLive'); await cornerOn(o, 'the lobby', '#online');
       // The join page says how it works, in one short paragraph, and fits.
       const how = await page.locator('#onlineHow').evaluate(e => ({ shown: e.offsetParent !== null, lines: Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)), fits: e.closest('.card').scrollHeight <= e.closest('.card').clientHeight + 1 }));
       assert.deepEqual(how, { shown: true, lines: how.lines, fits: true }, 'how it works: shown, the page fits');
       // The longer introduction wraps to a third line on an upright phone at the setup page's type size.
       assert.ok(how.lines <= (device === PORTRAIT ? 3 : 2), `how it works in ${how.lines} lines`);
-      await press('#btnOnlineBack'); await press('#btnSolo'); await cornerOn(o, 'single player', '#menuBasic');
+      await press('#btnOnlineBack'); await press('#btnFriendBack'); await press('#btnSolo'); await cornerOn(o, 'single player', '#menuBasic');
       // In the game: the top bar's own.
       await press('#btnBasicPlay');
       await page.waitForFunction(() => endfall.G.units.length > 0 && document.getElementById('start').hidden);

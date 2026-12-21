@@ -4,7 +4,7 @@ import { readCapped } from './body.js';
 
 // Stable column positions across kinds. Stats reads the same layout, even when a field is absent.
 export const blobs = ['build', 'input', 'device', 'source', 'age', 'days', 'games', 'mode', 'people', 'computers',
-  'result', 'minutes', 'kind', 'message'];
+  'result', 'minutes', 'kind', 'message', 'via'];
 const doubles = ['size', 'seats', 'teams'];
 
 export async function metrics(req, env) {

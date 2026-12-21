@@ -44,19 +44,28 @@ test('exact site and itch frame origins, CORS on drops and preflight, POST only'
 test('only schema fields occupy the fixed columns; headers and other request data never reach the dataset', async () => {
   const { post, points, keys } = workerTest();
   const privateHeaders = { Cookie: 'sid=secret', 'User-Agent': 'my browser fingerprint', Referer: 'https://ebbfall.com/?room=SECRET' };
-  for (const fields of [start, { ...common, event: 'end', result: 'won', minutes: '2-5' },
-    { ...common, event: 'left', minutes: '40+' }, { ...common, event: 'error', kind: 'load', message: 'Failed to fetch' }]) {
+  for (const fields of [start, { ...common, event: 'end', result: 'won', minutes: '2-5', mode: 'challenge' },
+    { ...common, event: 'end', result: 'lost', minutes: '2-5' }, // (a copy of the game from before `end` had its mode)
+    { ...common, event: 'left', minutes: '40+' }, { ...common, event: 'error', kind: 'load', message: 'Failed to fetch' },
+    { ...common, event: 'challenge_shared', via: 'now' }, { ...common, event: 'challenge_back' },
+    { ...common, event: 'challenge_opened' }, { ...common, event: 'challenge_live' }]) {
     assert.equal((await post(JSON.stringify(fields), privateHeaders)).status, 204);
   }
   const prefix = ['ab012cd', 'touch', 'phone', 'itch', '1', '2', '3-5'];
   const point = (event, rest, doubles) => ({ indexes: [event], blobs: [...prefix, ...rest], doubles });
+  const none = ['', '', '', '', '', '', '', ''];
   assert.deepEqual(points, [
-    point('start', ['tutorial', 'vael', '0h', '', '', '', ''], [96, 2, 2]),
-    point('end', ['', '', '', 'won', '2-5', '', ''], [0, 0, 0]),
-    point('left', ['', '', '', '', '40+', '', ''], [0, 0, 0]),
-    point('error', ['', '', '', '', '', 'load', 'Failed to fetch'], [0, 0, 0]),
+    point('start', ['tutorial', 'vael', '0h', '', '', '', '', ''], [96, 2, 2]),
+    point('end', ['challenge', '', '', 'won', '2-5', '', '', ''], [0, 0, 0]),
+    point('end', ['', '', '', 'lost', '2-5', '', '', ''], [0, 0, 0]),
+    point('left', ['', '', '', '', '40+', '', '', ''], [0, 0, 0]),
+    point('error', ['', '', '', '', '', 'load', 'Failed to fetch', ''], [0, 0, 0]),
+    point('challenge_shared', ['', '', '', '', '', '', '', 'now'], [0, 0, 0]),
+    point('challenge_back', none, [0, 0, 0]),
+    point('challenge_opened', none, [0, 0, 0]),
+    point('challenge_live', none, [0, 0, 0]),
   ]);
-  assert.deepEqual(keys, Array(4).fill('203.0.113.7'));
+  assert.deepEqual(keys, Array(9).fill('203.0.113.7'));
 });
 
 test('2 KB streamed byte cap accepts the boundary and cancels the stream on overflow', async () => {

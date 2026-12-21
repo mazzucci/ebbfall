@@ -735,10 +735,10 @@ test('the account and commander terms: final, with the Worker\'s terms version a
   for (const p of pages) assert.ok(!readFileSync(join(out, p.path, 'index.html'), 'utf8').includes(TERMS_URL), `${p.path} links nothing to it`);
 });
 
-test('About\'s privacy section: the approved notice (2026-12-16), OpenAI and Braintrust named, at its stable anchor', { skip }, async () => {
+test('About\'s privacy section: the approved notice (2026-12-20: challenges\' counts), OpenAI and Braintrust named, at its stable anchor', { skip }, async () => {
   const about = page('/docs/about/');
   const privacy = about.split('<h2 id="privacy">')[1].split('<h2>Credits')[0];
-  assert.match(privacy, /^Privacy<\/h2>\n<p>Last updated: 2026-12-16<\/p>/);
+  assert.match(privacy, /^Privacy<\/h2>\n<p>Last updated: 2026-12-20<\/p>/);
   assert.doesNotMatch(privacy, /No account, no ads, no cookies, no trackers/);
   for (const phrase of ['No account needed to play, now or later', 'adults (18+) and needs a Google sign-in', 'One cookie keeps you signed in',
     'Today: OpenAI (thinking and voice).', 'train game-playing AI', 'Turning off GAME COUNTS does not turn this off', '<b>Who and where:</b>',
@@ -746,7 +746,8 @@ test('About\'s privacy section: the approved notice (2026-12-16), OpenAI and Bra
     'your account details (Google name, email address and account id), your choices (the terms you accepted, update emails) and your activity (when you signed up, signed in and used it, and how much you played)',
     'Your game settings stay in your browser, on your device.', 'Cloudflare counts visits', 'feedback form',
     'A short-lived usage counter, keyed by a one-way code, may stay until the end of that day (UTC) to keep the limits fair.',
-    'While a game is running it is linked to your account; commander game records kept afterwards are not, so they stay.']) assert.ok(privacy.includes(phrase), phrase);
+    'While a game is running it is linked to your account; commander game records kept afterwards are not, so they stay.',
+    'For challenges sent to a friend, we also count when one is sent (after a game, before playing it, or sent back), opened, or turned into a live game; never the link, the game in it or a name.']) assert.ok(privacy.includes(phrase), phrase);
   assert.doesNotMatch(privacy, /Anthropic|Claude/);
   const { PRIVACY_URL } = await import('../site/commander/terms.js');
   assert.equal(PRIVACY_URL, '/docs/about/#privacy', 'the client\'s link');

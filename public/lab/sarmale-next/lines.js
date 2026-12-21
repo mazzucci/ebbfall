@@ -2,7 +2,7 @@
 export const lines = {
   hello: [
     ['Hai, maică, ne prinde Ajunul!', 'Come on, dear, Christmas Eve is here!'],
-    ['Tu rulezi, eu gust. Ne-am înțeles?', 'You roll, I taste. Deal?'],
+    ['Tu rulezi, eu le așez în oală. Ne-am înțeles?', 'You roll, I’ll pack the pot. Deal?'],
     ['Ia o foaie, că vin colindătorii!', 'Grab a leaf, the carolers are coming!']
   ],
   trim: [
@@ -10,28 +10,27 @@ export const lines = {
     ['Doar vârful, că nu-i tunsoare!', 'Just the tip, it’s not a haircut!'],
     ['Puțin la capăt, ca la croitor!', 'A little off the end, like a tailor!']
   ],
-  // Fun pass — new Romanian lines for Stelian's review.
-  fill: [['Ține apăsat, maică! Dă drumul pe verde.', 'Hold, dear! Let go in the green.']],
-  fold: [['Atinge fiecare margine, pe rând.', 'Tap each side in turn.']],
-  roll: [['Ține apăsat să rulezi. Pe verde, gata!', 'Hold to roll. Let go in the green!']],
-  tuck: [['Ține ambele capete! Merge și cu un deget.', 'Hold both ends! One finger works too.']],
-  rhythm: [['Când se aprinde steaua, ai bonus de ritm!', 'Time it to the flashing star for bonus points!']],
-  mouse: [['Ține apăsat până la verde. Eu țin oala!', 'Hold until green. I’ll hold the pot!']],
-  fallback: [['Cu ambele degete merge mai repede!', 'Two fingers are faster!']],
+  fill: [['Nici prea mult, nici prea puțin, maică!', 'Not too much, not too little, dear!']],
+  fold: [['Îndoaie foaia întâi dintr-o parte, apoi din cealaltă.', 'Fold the leaf in on one side, then the other.']],
+  roll: [['Rulează frumos, nici larg, nici strâns.', 'Roll it neatly, neither too loose nor too tight.']],
+  tuck: [['Îndeasă bine capetele, să nu iasă orezul!', 'Tuck the ends in snugly to keep the rice inside!']],
+  rhythm: [['Ține ritmul colindei!', 'Keep time with the carol!']],
+  mouse: [['Tu îndeasă capetele, eu țin oala!', 'You tuck in the ends, I’ll hold the pot!']],
+  fallback: [['Și la celălalt capăt, maică!', 'The other end too, dear!']],
   small: [
     ['Foaie mică, maică! Se umple repede.', 'Small leaf, dear! It fills up fast.'],
     ['Foaie mică! Numai un pic de orez.', 'Little leaf! Just a bit of rice.']
   ],
   huge: [
-    ['Ditamai foaia! Ține apăsat mai mult.', 'What a big leaf! Hold longer.'],
+    ['Ditamai foaia! Mai încape o lingură.', 'What a big leaf! Room for another spoonful.'],
     ['E cât fața de masă! Mai pune, mai pune!', 'It’s a tablecloth! Keep filling!']
   ],
   torn: [
-    ['Foaia-i ruptă! Ai grijă, verdele-i îngust.', 'Torn leaf! Watch the narrow green zone.'],
+    ['Foaia-i ruptă! Cu grijă, maică, să nu se rupă de tot.', 'Torn leaf! Gently, dear, or it’ll split in two.'],
     ['Foaie ruptă! Încet, să nu fugă orezul.', 'Torn leaf! Don’t let the rice escape.']
   ],
   first: [['Asta-i măsura! Fă-le pe toate la fel.', 'That’s our size! Make them all match.']],
-  match: [['Vezi semnul auriu? Acolo ies la fel!', 'Aim for the gold mark to match the size!']],
+  match: [['Asta-i măsura, toate la fel ca ea!', 'That’s the size, make them all just like it!']],
   big: [
     ['Asta-i dovleac, celelalte-s cât degetul!', 'A pumpkin among finger-sized rolls!'],
     ['Pe asta o împărțim la trei!', 'We’ll share this one three ways!']
@@ -56,26 +55,24 @@ export const lines = {
     ['Mai ușor, că sare orezul!', 'Easy, the rice is jumping out!'],
     ['A fugit orezul! Îl prind eu.', 'The rice escaped! I’ll catch it.']
   ],
-  serie: [['Două la rând! Ține-o tot așa și iei mai multe puncte!', 'Two in a row! Keep it up for more points!']],
+  serie: [['Două la rând! Ține-o tot așa, maică!', 'Two in a row! Keep it up, dear!']],
   streak3: [['Trei la rând! Cine te-a învățat?', 'Three in a row! Who taught you?']],
   streak5: [['Cinci la rând! Mai aduc o oală?', 'Five in a row! Shall I get another pot?']],
   streak10: [['Zece la rând! Îți dau șorțul meu!', 'Ten in a row! You’ve earned my apron!']],
   carolers: [
-    ['Colindătorii vor următoarea sarma! Să fie bună!', 'The carolers want the next roll! Make it a good one!'],
-    ['Mai cântă o dată pentru o sarma bună!', 'They’ll sing again for a good roll!'],
-    ['Iar colindătorii! Le dăm una bună?', 'The carolers are back! A good roll for them?']
+    ['Au venit colindătorii! Le dau nuci și mere, tu rulează!', 'The carolers are here! I’ll give them nuts and apples, you keep rolling!'],
+    ['Ce frumos cântă! Ia să le duc niște mere și nuci.', 'What lovely singing! I’ll take them some apples and walnuts.'],
+    ['Iar colindătorii! Mai am nuci și mere pentru ei.', 'The carolers are back! I’ve got more nuts and apples for them.']
   ],
   thanks: [
-    ['Îți mulțumesc colindătorii, maică!', 'The carolers thank you, dear!'],
-    ['Au zis mulțumesc cu gura plină!', 'They said thanks with their mouths full!']
+    ['Colindătorii ne urează sănătate! La mulți ani!', 'The carolers wish us good health! Happy New Year!'],
+    ['Să ne mai colindați și la anul!', 'Come sing for us again next year!']
   ],
-  rush: [['Ultima tavă! Acum iei puncte duble!', 'Last tray! Double points from now on!']],
-  // End of fun pass lines.
+  rush: [['Ultima mână de carne, maică, fă-le frumos!', 'Last handful of meat, dear, make them nice!']],
   burst: [
     ['Asta-i sarma sau pernă?', 'Is that a cabbage roll or a pillow?'],
     ['Aoleu, a strănutat sarmaua!', 'Goodness, the roll sneezed!'],
     ['Ține orezul, că fuge!', 'Catch the rice, it’s getting away!'],
-    ['S-a descheiat la brâu, ca bunicu’!', 'It undid its belt, just like Grandpa!'],
     ['Poc! Artificii cu mărar!', 'Pop! Dill fireworks!'],
     ['Ai pus și masa de mâine aici?', 'Did you fit tomorrow’s dinner in there too?'],
     ['A dat umplutura pe dinafară de bucurie!', 'The filling burst with joy!']
@@ -88,8 +85,8 @@ export const lines = {
     ['Un bob de orez și ditamai plapuma!', 'One grain of rice under a great big quilt!']
   ],
   good: [
-    ['La fel ca celelalte! Parcă-s surori!', 'Same size! They could be sisters!'], // Fun pass
-    ['Straja a mai furat una!', 'The guards snuck another one!'],
+    ['La fel ca celelalte! Parcă-s surori!', 'Same size! They could be sisters!'],
+    ['Mai facem două și le punem la horă!', 'Two more and they can dance a hora!'],
     ['Așa se îndeasă! Niciun bob n-a scăpat.', 'Snug! Not a single grain escaped.'],
     ['Bună! Pe asta o ținem la control.', 'Lovely! We’ll keep this one for testing.'],
     ['O punem sub smântână. Știu eu!', 'We’ll tuck it under sour cream. Trust me!'],
@@ -109,28 +106,29 @@ export const lines = {
     ['Îți las ție lingura de lemn!', 'You’ll inherit my wooden spoon!'],
     ['Asta o punem în vârful bradului!', 'This one goes on top of the tree!'],
     ['Ia te uită, ai mâini de aur!', 'Well, look at those golden hands!'],
-    ['Mă dau la o parte, vine maestrul!', 'I’ll step aside, here comes the maestro!']
+    ['Mă dau la o parte, că mă întreci!', 'I’ll step aside, you’re outdoing me!']
   ],
-  // Fun pass — new title ladder and verdicts for review.
   titles: [
-    ['Gustătorul oficial','Official taster'],
-    ['Ucenic la sarmale','Sarmale apprentice'],
-    ['Ajutorul Bunicii','Bunica’s helper'],
-    ['Nepot de nădejde','Trusted grandchild'],
+    ['Mână de ajutor','A helping hand'],
+    ['Ucenicie la sarmale','Sarmale apprenticeship'],
+    ['Ajutor de nădejde','Trusted helper'],
+    ['Mâini pricepute','Skilled hands'],
     ['Mâini de aur','Golden hands'],
-    ['Nepoțel de aur','Golden grandchild']
+    ['Mândria Bunicii','Bunica’s pride']
   ],
+  smell: [['Se simte până la poartă ce bine miroase!', 'You can smell them all the way to the gate!']],
+  taste: [['Pe prima o gust eu, să fim siguri!', 'I’ll taste the first one, just to be sure!']],
   end: [
     ['Lasă, maică, am pus și cozonac!', 'Never mind, dear, I made sweet bread too!'],
-    ['Pe prima o gust eu, să fim siguri!', 'I’ll taste the first one, just to be sure!'],
-    ['Se simte până la poartă ce bine miroase!', 'You can smell them all the way to the gate!'],
-    ['Încuie poarta, că mai vin străjeri!', 'Lock the gate, more guards are coming!'],
+    ['Încet, încet, se umple oala!', 'Little by little, the pot fills up!'],
+    ['Ia uite ce frumos stau în oală!', 'Look how neatly they fit in the pot!'],
+    ['Le punem la foc mic, maică!', 'We’ll cook them over a low fire, dear!'],
     ['De Crăciun îți fac statuie din orez!', 'For Christmas I’ll make you a statue of rice!'],
     ['Bunica-i mândră de tine!', 'Bunica is proud of you!']
   ]
 }
 
-// Half-kilo round — NEW for Stelian's review. Source: reteta.md §§1, 4 and 5.
+// Source: reteta.md §§1, 4 and 5.
 export const tips = [
   ['Rulează ferm, maică, dar lasă loc să se umfle orezul.', 'Roll firmly, dear, but leave room for the rice to swell.'],
   ['Subțiază nervura groasă cu un cuțit. O să rulezi foaia mai ușor.', 'Trim the thick rib with a knife so the leaf rolls more easily.'],

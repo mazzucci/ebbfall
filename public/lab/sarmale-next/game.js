@@ -1,5 +1,5 @@
 import { beat, Music } from './music.js'
-import { load, arrange, draw, endAt } from './scene.js'
+import { load, arrange, draw, endAt, cookingStage } from './scene.js'
 import { batch, minimum, meatUsed, nextLeaf, leafSequence, roll, tuck, sizeOf, sizeMark, timing, zone, uniformity, rank } from './recipe.js'
 import { lines, tips } from './lines.js'
 
@@ -31,7 +31,7 @@ if(ENDING_LINK) {
   }
 } else ending.remove()
 
-// Half-kilo round — NEW copy and cooking tips for Stelian’s review.
+// Show these three cooking tips in the manual.
 for(const i of [1,0,2]) {
   const li=document.createElement('li')
   li.dataset.ro=tips[i][0]
@@ -59,10 +59,8 @@ function translate() {
     ? tr('Poți face peste ','Can you make more than ')+sarmale(challenge)+tr(' din ½ kg de carne?', ' from ½ kg of meat?')
     : tr('Câte sarmale faci din ½ kg de carne?', 'How many sarmale can you make from ½ kg of meat?'))
   if(state.view==='reveal') {
-    text('#reveal h2',tr('S-a terminat carnea!', 'That’s all the meat!'))
-    text('#verdict',lines.end[state.rank][+english])
-    text('#reveal strong',sarmale(state.pot.length)+tr(' în oală',' in the pot'))
-    text('#gifts',state.gifts ? '+'+state.gifts+tr(' pentru colindători',' for the carolers') : '')
+    text('#pot-count',sarmale(state.pot.length)+tr(' în oală',' in the pot'))
+    cookingCaption()
   }
   if(state.view==='end') {
     text('#end h2',title())
@@ -100,27 +98,35 @@ function teach(group,face='happy') {
 }
 function status() {
   text('#serie',state.streak>1 ? tr('Serie ','Streak ')+state.streak+' · ×'+(state.multiplier/100).toFixed(2) : '')
-  const request=state.rush ? tr('♪ Colindători! ×2','♪ Carolers! ×2') : tr('♪ O sarma pentru colindători!','♪ One for the carolers!')
-  text('#event',state.order ? request :
-    state.gift ? tr('♪ Mulțumim! +','♪ Thank you! +')+state.giftBonus :
-    state.rush ? tr('Ultima tavă! ×2','Last tray! ×2') : '')
+  const double=state.rush ? ' ×2' : ''
+  text('#event',state.carolBonus ? tr('♪ Colindă +','♪ Carol +')+state.carolBonus :
+    state.seconds ? tr('♪ Rulează pe colindă! ','♪ Roll to the carol! ')+state.seconds+' s'+double :
+    state.rush ? tr('Ultimele sarmale! Puncte duble!', 'Last rolls! Double points!') : '')
   state.meatLabel=tr('Mai ai '+state.remaining+' g de carne',state.remaining+' g of meat left')
   text('#meat',state.remaining+' g')
   label('#meat',state.meatLabel)
   $('#meat').classList.toggle('rush',state.rush)
 }
-// An order or multiplier always starts on a fresh leaf.
+// Visits start on a fresh leaf and use the same pausable clock as the beat.
+const carolDuration=15
+function updateCarol(t) {
+  const seconds=Math.min(carolDuration,Math.max(0,Math.ceil(state.singUntil-t)))
+  if(seconds===state.seconds) return
+  state.seconds=seconds
+  if(!seconds && state.phase!==5) speak('thanks','happy')
+  status()
+}
 function moments(t) {
   const arrival=state.visit<3 && batch-state.remaining>=(state.visit+1)*125
-  const lastTray=!state.rush && state.remaining<=100
-  if(lastTray) {
+  if(!state.rush && state.remaining<=100) {
     state.rush=true
     speak('rush','proud')
   }
   if(arrival) {
     state.visit++
     state.arrival=t
-    state.order=true
+    state.singUntil=t+carolDuration
+    state.seconds=carolDuration
     speak('carolers','happy')
   }
 }
@@ -132,7 +138,7 @@ function vibrate(ms) {
 }
 function land() {
   state.landed=true
-  music.effect(state.gift ? 'perfect' : 'land')
+  music.effect(state.carolBonus ? 'perfect' : 'land')
   vibrate(14)
   if(!reduced.matches) $('#points').animate([{scale:'1.35',color:'#ffe078'},{scale:'1'}],{duration:240})
 }
@@ -144,7 +150,7 @@ function guide() {
   const step=state.phase
   const results={
     burst:tr('Poc!','Pop!'), thin:tr('Numai varză!', 'Just cabbage!'),
-    good:tr('Bună!','Tasty!'), perfect:'Perfect!', flat:tr('Sarma turtită','Squashed sarma')
+    good:tr('Bună!','Nice!'), perfect:'Perfect!', flat:tr('Sarma turtită','Squashed sarma')
   }
   state.result=results[state.kind]
   const feedback={
@@ -194,7 +200,7 @@ function cancelHold() {
 }
 function resetLeaf(now) {
   const leaf=nextLeaf(state.leaves,state.remaining)
-  Object.assign(state,{leaf,phase:0,gift:false,matched:false,fill:0,tension:roll.center,left:null,right:null,
+  Object.assign(state,{leaf,phase:0,carolBonus:0,matched:false,fill:0,tension:roll.center,left:null,right:null,
     since:now,hits:0,precise:0,flash:-10,kind:null,award:0,fault:null,cutAt:null})
   setMeter(leaf)
   if(leaf.name!=='normal') speak(leaf.name,'happy')
@@ -209,7 +215,7 @@ function start() {
   if(!ready) return
   music.start()
   Object.assign(state,{paused:false,remaining:batch,count:0,score:0,perfect:0,pot:[],history:[],target:null,
-    streak:0,multiplier:100,visit:0,order:false,rush:false,leaves:leafSequence(),offsets:[],taught:new Set(),touch:matchMedia('(pointer: coarse)').matches})
+    streak:0,multiplier:100,visit:0,seconds:0,singUntil:0,rush:false,leaves:leafSequence(),offsets:[],taught:new Set(),touch:matchMedia('(pointer: coarse)').matches})
   resetLeaf(0)
   screen('game')
   $('textarea').hidden=true
@@ -237,7 +243,8 @@ function reveal(t) {
   state.uniformity=uniformity(state.history,state.target)
   state.rank=rank(state.history,state.uniformity)
   state.elapsed=Math.floor(state.since)
-  state.gifts=state.history.filter(item=>item.gift).length
+  state.quick=reduced.matches
+  state.stage=cookingStage(0,state)
   state.best=0
   try {
     const best=Number(localStorage.getItem('sarmale.best'))
@@ -248,7 +255,18 @@ function reveal(t) {
   music.effect('end')
   screen('reveal')
 }
+function cookingCaption() {
+  const stage=state.stage
+  $('#reveal').dataset.stage=stage
+  const serving=stage==='smell' || stage==='taste'
+  text('#reveal h2',stage==='hearth' || (serving && state.quick) ?
+    tr('3 ore mai târziu…','3 hours later…') : serving ? tr('Poftă bună!', 'Enjoy!') : tr('S-a terminat carnea!', 'That’s all the meat!'))
+  const line=serving ? lines[stage][0] : lines.end[state.rank]
+  text('#verdict',stage==='hearth' ? '' : line[+english])
+  $('#cook').src='art/'+(stage==='taste' ? 'taste' : state.rank>=4 ? 'proud' : 'happy')+'.webp'
+}
 function finish() {
+  if(state.view!=='reveal') return
   state.line=tips[tipIndex]
   tipIndex=(tipIndex+1)%tips.length
   try { localStorage.setItem('sarmale.tip',String(tipIndex)) } catch { /* In memory only. */ }
@@ -302,25 +320,23 @@ function resolveRoll(t,kind) {
   state.matched=good && state.target!==null && Math.abs(size-state.target)<=.085
   const first=good && state.target===null
   if(first) state.target=size
-  state.gift=state.order && good
-  state.order=false
   state.streak=good ? state.streak+1 : 0
   state.multiplier=100+Math.min(5,Math.max(0,state.streak-1))*5
   const base=100+state.hits*6+(kind==='perfect' ? 20 : 0)
   const rate=state.rush ? 2 : 1
   state.matchBonus=state.matched ? 25*rate : 0
-  state.giftBonus=state.gift ? 50*rate : 0
+  state.carolBonus=good && t<state.singUntil ? 50*rate : 0
   const earned=good ? Math.round(base*state.multiplier/100) :
     kind==='flat' ? base/2 : 0
-  state.award=earned*rate+state.matchBonus+state.giftBonus
+  state.award=earned*rate+state.matchBonus+state.carolBonus
   state.show=good ? 1.05 : 1.36
-  const item={kind,size,fault:state.fault,gift:state.gift}
+  const item={kind,size,fault:state.fault}
   state.history.push(item)
   if(state.award) {
     state.count++
     state.score+=state.award
     if(kind==='perfect') state.perfect++
-    if(!state.gift) state.pot.push(item)
+    state.pot.push(item)
     state.landed=false
     const box=$('#points').getBoundingClientRect()
     state.counter={x:box.x+box.width/2,y:box.y+box.height/2}
@@ -332,7 +348,6 @@ function resolveRoll(t,kind) {
   else if(first) reaction='first'
   else if(good && !state.matched) reaction=size>state.target ? 'big' : 'tiny'
   else if([3,5,10].includes(state.streak)) reaction='streak'+state.streak
-  else if(state.gift) reaction='thanks'
   else if(state.streak===2 && !state.taught.has('serie')) {
     reaction='serie'
     state.taught.add('serie')
@@ -428,6 +443,10 @@ board.addEventListener('pointercancel',e=>{
 })
 board.addEventListener('contextmenu',event=>event.preventDefault())
 document.addEventListener('keydown',event=>{
+  if(!event.repeat && state.view==='reveal' && ['Space','Enter','Escape'].includes(event.code)) {
+    event.preventDefault()
+    return finish()
+  }
   if(event.repeat || !active() || event.target.closest('button')) return
   const t=music.time()
   if(event.code==='Escape') pause()
@@ -447,6 +466,7 @@ $('#audio').onclick=()=>{
   translate()
 }
 $('#stop').onclick=pause
+$('#skip').onclick=finish
 function showHelp() {
   $('#manual').showModal()
   $('.instructions').scrollTop=0
@@ -483,7 +503,8 @@ function frame() {
     let t=performance.now()/1000
     if(state.view==='game') {
       t=music.time()
-      music.schedule()
+      updateCarol(t)
+      music.schedule(state.singUntil)
       if(state.hold!==null) {
         state.amount=amountAt(t)
         if(state.phase===4 && !state.both && t-state.hold>.24) teach('fallback')
@@ -497,7 +518,12 @@ function frame() {
       }
     } else if(state.view==='reveal') {
       t=music.time()
-      if(t-state.revealAt>=2.15) finish()
+      const stage=cookingStage(t-state.revealAt,state)
+      if(stage==='end') finish()
+      else if(stage!==state.stage) {
+        state.stage=stage
+        cookingCaption()
+      }
     }
     draw(t,state)
   }

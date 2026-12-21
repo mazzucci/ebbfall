@@ -17,7 +17,7 @@ const flakes = Array.from({length:95},()=>[Math.random(),Math.random(),Math.rand
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
 export async function load() {
-  const files = 'kitchen table board knife pot stack bowl leaf roll burst filling happy proud laughing shocked carolers bunica title'
+  const files = 'kitchen table board knife pot stack bowl leaf roll burst filling happy proud laughing shocked carolers bunica title basket hearth supper hand lid cooked taste'
   await Promise.all(files.split(' ').map(async name=>{
     const img = new Image()
     img.src = 'art/'+name+'.webp'
@@ -34,6 +34,7 @@ function fit(canvas) {
   return g
 }
 export function arrange(game) {
+  backdrop=null
   const bg = fit(background)
   fit(foreground)
   fit(pulse)
@@ -125,12 +126,17 @@ function outside(t,s) {
     ctx.fill()
   }
   ctx.restore()
-  if(playing && (s.order || s.gift)) {
-    const enter=reduced.matches ? 1 : ease((t-s.arrival)/.65)
-    const width=Math.min(roomWidth*.213,roomHeight*.57)*(.72+.28*enter)
+  if(playing && s.seconds) {
+    const enter=reduced.matches ? 1 : ease((t-s.arrival)/.5)
+    const width=Math.min(roomWidth*.195,roomHeight*.59)*(.78+.22*enter)
+    const cx=roomWidth*.834
+    const cy=roomHeight*(wide ? .80 : .64)-width*.36
     ctx.save()
     ctx.globalAlpha=enter
-    photo('carolers',roomWidth*.5,roomHeight*(wide ? .82 : .69)-width*.36,width,width*.727,.02*Math.sin(motion*pi/beat))
+    photo('carolers',cx,cy,width,width*.727,.02*Math.sin(motion*pi/beat))
+    const give=reduced.matches ? 1 : ease((t-s.arrival-.42)/.72)
+    ctx.globalAlpha=give
+    photo('basket',cx-width*(.8-.34*give),cy+width*(wide ? .20 : .055),width*.39,width*.46,0,3)
     ctx.restore()
   }
   ctx.restore()
@@ -185,14 +191,14 @@ function ingredients(t,s) {
   photo('stack',x-aside,sy,r,r,-.19,10)
   const bowlLabelLeft=bowl(wide ? x-aside*1.43 : x+aside,wide ? h*.767 : sy,r,s)
   const land = s.phase===5 ? clamp((t-s.since-s.show)/.37) : 1
-  const toPot=s.award && !s.gift && !reduced.matches
+  const toPot=s.award && !reduced.matches
   const d = dish*(1+(toPot ? .06*Math.sin(land*pi) : 0))
   photo('pot',px,py,d,d,0,13)
   ctx.save()
   ctx.beginPath()
   ctx.arc(px,py-.01*d,d*.317,0,2*pi)
   ctx.clip()
-  const n=s.pot.length-(s.award && !s.gift && land<.94 ? 1 : 0)
+  const n=s.pot.length-(s.award && land<.94 ? 1 : 0)
   for(let i=Math.max(0,n-24);i<n;i++) {
     const a=Math.floor(i/8)*1.42-.29
     const [u,v]=slots[i%slots.length]
@@ -211,15 +217,6 @@ function ingredients(t,s) {
     ctx.fillText(s.sizeLabel,cx-48,cy+1)
     photo('roll',cx+26,cy,40*s.target,16*s.target)
     ctx.restore()
-  }
-  if(n>0) for (let i=0;i<5;i++) {
-    const k = (t*.48+i/5)%1
-    const cx=px+Math.sin(k*6+i*2)*d*.18, cy=py-d*k*.7
-    const mist=ctx.createRadialGradient(cx,cy,0,cx,cy,d*.105)
-    mist.addColorStop(0,'rgba(255,245,220,'+.46*Math.sin(pi*k)+')')
-    mist.addColorStop(1,'#ffecd600')
-    ctx.fillStyle=mist
-    ctx.fillRect(cx-d*.11,cy-d*.11,d*.22,d*.22)
   }
   return land
 }
@@ -509,8 +506,8 @@ function result(t,s,land) {
   if(s.award && land===0) {
     trim(t,s,0)
   } else {
-    const destX=thin ? x+size*.36 : s.gift ? w/2 : px
-    const destY=thin ? y+size*.31 : s.gift ? roomHeight*(wide ? .65 : .5) : py
+    const destX=thin ? x+size*.36 : px
+    const destY=thin ? y+size*.31 : py
     if(thin && land>0) sidePlate(destX,destY,size*.29*ease(land*2))
     const width=size*(burst ? .87 : thin ? .62 : .71*s.size)*(1-land)+(thin ? size*.43 : dish*.22)*land
     const height=width*(burst ? .63 : thin ? .235 : s.fault ? .26 : .42)
@@ -529,27 +526,143 @@ function result(t,s,land) {
   textBadge(s.result,x,y-size*.39)
   if(s.matched) textBadge(s.matchLabel,x,y+size*.39,'#bdff98')
 }
-function revealPot(t,s) {
-  const k=reduced.matches ? 1 : ease((t-s.revealAt)/.48)
-  const d=Math.min(w*1.06,h*.72)*(.64+.36*k)
-  const cy=h*.5
-  ctx.fillStyle='#220a03a8'
-  ctx.fillRect(0,0,w,h)
-  photo('pot',x,cy,d,d,0,18)
-  const n=s.pot.length
-  const cols=Math.max(1,Math.ceil(Math.sqrt(n*.52)))
-  const rows=Math.ceil(n/cols)
-  // Fit the diagonal of the whole grid inside the pot's rim.
-  const cell=Math.min(d*.31,d*.62/Math.hypot(cols,rows*.46))
-  for(let i=0;i<n;i++) {
-    const item=s.pot[i]
-    const row=Math.floor(i/cols)
-    const inRow=Math.min(cols,n-row*cols)
-    const cx=x+(i%cols-(inRow-1)/2)*cell
-    const top=cy+(row-(rows-1)/2)*cell*.46
-    const length=cell*.79*item.size
-    photo('roll',cx,top,length,length*(item.fault ? .26 : .42),0,3)
+// The landing animation takes up to 1.73 s. Keep the whole finale under 7 s.
+export function cookingStage(age,s) {
+  if(!s.pot.length) return age<(s.quick ? .55 : 1.6) ? 'empty' : 'end'
+  if(s.quick) return age<.65 ? 'taste' : 'end'
+  if(age<1.3) return 'pack'
+  if(age<2.7) return 'hearth'
+  if(age<3.9) return 'smell'
+  return age<5.15 ? 'taste' : 'end'
+}
+
+// Blend each still onto the table or dark hearth surround just once per shot.
+let backdrop
+function cookingBackground(key,d,cy,cx=x) {
+  if(backdrop===key) return
+  backdrop=key
+  const g=background.getContext('2d')
+  g.save()
+  g.clearRect(0,0,w,h)
+  if(key!=='table') {
+    const img=art[key]
+    const height=d*img.height/img.width
+    g.drawImage(img,cx-d/2,cy-height/2,d,height)
+    g.globalCompositeOperation='destination-in'
+    for(const [dx,dy] of [[d/2,0],[0,height/2]]) {
+      const fade=g.createLinearGradient(cx-dx,cy-dy,cx+dx,cy+dy)
+      const edge=key==='hearth' ? .13 : .042
+      fade.addColorStop(0,'transparent')
+      fade.addColorStop(edge,'black')
+      fade.addColorStop(1-edge,'black')
+      fade.addColorStop(1,'transparent')
+      g.fillStyle=fade
+      g.fillRect(0,0,w,h)
+    }
   }
+  g.globalCompositeOperation='destination-over'
+  if(key==='hearth') {
+    g.fillStyle='#260d06'
+    g.fillRect(0,0,w,h)
+  } else {
+    // Use only bare wood behind the serving shot, which has its own linen.
+    const width=Math.max(key==='supper' ? w*1.55 : w,h*art.table.width/art.table.height)
+    g.drawImage(art.table,x-width/2,0,width,h)
+  }
+  g.globalCompositeOperation='source-over'
+  const shade=g.createLinearGradient(0,0,0,h)
+  for(const [p,c] of [[0,'#180500eb'],[.23,'#18050000'],[.68,'#18050000'],[1,'#180500eb']]) shade.addColorStop(p,c)
+  g.fillStyle=shade
+  g.fillRect(0,0,w,h)
+  g.restore()
+}
+
+function steam(t,cx,cy,d) {
+  ctx.save()
+  ctx.globalCompositeOperation='screen'
+  for(let i=0;i<10;i++) {
+    const k=(t*.72+i*.3)%1
+    const r=d*(.024+.06*k)
+    const u=cx+d*(Math.cos(i*4)*.125+.035*Math.sin(k*6+i))
+    const v=cy-d*k*.28
+    const mist=ctx.createRadialGradient(u,v,0,u,v,r)
+    mist.addColorStop(0,'rgba(255,242,219,'+.24*Math.sin(pi*k)+')')
+    mist.addColorStop(1,'#ffecd600')
+    ctx.fillStyle=mist
+    ctx.fillRect(u-r,v-r,2*r,2*r)
+  }
+  ctx.restore()
+}
+
+// Three rolls across the middle, then two rings. Rotate successive layers.
+function packPot(items,cx,cy,d,age,cooked) {
+  let lastX,lastY
+  const n=items.length
+  const scale=.81+.19*Math.min(1,n/27)
+  for(let i=0;i<n;i++) {
+    const slot=i%24
+    const layer=Math.floor(i/24)
+    const angle=layer*1.47-.31+(slot<3 ? 0 : slot<11 ? (slot-3)*pi/4 : (slot-11)*2*pi/13)
+    const radius=d*scale*(slot<3 ? [0,-.062,.062][slot] : slot<11 ? .126 : .202)
+    const settle=cooked ? 1 : ease((age-.38*i/n)/.21)
+    if(!settle) break
+    const u=cx-Math.sin(angle)*radius
+    const v=cy+Math.cos(angle)*radius
+    const length=d*scale*(slot<3 ? .145 : .115)*(.55+.45*items[i].size)
+    const thickness=length*(items[i].fault ? .35 : slot<3 ? .49 : .61)
+    const dx=!cooked && i===n-1 ? d*.22*(1-settle) : 0
+    lastX=u+dx
+    lastY=v-d*.055*(1-settle)
+    ctx.globalAlpha=settle
+    photo(cooked?'cooked':'roll',lastX,lastY,length,thickness,angle+.12*Math.sin(i*5),d*.009)
+    ctx.globalAlpha=1
+  }
+  if(!cooked && lastX!==undefined && age<.88 && age>.38*(n-1)/n) {
+    const leave=clamp((age-.55)/.33)
+    const width=d*1.52
+    ctx.globalAlpha=Math.min(1, (age-.38*(n-1)/n)*15, (1-leave)*3)
+    photo('hand',lastX+width*.426+d*.47*leave,lastY-width*.043-d*.07*leave,width,width/3,0,8)
+    ctx.globalAlpha=1
+  }
+}
+function revealPot(t,s) {
+  const age=t-s.revealAt
+  const cy=h*.475
+  if(s.stage==='hearth') {
+    const d=Math.min(w*1.32,h*1.12)
+    cookingBackground('hearth',d,h*.5)
+    const fire=ctx.createRadialGradient(x,h*.5+d*.28,0,x,h*.5+d*.28,d*.48)
+    fire.addColorStop(0,'#ff912a')
+    fire.addColorStop(1,'#ff510000')
+    ctx.save()
+    ctx.globalCompositeOperation='screen'
+    ctx.globalAlpha=.23+.07*Math.sin(age*19)+.04*Math.sin(age*33)
+    ctx.fillStyle=fire
+    ctx.fillRect(0,0,w,h)
+    ctx.restore()
+    steam(age,x,h*.5-d*.175,d)
+    return
+  }
+  const serving=s.stage==='smell'||s.stage==='taste'
+  const d=Math.min(w*.93,h*.76)
+  const center=x+(wide ? 0 : .04*d)
+  if(serving) {
+    cookingBackground('supper',d*2,cy+.076*d,center)
+    packPot(s.pot,center,cy,d,age,true)
+  } else {
+    cookingBackground('table',d,cy)
+    photo('pot',center,cy,d*.81,d*.81,0,18)
+    packPot(s.pot,center,cy,d,age,false)
+  }
+  if(s.quick || !s.pot.length) return
+  const lift=serving ? ease((age-2.7)/.56) : 1-ease((age-.78)/.42)
+  if(lift<1) {
+    const width=d*(.63+.12*lift)
+    ctx.globalAlpha=clamp((1-lift)*3)
+    photo('lid',center+lift*d*.73,cy-lift*d*.41,width,width,lift*.62,10+lift*24)
+    ctx.globalAlpha=1
+  }
+  if(serving) steam(age,center,cy,d)
 }
 export function draw(t,s) {
   ctx.clearRect(0,0,w,h)

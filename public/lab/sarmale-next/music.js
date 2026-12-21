@@ -106,7 +106,7 @@ export class Music {
     this.tone(time,pitch,volume*.24,.56,'sine',.004,2.01)
     this.tone(time,pitch,volume*.08,.23,'sine',.003,3.03)
   }
-  schedule() {
+  schedule(singUntil=0) {
     if (!this.ctx || this.track) return
     // Repeat eight complete sections without resetting the beat clock.
     while (this.next*beat/2 < this.time()+.16) {
@@ -120,6 +120,13 @@ export class Music {
         let n = slot+1
         while (phrase[n] === '-') n++
         const pitch = notes[phrase[slot]]
+        // A soft pair of voices joins the melody at the window.
+        if (at-this.origin < singUntil) {
+          for(const ratio of [.995,1.005]) {
+            this.tone(at,pitch,.095,beat*n*.63,'triangle',.09,ratio)
+            this.tone(at,pitch-12,.06,beat*n*.66,'sine',.11,ratio)
+          }
+        }
         if (section !== 3) this.tone(at,pitch,.105,(n-slot)*beat*.51,'reed',.036)
         if (section === 3 || (section !== 0 && slot%4 === 0)) {
           this.bell(at,pitch+12,section===3 ? .08 : .038)

@@ -148,15 +148,26 @@ textarea { margin-top:14px; width:100%; pointer-events:auto }
 
 #challenge:not(:empty) { margin:-1.5dvh auto 1.7dvh; background:#1d493df5; border:1px solid var(--gold); border-radius:14px; padding:7px 12px; text-align:center; font:bold clamp(14px,2dvh,19px) Georgia,serif; text-wrap:balance }
 body:not([data-view=reveal]) #reveal,[data-view=reveal] header,[data-view=reveal] footer { display:none }
-#reveal { display:flex; align-items:center; justify-content:space-between; padding:9dvh 0; flex-direction:column; text-align:center; text-shadow:0 2px 6px #220c03 }
-#reveal h2 { color:var(--gold) }
-#reveal strong { font-size:clamp(20px,3.2dvh,32px) }
-#gifts:not(:empty) { display:block; color:var(--gold); margin-top:4px; font-weight:bold }
+#reveal { text-align:center; text-shadow:0 2px 6px #220c03,0 1px 15px #1c0602 }
+#reveal>div:first-child { position:absolute; top:max(var(--top),4dvh); width:100% }
+#reveal h2 { color:var(--gold); font-size:clamp(26px,min(8vw,5.2dvh),52px) }
+#pot-count { display:block; margin-top:.28em; font-size:clamp(18px,2.7dvh,28px) }
+#reveal[data-stage=hearth] :is(.caption,#pot-count) { display:none }
+#reveal[data-stage=hearth] h2 { margin-top:6dvh; color:var(--cream) }
+.caption { position:absolute; left:50%; transform:translateX(-50%); bottom:max(calc(var(--bottom) + 44px),7dvh); width:min(94%,535px); display:flex; align-items:center; justify-content:center; gap:12px }
+#cook { flex:none; width:min(30vw,16dvh,144px); filter:drop-shadow(0 4px 6px #180500a6); mask-image:linear-gradient(black 92%,transparent) }
+#verdict { margin:0; font:italic bold clamp(17px,2.8dvh,26px)/1.18 Georgia,serif; text-wrap:balance }
+#skip { position:absolute; inset:0; width:100%; height:100%; align-items:flex-end; padding-bottom:var(--bottom); scale:1 }
+#skip span { padding:10px 18px; border:1px solid #e7b66799; border-radius:22px; color:var(--cream); font-size:14px; background:#250f0bca }
+#skip:focus-visible { outline-offset:-4px }
+@media(prefers-reduced-motion:reduce) {
+  [data-view=reveal] :is(#scene,#room,#reveal) { animation:quickFade .6s ease-in-out both }
+  @keyframes quickFade { 0%,100% { opacity:0 } 28%,68% { opacity:1 } }
+}
 #quality { font-weight:bold; color:#28533a }
 #best { margin:.4dvh 0 1.4dvh }
 #versus:not(:empty) { margin:-.6dvh 0 1.4dvh; font-weight:bold; color:var(--wine) }
 #end .primary { margin-top:1.6dvh }
-#verdict { margin:.6em 12px; font:italic bold clamp(16px,2.5dvh,24px) Georgia,serif; text-wrap:balance }
 #tips { text-align:left; padding-left:1.3em; text-wrap:pretty; font-size:.93em }
 #tips li { display:list-item; margin:.55em 0 }
 #tips li::marker { color:var(--wine) }

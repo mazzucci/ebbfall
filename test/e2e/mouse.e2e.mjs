@@ -406,7 +406,7 @@ for (const [w, h] of [[1280, 720], [1440, 900], [1920, 1080]]) {
       const row = await Promise.all(['#btnBox', '#btnHome', '#btnArmy'].map(box)), mm = await box('#minimap');
       assert.deepEqual(await page.$$eval('#btnBox,#btnHome,#btnArmy', bs => bs.map(b => b.innerText.trim())), ['SELECT', 'HOME', 'ARMY']);
       assert.deepEqual(await page.$$eval('#btnHome,#btnArmy', bs => bs.map(b => /\((Home|Q)\)/.exec(b.title)?.[1])), ['Home', 'Q'], 'their keys in their titles');
-      assert.ok(await page.$$eval('#btnBox span,#btnHome span,#btnArmy span', ss => ss.every(e => parseFloat(getComputedStyle(e).fontSize) >= 12 && e.getBoundingClientRect().width <= e.parentElement.clientWidth)), 'their words 12 px or more, inside the button');
+      assert.ok(await page.$$eval('#btnBox span,#btnHome span,#btnArmy span', ss => ss.every(e => parseFloat(getComputedStyle(e).fontSize) >= 12 && e.getBoundingClientRect().width <= e.closest('button').clientWidth)), 'their words 12 px or more, inside the button'); // (the button's width, not a content-sized parent's: clientWidth rounds, and unhinted text is fractional)
       const over = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
       for (const q of ['#minimap', '#cmd', '#info', '#top']) for (const b of row) assert.ok(!over(b, await box(q)), `clear of ${q}: ${JSON.stringify(b)}`);
       assert.ok(Math.abs(row[0].x - mm.x) <= 1.5 && Math.abs(row[2].x + row[2].width - mm.x - mm.width) <= 1.5, 'as wide as the minimap');

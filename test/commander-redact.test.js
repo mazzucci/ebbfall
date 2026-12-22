@@ -134,7 +134,7 @@ test('the operational log and the voice\'s error lines: the same policy', () => 
 async function everyRow(v = (f) => f) {
   const bt = fakeBraintrust();
   const tr = tracer(settings({ COMMANDER_TRACE: 'on', BRAINTRUST_API_KEY: 'k', BRAINTRUST_PROJECT: 'p-fields' }), { fetch: bt.fetch });
-  const root = tr.game({ game: 'a1b2c3d4e5f60718', people: 'kingdom', level: 'easy', map: 8, size: 128 });
+  const root = tr.game({ game: 'a1b2c3d4e5f60718', people: 'kingdom', level: 1, map: 8, size: 128 });
   const span = tr.turn(root, { game: 'a1b2c3d4e5f60718', ns: [1], why: 'typed', text: v('turn'), typed: [v('order'), v('order')],
     lines: [{ say: v('line') }, { id: 1, train: 'Villager', n: 4 }], bad: [v('notJson')], error: v('error'),
     usage: { input: 10, cacheRead: 2, cacheWrite: 1, output: 5 }, usd: 0.01, model: 'gpt-6.1-terra', start: 0, end: 1,
@@ -172,7 +172,7 @@ const MERGE = ['_is_merge', 'id (text)', 'root_span_id (text)', 'span_id (text)'
 const TOKENS = ['metrics.completion_tokens', 'metrics.prompt_tokens', 'metrics.tokens'];
 const asText = (fs) => fs.map(f => `${f} (text)`);
 const ROWS = {
-  'commander game': [...SPAN, 'input.level (text)', 'input.map', 'input.people (text)', 'input.size', 'metadata.game (text)', 'metadata.mode (text)',
+  'commander game': [...SPAN, 'input.level', 'input.map', 'input.people (text)', 'input.size', 'metadata.game (text)', 'metadata.mode (text)',
     'metadata.model (text)', 'metadata.provider (text)', 'metrics.start'],
   'commander turn': [...CHILD, ...asText(FREE_TEXT['commander turn']), 'output.results[].ok', 'metadata.game (text)', 'metadata.mode (text)', 'metadata.model (text)',
     'metadata.n[]', 'metadata.provider (text)', 'metadata.why (text)', ...TOKENS, 'metrics.end', 'metrics.estimated_cost', 'metrics.prompt_cache_creation_tokens',
@@ -229,11 +229,16 @@ test('each free-text field cut to its length, each list to its count; a key at t
   const [turnRow, merge] = bt.bodies.slice(1).flatMap(b => JSON.parse(b).events);
   assert.deepEqual([turnRow.input.player.length, turnRow.output.lines.length, turnRow.output.notJson.length, turnRow.output.results.length, merge.output.results.length],
     [TEXT.orders, TEXT.lines, TEXT.notJsons, TEXT.results, TEXT.results]);
-  // a key cut in half at the cap is still found: redacted before the cut too
-  const key = 'sk-proj-AbC123dEf456GhI789';
-  const bt2 = fakeBraintrust();
-  const tr2 = tracer(settings({ COMMANDER_TRACE: 'on', BRAINTRUST_API_KEY: 'k', BRAINTRUST_PROJECT: 'p-cut' }), { fetch: bt2.fetch });
-  tr2.voiceEvent('r', 'c', { game: 'g', kind: 'heard', text: 'x'.repeat(TEXT.transcript - 10) + ' ' + key, usd: 0, usage: null, at: 1 });
-  await tr2.flush();
-  assert.doesNotMatch(bt2.bodies[1], /sk-proj|AbC1/);
+  // a secret across the cut is still found: redacted whole, then cut (a cut first would leave "ana.pop@e", or a long
+  // JWT's payload, which no pattern knows once its header is gone)
+  const jwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.' + 'eyJlbWFpbCI6ImFuYS5wb3BAZXhhbXBsZS5jb20i' + 'Q'.repeat(700) + '.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
+  for (const [secret, at, leak] of [['ana.pop@example.com', TEXT.transcript - 10, /ana\.pop|@/], [jwt, TEXT.transcript - 100, /eyJ|QQQQ/]]) {
+    const bt2 = fakeBraintrust();
+    const tr2 = tracer(settings({ COMMANDER_TRACE: 'on', BRAINTRUST_API_KEY: 'k', BRAINTRUST_PROJECT: 'p-cut' }), { fetch: bt2.fetch });
+    tr2.voiceEvent('r', 'c', { game: 'g', kind: 'heard', text: 'x'.repeat(at) + ' ' + secret + ' attack', usd: 0, usage: null, at: 1 });
+    await tr2.flush();
+    const t = JSON.parse(bt2.bodies.at(-1)).events[0].input.transcript;
+    assert.equal(t.length <= TEXT.transcript, true);
+    assert.doesNotMatch(t, leak, `${secret.slice(0, 20)} across the cut: ${t.slice(at - 5)}`);
+  }
 });

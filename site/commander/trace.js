@@ -1,6 +1,6 @@
 // Tracing commander games to Braintrust (COMMANDER_TRACE on, BRAINTRUST_API_KEY a secret, BRAINTRUST_PROJECT the
-// project's name), over its HTTP API from the Worker (no SDK: the Workers runtime runs plain fetch, and three kinds of
-// row are all this needs):
+// project's name), over its HTTP API from the Worker (no SDK: the Workers runtime runs plain fetch, and two calls are
+// all this needs):
 //   POST https://api.braintrust.dev/v1/project            {name}  -> {id}   (gets or creates the project; kept per isolate)
 //   POST https://api.braintrust.dev/v1/project_logs/{id}/insert  {events: [...]}
 // The traces are for debugging the commander and judging how well it understood the player's orders. One span per game
@@ -31,16 +31,17 @@ export function scrubDeep(v) {
 const newId = () => crypto.randomUUID();
 
 /** The longest each free-text field goes (characters), and how many of a list. */
-export const TEXT = { turn: 16 * 1024, order: 500, orders: 20, line: 1000, lines: 200, notJson: 200, notJsons: 16, error: 200,
+export const TEXT = { turn: 16 * 1024, order: 520, orders: 40, line: 1000, lines: 200, notJson: 200, notJsons: 16, error: 200,
   label: 40, reason: 200, results: 64, transcript: 1000, why: 60, closeReason: 60 };
-/** `v` as text, redacted, at most `n` characters (redacted before the cut too: a key cut in half is still found). */
-const text = (v, n) => redact(String(v ?? '').slice(0, n + 256)).slice(0, n);
+/** `v` as text, redacted, at most `n` characters: redacted whole, then cut, so a secret across the cut is found (the
+ *  bound only stops a runaway input: every caller's text is far shorter, session.js and voice.js cut it first). */
+const text = (v, n) => redact(String(v ?? '').slice(0, 4 * n + 4096)).slice(0, n);
 const list = (v, most, n) => (Array.isArray(v) ? v.slice(0, most).map(x => text(x, n)) : []);
 /** The model's turn text without the player's order lines (`player: "..."`, `player (spoken): "..."`: session.js
  *  `text`): the orders go once, as the row's `player`, in the same order. */
 const ORDER_LINE = /^player(?: \(spoken\))?: "/;
 const withoutOrders = (t) => String(t ?? '').split('\n').filter(l => !ORDER_LINE.test(l)).join('\n');
-/** A line's result as traced: its label (session.js `label`: "say", "train #3"), whether it went, why not. */
+/** A line's result as traced: its label (session.js `label`: "say", "#3", "cancel #2"), whether it went, why not. */
 const resultRows = (rs) => (Array.isArray(rs) ? rs.slice(0, TEXT.results) : []).map(r => ({ label: text(r?.label, TEXT.label), ok: !!r?.ok,
   ...(r?.reason ? { reason: text(r.reason, TEXT.reason) } : {}) }));
 
@@ -89,7 +90,7 @@ export function tracer(s, { fetch: get = (...a) => fetch(...a), now = () => Date
         span_attributes: { name: 'commander turn', type: 'llm' },
         input: {
           turn: text(withoutOrders(turnText), TEXT.turn), // what the model read (the game's state, its stream, the plan, the reports): what an order was understood against
-          player: list(typed, TEXT.orders, TEXT.order), // the player's orders, typed or spoken: what was asked
+          player: list(typed, TEXT.orders, TEXT.order), // the player's orders, typed or spoken (up to 20 carried and 20 new, "(spoken) " before 500): what was asked
         },
         output: {
           lines: list((lines ?? []).map(l => JSON.stringify(l)), TEXT.lines, TEXT.line), // the model's lines (orders, plan edits, what it said): what it understood

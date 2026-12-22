@@ -813,10 +813,10 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   `TEXT`) and redacted. Every other field is an id, a number, or a value of ours from a fixed set.
   - Game: the setup (people, level, map, size), the game id, provider and model. No free text.
   - Turn: `input.turn`, what the model read that turn (the game's state, its stream, the plan, the reports), 16 KB at
-    most, without the player's order lines; `input.player`, those orders, typed or spoken, once (20 of 500 characters at
-    most); `output.lines`, the model's lines as JSON (200 of 1,000 at most: its orders, plan edits and what it said);
+    most, without the player's order lines; `input.player`, those orders, typed or spoken, once (40 of 520 characters at
+    most: 20 carried from a failed turn and 20 new, a spoken one marked); `output.lines`, the model's lines as JSON (200 of 1,000 at most: its orders, plan edits and what it said);
     `output.notJson`, its lines that were not JSON (16 of 200); `output.error`, why the turn failed (200); the results.
-  - Results (merged into the turn): each line's label (`say`, `train #3`), whether it went, and a refusal's reason (200).
+  - Results (merged into the turn): each line's label (`say`, `#3`, `cancel #2`), whether it went, and a refusal's reason (200).
     The line itself is not sent again: it is in the turn's `output.lines`.
   - Voice: the call (game id, model); what it heard (the player's words as transcribed, before the voice turned them
     into an order) and what it said back, 1,000 characters each, never audio; why the call ended (ours).

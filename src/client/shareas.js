@@ -19,14 +19,14 @@ function render(el) {
     // (one label, the whole line: a tap anywhere on it flips the switch, a finger high)
     const label = document.createElement('label'), said = document.createElement('span'), opt = document.createElement('span'), box = document.createElement('input');
     said.className = 'shareAsSaid'; opt.className = 'shareAsOpt';
-    box.type = 'checkbox';
+    box.type = 'checkbox'; box.setAttribute('aria-label', 'Without my name'); // (its name: the switch's words alone)
     box.addEventListener('change', () => { shareAnon.set(box.checked); refreshShareAs(); });
     opt.append(box, 'Without my name');
     label.append(said, opt);
     el.append(label);
   }
   const anon = shareAnon.get(), said = el.querySelector('.shareAsSaid');
-  if (anon) said.textContent = 'Shared without your name';
+  if (anon) said.textContent = 'Shared with no name';
   else { const b = document.createElement('bdi'); b.textContent = name; said.replaceChildren('Shared as ', b); }
   el.querySelector('input').checked = anon;
 }

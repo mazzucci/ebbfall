@@ -148,14 +148,15 @@ test('the share line: whose name a challenge carries, and "Without my name" (rem
     assert.deepEqual(await line('basicShareAs'), ['Shared as José', 'Without my name', false], 'the name the link carries, by SEND NOW');
     // Without my name: one tap; the link goes with no name at all.
     await press('#basicShareAs label');
-    assert.deepEqual(await line('basicShareAs'), ['Shared without your name', 'Without my name', true]);
+    assert.deepEqual(await line('basicShareAs'), ['Shared with no name', 'Without my name', true]);
+    assert.equal(await page.locator('#basicShareAs input').getAttribute('aria-label'), 'Without my name');
     assert.equal(await page.evaluate(() => localStorage.getItem('endfall.shareAnon')), '1', 'remembered on this device');
     await press('#btnSendNow');
     await page.waitForFunction(() => window.copied.length === 1);
     assert.doesNotMatch(await page.evaluate(() => window.copied[0]), /#|by=|Jos/, 'no name in the link');
     // Customize says the same; turned off there, the name rides again (and Simple's line agrees).
     await press('#btnCustomize');
-    assert.deepEqual(await line('soloShareAs'), ['Shared without your name', 'Without my name', true]);
+    assert.deepEqual(await line('soloShareAs'), ['Shared with no name', 'Without my name', true]);
     await press('#soloShareAs label');
     await press('#btnSoloSend');
     await page.waitForFunction(() => window.copied.length === 2);
@@ -167,7 +168,7 @@ test('the share line: whose name a challenge carries, and "Without my name" (rem
     await press('#btnBasicPlay');
     await started(page);
     await winGame(page);
-    assert.deepEqual(await line('endShareAs'), ['Shared without your name', 'Without my name', true], 'the end card, by CHALLENGE A FRIEND');
+    assert.deepEqual(await line('endShareAs'), ['Shared with no name', 'Without my name', true], 'the end card, by CHALLENGE A FRIEND');
     await press('#btnChallenge');
     await page.waitForFunction(() => window.copied.length === 3);
     assert.match(await page.evaluate(() => window.copied[2]), /\?vs=2\.[0-9a-z.]+[0-9a-z]$/, 'a result, and no name');
@@ -175,7 +176,7 @@ test('the share line: whose name a challenge carries, and "Without my name" (rem
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
     await press('#btnOnline'); await press('#btnSendChallenge');
-    assert.deepEqual(await line('basicShareAs'), ['Shared without your name', 'Without my name', true]);
+    assert.deepEqual(await line('basicShareAs'), ['Shared with no name', 'Without my name', true]);
     // Counted as ever: the send, never the switch or a name.
     for (let i = 0; i < 50 && o.beacons.filter(b => b.event === 'challenge_shared').length < 3; i++) await page.waitForTimeout(100);
     assert.deepEqual(o.beacons.filter(b => b.event === 'challenge_shared').map(b => b.via), ['now', 'now', 'game']);
@@ -303,13 +304,13 @@ test('the lobby: a note when a friend takes a seat; SHARE LINK copies when the s
   } finally { await friend?.ctx.close(); await host.ctx.close(); }
 });
 
-test('the friend pages fit short landscape phones and an upright one, a name remembered: nothing scrolls, every button (and the share line) whole and a finger high', async () => {
+test('the friend pages fit short landscape phones and an upright one, a name remembered or none: nothing scrolls, every button (and the share line) whole and a finger high', async () => {
   const code = encode({ map: 4, side: 0, result: 'won', secs: 872, spots: [{ race: 'vael', team: 0 }, { race: 'humans', team: 1, diff: 2 }] });
   const pages = () => [[`?${relayQ()}`, '#btnOnline', '#menuFriend'], [null, '#btnSendChallenge', '#menuBasic'], [null, '#btnCustomize', '#menuSolo'], [`?vs=${code}&${relayQ()}#by=Ana-Maria`, null, '#menuChallenge']];
-  for (const [w, h] of [[568, 320], [844, 340], [667, 375], [844, 390], [390, 844], [360, 740]]) {
+  for (const [w, h, name = 'Ana-Maria Pop'] of [[568, 320], [844, 340], [667, 375], [844, 390], [390, 844], [360, 740], [568, 320, ''], [390, 844, '']]) {
     let o = null;
     for (const [query, tap, at] of pages()) {
-      if (query) { await o?.ctx.close(); o = await open({ ...PHONE, viewport: { width: w, height: h } }, query, { name: 'Ana-Maria Pop' }); }
+      if (query) { await o?.ctx.close(); o = await open({ ...PHONE, viewport: { width: w, height: h } }, query, { name }); }
       if (tap) await o.press(tap);
       await o.page.locator(at).waitFor();
       const r = await o.page.evaluate((at) => {
@@ -317,8 +318,8 @@ test('the friend pages fit short landscape phones and an upright one, a name rem
         const bs = [...document.querySelectorAll(`${at} button, ${at} .shareAs label`)].filter(b => b.offsetParent && !b.closest('.board, dialog')).map(b => { const r = b.getBoundingClientRect(); return { id: b.id || b.textContent, x: r.x, y: r.y, r: r.right, b: r.bottom, h: r.height }; });
         return { scroll: card.scrollHeight - card.clientHeight, wide: card.scrollWidth - card.clientWidth, bs, vw: innerWidth, vh: innerHeight };
       }, at);
-      const what = `${w}x${h} ${at}`;
-      if (at === '#menuBasic' || at === '#menuSolo') assert.ok(r.bs.some(b => b.id.startsWith('Shared as Ana-Maria')), `${what}: the share line shown`);
+      const what = `${w}x${h} ${at}${name ? '' : ', no name'}`;
+      if (at === '#menuBasic' || at === '#menuSolo') assert.equal(r.bs.some(b => b.id.startsWith('Shared as Ana-Maria')), !!name, `${what}: the share line shown with a name only`);
       assert.ok(r.scroll <= 1 && r.wide <= 1, `${what}: nothing scrolls: ${JSON.stringify(r)}`);
       for (const b of r.bs) {
         assert.ok(b.x >= 0 && b.y >= 0 && b.r <= r.vw + 0.5 && b.b <= r.vh + 0.5, `${what}: ${b.id} whole on screen: ${JSON.stringify(b)}`);

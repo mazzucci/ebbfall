@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PARAM, MAX_SECS, MAX_CODE, encode, decode, fromSetup, mapOf, clock, card, shareText, link, opponents, yourSide, against, challengeTitle, theirResult, versus } from '../src/client/challenge.js';
-import { MAX_FIRST, firstName, firstNameOf, byHash, nameFromHash } from '../src/client/firstname.js';
+import { MAX_FIRST, firstName, firstNameOf, senderName, byHash, nameFromHash } from '../src/client/firstname.js';
 import { MAPS, MAP_KINDS, seatsOf, mapName } from '../src/client/maps.js';
 import { RACES, raceTitle, startSetup, validRows, SPOTS } from '../src/client/seats.js';
 import { DIFF, DIFF_NAMES } from '../src/engine/constants.js';
@@ -210,6 +210,20 @@ test("the link: on the site the card address, elsewhere the game's page; the nam
   }
   assert.equal(link(three, 'http://127.0.0.1:4173', '/index.html', 'José'), `http://127.0.0.1:4173/index.html?${PARAM}=2.8.5.wky.h00v12v22v32#by=Jos%C3%A9`);
   for (const c of [three, decode('2.4.1.n.v00h12')]) for (const v of Object.values(card(c))) assert.doesNotMatch(v, /Ștefan|José|by=/);
+});
+
+test('"Without my name": the link carries no name at all; with it off, the first name of the name remembered', () => {
+  const c = decode('2.4.1.n.v00h12');
+  for (const origin of ['https://ebbfall.com', 'http://127.0.0.1:4173']) {
+    for (const name of ['Ștefan M', 'Ana-Maria Pop', 'José', 'R2D2', '']) {
+      const url = link(c, origin, '/', senderName(name, true));
+      assert.doesNotMatch(url, /#|by=|tefan|Ana|Jos/, `${origin} ${name}: ${url}`);
+      assert.equal(url, link(c, origin), 'the same link as one with no name remembered');
+    }
+  }
+  assert.equal(link(c, 'https://ebbfall.com', '/', senderName('Ștefan M', false)), 'https://ebbfall.com/vs/2.4.1.n.v00h12#by=%C8%98tefan');
+  assert.deepEqual(['Ana Pop', 'R2 D2', ''].map(n => senderName(n, false)), ['Ana', '', '']);
+  assert.deepEqual(['Ana Pop', 'R2 D2', ''].map(n => senderName(n, true)), ['', '', '']);
 });
 
 test('a first name: letters of any script, one inner hyphen, twelve at most, NFC; nothing else', () => {

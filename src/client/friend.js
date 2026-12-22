@@ -13,6 +13,7 @@ import { PARAM, decode, mapOf, yourSide, against, theirResult, challengeTitle } 
 import { nameFromHash } from './firstname.js';
 import { filled } from './seats.js';
 import { playerName, cleanName } from './store.js';
+import { refreshShareAs } from './shareas.js';
 import { menu, page, launch, setSending, drawPreview } from './menu.js';
 import { ready } from '../engine/index.js';
 import { relayUrl, openLobby, playLive } from './online.js';
@@ -35,7 +36,7 @@ export function initFriend() {
 
 /** The name field shows the name this device remembers; leaving it remembers it (the lobby's field reads the same). */
 function loadName() { $('friendName').value = playerName.get(); }
-function saveName() { if (cleanName($('friendName').value) !== playerName.get()) playerName.set($('friendName').value); }
+function saveName() { if (cleanName($('friendName').value) !== playerName.get()) { playerName.set($('friendName').value); refreshShareAs(); } }
 
 /** A challenge link (`?vs=CODE`, `#by=NAME`): its screen, counted (a good code only: the game's count, never the
  *  Worker's, which link crawlers reach too); the parameter and the fragment leave the address once read (good or not:

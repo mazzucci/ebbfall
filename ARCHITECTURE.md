@@ -802,11 +802,26 @@ is told `{t: "gap", from, to}`, the numbers it will never have. `COMMANDER_HIDDE
   (`ebbfall-commander-prod`), over its HTTP API (`POST /v1/project` for the project's id, kept per isolate; `POST
   /v1/project_logs/{id}/insert`): no SDK, plain fetch from the game object. One span per game (`task`: the random game
   id, mode `live`, the setup, provider and model) and one child span per brain turn (`llm`: the turn's text and the
-  player's words in, the reply's lines out, tokens, cost, start and end, model), the client's results for its lines
+  player's orders in, the reply's lines out, tokens, cost, start and end, model), the client's results for its lines
   (refusals included) merged in later (`_is_merge`). Every string of input and output redacted (scrub.js `redact`:
   credentials, JWTs, IP addresses, emails, phones; names in free text stay, as the terms say); no name, email, Google id or player key
   in any row. Fire and forget: a 2-second timeout each, failures dropped; the object waits for them only after the
   client has its answer. The Node server does not trace.
+- **What a trace keeps** (trace.js, field by field; test/commander-redact.test.js pins every field of every kind of
+  row, so a new one fails until it is added on purpose). The traces are for debugging the commander and judging how
+  well it understood the player's orders; a free-text field stays only if that needs it, cut to a length (trace.js
+  `TEXT`) and redacted. Every other field is an id, a number, or a value of ours from a fixed set.
+  - Game: the setup (people, level, map, size), the game id, provider and model. No free text.
+  - Turn: `input.turn`, what the model read that turn (the game's state, its stream, the plan, the reports), 16 KB at
+    most, without the player's order lines; `input.player`, those orders, typed or spoken, once (20 of 500 characters at
+    most); `output.lines`, the model's lines as JSON (200 of 1,000 at most: its orders, plan edits and what it said);
+    `output.notJson`, its lines that were not JSON (16 of 200); `output.error`, why the turn failed (200); the results.
+  - Results (merged into the turn): each line's label (`say`, `train #3`), whether it went, and a refusal's reason (200).
+    The line itself is not sent again: it is in the turn's `output.lines`.
+  - Voice: the call (game id, model); what it heard (the player's words as transcribed, before the voice turned them
+    into an order) and what it said back, 1,000 characters each, never audio; why the call ended (ours).
+  - Socket closed: who closed it and why (ours, or the browser's close reason, 60), the close code, the game's age and
+    turns.
 - **The voice** (voice.js, realtime.js; `POST /api/commander/voice/call`): a live game's voice call, OpenAI Realtime over
   WebRTC between the browser and OpenAI, made here with the server key (`OPENAI_API_KEY`) and watched here over a
   sideband socket on the call. The browser's SDP offer (`application/sdp`) in, OpenAI's answer SDP and `Location:
@@ -1752,7 +1767,8 @@ src/client/           everything that touches the browser
                       site/preview.js imports it for the link's card). The sender's first name rides in the link's
                       fragment only (`#by=`), never sent to a server, so never on a card, in a log or in a counter
   firstname.js        a challenge's first name: Unicode letters and their marks (NFC), one inner hyphen, 12 at most;
-                      the `#by=` fragment written and read (test/challenge.test.js)
+                      the `#by=` fragment written and read; none when the player sends "Without my name"
+                      (test/challenge.test.js)
   friend.js           PLAY A FRIEND's page (the remembered name; SEND A CHALLENGE: Simple in its send mode; PLAY LIVE
                       NOW: online.js's rooms, where a relay is known) and the challenge screen a challenge link opens
                       (who sent it, the map, the sides, the level, their result; ACCEPT THE CHALLENGE, PLAY THEM LIVE:
@@ -1832,6 +1848,9 @@ src/client/           everything that touches the browser
                       the guided game, a watched game or the device test; CHALLENGE THEM BACK after a challenge's game,
                       its comparison line beside it): the challenge link with the result and the remembered first name
                       (sharelink.js), counted once sent; SEND NOW's too
+  shareas.js          the line under every button that sends a challenge (the end card, Simple's and Customize's send
+                      mode): "Shared as Ștefan", and "Without my name", remembered on the device (store.js
+                      `shareAnon`, `endfall.shareAnon`); no line without a first name; never counted
   sharelink.js        sending a link: the share sheet where there is one, else copied with a note ("Link copied"); a
                       sheet the player closed does nothing, one that failed or was refused copies
   note.js             a short note over every screen (the menu, the lobby, the end card): "Link copied", a friend who
@@ -2099,8 +2118,8 @@ test/e2e/             browser tests: harness.mjs (serves dist/ as Cloudflare doe
                       a bad link opens the plain menu; none after the guided game), friend.e2e.mjs (PLAY A FRIEND: Send
                       a challenge, PLAY IT FIRST and SEND NOW with a stubbed share and clipboard; a link's challenge
                       screen with and without a name, ACCEPT, the comparison card, CHALLENGE THEM BACK; PLAY THEM LIVE's
-                      room and SHARE LINK; the join note; SHARE LINK copying when the sheet fails; the pages on short
-                      landscape phones),
+                      room and SHARE LINK; the join note; SHARE LINK copying when the sheet fails; the share line and
+                      "Without my name", remembered; the pages on short landscape phones, a name remembered),
                       selftest.e2e.mjs (the golden games in the engine under test), ground.e2e.mjs (the ground laid at
                       a game's start on a desktop and a phone, its plan bit for bit Node's in every engine, no page
                       error), offline.e2e.mjs (PLAY OFFLINE:
@@ -2280,7 +2299,8 @@ test/site-commander.test.js the commander's endpoints through the Worker: Google
                       scrubber; the Node server with a fake sign-in and the mock over a real WebSocket
 test/commander-redact.test.js the one redaction policy (scrub.js `redact`): synthetic emails, phones, IPv4 and IPv6,
                       bearer and basic tokens, sk-/bt-/provider keys and JWTs through the trace serializer (every kind
-                      of row), log.js's cleaner and the voice's error lines, none left; names and game talk kept
+                      of row), log.js's cleaner and the voice's error lines, none left; names and game talk kept; every
+                      field of every kind of trace row pinned, the orders sent once, each free-text field capped
 test/commander-registry.test.js the account registry (site/commander/registry.js) on node:sqlite as D1: the row at
                       sign-in, the last sign-in moved, updates and terms written, deleted with the data; a failed write
                       fails the request; /me makes a missing row once; no route reads the binding

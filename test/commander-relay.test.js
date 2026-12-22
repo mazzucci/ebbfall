@@ -593,7 +593,7 @@ test('tracing: off by default; on, a span per game and per turn, results merged,
   assert.match(turnRow.output.lines[0], /\[email\], call \[phone\]/, 'the model\'s own words scrubbed');
   assert.ok(turnRow.metrics.end >= turnRow.metrics.start && turnRow.metrics.tokens === 5080 && turnRow.metrics.estimated_cost > 0);
   assert.deepEqual(merge, { id: turnRow.id, span_id: turnRow.id, root_span_id: game.span_id, _is_merge: true,
-    output: { results: [{ line: '{"id":1,"train":"Villager","n":4}', ok: false, reason: 'no gold' }] } });
+    output: { results: [{ label: '#1', ok: false, reason: 'no gold' }] } }, 'each line by its label: the line itself is in the turn\'s row');
   const all = bt.bodies.join('\n');
   for (const secret of ['Ada', 'ada@example.com', 'google-sub-123', '555 0142']) assert.ok(!all.includes(secret), `no ${secret} in any trace`);
   // a Braintrust down or hanging never holds a game up
@@ -799,7 +799,7 @@ test('results the client sends before a turn\'s trace row exists go into that ro
   await s.idle();
   await tr.flush();
   const row = bt.rows.find(r => r.span_attributes?.name === 'commander turn');
-  assert.deepEqual(row.output.results, [{ line: '{"say":"x"}', ok: true }, { line: '{"id":3}', ok: false, reason: 'no gold' }]);
+  assert.deepEqual(row.output.results, [{ label: 'say', ok: true }, { label: '#3', ok: false, reason: 'no gold' }]);
 });
 
 test('the start is urgent: it cuts nothing short itself but is never cut, and with the defaults every turn runs at none', async () => {

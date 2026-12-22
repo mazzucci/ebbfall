@@ -126,7 +126,7 @@ test("a challenge's card and page: its words from the code's values, its card ad
   new Function('location', CARD_SCRIPT)({ pathname: `/vs/${code}`, hash: '#by=%C8%98tefan', replace: (x) => { went = x; } });
   assert.equal(went, `/?vs=${code}#by=%C8%98tefan`);
   for (const c of [code, '2.4.1.n.v00h12', '1.8.5.ky.h00v12v22v32']) assert.doesNotMatch(challengePage(c), /by=|tefan|Ș|%C8/, `${c}: no name in the card page`);
-  assert.match(read('src/client/share.js'), /link\(c, location\.origin, location\.pathname, firstNameOf\(playerName\.get\(\)\)\)/, "share.js shares challenge.js's link (the card address on the site: test/challenge.test.js)");
+  assert.match(read('src/client/share.js'), /link\(c, location\.origin, location\.pathname, senderName\(playerName\.get\(\), shareAnon\.get\(\)\)\)/, "share.js shares challenge.js's link (the card address on the site: test/challenge.test.js)");
 });
 
 test("the room codes: one module makes, reads and shows them for the relay, the lobby and the cards", () => {

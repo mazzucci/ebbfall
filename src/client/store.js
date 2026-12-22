@@ -15,3 +15,9 @@ export const playerName = {
   get: () => cleanName(store.get('name')),
   set: (v) => { const n = cleanName(v); store.set('name', n); return n; },
 };
+/** Whether this device sends its challenges without the player's first name (the share line's "Without my name",
+ *  shareas.js). Off unless the player turned it on. */
+export const shareAnon = {
+  get: () => store.get('shareAnon') === '1',
+  set: (on) => store.set('shareAnon', on ? '1' : '0'),
+};

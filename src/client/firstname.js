@@ -21,6 +21,10 @@ export function firstName(text) {
  *  first name ("Ana Pop" is Ana; "R2" none). */
 export const firstNameOf = (name) => firstName(typeof name === 'string' ? name.trim().split(/\s+/)[0] : '');
 
+/** The first name a challenge link carries for a player named `name`: its first name, or '' when the player sends
+ *  without it (`anonymous`: the share line's "Without my name", shareas.js). */
+export const senderName = (name, anonymous) => (anonymous ? '' : firstNameOf(name));
+
 /** The fragment's key. */
 export const BY = 'by';
 /** A link's fragment for `name` (`#by=` and its UTF-8, percent-encoded), or '' for none. */

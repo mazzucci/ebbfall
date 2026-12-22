@@ -22,6 +22,7 @@ import { PARAM, encode, fromSetup } from './challenge.js';
 import { byHash } from './firstname.js';
 import { initFriend, takeChallenge } from './friend.js';
 import { shareChallenge } from './share.js';
+import { showShareAs } from './shareas.js';
 import { PARAM as PLAN, WATCH, SEED, fromSearch, line as planLine } from './plan.js';
 import { initClaude, currentPlan, clearPlan } from './claude.js';
 import { RACES, legacyRows, startSetup, oneTeam, seatColor, seatName, newAi, canRemove, removeAt, sideChoices, sideColor, filled, firstEmpty, tokenEl, emptySpot, seatSheet, sheetDialog, narrow } from './seats.js';
@@ -290,6 +291,7 @@ export let launch = () => {};
 export function setSending(on) {
   menu.sending = on;
   for (const id of ['btnSendNow', 'btnSoloSend']) $(id).hidden = !on;
+  for (const id of ['basicShareAs', 'soloShareAs']) showShareAs($(id), on); // (whose name the link carries, shareas.js)
   // (a tap in the menu calls a waiting start off first, its LOADING… gone, boot.js; a game that could not load keeps RELOAD)
   for (const id of ['btnBasicPlay', 'btnStart']) if ($(id).textContent !== 'RELOAD') $(id).textContent = on ? 'PLAY IT FIRST' : 'Play';
   $('basicTitle').textContent = on ? 'Send a challenge' : 'Choose your side';

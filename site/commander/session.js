@@ -80,7 +80,7 @@ export class Session {
     this.send = send;
     this.close = close;
     this.ports = ports;
-    this.meta = state?.meta ?? null; // {setup, turns, results, carry, ended, trace?: {root, last: {ns, span}}}
+    this.meta = state?.meta ?? null; // {setup, turns, results, carry, ended, trace?: {root, last: {ns, span, results}}}
     this.history = state?.history ?? [];
     this.running = null; // the turn loop while it runs
     this.current = null; // the brain's call under way: {urgent, abort, ns, streaming}
@@ -417,7 +417,8 @@ export class Session {
       t.ns.forEach(k => this.early.delete(k));
       const span = this.ports.trace.turn(this.meta.trace.root, { game: this.meta.setup.game, ns: t.ns, why: t.why, text: user.content,
         typed: heard, lines, bad, start, end: Date.now(), model: brain.mock ? 'mock' : (result?.model ?? this.ports.model ?? ''), results, ...extra });
-      this.meta.trace.last = { ns: t.ns, span };
+      // (its results so far kept with it: a later report merges the whole list, as Braintrust replaces an array on a merge)
+      this.meta.trace.last = { ns: t.ns, span, results: results.slice(0, LIMITS.results) };
     };
     try {
       for await (const out of brain.turn({ messages: [...this.history, user], view, typed: words, effort, signal: abort.signal })) {
@@ -531,7 +532,11 @@ export class Session {
       // here, redacted there)
       const traced = m.results.map(r => ({ label: label(r.line), ok: !!r.ok, ...(r.reason ? { reason: reasonOf(r) } : {}) }));
       // (the turn's row made: merged into it; the turn still running, its row not yet made: kept for it)
-      if (last?.ns.includes(m.n)) this.ports.trace.results(this.meta.trace.root, last.span, traced);
+      if (last?.ns.includes(m.n)) {
+        // (a row covering several client turns: every report so far, not only this one's, since a merge replaces the array)
+        last.results = [...(last.results ?? []), ...traced].slice(0, LIMITS.results);
+        this.ports.trace.results(this.meta.trace.root, last.span, last.results);
+      }
       else if (this.current?.ns.includes(m.n) && this.early.size < 8) this.early.set(m.n, [...(this.early.get(m.n) ?? []), ...traced]);
     }
     await this.save([]); // (kept for the next turn, a sleep of the object between)

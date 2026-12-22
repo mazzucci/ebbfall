@@ -802,6 +802,29 @@ test('results the client sends before a turn\'s trace row exists go into that ro
   assert.deepEqual(row.output.results, [{ label: 'say', ok: true }, { label: '#3', ok: false, reason: 'no gold' }]);
 });
 
+test('a trace row covering several client turns keeps every turn\'s results: each merge sends the whole list', async () => {
+  const bt = fakeBraintrust();
+  const o = objects({ ...OPENAI, COMMANDER_TRACE: 'on', BRAINTRUST_API_KEY: 'bt-key', BRAINTRUST_PROJECT: 'p' });
+  await call(o.player, 'signin', { sub: '1', name: 'A', email: 'a@example.com', terms: TERMS_VERSION, updates: false });
+  const tr = tracer(settings(o.env), { fetch: bt.fetch });
+  const m = heldModel();
+  const s = new Session({ send: () => {}, ports: o.ports({ fetch: m.fetch, trace: tr }) });
+  await s.receive(hello());
+  await s.receive(turn(1, { why: 'minute' }));
+  while (!m.calls.length) await tick();
+  await s.receive(turn(2, { why: 'minute' })); // (2 and 3 wait together: one turn, one row, for both)
+  await s.receive(turn(3, { why: 'minute' }));
+  m.release();
+  await s.idle();
+  await s.receive(JSON.stringify({ t: 'results', n: 2, results: [{ line: { id: 1 }, ok: true }] }));
+  await s.receive(JSON.stringify({ t: 'results', n: 3, results: [{ line: { id: 2 }, ok: false, reason: 'no gold' }] }));
+  await tr.flush();
+  const row = bt.rows.filter(r => r.span_attributes?.name === 'commander turn').find(r => r.metadata?.n?.length === 2 || JSON.stringify(r.metadata ?? {}).includes('[2,3]'));
+  const merges = bt.rows.filter(r => r._is_merge && r.output?.results && (!row || r.id === row.id));
+  assert.equal(merges.length, 2, 'a merge per report');
+  assert.deepEqual(merges.at(-1).output.results, [{ label: '#1', ok: true }, { label: '#2', ok: false, reason: 'no gold' }], 'the last merge holds both reports');
+});
+
 test('the start is urgent: it cuts nothing short itself but is never cut, and with the defaults every turn runs at none', async () => {
   const { URGENT } = await import('../site/commander/session.js');
   assert.deepEqual(URGENT.sort(), ['handback', 'start', 'typed', 'wake']);

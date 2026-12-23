@@ -20,6 +20,7 @@ import { counters } from './metrics/counters.js';
 import { failureKind, listen } from './metrics/listeners.js';
 import { loadArt, onArt } from './client/gl/artload.js';
 import { initLoadLine, loadLine, loadOver } from './client/loadline.js';
+import { reloadIfStale } from './client/stale.js';
 
 // ?bench: the device test plays a game of its own (main.js loads src/client/bench.js), with its own card: no menu.
 const BENCH = new URLSearchParams(location.search).has('bench');
@@ -74,6 +75,7 @@ loading.then((g) => { const go = pending; pending = null; startButtons(null, fal
   failed = true; pending = null; startButtons('RELOAD', false); loadOver(); console.error(e);
   const p = document.createElement('p'); p.className = 'tip'; p.id = 'loadFailed'; p.textContent = LOAD_FAILED; // (on the menu's card: a toast would be under it)
   $('start').querySelector('.card').appendChild(p);
+  if (import.meta.env.PROD) reloadIfStale(window, here); // (a page from before a deploy: into the new build, once; client/stale.js)
 });
 
 initLoadLine(BENCH); if (BENCH) loadLine(true);

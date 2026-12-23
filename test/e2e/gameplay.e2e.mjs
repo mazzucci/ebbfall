@@ -1750,6 +1750,48 @@ test('a game that could not load says so on the menu: START GAME reads RELOAD, a
   } finally { await ctx.close(); }
 });
 
+test('a page from before a deploy whose game is gone reloads into the new build once, and then says RELOAD; its errors are counted only once someone touches it', async () => {
+  const ctx = await browserContext({ ...DESKTOP, serviceWorkers: 'block' }); // (the service worker would fetch the game past the routes)
+  await ctx.addInitScript(() => { window.__ebbfallTestCounters = true; });
+  const beacons = [];
+  await ctx.route('**/m', (r) => { beacons.push(r.request().postDataJSON()); return r.fulfill({ status: 204 }); });
+  const page = await ctx.newPage();
+  try {
+    // The host's page now names another build (a deploy since this page loaded), and this page's game file is gone
+    // (the deploy took it): the first failed load reloads, and the reload, served the game, plays.
+    let loads = 0, goneUntil = 2, newer = 'f'.repeat(40); // (the game's file is gone for the first `goneUntil - 1` page loads)
+    await page.route(/assets\/main-[^/]*\.js$/, (r) => (loads < goneUntil ? r.fulfill({ status: 404, body: 'not found' }) : r.continue()));
+    await page.route(baseUrl(), async (r) => {
+      if (r.request().resourceType() === 'document') { loads++; return r.continue(); }
+      const res = await r.fetch(), body = await res.text();
+      return r.fulfill({ response: res, body: body.replace(/(<meta name="build" content=")[0-9a-f]+/, `$1${newer}`) });
+    });
+    let navs = 0;
+    page.on('framenavigated', (f) => { if (f === page.mainFrame()) navs++; });
+    await page.goto(baseUrl(), { waitUntil: 'domcontentloaded' });
+    assert.match(await page.locator('meta[name="build"]').getAttribute('content'), /^[0-9a-f]{40}$/, "the build's commit (a git checkout's build; a dev build names none)");
+    await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
+    assert.equal(loads, 2, 'one reload, into the new build');
+    assert.equal(await page.locator('#loadFailed').count(), 0);
+    assert.deepEqual(beacons, [], 'the failed page was never touched: nothing counted');
+
+    // Still gone after a reload (a broken deploy, or a newer one each time): one reload per build, never a loop.
+    loads = 0; navs = 0; goneUntil = Infinity; newer = 'e'.repeat(40);
+    await page.goto(baseUrl(), { waitUntil: 'domcontentloaded' });
+    for (let i = 0; i < 300 && navs < 2; i++) await page.waitForTimeout(100); // (the first page fails, and reloads)
+    assert.equal(navs, 2, 'the failed page reloaded');
+    await page.locator('#loadFailed').waitFor({ timeout: 30000 }); // (the reloaded page's)
+    await page.waitForTimeout(1500); // (no further reload comes)
+    assert.deepEqual([loads, navs], [2, 2], 'reloaded once into that build, then stayed');
+    assert.deepEqual(beacons, [], 'a failed page nobody has touched: nothing counted yet');
+    await page.locator('#btnSolo').click();
+    assert.equal(await page.locator('#btnBasicPlay').textContent(), 'RELOAD');
+    for (let i = 0; i < 50 && !beacons.length; i++) await page.waitForTimeout(100);
+    assert.ok(beacons.every(b => b.event === 'error' && b.kind === 'load'), JSON.stringify(beacons));
+    assert.ok(beacons.some(b => /dynamically imported module|Importing a module script failed/.test(b.message)), JSON.stringify(beacons)); // (each engine's words)
+  } finally { await ctx.close(); }
+});
+
 test('a queued unit is cancelled with a click or tap on it, for a full refund', async () => {
   for (const device of [DESKTOP, PHONE]) {
     const d = await newGame(device, 1, 4242, { ai: false });

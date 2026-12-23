@@ -94,6 +94,14 @@ day and the first six distinct UTC play days in base 36. It reuses endfall.games
 An error before the first start uses the bottom buckets and saves no dates.
 Set `localStorage.setItem('endfall.dev', '1')` in the console to silence this device. Remove the key to count again.
 OPTIONS remembers the player's switch as endfall.counts. Local/LAN builds, benchmarks and WebDriver send nothing.
+What a page counts by itself (its errors, an opened challenge) is held until a person presses or types on it (the
+browser's own input, isTrusted), or a game
+starts (counters.js `touch`, listeners.js), then sent; at most eight are held. A crawler or link preview that runs the
+page, a prerender and a visit closed while the game loads never touch it, and are never counted (December 2026: the
+load errors were mostly these). A file of the page that fails is counted by its kind in fixed words (listeners.js
+`elementFailure`: script, module preload, stylesheet, image, media, element), never its address; another site's file
+(Cloudflare's analytics beacon, which blockers stop, or the sign-in's script) is not the game's and is not counted. The
+known load messages are each engine's own words for a module or WASM that failed (schema.js).
 Only WebDriver on loopback honors the test's injected window.__ebbfallTestCounters boolean.
 
 tools/stats.mjs weights event totals by Analytics Engine's sample interval. Ends / starts compares events in the window.
@@ -1183,7 +1191,8 @@ index.html            page shell: top bar, canvas stage, HUD (minimap, selection
                       help.js); the text crawlers read is the docs' (tools/docs)
 src/boot.js           entry: asks for the art (client/gl/artload.js); the menu first (menu.js, online.js's lobby, the sound and full screen (corner.js) wired at once,
                       no renderer in its graph), then loads the game (main.js) behind it; a start waits, its button LOADING…
-                      (RELOAD if the game could not load; READY likewise, online.js); the service worker's registration
+                      (RELOAD if the game could not load; READY likewise, online.js; a page from before a deploy whose
+                      game files are gone reloads into the new build once: client/stale.js); the service worker's registration
                       (an update reloads the menu at once, into the room or the challenge it was on); the first page's
                       trailer wired (trailer.js)
 src/main.js           the game (boot.js loads it): wires the sim (via src/engine) to the client, fixed-step loop, start/end
@@ -1958,6 +1967,11 @@ src/client/           everything that touches the browser
                       connection; no frame if the poster never comes
   memory.js           enemy buildings as this side last saw them: in fog the field, the minimap and picking show the
                       remembered copy (a building never seen is not shown), forgotten when its ground is seen without it
+  stale.js            a failed game load on a page from before a deploy (the host keeps one build's assets/): asks the
+                      host for its page, and when that names another build (<meta name="build">) reloads into it, once
+                      per build in the tab (sessionStorage endfall.staleReload, the builds it reloaded into: never a
+                      loop, even with two builds served in turn); the same build, no answer or a page being left
+                      meanwhile: RELOAD as before (test/stale.test.js; gameplay e2e)
   offline.js          PLAY OFFLINE on the landing page: the install offer where there is one (the
                       browser's prompt, else the Home Screen card on iPad/iPhone); on the first page, once installed or where
                       nothing installs, it asks the service worker and says so until everything is saved
@@ -2232,6 +2246,8 @@ test/site-dns.test.js site/dns.mjs on a fake Cloudflare API: GitHub Pages' recor
 test/build-stamp.test.js the build stamp: the commit and its date baked in, <meta name="build"> in the page's head
 test/build-inputs.test.js every file the production build reads lies under vite.config.js `SHIPPED` (a path missing
                       there would ship a game update under an older stamp)
+test/stale.test.js    a failed load's reload (src/client/stale.js): into a newer build once per build, never for the same
+                      build, a dev build, no answer, an error page, a page being left or no session storage
 test/store.test.js    the player's name: `cleanName` (and that the relay names a hello the same), `playerName`'s one key
 test/wake-lock.test.js the screen kept awake (src/client/wake-lock.js) on a fake `navigator.wakeLock` and visibility: the
                       rule (`screenAwake`), a game's reason, pause, end and menu, the page hidden (let go) and shown
@@ -2387,7 +2403,8 @@ tools/chromium.mjs    headless Chromium launcher with software WebGL and no font
 tools/engines.mjs     the e2e tests' engine (ENDFALL_ENGINE: chromium, webkit, firefox) and its device profiles
 tools/devices/        the device smoke (Devices workflow): devices.mjs (the iPad, iPhone, Pixel per backend), drivers.mjs
                       (BrowserStack, iOS Simulator through Appium, Android emulator, local Playwright, any WebDriver),
-                      webdriver.mjs (a fetch-only W3C client), smoke.mjs (the steps, screenshots, summary.json); README.md
+                      webdriver.mjs (a fetch-only W3C client), smoke.mjs (the steps, screenshots, summary.json; it sets
+                      endfall.dev on the menu, so its games are not counted as players'); README.md
 tools/offline/        the Vite plugin that writes dist/sw.js (plugin.mjs) from the service worker's template (sw.js): every
                       file of dist/ but source maps and WEB_ONLY, each asked of the host (`no-cache`: a 304 where the
                       browser has it, so a first visit downloads the art once); the site's API (/api/) never through it

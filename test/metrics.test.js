@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { makeCounters, startFields } from '../src/metrics/counters.js';
 import { context, endpoint } from '../src/metrics/context.js';
 import { ageBucket, countBucket, minuteBucket, history } from '../src/metrics/history.js';
-import { failureKind, listen } from '../src/metrics/listeners.js';
-import { validEvent } from '../src/metrics/schema.js';
+import { elementFailure, failureKind, listen } from '../src/metrics/listeners.js';
+import { elementFailures, excerpt, validEvent } from '../src/metrics/schema.js';
 
 function fixture(url = 'https://ebbfall.com/?from=manual') {
   const values = new Map(), sent = [];
@@ -149,6 +149,8 @@ test('browser listeners classify failures, never echo variable text, and combine
   dispatch('webglcontextlost', {});
   c.error('load', 'Failed to fetch dynamically imported module: https://private/?key=a');
   c.error('desync', 'Out of sync: at C:\\Users\\name');
+  assert.deepEqual(sent, [], 'held until a person touches the page');
+  dispatch('keydown', {});
   assert.deepEqual(sent.map(([, e]) => [e.kind, e.message]), [['js', ''], ['wasm', 'unreachable'],
     ['webgl', 'WebGL context lost'], ['load', 'Failed to fetch dynamically imported module'], ['desync', 'Out of sync']]);
   c.start(setup, () => 190);
@@ -168,6 +170,7 @@ test('a missing WebAssembly runtime can still report a failed load', () => {
 
 test("a friend's challenges: shared (after a game, or sent now), sent back, opened, a room from one; no link, code or name; an end with its mode, or without (an older copy)", () => {
   const { c, sent, values } = fixture();
+  c.touch(); // (a link opened by a person: the page touched)
   c.challengeShared('game'); c.challengeShared('now'); c.challengeShared('back'); c.challengeOpened(); c.challengeLive();
   assert.deepEqual(sent.map(([, e]) => e), [
     { ...common, event: 'challenge_shared', via: 'game' }, { ...common, event: 'challenge_shared', via: 'now' },
@@ -185,4 +188,70 @@ test("a friend's challenges: shared (after a game, or sent now), sent back, open
   assert.ok(validEvent({ ...common, event: 'end', result: 'won', minutes: '2-5' }), 'an older copy of the game: an end without its mode');
   c.start({ mode: 'challenge', size: 96, seats: 2, teams: 2, people: 'vael', computers: '2h' }, () => 754); c.end('won');
   assert.deepEqual(sent.at(-1)[1], { ...common, event: 'end', result: 'won', minutes: '10-20', mode: 'challenge' });
+});
+
+test('a page nobody touches sends nothing it counted by itself: held until a press or key, a few at most, or a game start', () => {
+  const { w, c, sent } = fixture();
+  listen(w, c);
+  for (let i = 0; i < 12; i++) c.error('load', 'Failed to load script');
+  c.challengeOpened();
+  assert.deepEqual(sent, [], 'a crawler, a prerender or a visit closed while loading');
+  w.dispatchEvent(new Event('pointerdown'));
+  assert.deepEqual(sent.map(([, e]) => e.event), Array(8).fill('error'), 'the first eight, at the first touch');
+  assert.ok(sent.every(([, e]) => validEvent(e) && e.age === '0' && e.games === '1'));
+  c.challengeOpened(); c.error('js', 'Script error.');
+  assert.deepEqual(sent.slice(8).map(([, e]) => e.event), ['challenge_opened', 'error'], 'touched: at once');
+
+  const b = fixture();
+  b.c.error('load', 'Load failed');
+  b.c.start(setup, () => 0);
+  assert.deepEqual(b.sent.map(([, e]) => e.event), ['error', 'start'], 'a game started: held ones first, before the game');
+  b.c.error('wasm', 'unreachable');
+  assert.equal(b.sent.at(-1)[1].kind, 'wasm');
+  const off = fixture();
+  off.c.error('load', 'Load failed'); off.c.set('off'); off.c.touch();
+  assert.deepEqual(off.sent, [], 'OPTIONS off when the page is touched: nothing held goes');
+});
+
+test("each engine's load failure keeps its known words and never its address", () => {
+  const cases = [
+    ['TypeError: x', ''],
+    ['Failed to fetch dynamically imported module: https://ebbfall.com/assets/main-abc.js', 'Failed to fetch dynamically imported module'],
+    ['error loading dynamically imported module: https://ebbfall.com/assets/main-abc.js', 'error loading dynamically imported module'],
+    ['Importing a module script failed.', 'Importing a module script failed'],
+    ["failed to fetch Wasm: 404 Not Found fetching 'https://ebbfall.com/assets/sim.wasm'", 'failed to fetch Wasm'],
+    ["Failed to execute 'compile' on 'WebAssembly': HTTP status code is not ok", "Failed to execute 'compile' on 'WebAssembly'"],
+    ["WebAssembly: Response has unsupported MIME type '' expected 'application/wasm'", 'WebAssembly: Response has unsupported MIME type'],
+    ["Unexpected response MIME type. Expected 'application/wasm'", 'Unexpected response MIME type'],
+    ['NetworkError when attempting to fetch resource.', 'NetworkError when attempting to fetch resource'],
+    ['Failed to fetch', 'Failed to fetch'], ['Load failed', 'Load failed'],
+    ['Unable to preload CSS for /assets/main-abc.css', 'Unable to preload CSS'],
+    ...elementFailures.map(m => [m, m]),
+  ];
+  for (const [message, kept] of cases) {
+    assert.equal(excerpt('load', message), kept, message);
+    assert.ok(validEvent({ ...common, event: 'error', kind: 'load', message: kept }), message);
+  }
+  assert.equal(excerpt('js', 'Failed to load script'), '', 'a kind keeps its own words only');
+});
+
+test("a file of the page that failed: fixed words by its kind; another site's file (the analytics beacon) is not the game's", () => {
+  const at = 'https://ebbfall.com';
+  const el = (tagName, props = {}) => ({ tagName, ...props });
+  assert.equal(elementFailure(el('SCRIPT', { src: 'https://static.cloudflareinsights.com/beacon.min.js' }), at), null);
+  assert.equal(elementFailure(el('SCRIPT', { src: 'https://accounts.google.com/gsi/client' }), at), null);
+  assert.equal(elementFailure(el('SCRIPT', { src: 'https://ebbfall.com/assets/index-abc.js' }), at), 'Failed to load script');
+  assert.equal(elementFailure(el('LINK', { rel: 'modulepreload', href: '/assets/main-abc.js' }), at), 'Failed to load module preload');
+  assert.equal(elementFailure(el('LINK', { rel: 'stylesheet', href: 'https://ebbfall.com/assets/main-abc.css' }), at), 'Failed to load stylesheet');
+  assert.equal(elementFailure(el('LINK', { rel: 'icon', href: 'https://ebbfall.com/x.png' }), at), 'Failed to load element');
+  assert.equal(elementFailure(el('IMG', { src: 'https://ebbfall.com/menu/trailer.jpg', currentSrc: 'https://ebbfall.com/menu/trailer.jpg' }), at), 'Failed to load image');
+  assert.equal(elementFailure(el('VIDEO', { src: '', currentSrc: '' }), at), 'Failed to load media');
+  assert.equal(elementFailure(el('IMG', { src: 'https://other.example/a.png' }), at), null);
+
+  const { w, c, sent } = fixture();
+  listen(w, c); c.touch();
+  const failed = target => { const e = new Event('error'); Object.defineProperty(e, 'target', { value: target }); w.dispatchEvent(e); };
+  failed(el('SCRIPT', { src: 'https://static.cloudflareinsights.com/beacon.min.js' }));
+  failed(el('LINK', { rel: 'modulepreload', href: 'https://ebbfall.com/assets/main-abc.js?private' }));
+  assert.deepEqual(sent.map(([, e]) => [e.kind, e.message]), [['load', 'Failed to load module preload']]);
 });

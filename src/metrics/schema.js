@@ -10,10 +10,19 @@ export const itchFrame = origin => /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9
 
 // Exceptions can quote chat, a name, a URL or an entire JSON input. Only literal, known diagnostic
 // prefixes survive. An unfamiliar message still counts its kind, with an empty excerpt.
+// `load`: the game's module that failed (Chromium, Firefox, WebKit: their words, never the address after them), its
+// WASM (wasm-bindgen's glue on a status that is not ok; each engine's on a response that is not WASM), a fetch cut off
+// (the same three), Vite's preload of a stylesheet, the art, and a file of the page's own that failed
+// (listeners.js `elementFailure`: fixed words by its kind, never its address).
+export const elementFailures = ['Failed to load script', 'Failed to load module preload', 'Failed to load stylesheet',
+  'Failed to load image', 'Failed to load media', 'Failed to load element'];
 const diagnostics = {
   js: ['Cannot read properties of undefined', 'Cannot read properties of null', 'Maximum call stack size exceeded', 'Script error.'],
   wasm: ['unreachable', 'memory access out of bounds', 'Out of bounds memory access', 'index out of bounds'],
-  load: ['Failed to fetch dynamically imported module', 'Failed to fetch', 'Load failed', 'Game art failed to load'],
+  load: ['Failed to fetch dynamically imported module', 'error loading dynamically imported module', 'Importing a module script failed',
+    'failed to fetch Wasm', "Failed to execute 'compile' on 'WebAssembly'", 'WebAssembly: Response has unsupported MIME type',
+    'Unexpected response MIME type', 'Failed to fetch', 'NetworkError when attempting to fetch resource', 'Load failed',
+    'Unable to preload CSS', 'Game art failed to load', ...elementFailures],
   webgl: ['WebGL context lost'],
   desync: ['Out of sync'],
 };

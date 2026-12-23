@@ -101,6 +101,9 @@ async function smoke(key) {
     await step('the first page', async () => {
       await d.goto(o.url);
       await waitFor(d, `!!window.endfall && !!document.getElementById('btnSolo') && !document.getElementById('menuHome').hidden`, 180000, 'the menu');
+      // A test device, not a player: the anonymous counts leave out this one (src/metrics: endfall.dev), as the game's own
+      // console line does; its game would otherwise count as a player's start (the Devices runs of December 2026 did).
+      await d.eval(`(() => { try { localStorage.setItem('endfall.dev', '1'); } catch (e) { /* private mode */ } return true; })()`);
       await d.eval(CATCH);
       await shot('1-menu');
     });

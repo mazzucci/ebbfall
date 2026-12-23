@@ -27,7 +27,8 @@ export function listen(w, counts) {
     } else failure(e.error, e.message);
   }, true);
   // A person's first press or key (counters.js `touch`): what the page counted before it is sent then, never before.
-  for (const type of ['pointerdown', 'touchstart', 'keydown']) w.addEventListener(type, () => counts.touch(), { capture: true, passive: true });
+  // (the browser's own input only: a page's script that dispatches one is no person)
+  for (const type of ['pointerdown', 'touchstart', 'keydown']) w.addEventListener(type, (e) => { if (e.isTrusted !== false) counts.touch(); }, { capture: true, passive: true });
   w.addEventListener('unhandledrejection', e => failure(e.reason, ''));
   w.addEventListener('webglcontextlost', () => counts.error('webgl', 'WebGL context lost'), true);
   w.document.addEventListener('visibilitychange', () => { if (w.document.hidden) counts.hide(); });

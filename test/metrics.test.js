@@ -151,6 +151,8 @@ test('browser listeners classify failures, never echo variable text, and combine
   c.error('desync', 'Out of sync: at C:\\Users\\name');
   assert.deepEqual(sent, [], 'held until a person touches the page');
   dispatch('keydown', {});
+  assert.deepEqual(sent, [], "a script's own keydown is no person's (isTrusted false)");
+  c.touch(); // (as a real key or press does: listeners.js)
   assert.deepEqual(sent.map(([, e]) => [e.kind, e.message]), [['js', ''], ['wasm', 'unreachable'],
     ['webgl', 'WebGL context lost'], ['load', 'Failed to fetch dynamically imported module'], ['desync', 'Out of sync']]);
   c.start(setup, () => 190);
@@ -196,7 +198,9 @@ test('a page nobody touches sends nothing it counted by itself: held until a pre
   for (let i = 0; i < 12; i++) c.error('load', 'Failed to load script');
   c.challengeOpened();
   assert.deepEqual(sent, [], 'a crawler, a prerender or a visit closed while loading');
-  w.dispatchEvent(new Event('pointerdown'));
+  const trusted = new Event('pointerdown');
+  Object.defineProperty(trusted, 'isTrusted', { value: true }); // (the browser's own input; a script's dispatch is not)
+  w.dispatchEvent(trusted);
   assert.deepEqual(sent.map(([, e]) => e.event), Array(8).fill('error'), 'the first eight, at the first touch');
   assert.ok(sent.every(([, e]) => validEvent(e) && e.age === '0' && e.games === '1'));
   c.challengeOpened(); c.error('js', 'Script error.');

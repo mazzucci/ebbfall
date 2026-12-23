@@ -94,7 +94,8 @@ day and the first six distinct UTC play days in base 36. It reuses endfall.games
 An error before the first start uses the bottom buckets and saves no dates.
 Set `localStorage.setItem('endfall.dev', '1')` in the console to silence this device. Remove the key to count again.
 OPTIONS remembers the player's switch as endfall.counts. Local/LAN builds, benchmarks and WebDriver send nothing.
-What a page counts by itself (its errors, an opened challenge) is held until a person presses or types on it, or a game
+What a page counts by itself (its errors, an opened challenge) is held until a person presses or types on it (the
+browser's own input, isTrusted), or a game
 starts (counters.js `touch`, listeners.js), then sent; at most eight are held. A crawler or link preview that runs the
 page, a prerender and a visit closed while the game loads never touch it, and are never counted (December 2026: the
 load errors were mostly these). A file of the page that fails is counted by its kind in fixed words (listeners.js
@@ -1968,8 +1969,9 @@ src/client/           everything that touches the browser
                       remembered copy (a building never seen is not shown), forgotten when its ground is seen without it
   stale.js            a failed game load on a page from before a deploy (the host keeps one build's assets/): asks the
                       host for its page, and when that names another build (<meta name="build">) reloads into it, once
-                      per build in the tab (sessionStorage endfall.staleReload: never a loop); the same build, no
-                      answer or a page being left: RELOAD as before (test/stale.test.js; gameplay e2e)
+                      per build in the tab (sessionStorage endfall.staleReload, the builds it reloaded into: never a
+                      loop, even with two builds served in turn); the same build, no answer or a page being left
+                      meanwhile: RELOAD as before (test/stale.test.js; gameplay e2e)
   offline.js          PLAY OFFLINE on the landing page: the install offer where there is one (the
                       browser's prompt, else the Home Screen card on iPad/iPhone); on the first page, once installed or where
                       nothing installs, it asks the service worker and says so until everything is saved

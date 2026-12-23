@@ -1766,18 +1766,24 @@ test('a page from before a deploy whose game is gone reloads into the new build 
       const res = await r.fetch(), body = await res.text();
       return r.fulfill({ response: res, body: body.replace(/(<meta name="build" content=")[0-9a-f]+/, `$1${newer}`) });
     });
+    let navs = 0;
+    page.on('framenavigated', (f) => { if (f === page.mainFrame()) navs++; });
     await page.goto(baseUrl(), { waitUntil: 'domcontentloaded' });
+    assert.match(await page.locator('meta[name="build"]').getAttribute('content'), /^[0-9a-f]{40}$/, "the build's commit (a git checkout's build; a dev build names none)");
     await page.waitForFunction(() => !!window.endfall, null, { timeout: 60000 });
     assert.equal(loads, 2, 'one reload, into the new build');
     assert.equal(await page.locator('#loadFailed').count(), 0);
     assert.deepEqual(beacons, [], 'the failed page was never touched: nothing counted');
 
     // Still gone after a reload (a broken deploy, or a newer one each time): one reload per build, never a loop.
-    loads = 0; goneUntil = Infinity; newer = 'e'.repeat(40);
+    loads = 0; navs = 0; goneUntil = Infinity; newer = 'e'.repeat(40);
     await page.goto(baseUrl(), { waitUntil: 'domcontentloaded' });
-    await page.locator('#loadFailed').waitFor({ timeout: 30000 });
+    for (let i = 0; i < 300 && navs < 2; i++) await page.waitForTimeout(100); // (the first page fails, and reloads)
+    assert.equal(navs, 2, 'the failed page reloaded');
+    await page.locator('#loadFailed').waitFor({ timeout: 30000 }); // (the reloaded page's)
     await page.waitForTimeout(1500); // (no further reload comes)
-    assert.equal(loads, 2, 'reloaded once into that build, then stayed');
+    assert.deepEqual([loads, navs], [2, 2], 'reloaded once into that build, then stayed');
+    assert.deepEqual(beacons, [], 'a failed page nobody has touched: nothing counted yet');
     await page.locator('#btnSolo').click();
     assert.equal(await page.locator('#btnBasicPlay').textContent(), 'RELOAD');
     for (let i = 0; i < 50 && !beacons.length; i++) await page.waitForTimeout(100);

@@ -1,5 +1,5 @@
 import { SITE } from '../net/roomcode.js';
-import { itchFrame, ownOrigin, validSource } from './schema.js';
+import { assistant, itchFrame, ownOrigin, validSource } from './schema.js';
 
 export function endpoint(w, store) {
   if (store.get('dev') !== null || new URLSearchParams(w.location.search).has('bench')) return null;
@@ -18,6 +18,8 @@ function itchParent(value) {
   } catch { return false; }
 }
 
+function referrerHost(value) { try { return new URL(value).hostname; } catch { return ''; } }
+
 export function deviceContext(w) {
   const short = Math.min(w.screen.width, w.screen.height);
   const long = Math.max(w.screen.width, w.screen.height);
@@ -29,5 +31,5 @@ export function context(w) {
   const q = new URLSearchParams(w.location.search);
   const framed = w.top !== w && [w.document.referrer, ...Array.from(w.location.ancestorOrigins || [])].some(itchParent);
   return { build: typeof __COMMIT__ === 'string' ? __COMMIT__.slice(0, 7) : 'dev', ...deviceContext(w),
-    source: framed ? 'itch' : [q.get('utm_source'), q.get('from')].find(validSource) || 'direct' };
+    source: framed ? 'itch' : assistant(q.get('utm_source')) || assistant(referrerHost(w.document.referrer)) || [q.get('utm_source'), q.get('from')].find(validSource) || 'direct' };
 }

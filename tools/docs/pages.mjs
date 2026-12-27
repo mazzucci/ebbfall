@@ -32,12 +32,14 @@
 //   {{flow A > B > C}}   steps in a row with arrows
 //   {{pages}}            links to the other pages, with their descriptions
 //   {{play}}             the PLAY button
+//   {{starts side}}      a side's three links into a game against the computer (data.mjs STARTS), as cards
+//   {{starts}}           all six in one sentence each side
 //   {{feedback}}         the feedback form (its limits and kinds site/feedback.js's, which checks what it sends; docs.js
 //                        sends it, the page reads whole without scripts and says to write instead)
 import { readFileSync, readdirSync } from 'node:fs';
 import { menuMapLines } from '../../src/client/maps.js';
 import { esc, styled, TABS } from './html.mjs';
-import { PEOPLES, FIGURES, nameOf, aName, inWords } from './data.mjs';
+import { PEOPLES, STARTS, FIGURES, nameOf, aName, inWords } from './data.mjs';
 import { loop, economy, cap, expedition, network, tree, peoples, artStrip, research } from './diagrams.mjs';
 import { SPRITE_URL, cropOf } from './sprites.mjs';
 import { FEEDBACK_PATH, KINDS, MAX_TEXT, TO } from '../../site/feedback.js';
@@ -54,9 +56,10 @@ const controls = () => JSON.parse(readFileSync(CONTROLS, 'utf8'));
 const opts = (rest) => Object.fromEntries(rest.map(p => { const i = p.indexOf('='); return [p.slice(0, i).trim(), p.slice(i + 1).trim()]; }));
 
 /** The pages, in the sitemap's order: [copy file, path]. The Expedition before the Kingdom: single player starts as it.
- *  The two guides after How to play (what an RTS is, playing on a phone) answer a newcomer's searches: no tab, linked
+ *  The three guides after How to play (a game against the computer, what an RTS is, playing on a phone) answer a
+ *  newcomer's searches, and an assistant's asked for such a game: no tab, linked
  *  from the home's cards and How to play, each with its `crumb` (the sitemap and llms.txt list every page here). */
-export const PAGES = [['home', '/docs/'], ['how-to-play', '/docs/how-to-play/'], ['what-is-an-rts', '/docs/what-is-an-rts/'], ['rts-on-your-phone', '/docs/rts-on-your-phone/'], ['expedition', '/docs/expedition/'], ['kingdom', '/docs/kingdom/'], ['lieutenant', '/docs/lieutenant/'], ['about', '/docs/about/'], ['feedback', '/docs/feedback/']];
+export const PAGES = [['home', '/docs/'], ['how-to-play', '/docs/how-to-play/'], ['play-vs-computer', '/docs/play-vs-computer/'], ['what-is-an-rts', '/docs/what-is-an-rts/'], ['rts-on-your-phone', '/docs/rts-on-your-phone/'], ['expedition', '/docs/expedition/'], ['kingdom', '/docs/kingdom/'], ['lieutenant', '/docs/lieutenant/'], ['about', '/docs/about/'], ['feedback', '/docs/feedback/']];
 
 /** Unlisted pages: built at their addresses, but listed nowhere (not the sitemap, llms.txt, the tabs or the home's
  *  cards), linked from nothing public and marked noindex, until they go public with their feature: [copy file, path].
@@ -291,6 +294,14 @@ ${FEEDBACK_DETAILS.map(([k]) => `<input type="hidden" name="${k}" id="fb-${k}">`
 
 const flow = (args) => `<ol class="flow" aria-label="${esc(args.replace(/\s*>\s*/g, ', then '))}">${args.split('>').map(s => `<li><span>${esc(s.trim())}</span></li>`).join('')}</ol>`;
 
+/** The links into a game against the computer: one side's as cards, or both sides' as a list with the levels in line. */
+function starts(side) {
+  if (!side) return `<ul>${[...new Set(STARTS.map(s => s.side))].map(k => { const own = STARTS.filter(s => s.side === k); return `<li>${esc(own[0].name)}: ${own.map(s => `<a href="${esc(s.href)}">${s.level}</a>`).join(', ')}</li>`; }).join('')}</ul>`;
+  const own = STARTS.filter(s => s.side === side);
+  if (!own.length) throw new Error(`docs: no side "${side}"`);
+  return `<ul class="cards starts">${own.map(s => `<li><a href="${esc(s.href)}"><b>${s.level}</b><span>Play as ${esc(s.name.replace(/^The/, 'the'))} against the ${s.level} computer</span></a></li>`).join('')}</ul>`;
+}
+
 /** Fill a page's tokens. `ctx`: { people, pages, version } */
 export function fill(body, ctx) {
   // (the page's first media, a screenshot or a clip, loads at once, every later one lazily; About's strip of sprites is
@@ -320,6 +331,7 @@ export function fill(body, ctx) {
       case 'figure': return figure(args, media === 0);
       case 'flow': return flow(args);
       case 'pages': return `<ul class="cards">${ctx.pages.filter(p => p.path !== '/docs/').map(p => `<li><a href="${p.path}"><b>${esc(p.crumb)}</b><span>${esc(p.description)}</span></a></li>`).join('')}</ul>`;
+      case 'starts': return starts(args);
       case 'play': return `<p class="cta"><a class="play" href="${ctx.playHref}">Play Ebbfall</a></p>`;
       case 'feedback': return feedbackForm();
       default: throw new Error(`docs: unknown token ${all}`);

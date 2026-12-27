@@ -41,6 +41,7 @@
  "playMode": ["https://schema.org/SinglePlayer", "https://schema.org/MultiPlayer"],
  "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 1, "maxValue": 8},
  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "isAccessibleForFree": true, "inLanguage": "en",
+ "potentialAction": {"@type": "PlayAction", "name": "Play against the computer", "target": "https://ebbfall.com/?side=expedition&level=1"},
  "author": {"@type": "Person", "name": "Stelian Matei"}, "license": "https://opensource.org/licenses/MIT"}
 </script>
 <!-- The game's one origin first: this page is a file on Cloudflare, served at www and over plain http too, where no Worker
@@ -51,6 +52,21 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='8' fill='%230b0f16'/%3E%3Cpath d='M3 9.5c1.3-2.7 2.7-2.7 4 0s2.7 2.7 4 0c.8 1 1.4 2 2 3.2' fill='none' stroke='%23f5a524' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M5 2.8l2 2.4-2 2.4-2-2.4z' fill='%234fd1c5'/%3E%3C/svg%3E">
 </head>
 <body>
+<!-- Without scripts there is no game: what it is and the links into one (tools/docs/data.mjs STARTS; test/docs.test.js
+     compares them), which a browser with scripts never shows, and a reader without them (an assistant's) finds first. -->
+<noscript><div class="nojs">
+<h1>Ebbfall: a free browser RTS against the computer</h1>
+<p>A classic real-time strategy (RTS) game, free in your browser, on a phone or a desktop. Nothing to install, no account. The game needs JavaScript: turn it on, then open one of these links to play. The side and the level are already chosen, and Play starts the game.</p>
+<ul>
+<li><a href="https://ebbfall.com/?side=expedition&amp;level=1">Play as the Expedition, Easy</a></li>
+<li><a href="https://ebbfall.com/?side=expedition&amp;level=2">Play as the Expedition, Medium</a></li>
+<li><a href="https://ebbfall.com/?side=expedition&amp;level=3">Play as the Expedition, Hard</a></li>
+<li><a href="https://ebbfall.com/?side=kingdom&amp;level=1">Play as the Kingdom, Easy</a></li>
+<li><a href="https://ebbfall.com/?side=kingdom&amp;level=2">Play as the Kingdom, Medium</a></li>
+<li><a href="https://ebbfall.com/?side=kingdom&amp;level=3">Play as the Kingdom, Hard</a></li>
+</ul>
+<p><a href="https://ebbfall.com/docs/">Read the field manual</a></p>
+</div></noscript>
 <div id="app">
   <header id="top">
     <div class="res" id="resShard" title="Gold"><span class="dot shard"></span><b id="rShard">50</b></div>

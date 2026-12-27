@@ -12,7 +12,7 @@ import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { layout, ORIGIN, REPO, FONTS, resetStyles, docsCss } from './html.mjs';
 import { pages, clipLd, controlsLd, CONTROLS_LOOP, DESKTOP_LOOP } from './pages.mjs';
-import { SHOWN } from './data.mjs';
+import { SHOWN, STARTS } from './data.mjs';
 import { COMMANDER_DOCS, commanderListed, unlistedDocs } from '../../site/listing.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -53,9 +53,13 @@ export function llmsTxt(list) {
 
 > Ebbfall is a free, open-source real-time strategy game for the browser about an expedition from 2047 fighting a medieval kingdom. Play on a phone or desktop against the computer or with friends online, with no install and no account. Play at ${ORIGIN}/
 
-## Single-player setup links
+## Start a game against the computer
 
-Use \`side=expedition\` or \`side=kingdom\` to choose the player's side and \`level=1\` through \`level=3\` to set the computer level (1 is easiest). Use either parameter alone or combine them, as in ${ORIGIN}/?side=kingdom&level=2. Tap Play to start.
+Each link opens the game with the side and the level chosen; Play starts it.
+
+${STARTS.map(s => `- [${s.name}, ${s.level}](${ORIGIN}${s.href})`).join('\n')}
+
+Use \`side=expedition\` or \`side=kingdom\` to choose the player's side and \`level=1\` through \`level=3\` to set the computer level (1 is easiest). Use either parameter alone or combine them, as in ${ORIGIN}/?side=kingdom&level=2.
 
 ## How to play, in brief
 

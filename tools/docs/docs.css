@@ -103,6 +103,7 @@ footer .play{color:#0b0f16;margin-left:auto}
  .bld h3{font-size:24px}
  .unit{grid-template-columns:96px 1fr;gap:0 18px;align-items:center} .unit .desc{grid-column:2;margin-top:2px}
  .cards{grid-template-columns:repeat(2,1fr)}
+ .cards.starts{grid-template-columns:repeat(3,1fr)}
 }
 @media (max-width:640px){
  /* a phone: the building's text beside its plate, its description and its units under both */

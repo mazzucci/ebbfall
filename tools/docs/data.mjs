@@ -3,6 +3,7 @@
 // people's buildings in its Build list's order, each with the units it trains under it. Nothing here is written per
 // unit: a rebalance, a renamed unit or a new kind changes the pages at the next build.
 import { UNITS, BUILDINGS, FACTIONS, POP_MAX, GRID_MAX, PUMP_RATE, RECOVERY_DELAY, RECOVERY_RATE, RADIO } from '../../src/engine/constants.js';
+import { DIFF_NAMES } from '../../src/engine/util.js';
 
 /** Each people's page: its URL slug, the page's title, and the sim's race key. */
 const PAGES = { humans: 'kingdom', vael: 'expedition' };
@@ -83,6 +84,11 @@ export const PEOPLES = Object.keys(PAGES).map(people);
 /** The order the docs list the two peoples in (the home's tiles, llms.txt): the Expedition first, as single player
  *  starts as it. PEOPLES keeps the sim's race order (How to play's diagrams follow it). */
 export const SHOWN = ['expedition', 'kingdom'].map(slug => PEOPLES.find(p => p.slug === slug));
+
+/** The links that open a game against the computer with its side and level chosen (src/client/basic-link.js): the one
+ *  list behind /docs/play-vs-computer/, How to play, the home page's text without scripts (index.html; a test compares
+ *  them) and llms.txt. */
+export const STARTS = SHOWN.flatMap(p => DIFF_NAMES.slice(0, 3).map((level, i) => ({ side: p.slug, name: p.name, level, href: `/?side=${p.slug}&level=${i + 1}` })));
 /** Every unit and building on the docs, by people (what a page must list: test/docs.test.js and the e2e check it). */
 export const ROSTER = PEOPLES.map(p => ({ slug: p.slug, buildings: p.buildings.map(b => b.key), units: p.buildings.flatMap(b => b.units.map(u => u.key)) }));
 

@@ -122,6 +122,15 @@ test('source and device classification expose only their coarse values', () => {
   assert.equal(endpoint(w, store), 'https://ebbfall.com/m');
   w.location.search = '?utm_source=https%3A%2F%2Fprivate&from=mail';
   assert.equal(context(w).source, 'mail');
+  // An assistant, by its own utm_source or the page that linked here: a fixed word, never the address.
+  w.location.search = '?utm_source=chatgpt.com&from=mail';
+  assert.equal(context(w).source, 'chatgpt');
+  w.location.search = '';
+  for (const [referrer, source] of [['https://www.perplexity.ai/search/private-question', 'perplexity'], ['https://claude.ai/', 'claude'], ['https://notclaude.ai/', 'direct'], ['https://constructor/', 'direct'], ['not a url', 'direct']]) {
+    w.document.referrer = referrer;
+    assert.equal(context(w).source, source, referrer);
+  }
+  w.document.referrer = '';
   w.location.search = '?from=overlongPrivateSource';
   assert.equal(context(w).source, 'direct');
   w.document.referrer = 'https://publisher.itch.io/name?private';

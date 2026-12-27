@@ -5,6 +5,10 @@ export const ages = ['0', '1', '2-7', '8-30', '31+'];
 export const counts = ['1', '2', '3-5', '6+'];
 export const minutes = ['<2', '2-5', '5-10', '10-20', '20-40', '40+'];
 export const validSource = s => typeof s === 'string' && /^[a-zA-Z0-9_-]{1,16}$/.test(s);
+// The AI assistants a player may come from, by the site their link or its utm_source names (ChatGPT adds chatgpt.com to
+// the links it gives): one fixed word each, never the address.
+const ASSISTANTS = { 'chatgpt.com': 'chatgpt', 'chat.openai.com': 'chatgpt', 'claude.ai': 'claude', 'gemini.google.com': 'gemini', 'perplexity.ai': 'perplexity', 'copilot.microsoft.com': 'copilot', 'grok.com': 'grok', 'muse.ai': 'muse', 'meta.ai': 'muse' };
+export const assistant = host => (typeof host === 'string' && Object.hasOwn(ASSISTANTS, host.toLowerCase().replace(/^www\./, '')) ? ASSISTANTS[host.toLowerCase().replace(/^www\./, '')] : null);
 export const ownOrigin = origin => origin === SITE || origin === 'https://www.ebbfall.com';
 export const itchFrame = origin => /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.itch\.zone$/.test(origin);
 

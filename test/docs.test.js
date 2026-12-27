@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { TABS } from '../tools/docs/html.mjs';
+import { takeBasicLink } from '../src/client/basic-link.js';
 import { screenAwake } from '../src/client/wake-lock.js';
 import { tmpdir } from 'node:os';
 
@@ -422,6 +423,32 @@ test('the copy: American English, no em dashes, the About page names Stelian, th
   }
 });
 
+test('a game against the computer by link: all six on their own page, in How to play, in llms.txt and in the game\'s page without scripts, each a link the menu reads', { skip }, () => {
+  const VS = '/docs/play-vs-computer/', LEVELS = ['Easy', 'Medium', 'Hard'];
+  const want = ['expedition', 'kingdom'].flatMap(side => LEVELS.map((level, i) => ({ side, level, href: `/?side=${side}&level=${i + 1}` })));
+  assert.deepEqual(D.STARTS.map(({ side, level, href }) => ({ side, level, href })), want);
+  const race = { expedition: 'vael', kingdom: 'humans' };
+  for (const s of D.STARTS) assert.deepEqual(takeBasicLink(new URL(s.href, 'https://ebbfall.com')), { race: race[s.side], diff: C.DIFF_NAMES.indexOf(s.level) }, s.href);
+  const main = (path) => { const h = page(path); return h.slice(h.indexOf('<main'), h.indexOf('</main>')); };
+  const links = (html) => [...html.matchAll(/<a href="([^"]*\?side=[^"]+)">/g)].map(m => unesc(m[1]).replace('https://ebbfall.com', ''));
+  const vs = main(VS), cards = [...vs.matchAll(/<ul class="cards starts">([\s\S]*?)<\/ul>/g)].map(m => m[1]);
+  assert.deepEqual(links(cards.join('')), want.map(s => s.href), 'the page: six cards, the Expedition\'s then the Kingdom\'s');
+  for (const s of want) assert.ok(cards.join('').includes(`<b>${s.level}</b><span>Play as the ${s.side === 'kingdom' ? 'Kingdom' : 'Expedition'} against the ${s.level} computer</span>`), `${s.href}: says what it opens`);
+  assert.deepEqual(links(main('/docs/how-to-play/')), want.map(s => s.href), 'How to play');
+  const llms = readFileSync(join(out, 'llms.txt'), 'utf8');
+  for (const s of want) assert.ok(llms.includes(`](https://ebbfall.com${s.href})`), `llms.txt: ${s.href}`);
+  const nojs = gameHtml.match(/<body>\s*<!--[\s\S]*?-->\s*<noscript>([\s\S]*?)<\/noscript>/)[1];
+  assert.deepEqual(links(nojs), want.map(s => s.href), 'the game\'s page without scripts, first in its body');
+  for (const s of want) assert.ok(nojs.includes(`Play as the ${s.side === 'kingdom' ? 'Kingdom' : 'Expedition'}, ${s.level}</a>`), s.href);
+  const action = JSON.parse(gameHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]).potentialAction;
+  assert.equal(action.target, `https://ebbfall.com${want[0].href}`, 'the PlayAction: the first of them');
+  // Found from the home's cards and How to play; no tab; its claims the game's (eight maps, seven computers).
+  for (const from of ['/docs/', '/docs/how-to-play/']) assert.ok(main(from).includes(`href="${VS}"`), `${from} links to it`);
+  assert.ok(!TABS.some(([p]) => p === VS));
+  for (const q of ['Is there a medieval side?', 'Does it work on a phone?', 'Can I play offline?']) assert.ok(vs.includes(`<h3>${q}</h3>\n<p>Yes`), q);
+  assert.throws(() => P.fill('{{starts nobody}}', {}), /no side/);
+});
+
 test('the two guides (what an RTS is, playing on a phone): linked from the home and How to play and to each other, their figures the data\'s, the classics named and nothing claimed of them, the phone\'s claims the code\'s, the hidden features unnamed', { skip }, () => {
   const RTS = '/docs/what-is-an-rts/', PHONE = '/docs/rts-on-your-phone/';
   const main = (path) => { const h = page(path); return h.slice(h.indexOf('<main'), h.indexOf('</main>')); };
@@ -508,7 +535,8 @@ const oneOrMany = (f) => (v) => (Array.isArray(v) ? v.length > 0 && v.every(f) :
 const THING = { '@id': isUrl, name: isText, description: isText, url: isUrl, image: oneOrMany(isUrl) };
 const CREATIVE_WORK = { ...THING, author: oneOrMany(node('Person', 'Organization')), creator: oneOrMany(node('Person', 'Organization')), genre: oneOrMany(isText), inLanguage: isText, isAccessibleForFree: isBool, isFamilyFriendly: isBool, license: isUrl, offers: oneOrMany(node('Offer')), thumbnailUrl: isUrl, uploadDate: isDate };
 const SCHEMA = {
-  VideoGame: { ...CREATIVE_WORK, applicationCategory: isText, operatingSystem: isText, numberOfPlayers: node('QuantitativeValue'), gamePlatform: oneOrMany(isText),
+  PlayAction: { name: isText, target: isUrl },
+  VideoGame: { ...CREATIVE_WORK, potentialAction: node('PlayAction'), applicationCategory: isText, operatingSystem: isText, numberOfPlayers: node('QuantitativeValue'), gamePlatform: oneOrMany(isText),
     playMode: oneOrMany((v) => ['https://schema.org/SinglePlayer', 'https://schema.org/MultiPlayer', 'https://schema.org/CoOp'].includes(v)) },
   WebApplication: { ...CREATIVE_WORK, applicationCategory: isText, operatingSystem: isText, browserRequirements: isText },
   VideoObject: { ...CREATIVE_WORK, contentUrl: isUrl, duration: (v) => /^PT(\d+M)?\d+S$/.test(v), width: isNum, height: isNum },
@@ -521,6 +549,7 @@ const SCHEMA = {
 };
 /** What each type must say (Google's and the brief's: the game's page and the docs home say the same). */
 const REQUIRED = {
+  PlayAction: ['target'],
   VideoGame: ['name', 'description', 'genre', 'gamePlatform', 'playMode', 'offers', 'url', 'image', 'author'],
   VideoObject: ['name', 'description', 'thumbnailUrl', 'contentUrl', 'uploadDate', 'duration'],
   Offer: ['price', 'priceCurrency'], Person: ['name'], QuantitativeValue: [], BreadcrumbList: ['itemListElement'], ListItem: ['position', 'name', 'item'], WebApplication: [], Organization: ['name'],
@@ -735,10 +764,10 @@ test('the account and commander terms: final, with the Worker\'s terms version a
   for (const p of pages) assert.ok(!readFileSync(join(out, p.path, 'index.html'), 'utf8').includes(TERMS_URL), `${p.path} links nothing to it`);
 });
 
-test('About\'s privacy section: the approved notice (2026-12-20: challenges\' counts), OpenAI and Braintrust named, at its stable anchor', { skip }, async () => {
+test('About\'s privacy section: the approved notice (2026-12-20: challenges\' counts; 2026-12-27: an assistant as a count\'s source), OpenAI and Braintrust named, at its stable anchor', { skip }, async () => {
   const about = page('/docs/about/');
   const privacy = about.split('<h2 id="privacy">')[1].split('<h2>Credits')[0];
-  assert.match(privacy, /^Privacy<\/h2>\n<p>Last updated: 2026-12-20<\/p>/);
+  assert.match(privacy, /^Privacy<\/h2>\n<p>Last updated: 2026-12-27<\/p>/);
   assert.doesNotMatch(privacy, /No account, no ads, no cookies, no trackers/);
   for (const phrase of ['No account needed to play, now or later', 'adults (18+) and needs a Google sign-in', 'One cookie keeps you signed in',
     'Today: OpenAI (thinking and voice).', 'train game-playing AI', 'Turning off GAME COUNTS does not turn this off', '<b>Who and where:</b>',

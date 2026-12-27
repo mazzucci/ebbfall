@@ -15,8 +15,8 @@ after(stop);
 
 const PORTRAIT = { viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 const PAGES = ['docs/', 'docs/how-to-play/', 'docs/expedition/', 'docs/kingdom/', 'docs/about/'];
-/** The guides with no tab (what an RTS is, playing on a phone): found from the home's cards and How to play. */
-const GUIDES = ['docs/what-is-an-rts/', 'docs/rts-on-your-phone/'];
+/** The guides with no tab (a game against the computer, what an RTS is, playing on a phone): found from the home's cards and How to play. */
+const GUIDES = ['docs/play-vs-computer/', 'docs/what-is-an-rts/', 'docs/rts-on-your-phone/'];
 
 for (const [name, device] of [['a desktop', DESKTOP], ['a landscape phone', PHONE], ['a portrait phone', PORTRAIT]]) {
   test(`the first page on ${name}: Learn more in its footer line, opening the docs home in a new tab, its Home tab current; no ABOUT or HOW TO PLAY button or link`, { engines: true }, async () => {
@@ -290,4 +290,27 @@ test('the docs\' top bar between a phone and a desktop (641 to 820 px wide, wher
       }
     }
   } finally { await ctx.close(); }
+});
+
+test('a game by link: the page\'s Kingdom, Easy card opens the menu with both chosen, and Play starts that game; with JavaScript off the game\'s page gives the same links', async () => {
+  const ctx = await browserContext(PORTRAIT), page = await ctx.newPage();
+  try {
+    await page.goto(baseUrl() + 'docs/play-vs-computer/', { waitUntil: 'load' });
+    await page.locator('.starts a[href="/?side=kingdom&level=1"]').tap();
+    await page.locator('#btnBasicPlay').waitFor();
+    assert.equal(await page.locator('[name="basicRace"]:checked').inputValue(), 'humans');
+    assert.equal(await page.locator('[name="basicLevel"]:checked').inputValue(), '0');
+    assert.ok(await page.locator('.nojs').count() === 0 || await page.locator('.nojs').isHidden(), 'with scripts, no text over the menu');
+    await page.locator('#btnBasicPlay').tap();
+    await page.waitForFunction(() => window.endfall?.G?.tick > 5, null, { timeout: 60000 });
+    assert.deepEqual(await page.evaluate(() => [endfall.G.factions, endfall.G.diff]), [['humans', 'vael'], 0], 'the Kingdom against an Easy Expedition');
+  } finally { await ctx.close(); }
+  const off = await browserContext({ ...PORTRAIT, javaScriptEnabled: false }), plain = await off.newPage();
+  try {
+    await plain.goto(baseUrl(), { waitUntil: 'load' });
+    const links = plain.locator('.nojs li a');
+    assert.equal(await links.count(), 6);
+    assert.ok(await links.last().isVisible());
+    assert.ok(await plain.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+  } finally { await off.close(); }
 });

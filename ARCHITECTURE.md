@@ -88,7 +88,9 @@ src/metrics/schema.js defines the shared vocabulary and known error prefixes (dy
 input). Play a friend's events: challenge_shared (`via`: game, after a game; now, SEND NOW), challenge_back (CHALLENGE
 THEM BACK), challenge_opened (the game, on a good code: never the Worker, whose card addresses crawlers fetch too) and
 challenge_live (a room from PLAY THEM LIVE); a challenge accepted is a start of mode challenge, and `end` carries its
-game's mode (optional: an older copy's end has none). Never a link, a code or a name. context.js checks hosting, source, screen and input. counters.js sends starts and end cards per playing client,
+game's mode (optional: an older copy's end has none). Never a link, a code or a name. context.js checks hosting, source, screen and input; the source is itch's frame, an AI
+assistant's fixed word (schema.js `assistant`: the link's utm_source or the referring site; an assistant that sends
+neither, or a visit by way of the docs, counts as direct), a source tag, or direct. counters.js sends starts and end cards per playing client,
 one hide per game, and errors. AI-only spectator matches have no playing client. listeners.js handles browser failures and page lifecycle. history.js keeps the first UTC
 day and the first six distinct UTC play days in base 36. It reuses endfall.games, already advanced by groupHintGame.
 An error before the first start uses the bottom buckets and saves no dates.
@@ -2444,6 +2446,11 @@ tools/docs/           the docs microsite at /docs/ (PRD "Docs microsite"; the Vi
                       Worker serves the docs' folders (site/worker.js `folder`); not stored for offline play.
                       /docs/lieutenant/ (copy/lieutenant.html): standing orders, presets and controls for solo play;
                       out of the sitemap and llms.txt while the commander is unlisted (site/listing.mjs).
+                      /docs/play-vs-computer/ (copy/play-vs-computer.html): the six links into a game against the
+                      computer (a side, a level: src/client/basic-link.js), for a newcomer's search and an assistant
+                      asked for such a game. data.mjs STARTS is their one list: this page ({{starts side}}), How to
+                      play ({{starts}}), llms.txt, and index.html's <noscript>, which says what the game is to a reader
+                      without scripts (written by hand; test/docs.test.js compares them, and the VideoGame's PlayAction).
                       /docs/what-is-an-rts/ and /docs/rts-on-your-phone/ (copy/what-is-an-rts.html,
                       copy/rts-on-your-phone.html): two guides for a newcomer's searches (what a real-time strategy
                       game is, with the loop and economy diagrams, a short history, tips and common questions; playing
